@@ -1,9 +1,15 @@
 name: MoscoGame
 on:
   pull_request:
+    paths-ignore: ['docs/**', 'README.md']
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      tv_origin:
+        description: "Origine HTTPS del server per l'APK di collaudo"
+        type: string
+        required: true
 permissions:
   contents: read
 concurrency:
@@ -49,7 +55,14 @@ jobs:
         env:
           MOSCO_BROWSER_TEST: '1'
           ConnectionStrings__Postgres: Host=127.0.0.1;Database=test;Username=postgres;Password=disposable-local-ci;SSL Mode=Disable
-      - run: docker build -t moscogame:ci .
+      - name: Verify container startup with a disposable HTTPS certificate
+        run: |
+          bash scripts/prepare-local.sh
+          docker compose config --quiet
+          docker compose up --build --detach
+          curl --retry 20 --retry-all-errors --retry-delay 2 --fail --cacert certs/localhost.pem https://localhost:8443/health
+          curl --fail --cacert certs/localhost.pem https://localhost:8443/tv | grep 'id="root"'
+          docker compose down
       - run: npm audit --omit=dev --audit-level=high
         working-directory: web
   tv:
@@ -66,7 +79,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle -p tv -PmoscoGameTvOrigin=https://game.example.org :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - run: gradle -p tv :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+        env:
+          MOSCOGAME_TV_ORIGIN: ${{ inputs.tv_origin || 'https://game.example.org' }}
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: MoscoGame-TV-debug
+          path: tv/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7
+          if-no-files-found: error
   controller:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -81,3 +103,14 @@ jobs:
           . "$IDF_PATH/export.sh"
           idf.py set-target esp32
           idf.py build
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: MoscoGame-ESP32
+          path: |
+            firmware/build/moscogame_button.bin
+            firmware/build/bootloader/bootloader.bin
+            firmware/build/partition_table/partition-table.bin
+            firmware/build/flash_args
+          retention-days: 7
+          if-no-files-found: error

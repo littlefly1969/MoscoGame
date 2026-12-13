@@ -29,4 +29,4 @@ Dopo il nome del file puoi indicare un profilo locale (predefinito `personale`) 
 dotnet run --project tools/plus -- --self-test
 ```
 
-Il test usa una callback su `127.0.0.1`, un servizio OpenAI simulato e una cartella temporanea. Verifica registrazione, PKCE, rifiuto di uno `state` errato, controllo del consenso, revoca, completamento dello stream e validità del JSON per l’importazione. Non apre il browser né usa un account reale.
+Il test usa una callback su `127.0.0.1`, un servizio OpenAI simulato e una cartella temporanea. Verifica registrazione, PKCE, rifiuto di uno `state` errato, recupero da `invalid_grant`, controllo del consenso, revoca, completamento dello stream e validità del JSON per l’importazione. Usa soltanto credenziali simulate e lascia chiuso il browser.

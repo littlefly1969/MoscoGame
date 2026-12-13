@@ -4,12 +4,18 @@ const { randomUUID } = require('node:crypto');
 const assert = require('node:assert/strict');
 
 async function smoke() {
-  const browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH || undefined});
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    proxy: process.env.MOSCO_ZAP === '1' ? {server:'http://127.0.0.1:8899',bypass:'<-loopback>'} : undefined
+  });
   const errors = [];
   const page = async (width,height) => {
     const p = await browser.newPage({ viewport: {width,height}, ignoreHTTPSErrors: true });
     p.setDefaultTimeout(11000);
     p.on('pageerror', e => errors.push(e.message));
+    p.on('console', msg => {
+      if (msg.type() === 'error' && /Content Security Policy/i.test(msg.text())) errors.push(msg.text());
+    });
     return p;
   };
   const button = (p,name) => p.getByRole('button', {name,exact:true}).click();

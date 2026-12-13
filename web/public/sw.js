@@ -1,8 +1,8 @@
-const CACHE = 'moscogame-offline-v1';
+const CACHE = 'moscogame-offline-v2';
 const FALLBACK = '/offline.html';
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.add(FALLBACK)));
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll([FALLBACK, '/offline.css'])));
 });
 
 self.addEventListener('activate', event => {
@@ -16,6 +16,10 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
+  if (event.request.method === 'GET' && url.origin === self.location.origin && url.pathname === '/offline.css') {
+    event.respondWith(caches.match('/offline.css').then(response => response || fetch(event.request)));
+    return;
+  }
   if (event.request.method !== 'GET' || event.request.mode !== 'navigate'
     || url.origin !== self.location.origin
     || /^\/(?:api|hub|tv)(?:\/|$)/.test(url.pathname)) {

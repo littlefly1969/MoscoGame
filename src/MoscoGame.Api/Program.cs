@@ -77,7 +77,8 @@ app.Use(async (ctx,next) =>
             throw Fault.Invalid("Host non valido.");
         headers.ContentSecurityPolicy = "default-src 'self'; base-uri 'none'; form-action 'self'; " +
             "object-src 'none'; frame-src 'none'; frame-ancestors 'none'; img-src 'self' data: blob:; " +
-            $"connect-src 'self' wss://{origin.Authority}; style-src 'self' 'unsafe-inline'";
+            $"connect-src 'self' wss://{origin.Authority}; style-src 'self'";
+        if (req.Path.StartsWithSegments("/tv")) headers.ContentSecurityPolicy += "; worker-src 'none'";
         if (req.Path.StartsWithSegments("/api") || req.Path.StartsWithSegments("/hub"))
         {
             if (req.Path.StartsWithSegments("/api") && HttpMethods.IsPost(req.Method) && !req.HasJsonContentType())

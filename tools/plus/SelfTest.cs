@@ -36,6 +36,8 @@ internal static class SelfTest
             var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
             var profilePath = Path.Combine(temporary.Path, "profilo.json");
             var profile = new ProfileStore(profilePath, $"urn:uuid:{Guid.NewGuid():D}", json);
+            var states = new HashSet<string>();
+            var nonces = new HashSet<string>();
 
             async Task CompleteInBrowser(Uri uri)
             {
@@ -47,18 +49,24 @@ internal static class SelfTest
                 Check(fields["ext_agent_host_id"] == profile.HostId && fields["code_challenge_method"] == "S256" &&
                     fields["scope"] == Scope && fields["resource"] == Resource && fields["response_type"] == "code",
                     "Parametri di autorizzazione");
-                if (provider.AllowPlan)
+                var isRegistration = provider.ExchangeAttempts == 0;
+                if (isRegistration)
                     Check(fields["client_id"] == "dynamic_agent_client" && fields["agent_name_hint"] == "MoscoGame" &&
                         !fields.ContainsKey("prompt"), "Prima registrazione");
                 else
                     Check(fields["client_id"] == ClientId && !fields.ContainsKey("agent_name_hint") &&
-                        fields["prompt"] == "consent", "Rinnovo del consenso");
+                        (provider.AllowPlan ? !fields.ContainsKey("prompt") : fields["prompt"] == "consent"),
+                        "Nuovo tentativo con il client emesso");
 
                 var state = fields["state"].ToString();
                 var nonce = fields["nonce"].ToString();
+                Check(state.Length > 0 && nonce.Length > 0 && states.Add(state) && nonces.Add(nonce), "State e nonce nuovi");
                 provider.SetAuthorization(redirect.AbsoluteUri, nonce, fields["code_challenge"].ToString());
-                var callback = new Dictionary<string, string?> { ["code"] = "simulated-code", ["state"] = "invalid" };
-                if (provider.AllowPlan)
+                var callback = new Dictionary<string, string?>
+                {
+                    ["code"] = $"simulated-code-{provider.ExchangeAttempts + 1}", ["state"] = "invalid"
+                };
+                if (isRegistration)
                     callback["client_id"] = ClientId;
                 using var rejected = await loopback.GetAsync(QueryHelpers.AddQueryString(redirect.AbsoluteUri, callback), ct);
                 Check(rejected.StatusCode == HttpStatusCode.BadRequest, "Rifiuto dello state errato");
@@ -80,7 +88,8 @@ internal static class SelfTest
 
             provider.AllowPlan = false;
             await RejectAsync(() => openAi.SignInAsync(profile, consent: true, ct, CompleteInBrowser), "piano ChatGPT non è autorizzato");
-            Check(provider.Responses == 3 && provider.Revocations == 2, "Richieste di inferenza e revoca delle sessioni");
+            Check(provider.ExchangeAttempts == 3 && provider.Responses == 3 && provider.Revocations == 2,
+                "Richieste di scambio, inferenza e revoca delle sessioni");
 
             Console.WriteLine("Test locale superato. OAuth simulato, streaming, validazione e importazione della carta.");
             return 0;
@@ -122,6 +131,7 @@ internal static class SelfTest
         private string nonce = "";
         private string challenge = "";
         internal bool AllowPlan { get; set; } = true;
+        internal int ExchangeAttempts { get; private set; }
         internal int Responses { get; private set; }
         internal int Revocations { get; private set; }
 
@@ -145,11 +155,15 @@ internal static class SelfTest
                         n = OpenAiPlan.Encode(publicKey.Modulus!), e = OpenAiPlan.Encode(publicKey.Exponent!) } } });
                 case "POST " + Issuer + "/api/accounts/oauth/token":
                     var tokenForm = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(ct));
+                    ExchangeAttempts++;
                     Check(tokenForm["client_id"] == ClientId && tokenForm["grant_type"] == "authorization_code" &&
-                        tokenForm["code"] == "simulated-code" && tokenForm["redirect_uri"] == redirect &&
+                        tokenForm["code"] == $"simulated-code-{ExchangeAttempts}" && tokenForm["redirect_uri"] == redirect &&
                         tokenForm["resource"] == Resource && !tokenForm.ContainsKey("client_secret"), "Scambio del codice");
                     Check(challenge == OpenAiPlan.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(tokenForm["code_verifier"].ToString()))),
                         "Verifica PKCE");
+                    if (ExchangeAttempts == 1)
+                        return new HttpResponseMessage(HttpStatusCode.BadRequest)
+                            { Content = JsonContent.Create(new { error = "invalid_grant" }) };
                     return Json(new { id_token = CreateIdToken(), access_token = Access, refresh_token = Refresh,
                         token_type = "Bearer", scope = AllowPlan ? Scope : "openid profile email offline_access" });
                 case "GET " + Resource + "/models":

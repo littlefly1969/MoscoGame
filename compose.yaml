@@ -5,10 +5,12 @@ services:
     command: ["postgres", "-c", "listen_addresses=127.0.0.1"]
     environment:
       POSTGRES_DB: mosco
-      POSTGRES_USER: mosco
-      POSTGRES_PASSWORD: ${DB_PASSWORD:?Run bash scripts/prepare-local.sh first}
+      POSTGRES_USER: postgres
+      MOSCO_DB_PASSWORD: ${DB_PASSWORD:?Missing database password}
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?Run bash scripts/prepare-local.sh first}
     volumes:
       - data:/var/lib/postgresql
+      - ./scripts/init-postgres.sql:/docker-entrypoint-initdb.d/10-mosco.sql:ro
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:8443:8443"
     healthcheck:
@@ -29,6 +31,7 @@ services:
       AllowedHosts: "${GAME_HOST:-localhost};127.0.0.1"
       ASPNETCORE_Kestrel__Certificates__Default__Path: /certs/game.pfx
       ASPNETCORE_Kestrel__Certificates__Default__Password: ${PFX_PASSWORD:?Missing PFX password}
+      MOSCO_AI_DAILY_REQUESTS: "${MOSCO_AI_DAILY_REQUESTS:-40}"
       MOSCO_AI_ENABLED: "${MOSCO_AI_ENABLED:-false}"
       MOSCO_AI_ENDPOINT: "${MOSCO_AI_ENDPOINT:-}"
       MOSCO_AI_API_KEY: "${MOSCO_AI_API_KEY:-}"

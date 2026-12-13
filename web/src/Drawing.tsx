@@ -43,7 +43,7 @@ export function Drawing({ strokes, editable, disabled, send, undo, clear }: {
   const move = (event: PointerEvent<SVGSVGElement>) => {
     if (pointer.current !== event.pointerId || !editable || disabled) return;
     const point = coordinate(event);
-    const previous = local.current.at(-1);
+    const previous = local.current[local.current.length - 1];
     if (!previous || Math.hypot(point[0] - previous[0], point[1] - previous[1]) < 0.0015) return;
     const next = local.current.length >= MAX_POINTS
       ? local.current.filter((_, index) => index % 2 === 0)

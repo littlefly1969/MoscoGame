@@ -16,5 +16,5 @@ openssl req -x509 -newkey rsa:3072 -nodes -days 30 -subj /CN=localhost \
 openssl pkcs12 -export -out certs/game.pfx -inkey "$tmp/key" -in certs/localhost.pem -passout env:PFX_PASSWORD
 # Only the encrypted bundle must also be readable by the container's non-root user.
 chmod 644 certs/game.pfx
-printf 'DB_PASSWORD=%s\nPFX_PASSWORD=%s\n' "$(openssl rand -hex 24)" "$PFX_PASSWORD" > .env
+printf 'DB_ADMIN_PASSWORD=%s\nDB_PASSWORD=%s\nPFX_PASSWORD=%s\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" "$PFX_PASSWORD" > .env
 echo 'Profilo HTTPS locale pronto. Avvia docker compose up --build.'

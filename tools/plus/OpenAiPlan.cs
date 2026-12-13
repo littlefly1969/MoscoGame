@@ -34,9 +34,9 @@ internal sealed class OpenAiPlan(HttpClient http)
             string.IsNullOrWhiteSpace(previous.Subject)))
             throw new InvalidOperationException("Il profilo locale contiene una registrazione OAuth non valida.");
 
-        var (token, clientId, nonce) = await ExchangeCodeAsync(profile.HostId, previous?.ClientId, consent,
+        var (tokenResponse, clientId, nonce) = await ExchangeCodeAsync(profile.HostId, previous?.ClientId, consent,
             openBrowser ?? OpenBrowserAsync, ct);
-        using var tokens = token;
+        using var token = tokenResponse;
         var session = new Session(clientId, String(token.RootElement, "access_token") ?? "",
             String(token.RootElement, "refresh_token") ?? "", revocation);
 

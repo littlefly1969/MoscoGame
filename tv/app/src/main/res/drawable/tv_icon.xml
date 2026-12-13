@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="@color/tv_background"
+        android:pathData="M0,0H108V108H0Z" />
+    <path
+        android:fillColor="@color/tv_accent"
+        android:pathData="M30,36H78Q82,36 82,40V66Q82,70 78,70H30Q26,70 26,66V40Q26,36 30,36ZM31,41V65H77V41ZM44,74H64V79H44Z" />
+    <path
+        android:fillColor="@color/tv_text"
+        android:pathData="M49,46L63,53L49,60Z" />
+</vector>

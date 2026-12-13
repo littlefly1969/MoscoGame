@@ -1,0 +1,44 @@
+name: moscogame
+services:
+  database:
+    image: postgres:18
+    command: ["postgres", "-c", "listen_addresses=127.0.0.1"]
+    environment:
+      POSTGRES_DB: mosco
+      POSTGRES_USER: mosco
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Run bash scripts/prepare-local.sh first}
+    volumes:
+      - data:/var/lib/postgresql
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:8443:8443"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U mosco -d mosco"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  game:
+    build: .
+    network_mode: service:database
+    depends_on:
+      database:
+        condition: service_healthy
+    # The containers share loopback. PostgreSQL has no externally bound listener.
+    environment:
+      ConnectionStrings__Postgres: "Host=127.0.0.1;Database=mosco;Username=mosco;Password=${DB_PASSWORD};SSL Mode=Disable"
+      AllowedHosts: "${GAME_HOST:-localhost};127.0.0.1"
+      ASPNETCORE_Kestrel__Certificates__Default__Path: /certs/game.pfx
+      ASPNETCORE_Kestrel__Certificates__Default__Password: ${PFX_PASSWORD:?Missing PFX password}
+      MOSCO_AI_ENABLED: "${MOSCO_AI_ENABLED:-false}"
+      MOSCO_AI_ENDPOINT: "${MOSCO_AI_ENDPOINT:-}"
+      MOSCO_AI_API_KEY: "${MOSCO_AI_API_KEY:-}"
+      MOSCO_AI_MODEL: "${MOSCO_AI_MODEL:-}"
+      MOSCO_AI_ALLOWED_IDS: "${MOSCO_AI_ALLOWED_IDS:-}"
+    volumes:
+      - ./certs/game.pfx:/certs/game.pfx:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    restart: unless-stopped
+volumes:
+  data:

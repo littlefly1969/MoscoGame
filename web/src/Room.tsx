@@ -115,7 +115,7 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
       {mainTeam && <p className="turn-byline"><TeamMark index={teamIndex(room, mainTeam.id)} />Turno di <strong>{mainTeam.name}</strong></p>}
       <div className={`stage-content content-${room.game}`}>
         {room.game === 'quiz' && (card?.prompt
-          ? <h3 className="quiz-question">{card.prompt}</h3>
+          ? <h3 className={`quiz-question ${card.prompt.length > 180 ? 'extended' : card.prompt.length > 70 ? 'long' : ''}`}>{card.prompt}</h3>
           : <p className="hint">Domanda non disponibile per il tuo ruolo.</p>)}
         {room.game === 'morph' && (publicFrame
           ? <figure className="morph-frame"><img src={publicFrame} alt={closed && card?.answer ? card.answer : 'Volto in trasformazione'} /></figure>

@@ -5,15 +5,15 @@ using System.Text.Json;
 
 namespace MoscoGame.Api;
 
-public record Generation(string Game, string Topic);
+public record Generation(string Game, string Topic, int? Difficulty);
 
 public sealed partial class Rooms
 {
-    private async Task<Card> Generate(Actor actor, string game, string topic, CancellationToken ct)
+    private async Task<Card> Generate(Actor actor, string game, string topic, int? difficulty, CancellationToken ct)
     {
         var allowed = (config["MOSCO_AI_ALLOWED_IDS"] ?? "").Split(',',StringSplitOptions.TrimEntries);
         if (!allowed.Contains(actor.Id)) throw new Fault(403,"Generazione AI non abilitata per questo account.");
-        if (game is not ("words" or "draw" or "quiz") || topic.Length > 100)
+        if (game is not ("words" or "draw" or "quiz") || topic.Length > 100 || difficulty is < 1 or > 3)
             throw Fault.Invalid("Gioco o argomento non valido per la generazione.");
         if (!config.GetValue("MOSCO_AI_ENABLED",false))
             throw new Fault(503,"Generazione disattivata. Scegli una carta dal catalogo.");
@@ -35,7 +35,7 @@ public sealed partial class Rooms
         }
         try
         {
-            var generated = await cards.GeneratePreviewAsync(new CardQuery(game,topic),ct);
+            var generated = await cards.GeneratePreviewAsync(new CardQuery(game,topic,difficulty),ct);
             await using var db = await pool.OpenConnectionAsync(ct);
             await db.Exec("UPDATE generation_usage SET status='completed',tokens=$2::int WHERE id=$1::bigint",
                 reservation,(object?)generated.Info.Tokens ?? DBNull.Value);
@@ -74,7 +74,7 @@ public sealed partial class Rooms
         app.MapPost("/api/generate", async (Generation input, HttpContext c, Identity auth, Rooms rooms) =>
         {
             var actor = await auth.Authenticate(c);
-            return await rooms.Generate(actor,input.Game ?? "",input.Topic ?? "",c.RequestAborted);
+            return await rooms.Generate(actor,input.Game ?? "",input.Topic ?? "",input.Difficulty,c.RequestAborted);
         });
         app.MapGet("/api/cards", async (HttpContext c, Identity auth, NpgsqlDataSource pool) =>
         {

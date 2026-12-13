@@ -137,7 +137,7 @@ fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
   font-family: var(--display);
   font-size: 1.52rem;
   line-height: 1;
-  letter-spacing: -.055em;
+  letter-spacing: -.035em;
   font-weight: 850;
   white-space: nowrap;
 }
@@ -169,10 +169,10 @@ fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
   gap: 1.15rem;
 }
 .hero-copy h1 {
-  font-size: clamp(4.5rem, 9.2vw, 8.3rem);
+  font-size: clamp(4.5rem, 8.6vw, 8rem);
   font-weight: 850;
-  line-height: .83;
-  letter-spacing: -.077em;
+  line-height: .93;
+  letter-spacing: -.035em;
 }
 .hero-copy h1 em { color: var(--lemon); font-style: normal; }
 .hero-copy > p { max-width: 26rem; font-size: clamp(1rem, 1.65vw, 1.23rem); color: var(--muted); margin: .65rem 0 .45rem; }
@@ -452,7 +452,7 @@ details > summary::marker { color: var(--lilac); }
 .mode-icon { display: grid; place-items: center; width: 2.8rem; height: 2.8rem; border-radius: .72rem; color: var(--ink); flex: none; }
 .timer { text-align: right; line-height: 1.05; color: var(--cream); display: grid; gap: .17rem; flex: none; }
 .timer > span, .timer > small { font-size: .75rem; color: var(--muted); white-space: nowrap; }
-.timer > strong { color: var(--stage-accent); font: 830 clamp(2rem, 5vw, 3.3rem)/.98 var(--display); font-variant-numeric: tabular-nums; letter-spacing: -.06em; }
+.timer > strong { color: var(--stage-accent); font: 830 clamp(2rem, 5vw, 3.3rem)/.98 var(--display); font-variant-numeric: tabular-nums; letter-spacing: -.033em; }
 .timer-low > strong { color: var(--coral); }
 .turn-byline { display: flex; align-items: center; flex-wrap: wrap; gap: .38rem; padding: 0 1.15rem .65rem; color: var(--muted); font-size: .9rem; }
 .turn-byline strong { color: var(--cream); }
@@ -471,7 +471,7 @@ details > summary::marker { color: var(--lilac); }
   font-size: clamp(1.45rem, 4.15vw, 3.75rem);
   overflow-wrap: anywhere;
   line-height: 1.05;
-  letter-spacing: -.05em;
+  letter-spacing: -.022em;
 }
 .solution { display: grid; background: #2d483b; border: 1px solid #639683; color: #c3f4db; padding: .8rem .95rem; border-radius: .7rem; min-width: 0; }
 .solution span { font-size: .85rem; font-weight: 740; }
@@ -587,7 +587,7 @@ details > summary::marker { color: var(--lilac); }
 }
 .tv-pair-content { display: grid; align-content: center; justify-items: start; gap: 1rem; }
 .tv-pair-icon { color: var(--lemon); }
-.tv-pair h1 { font-size: clamp(3rem, 6.4vw, 7rem); line-height: .92; letter-spacing: -.06em; }
+.tv-pair h1 { font-size: clamp(3rem, 6.4vw, 7rem); line-height: .92; letter-spacing: -.033em; }
 .tv-pair p { max-width: 34rem; color: var(--muted); font-size: clamp(1.08rem, 2vw, 1.5rem); }
 .tv-pair .button { min-height: 3.5rem; padding: .8rem 1.25rem; font-size: clamp(1rem, 1.5vw, 1.3rem); }
 .tv-pair .hero-art { align-self: center; }
@@ -632,7 +632,7 @@ details > summary::marker { color: var(--lilac); }
   background-image: radial-gradient(circle at 1px 1px, #8b77c28e 1px, transparent 0);
   background-size: 19px 19px;
 }
-.tv-lobby h2 { font-size: clamp(2.5rem, 6vw, 6rem); line-height: .9; letter-spacing: -.055em; }
+.tv-lobby h2 { font-size: clamp(2.5rem, 6vw, 6rem); line-height: .9; letter-spacing: -.035em; }
 .tv-lobby p { font-size: clamp(1.05rem, 2.1vw, 1.65rem); font-weight: 700; }
 .tv-game .stage-head { padding: clamp(.85rem, 1.8vw, 1.6rem) clamp(.85rem, 1.8vw, 1.6rem) .6rem; }
 .tv-game .stage-content { padding-inline: clamp(.85rem, 1.8vw, 1.6rem); }
@@ -693,4 +693,19 @@ details > summary::marker { color: var(--lilac); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+}
+
+@media (min-width: 981px) and (min-aspect-ratio: 3/2) {
+  .tv-shell { padding-block: 3vh; }
+  .tv-header { padding-bottom: 1.4vh; }
+  .tv-room-heading { margin-bottom: 1.8vh; }
+  .tv-room-heading h1 { font-size: clamp(2rem, 3.25vw, 4rem); }
+  .tv-game { padding-top: 2vh; }
+  .tv-game .stage-head { padding-block: 1.8vh 1vh; }
+  .tv-game .quiz-question { padding: 2.5vh 2.5vw; min-height: 32vh; }
+  .tv-game .quiz-question.long { font-size: clamp(1.4rem, 2.65vw, 3.4rem); }
+  .tv-game .quiz-question.extended { font-size: clamp(1.1rem, 1.85vw, 2.3rem); }
+  .tv-scoreboard > ol > li { padding-block: .8vh; }
+  .tv-scoreboard > ol { gap: .75vh; }
+  .tv-game .stage-content img, .tv-game .drawing-board { max-height: 41vh; }
 }

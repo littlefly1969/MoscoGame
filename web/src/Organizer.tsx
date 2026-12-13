@@ -18,6 +18,12 @@ function GameOptions() {
   return <>{gameIds.map(game => <option key={game} value={game}>{games[game].title}</option>)}</>;
 }
 
+function Difficulty() {
+  return <label>Difficoltà<select name="difficulty" defaultValue="2">
+    <option value="1">Facile</option><option value="2">Media</option><option value="3">Difficile</option>
+  </select></label>;
+}
+
 export function CardLibrary() {
   const [cards, setCards] = useState<Card[]>([]);
   const [preview, setPreview] = useState<Card | null>(null);
@@ -99,12 +105,15 @@ export function CardLibrary() {
       {mode === 'generate' && <>
         <form className="compact-form" onSubmit={event => {
           event.preventDefault();
-          const topic = String(new FormData(event.currentTarget).get('topic') ?? '').trim();
+          const fields = new FormData(event.currentTarget);
+          const topic = String(fields.get('topic') ?? '').trim();
+          const difficulty = Number(fields.get('difficulty'));
           setPreview(null);
-          void run(async () => setPreview(await api<Card>('/api/generate', { game, topic })));
+          void run(async () => setPreview(await api<Card>('/api/generate', { game, topic, difficulty })));
         }}>
           <label>Gioco<select value={game} onChange={event => setGame(event.target.value as Game)}>{gameIds.filter(id => id !== 'morph').map(id => <option key={id} value={id}>{games[id].title}</option>)}</select></label>
           <label>Tema<input name="topic" required maxLength={100} /></label>
+          <Difficulty />
           <button className="button button-primary" disabled={busy}>{busy ? 'Attendi…' : 'Genera anteprima'}</button>
         </form>
         {preview && <article className="card-preview">
@@ -150,7 +159,10 @@ export function StartPanel({ room, send, disabled }: Controls) {
       </div>
       <form className="stack" onSubmit={event => {
         event.preventDefault();
+        const fields = new FormData(event.currentTarget);
         void send({
+          topic: source === 'generate' ? String(fields.get('topic') ?? '').trim() : undefined,
+          difficulty: source === 'generate' ? Number(fields.get('difficulty')) : undefined,
           type: 'start', game, memberId: publicGame ? undefined : executor || undefined, seconds, passes: game === 'words' ? passes : undefined,
           responseSeconds: publicGame ? responseSeconds : undefined, rounds: initial ? rounds : undefined,
           skip: publicGame && skip, generate: source === 'generate', cardId: source && source !== 'generate' ? source : undefined,
@@ -178,10 +190,14 @@ export function StartPanel({ room, send, disabled }: Controls) {
           </select></label>}
           <label>Carta<select value={source} onChange={event => setSource(event.target.value)}>
             <option value="">Catalogo di base</option>
-            {game !== 'morph' && <option value="generate">Generazione AI con riserva</option>}
+            {game !== 'morph' && <option value="generate">Genera con API AI</option>}
             {cards.filter(card => card.game === game).map(card => <option key={card.id} value={card.id}>{card.prompt || card.answer}</option>)}
           </select></label>
         </div>
+        {source === 'generate' && <div className="start-settings">
+          <label>Tema (facoltativo)<input name="topic" maxLength={100} /></label><Difficulty />
+          <p className="hint">Usa la quota API configurata dal gestore. La prova inizia solo dopo la verifica della carta.</p>
+        </div>}
         {publicGame && <label className="check-label"><input type="checkbox" checked={skip} onChange={event => setSkip(event.target.checked)} />Salta una prenotazione dopo un errore</label>}
         {!ready && <p className="hint">Aggiungi almeno due squadre e attendi che in ciascuna entri almeno una persona.</p>}
         <button type="submit" className="button button-primary" disabled={disabled || !ready}>
@@ -258,6 +274,8 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
   const [rules, setRules] = useState<VisibilityRule[]>([]);
   const [rule, setRule] = useState<VisibilityRule>({ content: 'forbidden', phase: 'playing', audience: 'opponents' });
   const blocked = disabled || busy;
+  const profile = room.visibilityProfiles?.find(item => item.game === game);
+  useEffect(() => { setRules(profile?.rules ?? []); }, [game, profile?.version]);
 
   const run = async (operation: () => Promise<void>) => {
     setBusy(true);
@@ -316,6 +334,7 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
         {token && <label>Token del pulsante, mostrato una sola volta<input value={token} readOnly onFocus={event => event.currentTarget.select()} /></label>}
         {room.actions.includes('visibility') && <div className="stack">
           <h3>Visibilità dalla prossima prova</h3>
+          <p className="hint">Profilo v{profile?.version ?? 1}. Se togli tutte le regole di un contenuto, tornano quelle predefinite. Per le prove pubbliche la soluzione resta segreta fino alla chiusura.</p>
           <label>Gioco<select value={game} onChange={event => { setGame(event.target.value as Game); setRules([]); }}><GameOptions /></select></label>
           <div className="start-settings">
             {(Object.keys(ruleChoices) as (keyof VisibilityRule)[]).map((field, index) =>
@@ -328,6 +347,7 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
           <div className="button-row">
             <button type="button" className="button button-outline button-small" disabled={blocked || rules.some(item => Object.keys(item).every(key => item[key as keyof VisibilityRule] === rule[key as keyof VisibilityRule]))}
               onClick={() => setRules([...rules, rule])}><Plus size={16} aria-hidden="true" />Aggiungi regola</button>
+            <button type="button" className="button button-outline button-small" disabled={blocked} onClick={() => setRules([])}>Azzera modifiche e regole</button>
             <button type="button" className="button button-primary button-small" disabled={blocked}
               onClick={async () => {
                 if (await send({ type: 'visibility', game, rules })) setMessageText(rules.length ? 'Regole salvate.' : 'Regole predefinite ripristinate.');

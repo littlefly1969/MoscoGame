@@ -7,7 +7,7 @@ using System.Threading.RateLimiting;
 var webRoot = Path.GetFullPath("../../web/dist");
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
-    Args=args, WebRootPath=Directory.Exists(webRoot) && !Directory.Exists("wwwroot") ? webRoot : "wwwroot"
+    Args=args, WebRootPath=File.Exists(Path.Combine(webRoot,"index.html")) && !File.Exists("wwwroot/index.html") ? webRoot : "wwwroot"
 });
 var cfg = builder.Configuration;
 var postgres = new NpgsqlConnectionStringBuilder(cfg.GetConnectionString("Postgres")

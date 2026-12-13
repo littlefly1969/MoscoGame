@@ -30,6 +30,8 @@ public static partial class Engine
         if (!yes)
         {
             match.CancelVote = null;
+            if (match.Phase == "roundEnd" && match.Turn >= match.Rounds * match.Teams.Count)
+                SetPhase(match, "finished", now);
             return;
         }
 

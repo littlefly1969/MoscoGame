@@ -1,4 +1,4 @@
-import { Clapperboard, PencilLine, ScanFace, Speech } from 'lucide-react';
+import { CircleHelp, PencilLine, ScanFace, Speech } from 'lucide-react';
 
 export const games = {
   quiz: {
@@ -6,7 +6,7 @@ export const games = {
     description: 'Una domanda, una corsa al pulsante.',
     direction: 'Prenota e rispondi a voce',
     color: 'lemon',
-    Icon: Clapperboard,
+    Icon: CircleHelp,
   },
   words: {
     title: 'Parole vietate',
@@ -24,7 +24,7 @@ export const games = {
   },
   morph: {
     title: 'Morphing',
-    description: 'Riconosci il volto che si nasconde.',
+    description: 'Riconosci la figura che si trasforma.',
     direction: 'Riconosci il volto prima delle altre squadre',
     color: 'lilac',
     Icon: ScanFace,

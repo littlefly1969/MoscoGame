@@ -39,6 +39,8 @@ export type Move = {
   rounds?: number;
   skip?: boolean;
   generate?: boolean;
+  topic?: string;
+  difficulty?: number;
   cardId?: string;
   rules?: VisibilityRule[];
   passes?: number;

@@ -58,6 +58,7 @@ public static partial class Engine
 
     private static List<string> Actions(Match match, string actorId, string teamId, bool owner, bool official)
     {
+        if (match.Phase == "finished") return [];
         if (match.Phase == "suspended")
         {
             return owner ? ["restore"] : [];
@@ -232,7 +233,8 @@ public static partial class Engine
         var answerVisible = Show("answer");
         return new CardView
         {
-            Prompt = Show("prompt") ? card.Prompt : "",
+            // A drawing or word prompt can itself be the secret.
+            Prompt = Show("prompt") && (IsPublic(match) || answerVisible) ? card.Prompt : "",
             Answer = answerVisible ? card.Answer : "",
             Variants = answerVisible ? [.. card.Variants] : [],
             Explanation = answerVisible ? card.Explanation : "",

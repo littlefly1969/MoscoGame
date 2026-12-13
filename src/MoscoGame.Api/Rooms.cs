@@ -9,7 +9,7 @@ using System.Text.Json.Nodes;
 namespace MoscoGame.Api;
 
 public record RoomName(string Name);
-public record RequestInfo(string RequestId, long? Revision, bool Generate, string? CardId);
+public record RequestInfo(string RequestId, long? Revision, bool Generate, string? CardId, string? Topic, int? Difficulty);
 public record DeviceTeam(string TeamId);
 public record Press(string RequestId, string Window);
 public record DeviceStatus(string Window, string Mode, int RemainingMs, bool Armed, bool Won);
@@ -161,7 +161,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 if (!Engine.View(before,actor.Id,DateTimeOffset.UtcNow).Actions.Contains("start"))
                     throw Fault.Denied();
             }
-            card = await Generate(actor,move.Game,"",ct);
+            card = await Generate(actor,move.Game,info.Topic ?? "",info.Difficulty,ct);
         }
         await using var db = await pool.OpenConnectionAsync(ct);
         await Identity.Access(db,actor,id);

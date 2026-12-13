@@ -34,3 +34,7 @@ wait "$pid"
 unset pid
 start_api
 suite --verify-checkpoint "$tmp/checkpoint.json"
+python3 -B tests/integration/concurrency.py --ca-file "$tmp/localhost.pem"
+if [[ "${MOSCO_BROWSER_TEST:-0}" == 1 ]]; then
+  node tests/browser/smoke.cjs
+fi

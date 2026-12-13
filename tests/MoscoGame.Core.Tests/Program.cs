@@ -3,6 +3,8 @@ using MoscoGame.Core;
 
 var tests = new (string Name, Action Run)[]
 {
+    ("Annullamento in corso alla scadenza finale", PendingCancellation),
+    ("La visibilità del testo non svela il soggetto", SecretPrompt),
     ("Quiz, accordo bilaterale e rotazione", QuizAndRotation),
     ("Ripresa unanime e salto di una finestra", ProgressiveWindows),
     ("Pausa respinta e sospensione persistente", RejectedPauseAndSuspension),
@@ -171,6 +173,36 @@ static void UnanimousCancellation()
     Equal("finished", room.Match.Phase);
     Equal(2, room.View("tv", 30).Winners.Count);
     True(!room.View("tv", 30).Winners.Contains(room.Team(0)));
+}
+
+static void PendingCancellation()
+{
+    foreach (var choice in new[] { "yes", "no" })
+    {
+        var room = new TestRoom();
+        room.Start("quiz", at: 0, rounds: 1, seconds: 5);
+        True(Engine.Tick(room.Match,room.At(5)));
+        room.Start("quiz", at: 6);
+        room.Send("p0", "cancel", 7);
+        True(Engine.Tick(room.Match,room.At(11)));
+        Equal("roundEnd",room.Match.Phase);
+        room.Illegal("owner","start",12);
+        room.SaveAndLoad();
+        room.Send("p1",choice,13);
+        Equal("finished",room.Match.Phase);
+        Equal(choice=="yes" ? "cancelled" : "timeout",room.Match.RoundOutcome);
+        Equal(0,room.View("p0",14).Actions.Count);
+    }
+}
+
+static void SecretPrompt()
+{
+    var room = new TestRoom();
+    room.Apply("owner",new Move { Type="visibility",Game="draw",
+        Rules=[new VisibilityRule { Content="prompt",Phase="playing",Audience="all" }] },0);
+    room.Start("draw",at:1,card:new Card { Game="draw",Id="x",Prompt="Cavallo",Answer="Cavallo" });
+    Equal("",room.View("tv",2).Card!.Prompt);
+    Equal("Cavallo",room.View("p0",2).Card!.Answer);
 }
 
 static void WordVisibility()

@@ -342,7 +342,9 @@ public static partial class Engine
         match.PauseResumeTeamIds.Clear();
         match.PauseVote = null;
         match.PausedPhase = "";
-        var phase = match.Turn >= match.Rounds * match.Teams.Count ? "finished" : "roundEnd";
+        // Even at the last deadline a pending cancellation must be decided by the teams.
+        var phase = match.Turn >= match.Rounds * match.Teams.Count && match.CancelVote is null
+            ? "finished" : "roundEnd";
         SetPhase(match, phase, now);
     }
 

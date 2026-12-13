@@ -8,8 +8,12 @@ internal abstract class GameModule(string key, int seconds, int responseSeconds)
     public virtual int Passes => 0;
     public virtual bool Public => false;
     public virtual IReadOnlyList<Card> Catalog => [];
+    public abstract IReadOnlyList<VisibilityRule> Visibility { get; }
 
     public abstract void Accept(Match match, Proposal proposal, string actorId, DateTimeOffset now, Card? nextCard);
+
+    protected static VisibilityRule Rule(string content, string audience, string phase = "*") =>
+        new() { Content = content, Audience = audience, Phase = phase };
 }
 
 internal sealed class WordsModule() : GameModule("words", 60, 10)
@@ -24,13 +28,21 @@ internal sealed class WordsModule() : GameModule("words", 60, 10)
 
     public override int Passes => 2;
     public override IReadOnlyList<Card> Catalog => Cards;
+    public override IReadOnlyList<VisibilityRule> Visibility { get; } =
+    [
+        Rule("prompt", "executor"), Rule("prompt", "all", "closed"),
+        Rule("answer", "executor"), Rule("answer", "all", "closed"),
+        Rule("forbidden", "executor"), Rule("forbidden", "opponents"), Rule("forbidden", "all", "closed"),
+        Rule("submission", "all"),
+    ];
 
     public override void Accept(Match match, Proposal proposal, string actorId, DateTimeOffset now, Card? nextCard)
     {
+        var selected = Engine.SelectNextWord(match, nextCard);
         var correct = proposal.Value == "correct";
         Engine.AddScore(match, proposal.SubjectTeamId, correct ? 1 : -1,
             correct ? "Parola indovinata" : "Violazione concordata", actorId, isResult: true);
-        Engine.NextWord(match, now, nextCard);
+        Engine.NextWord(match, now, selected);
     }
 }
 
@@ -44,6 +56,12 @@ internal sealed class DrawModule() : GameModule("draw", 90, 10)
     }).ToArray();
 
     public override IReadOnlyList<Card> Catalog => Cards;
+    public override IReadOnlyList<VisibilityRule> Visibility { get; } =
+    [
+        Rule("prompt", "executor"), Rule("prompt", "all", "closed"),
+        Rule("answer", "executor"), Rule("answer", "all", "closed"),
+        Rule("drawing", "all"), Rule("submission", "all"),
+    ];
 
     public override void Accept(Match match, Proposal proposal, string actorId, DateTimeOffset now, Card? nextCard)
     {
@@ -59,6 +77,8 @@ internal sealed class DrawModule() : GameModule("draw", 90, 10)
 internal abstract class ProgressiveModule(string key, int seconds, int responseSeconds) : GameModule(key, seconds, responseSeconds)
 {
     public override bool Public => true;
+    public override IReadOnlyList<VisibilityRule> Visibility { get; } =
+        [Rule("prompt", "all"), Rule("answer", "all", "closed"), Rule("submission", "all")];
 
     public override void Accept(Match match, Proposal proposal, string actorId, DateTimeOffset now, Card? nextCard)
     {
@@ -92,4 +112,7 @@ internal sealed class QuizModule() : ProgressiveModule("quiz", 30, 12)
     public override IReadOnlyList<Card> Catalog => Cards;
 }
 
-internal sealed class MorphModule() : ProgressiveModule("morph", 14, 8);
+internal sealed class MorphModule() : ProgressiveModule("morph", 14, 8)
+{
+    public override IReadOnlyList<VisibilityRule> Visibility => [.. base.Visibility, Rule("frame", "all")];
+}

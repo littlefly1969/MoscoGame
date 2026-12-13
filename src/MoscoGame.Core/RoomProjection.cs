@@ -28,7 +28,7 @@ public static partial class Engine
             RemainingPasses = match.RemainingPasses, Turn = match.Turn, Rounds = match.Rounds,
             Round = match.Turn > 0 ? (match.Turn - 1) / match.Teams.Count + 1 : 0,
             Moves = match.Moves.Select(CopyScoreMove).ToList(),
-            Winners = Winners(match), Actions = Actions(match, actorId),
+            Winners = Winners(match), RoundOutcome = match.RoundOutcome, Actions = Actions(match, actorId),
             Card = ProjectCard(match, match.Card, phase, actorId, teamId, remainingTotal),
             LastCard = ProjectCard(match, match.LastCard, "closed", actorId, teamId, remainingTotal),
             Strokes = Allows(match, "drawing", phase, actorId, teamId)
@@ -38,7 +38,7 @@ public static partial class Engine
             Proposal = match.Proposal is { } proposal ? CopyProposal(proposal) : null,
             PauseVote = CopyVote(match.PauseVote), CancelVote = CopyVote(match.CancelVote), ResumeTeamIds = [.. resumeVotes],
             VisibilityVersion = match.Turn > 0 ? match.ActivityVisibility.Version : 0,
-            VisibilityProfiles = actorId == match.OwnerId ? match.VisibilityProfiles.Select(CopyProfile).ToList() : [],
+            VisibilityProfiles = actorId == match.OwnerId ? Games.Select(module => ConfiguredVisibility(match, module)).ToList() : [],
         };
     }
 
@@ -175,7 +175,7 @@ public static partial class Engine
 
     private static void AddVerdictActions(Proposal? proposal, bool subject, string teamId, List<string> actions)
     {
-        if (proposal is null && !subject || proposal is { Contested: true } && proposal.TeamId == teamId)
+        if ((proposal is null && !subject) || (proposal is { Contested: true } && proposal.TeamId == teamId))
         {
             actions.Add("propose");
         }
@@ -233,6 +233,7 @@ public static partial class Engine
         {
             Prompt = Show("prompt") ? card.Prompt : "",
             Answer = answerVisible ? card.Answer : "",
+            Variants = answerVisible ? [.. card.Variants] : [],
             Explanation = answerVisible ? card.Explanation : "",
             Forbidden = Show("forbidden") ? [.. card.Forbidden] : [],
             Frame = frame, FrameIndex = frameIndex,
@@ -247,23 +248,8 @@ public static partial class Engine
         }
 
         var rules = match.ActivityVisibility.Rules;
-        if (rules.Any(rule => rule.Content == content))
-        {
-            return rules.Any(rule => rule.Content == content && (rule.Phase == "*" || rule.Phase == phase)
-                && MatchesAudience(match, actorId, teamId, rule.Audience));
-        }
-
-        return content switch
-        {
-            "prompt" => IsPublic(match) || phase == "closed" || actorId == match.ExecutorId,
-            "answer" => phase == "closed" || (actorId.Length > 0 && actorId == match.ExecutorId),
-            "forbidden" => match.Game == "words" && (phase == "closed" || actorId == match.ExecutorId
-                || MatchesAudience(match, actorId, teamId, "opponents")),
-            "frame" => match.Game == "morph",
-            "drawing" => match.Game == "draw",
-            "submission" => match.Turn > 0,
-            _ => false,
-        };
+        return rules.Any(rule => rule.Content == content && (rule.Phase == "*" || rule.Phase == phase)
+            && MatchesAudience(match, actorId, teamId, rule.Audience));
     }
 
     private static bool MatchesAudience(Match match, string actorId, string teamId, string audience) => audience switch
@@ -295,6 +281,17 @@ public static partial class Engine
         match.VisibilityProfiles.Add(CopyProfile(updated));
     }
 
+    private static GameVisibility ConfiguredVisibility(Match match, GameModule module)
+    {
+        var overrides = match.VisibilityProfiles.Find(profile => profile.Game == module.Key);
+        var overriddenContent = overrides?.Rules.Select(rule => rule.Content).ToHashSet() ?? [];
+        return CopyProfile(new GameVisibility
+        {
+            Game = module.Key, Version = overrides?.Version ?? 1,
+            Rules = [.. module.Visibility.Where(rule => !overriddenContent.Contains(rule.Content)), .. overrides?.Rules ?? []],
+        });
+    }
+
     private static GameVisibility CopyProfile(GameVisibility profile) => new()
     {
         Game = profile.Game, Version = profile.Version,
@@ -309,12 +306,13 @@ public static partial class Engine
     {
         Id = move.Id, TeamId = move.TeamId, Game = move.Game, Turn = move.Turn, Amount = move.Amount,
         Reason = move.Reason, ActorId = move.ActorId, Reverses = move.Reverses, IsResult = move.IsResult,
+        WindowNumber = move.WindowNumber, ProposalVersion = move.ProposalVersion,
     };
 
     private static Proposal CopyProposal(Proposal proposal) => new()
     {
         Version = proposal.Version, TeamId = proposal.TeamId, SubjectTeamId = proposal.SubjectTeamId,
-        Value = proposal.Value, Contested = proposal.Contested,
+        Value = proposal.Value, Contested = proposal.Contested, Reason = proposal.Reason, AcceptedBy = proposal.AcceptedBy,
     };
 
     private static Vote? CopyVote(Vote? vote) => vote is null ? null : new Vote

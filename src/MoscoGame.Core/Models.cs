@@ -82,6 +82,7 @@ public sealed class Move
     public string MemberId { get; set; } = "";
     public string Game { get; set; } = "";
     public string Value { get; set; } = "";
+    public string Reason { get; set; } = "";
     public int Seconds { get; set; }
     public int ResponseSeconds { get; set; }
     public bool Skip { get; set; }
@@ -120,6 +121,8 @@ public sealed class Proposal
     public string SubjectTeamId { get; set; } = "";
     public string Value { get; set; } = "";
     public bool Contested { get; set; }
+    public string Reason { get; set; } = "";
+    public string AcceptedBy { get; set; } = "";
 }
 
 public sealed class Vote
@@ -136,6 +139,8 @@ public sealed class ScoreMove
     public string TeamId { get; set; } = "";
     public string Game { get; set; } = "";
     public int Turn { get; set; }
+    public int WindowNumber { get; set; }
+    public int? ProposalVersion { get; set; }
     public int Amount { get; set; }
     public string Reason { get; set; } = "";
     public string ActorId { get; set; } = "";
@@ -169,6 +174,7 @@ public sealed class RoomView
     public int Rounds { get; set; }
     public List<ScoreMove> Moves { get; set; } = [];
     public List<string> Winners { get; set; } = [];
+    public string RoundOutcome { get; set; } = "";
     public List<string> Actions { get; set; } = [];
     public CardView? Card { get; set; }
     public CardView? LastCard { get; set; }
@@ -188,6 +194,7 @@ public sealed class CardView
 {
     public string Prompt { get; set; } = "";
     public string Answer { get; set; } = "";
+    public List<string> Variants { get; set; } = [];
     public List<string> Forbidden { get; set; } = [];
     public string Frame { get; set; } = "";
     public int FrameIndex { get; set; }

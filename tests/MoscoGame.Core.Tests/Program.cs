@@ -298,7 +298,7 @@ sealed class TestRoom
     public Match Match { get; private set; }
     public string Team(int index) => Match.Teams[index].Id;
     public int Score(int index) => Match.Teams[index].Score;
-    public DateTimeOffset At(double seconds) => Origin.AddSeconds(seconds);
+    public DateTimeOffset At(double seconds) => Origin.AddTicks((long)Math.Round(seconds * TimeSpan.TicksPerSecond));
     public RoomView View(string actor, double at) => Engine.View(Match, actor, At(at));
     public void SaveAndLoad() => Match = JsonSerializer.Deserialize<Match>(JsonSerializer.Serialize(Match))!;
     public void Join(string actor, int index) => Apply(actor, new Move { Type = "join", TeamId = Team(index) }, 0);

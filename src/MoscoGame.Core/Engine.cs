@@ -32,7 +32,7 @@ public static partial class Engine
             case "finish": SetPhase(match, "finished", now); break;
             case "buzz": Buzz(match, teamId, now); break;
             case "submit": Submit(match, move.Value, now); break;
-            case "propose": Propose(match, teamId, move.Value, now); break;
+            case "propose": Propose(match, teamId, move.Value, move.Reason, now); break;
             case "accept": Accept(match, actorId, now, card); break;
             case "reject": match.Proposal!.Contested = true; break;
             case "pass": Pass(match, now, card); break;
@@ -71,7 +71,7 @@ public static partial class Engine
     private static GameModule Module(string key) => Games.FirstOrDefault(module => module.Key == key)
         ?? throw new InvalidOperationException("Seleziona un gioco valido.");
 
-    private static bool IsPublic(Match match) => match.Game is "quiz" or "morph";
+    private static bool IsPublic(Match match) => match.Game.Length > 0 && Module(match.Game).Public;
 
     private static bool IsClosed(string phase) => phase is "roundEnd" or "finished";
 
@@ -160,8 +160,7 @@ public static partial class Engine
         match.PauseResumeTeamIds.Clear();
         match.LastCard = null;
         match.Strokes.Clear();
-        match.ActivityVisibility = CopyProfile(match.VisibilityProfiles.Find(profile => profile.Game == module.Key)
-            ?? new GameVisibility { Game = module.Key });
+        match.ActivityVisibility = ConfiguredVisibility(match, module);
         ResetAttempt(match);
         AssignCard(match, card!);
         SetPhase(match, "playing", now);
@@ -240,13 +239,15 @@ public static partial class Engine
 
     private static void Pass(Match match, DateTimeOffset now, Card? nextCard)
     {
+        var selected = SelectNextWord(match, nextCard);
         match.RemainingPasses--;
-        NextWord(match, now, nextCard);
+        NextWord(match, now, selected);
     }
 
-    internal static void NextWord(Match match, DateTimeOffset now, Card? nextCard)
+    internal static Card? SelectNextWord(Match match, Card? nextCard) => SelectCard(match, Module("words"), nextCard);
+
+    internal static void NextWord(Match match, DateTimeOffset now, Card? selected)
     {
-        var selected = SelectCard(match, Module("words"), nextCard);
         if (selected is null)
         {
             Close(match, "deckExhausted", now);
@@ -277,15 +278,17 @@ public static partial class Engine
         SetPhase(match, "verdict", now);
     }
 
-    private static void Propose(Match match, string teamId, string value, DateTimeOffset now)
+    private static void Propose(Match match, string teamId, string value, string reason, DateTimeOffset now)
     {
         Require(value is "correct" or "wrong", "Indica se la prova è riuscita oppure no.");
+        var text = BoundedText(reason, 300, "Motivo dell'esito", allowEmpty: true);
         match.Proposal = new Proposal
         {
             Version = ++match.ProposalVersion,
             TeamId = teamId,
             SubjectTeamId = SubjectTeamId(match),
             Value = value,
+            Reason = text,
         };
         if (match.Phase != "verdict")
         {
@@ -297,6 +300,7 @@ public static partial class Engine
     {
         var proposal = match.Proposal!;
         Module(match.Game).Accept(match, proposal, actorId, now, nextCard);
+        proposal.AcceptedBy = actorId;
     }
 
     private static string SubjectTeamId(Match match) => match.AnswerTeamId.Length > 0 ? match.AnswerTeamId : match.CurrentTeamId;
@@ -317,6 +321,7 @@ public static partial class Engine
         {
             Id = Guid.NewGuid().ToString(), TeamId = teamId, Game = match.Game, Turn = match.Turn,
             Amount = amount, Reason = reason, ActorId = actorId, IsResult = isResult, Reverses = reverses,
+            WindowNumber = match.WindowNumber, ProposalVersion = isResult ? match.Proposal?.Version : null,
         };
         match.Teams.First(team => team.Id == teamId).Score += amount;
         match.Moves.Add(move);
@@ -377,7 +382,8 @@ public static partial class Engine
     private static string BoundedText(string? value, int limit, string label, bool allowEmpty = false)
     {
         var result = value?.Trim() ?? "";
-        Require((allowEmpty || result.Length > 0) && result.Length <= limit, $"{label}: massimo {limit} caratteri.");
+        Require((allowEmpty || result.Length > 0) && result.Length <= limit && !result.Any(char.IsControl),
+            $"{label}: massimo {limit} caratteri, senza caratteri di controllo.");
         return result;
     }
 

@@ -1,0 +1,66 @@
+menu "MoscoGame"
+
+config MOSCO_BUTTON_GPIO
+    int "Button GPIO"
+    range 0 63
+    default 23
+
+config MOSCO_BUTTON_ACTIVE_LOW
+    bool "Button is active low"
+    default y
+    help
+        Enable for a switch to ground with a pull-up. Disable for a switch
+        to the board I/O supply with a pull-down.
+
+config MOSCO_BUTTON_INTERNAL_PULL
+    bool "Use GPIO internal pull resistor"
+    default y
+    help
+        Disable if an external resistor sets the input level, or if the
+        selected GPIO does not provide an internal pull resistor.
+
+config MOSCO_DEBOUNCE_MS
+    int "Button debounce in ms"
+    range 2 100
+    default 20
+
+config MOSCO_BUZZER_GPIO
+    int "Buzzer driver GPIO"
+    range 0 63
+    default 18
+
+config MOSCO_BUZZER_ACTIVE_LOW
+    bool "Buzzer driver is active low"
+    default n
+
+config MOSCO_BUZZER_PASSIVE
+    bool "Passive buzzer uses PWM tones"
+    default n
+    help
+        With an active buzzer, the same signals use different pulse patterns.
+
+config MOSCO_POLL_MS
+    int "Device state poll interval in ms"
+    range 100 3000
+    default 500
+
+config MOSCO_STATE_MAX_AGE_MS
+    int "Maximum state age in ms"
+    range 500 10000
+    default 2000
+
+config MOSCO_PRESS_MAX_AGE_MS
+    int "Maximum press age before transmission in ms"
+    range 200 5000
+    default 1500
+
+config MOSCO_HTTP_TIMEOUT_MS
+    int "HTTP network timeout in ms"
+    range 200 5000
+    default 1000
+
+config MOSCO_NTP_SERVER
+    string "SNTP server for TLS certificate dates"
+    default "pool.ntp.org"
+
+endmenu

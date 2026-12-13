@@ -1,0 +1,7 @@
+/build/
+/sdkconfig
+/sdkconfig.old
+/mosco_cfg.csv
+/mosco_cfg.bin
+/bench/
+__pycache__/

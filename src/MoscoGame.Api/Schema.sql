@@ -1,4 +1,4 @@
--- Schema v1. The admission lock makes simultaneous cold starts safe.
+-- Schema v2 (room JSON v1). The admission lock makes simultaneous cold starts safe.
 SELECT pg_advisory_xact_lock(46732491);
 CREATE TABLE IF NOT EXISTS accounts (
     id text PRIMARY KEY, name text NOT NULL, normalized text UNIQUE NOT NULL, hash text NOT NULL,
@@ -29,6 +29,16 @@ CREATE TABLE IF NOT EXISTS devices (
     digest text PRIMARY KEY, room_id text NOT NULL REFERENCES rooms ON DELETE CASCADE, team_id text NOT NULL,
     expires timestamptz NOT NULL DEFAULT now() + interval '12 hours', UNIQUE(room_id,team_id)
 );
+-- Existing temporary credentials remain temporary. Only a fresh enrolment
+-- creates a reusable controller. A binding has its own nonce per assignment.
+CREATE TABLE IF NOT EXISTS controllers (
+    id text PRIMARY KEY, owner_id text NOT NULL REFERENCES accounts ON DELETE CASCADE,
+    name text NOT NULL, digest text UNIQUE NOT NULL, last_seen timestamptz,
+    UNIQUE (owner_id,name)
+);
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS controller_id text UNIQUE REFERENCES controllers ON DELETE CASCADE;
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS binding_id text;
+CREATE INDEX IF NOT EXISTS finished_rooms ON rooms(updated) WHERE state->>'phase'='finished';
 CREATE TABLE IF NOT EXISTS commands (
     room_id text NOT NULL REFERENCES rooms ON DELETE CASCADE, actor text NOT NULL, request_id text NOT NULL,
     kind text NOT NULL, revision bigint NOT NULL, result jsonb, created timestamptz NOT NULL DEFAULT now(),

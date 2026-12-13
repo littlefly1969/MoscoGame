@@ -130,7 +130,7 @@ public static partial class Engine
     private static void Start(Match match, Move move, DateTimeOffset now, Card? suppliedCard)
     {
         Require(match.Teams.Count >= 2 && match.Teams.All(team => team.OfficialId.Length > 0), "Servono almeno due squadre, ciascuna con un componente ufficiale.");
-        Require(move.Rounds is >= 0 and <= 20, "I giri devono essere compresi tra 1 e 20.");
+        Require(move.Rounds is >= 0 and <= 20, "Scegli da 1 a 20 giri. Con 0 mantieni il valore attuale.");
         Require(move.Passes is null or (>= 0 and <= 10), "Sono consentiti tra 0 e 10 passaggi di carta.");
         var module = Module(move.Game);
         var team = match.Teams[match.Turn % match.Teams.Count];

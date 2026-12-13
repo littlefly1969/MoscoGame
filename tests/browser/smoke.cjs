@@ -56,6 +56,14 @@ async function smoke() {
     await button(tv,'Mostra codice TV');
     const pair = await tv.locator('.tv-code').innerText();
     await host.getByText('Dispositivi e regole',{exact:true}).click();
+    await host.getByLabel('Nome del nuovo pulsante').fill('Rosso');
+    await button(host,'Registra pulsante');
+    await host.getByLabel('Token mostrato una sola volta').waitFor();
+    await button(host,'Ho salvato il token');
+    await host.getByLabel('Squadra per il pulsante ESP32').selectOption({label:'Volpi'});
+    await button(host,'Associa pulsante');
+    await button(host,'Scollega pulsante');
+    await host.getByText('Pulsante scollegato.',{exact:false}).waitFor();
     await host.getByLabel('Codice visualizzato sulla TV').fill(pair);
     await button(host,'Associa TV');
     await tv.locator('.tv-game').waitFor();

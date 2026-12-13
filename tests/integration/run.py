@@ -604,6 +604,59 @@ class MoscoGameIntegration(unittest.TestCase):
         closed = self.move(self.host, proposed, "accept")
         self.assertEqual(team_by_id(closed, team_a)["score"], 3)
 
+    def test_controller_inventory_transfer_and_delayed_press(self):
+        owner = self.host
+        first, (a, _) = self.teams(owner, [[owner], [self.bruno]])
+        second, (b, _) = self.teams(owner, [[owner], [self.bruno]])
+        one = f"/api/rooms/{first['id']}/device"
+        two = f"/api/rooms/{second['id']}/device"
+        device = self.browser()
+        name = {"name": "Rosso"}
+        reg = self.expect(owner.request("POST", "/api/controllers", name))
+        self.expect(owner.request("POST", "/api/controllers", name), 409)
+        auth = {"Authorization": "Bearer " + reg["token"]}
+        revoke = f"/api/controllers/{reg['id']}/revoke"
+
+        def status():
+            return self.expect(device.request("GET", "/api/device", headers=auth))
+
+        def bind(url, team):
+            return owner.request("POST", url, {"teamId": team, "controllerId": reg["id"]})
+
+        def press(window):
+            return device.request("POST", "/api/device", {"window": window, "requestId": random_id()},
+                                  headers=auth, mosco=False)
+
+        self.assertFalse(status()["armed"])
+        self.assertNotIn("controllers", self.room_view(self.bruno, first["id"]))
+        inventory = self.room_view(owner, first["id"])["controllers"]
+        self.assertTrue(next(c for c in inventory if c["id"] == reg["id"])["online"])
+        self.assertNotIn(reg["token"], json.dumps(inventory))
+        self.expect(self.bruno.request("POST", revoke, {}), 403)
+        foreign = self.create_room(self.bruno)
+        foreign = self.move(self.bruno, foreign, "team", value="Terza")
+        self.expect(self.bruno.request("POST", f"/api/rooms/{foreign['id']}/device",
+                    {"teamId": foreign["teams"][0]["id"], "controllerId": reg["id"]}), 403)
+
+        self.expect(bind(one, a))
+        self.expect(bind(two, b), 409)
+        first = self.start(owner, self.room_view(owner, first["id"]), "quiz")
+        stale = status()["window"]
+        self.assertNotIn("buzz", first["actions"])
+        self.expect(bind(one + "/revoke", a))
+        self.assertIn("buzz", self.room_view(owner, first["id"])["actions"])
+        self.expect(press(stale), 409)
+        self.expect(bind(two, b))
+        second = self.start(owner, self.room_view(owner, second["id"]), "quiz")
+        current = status()["window"]
+        self.assertNotEqual(stale, current)
+        self.expect(press(stale), 409)
+        self.assertTrue(self.expect(press(current))["won"])
+        self.assertEqual(self.room_view(owner, second["id"])["answerTeamId"], b)
+        self.expect(owner.request("POST", revoke, {}))
+        self.expect(device.request("GET", "/api/device", headers=auth), 401)
+        self.assertNotIn(b, self.room_view(owner, second["id"])["deviceTeams"])
+
     def test_device_buzz_response_timer_and_revocation(self):
         room, (team_a, team_b) = self.teams(self.host, [[self.host], [self.bruno]])
         room_id = room["id"]

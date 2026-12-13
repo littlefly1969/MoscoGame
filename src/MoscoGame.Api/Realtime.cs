@@ -22,12 +22,15 @@ public sealed class GameHub(Identity identity, NpgsqlDataSource pool) : Hub
     }
 }
 
-public sealed class ClockWorker(NpgsqlDataSource pool, Rooms rooms, Recovery recovery, ILogger<ClockWorker> logger) : BackgroundService
+public sealed class ClockWorker(NpgsqlDataSource pool, Rooms rooms, Recovery recovery, ILogger<ClockWorker> logger,
+    IConfiguration config) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
         var cleanup = DateTimeOffset.MinValue;
+        var retention = Math.Clamp(config.GetValue("MOSCO_FINISHED_DAYS",0),0,36500);
+        var history = DateTimeOffset.MinValue;
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
             // Loss of the exclusive database session must stop this process.
@@ -45,6 +48,21 @@ public sealed class ClockWorker(NpgsqlDataSource pool, Rooms rooms, Recovery rec
                             DELETE FROM devices WHERE expires<=now();
                             """);
                         cleanup = DateTimeOffset.UtcNow.AddMinutes(2);
+                    }
+                    if (history < DateTimeOffset.UtcNow)
+                    {
+                        // Never prune idempotency records for a live or suspended game.
+                        await db.Exec("""
+                            DELETE FROM generation_usage WHERE day < (now() AT TIME ZONE 'UTC')::date - 90;
+                            DELETE FROM commands c USING rooms r WHERE r.id=c.room_id
+                                AND r.state->>'phase'='finished' AND r.updated < now()-interval '30 days';
+                            """);
+                        if (retention > 0)
+                            await db.Exec("""
+                                DELETE FROM rooms WHERE state->>'phase'='finished'
+                                    AND updated < now()-make_interval(days => $1)
+                                """,retention);
+                        history = DateTimeOffset.UtcNow.AddHours(6);
                     }
                     ids = await db.Rows("SELECT id FROM rooms WHERE due<=now() ORDER BY due LIMIT 100",
                         r=>r.GetString(0));

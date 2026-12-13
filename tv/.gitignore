@@ -4,3 +4,5 @@ build/
 local.properties
 *.jks
 *.keystore
+/app/src/debug/res/raw/mosco_ca.pem
+/app/src/debug/res/xml/network_security_config.xml

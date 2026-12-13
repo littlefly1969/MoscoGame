@@ -196,11 +196,18 @@ esp_err_t mosco_transport_start(void (*on_link)(bool connected))
     time_config.start = false;
     ESP_RETURN_ON_ERROR(esp_netif_sntp_init(&time_config), TAG, "SNTP initialization");
 
+#ifdef MOSCO_PRIVATE_CA
+    extern const char mosco_ca[] asm("_binary_mosco_ca_pem_start");
+#endif
     const esp_http_client_config_t http = {
         .url = endpoint,
         .transport_type = HTTP_TRANSPORT_OVER_SSL,
         .event_handler = on_http_event,
+#ifdef MOSCO_PRIVATE_CA
+        .cert_pem = mosco_ca,
+#else
         .crt_bundle_attach = esp_crt_bundle_attach,
+#endif
         .timeout_ms = CONFIG_MOSCO_HTTP_TIMEOUT_MS,
         .disable_auto_redirect = true,
         .max_authorization_retries = -1,

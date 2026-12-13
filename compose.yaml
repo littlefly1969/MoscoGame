@@ -31,6 +31,8 @@ services:
       AllowedHosts: "${GAME_HOST:-localhost};127.0.0.1"
       ASPNETCORE_Kestrel__Certificates__Default__Path: /certs/game.pfx
       ASPNETCORE_Kestrel__Certificates__Default__Password: ${PFX_PASSWORD:?Missing PFX password}
+      MOSCO_KNOWN_PROXIES: "${MOSCO_KNOWN_PROXIES:-}"
+      MOSCO_FINISHED_DAYS: "${MOSCO_FINISHED_DAYS:-0}"
       MOSCO_AI_DAILY_REQUESTS: "${MOSCO_AI_DAILY_REQUESTS:-40}"
       MOSCO_AI_ENABLED: "${MOSCO_AI_ENABLED:-false}"
       MOSCO_AI_ENDPOINT: "${MOSCO_AI_ENDPOINT:-}"

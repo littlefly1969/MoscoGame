@@ -266,6 +266,8 @@ const ruleChoices = {
 export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { refresh: () => Promise<void> }) {
   const [pairCode, setPairCode] = useState('');
   const [teamId, setTeamId] = useState('');
+  const [controllerId, setControllerId] = useState('');
+  const [controllerName, setControllerName] = useState('');
   const [token, setToken] = useState('');
   const [messageText, setMessageText] = useState('');
   const [error, setError] = useState('');
@@ -297,21 +299,40 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
       setMessageText('TV associata.');
     });
   };
-  const setDevice = (event: FormEvent, revoke: boolean) => {
+  const controllers = room.controllers ?? [];
+  const selected = controllers.find(item => item.id === controllerId);
+  const assigned = controllers.find(item => item.roomId === room.id && item.teamId === teamId);
+  const paired = room.deviceTeams.includes(teamId);
+
+  const registerController = (event: FormEvent) => {
     event.preventDefault();
-    setToken('');
     void run(async () => {
-      if (revoke) {
-        await api(`/api/rooms/${room.id}/device/revoke`, { teamId });
-        setMessageText('Pulsante scollegato.');
-      } else {
-        const created = await api<{ token: string }>(`/api/rooms/${room.id}/device`, { teamId });
-        setToken(created.token);
-      }
+      const created = await api<{ id: string; token: string }>('/api/controllers', { name: controllerName.trim() });
+      setControllerId(created.id);
+      setControllerName('');
+      setToken(created.token);
       await refresh();
     });
   };
-  const paired = room.deviceTeams?.includes(teamId);
+  const setDevice = (event: FormEvent) => {
+    event.preventDefault();
+    void run(async () => {
+      const endpoint = '/api/rooms/' + room.id + '/device' + (paired ? '/revoke' : '');
+      await api(endpoint, { teamId, controllerId: paired ? assigned?.id : controllerId });
+      setMessageText(paired ? 'Pulsante scollegato. Puoi usare di nuovo il telefono.' : 'Pulsante assegnato alla squadra.');
+      await refresh();
+    });
+  };
+  const forget = () => {
+    if (!selected || !window.confirm('Revocare definitivamente ' + selected.name + '? Per riutilizzarlo servirà una nuova credenziale.')) return;
+    void run(async () => {
+      await api('/api/controllers/' + selected.id + '/revoke', {});
+      setToken('');
+      setControllerId('');
+      setMessageText('Credenziale revocata.');
+      await refresh();
+    });
+  };
 
   return (
     <details className="sheet organizer-panel" onToggle={event => { if (!event.currentTarget.open) setToken(''); }}>
@@ -324,14 +345,39 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
             required minLength={4} maxLength={12} autoComplete="off" autoCapitalize="characters" /></label>
           <button className="button button-outline" disabled={blocked}><Monitor size={17} aria-hidden="true" />Associa TV</button>
         </form>
-        {room.teams.length > 0 && <form className="compact-form" onSubmit={event => setDevice(event, Boolean(paired))}>
-          <label>Squadra per il pulsante ESP32<select required value={teamId} onChange={event => { setTeamId(event.target.value); setToken(''); }}>
-            <option value="">Scegli una squadra</option>
-            {room.teams.map(team => <option key={team.id} value={team.id}>{team.name}{room.deviceTeams?.includes(team.id) ? ' · associato' : ''}</option>)}
+        <h3>Pulsanti ESP32</h3>
+        <p className="hint">Registra ogni scheda una volta. A fine partita torna disponibile. Se la scolleghi, la squadra può prenotare dal telefono ufficiale.</p>
+        <form className="compact-form" onSubmit={registerController}>
+          <label>Nome del nuovo pulsante<input maxLength={32} required value={controllerName}
+            placeholder="Es. Pulsante rosso" onChange={event => setControllerName(event.target.value)} /></label>
+          <button className="button button-outline" disabled={blocked || !!token || !controllerName.trim()}>
+            <KeyRound size={17} aria-hidden="true" />Registra pulsante</button>
+        </form>
+        {token && <div className="stack">
+          <label>Token mostrato una sola volta<input value={token} readOnly autoComplete="off" onFocus={event => event.currentTarget.select()} /></label>
+          <p className="hint">Salvalo sulla scheda prima di chiudere. Resta valido fino alla revoca.</p>
+          <button className="button button-outline button-small" onClick={() => setToken('')}>Ho salvato il token</button>
+        </div>}
+        {controllers.length > 0 && <div className="compact-form">
+          <label>Pulsante registrato<select value={controllerId} onChange={event => setControllerId(event.target.value)} disabled={blocked || !!token}>
+            <option value="">Scegli un pulsante</option>
+            {controllers.map(item => <option key={item.id} value={item.id}>
+              {item.name} · {item.online ? 'Online' : 'Offline'} · {item.roomId ? item.roomName : 'Libero'}
+            </option>)}
           </select></label>
-          <button className="button button-outline" disabled={blocked || !teamId}><KeyRound size={17} aria-hidden="true" />{paired ? 'Scollega pulsante' : 'Associa pulsante'}</button>
+          <button className="button button-outline button-small" disabled={blocked} onClick={() => void run(refresh)}>Aggiorna stato</button>
+          <button className="button button-plain button-small" disabled={blocked || !selected || !!token} onClick={forget}>Revoca credenziale</button>
+        </div>}
+        {room.teams.length > 0 && <form className="compact-form" onSubmit={setDevice}>
+          <label>Squadra per il pulsante ESP32<select required value={teamId} disabled={blocked} onChange={event => setTeamId(event.target.value)}>
+            <option value="">Scegli una squadra</option>
+            {room.teams.map(team => <option key={team.id} value={team.id}>{team.name}{room.deviceTeams.includes(team.id) ? ' · associato' : ''}</option>)}
+          </select></label>
+          <button className="button button-outline" disabled={blocked || !teamId || (!paired && (!selected || !!selected.roomId))}>
+            {paired ? 'Scollega pulsante' : 'Associa pulsante'}</button>
         </form>}
-        {token && <label>Token del pulsante, mostrato una sola volta<input value={token} readOnly onFocus={event => event.currentTarget.select()} /></label>}
+        {paired && <p className="hint">{assigned ? 'Pulsante assegnato alla squadra · ' + assigned.name : 'Associazione temporanea della versione precedente, valida 12 ore dalla creazione.'}</p>}
+        {!paired && selected && !selected.roomId && !selected.online && <p className="hint">Nessun segnale recente. Controlla la scheda prima di sostituire il telefono.</p>}
         {room.actions.includes('visibility') && <div className="stack">
           <h3>Visibilità dalla prossima prova</h3>
           <p className="hint">Profilo v{profile?.version ?? 1}. Se togli tutte le regole di un contenuto, tornano quelle predefinite. Per le prove pubbliche la soluzione resta segreta fino alla chiusura.</p>

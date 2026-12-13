@@ -29,12 +29,14 @@ public sealed class Identity(NpgsqlDataSource pool)
     {
         if (!ctx.Request.Cookies.TryGetValue(Cookie, out var token)) throw Fault.Unauthorized();
         await using var db = await pool.OpenConnectionAsync();
+        var digest = Hash(token);
         var user = (await db.Rows("""
             SELECT a.id, a.name, s.room_id FROM sessions s LEFT JOIN accounts a ON a.id=s.user_id
             WHERE s.digest=$1 AND s.expires>now()
             """, r => r.IsDBNull(0) ? new Actor("tv","TV","tv",r.GetString(2)) :
-                new Actor(r.GetString(0),r.GetString(1),"user",""), Hash(token))).SingleOrDefault()
+                new Actor(r.GetString(0),r.GetString(1),"user",""), digest)).SingleOrDefault()
             ?? throw Fault.Unauthorized();
+        RequestLimits.Session(ctx,digest);
         if (user.Role == "tv" && !allowTv) throw Fault.Denied();
         return user;
     }

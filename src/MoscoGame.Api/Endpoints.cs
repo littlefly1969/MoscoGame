@@ -65,6 +65,10 @@ public sealed partial class Rooms
             await rooms.Move(id,actor,body,c.RequestAborted);
             return await rooms.View(id,actor);
         });
+        app.MapPost("/api/controllers", async (ControllerName body, HttpContext c, Identity auth, Rooms rooms) =>
+            await rooms.RegisterController(await auth.Authenticate(c),body));
+        app.MapPost("/api/controllers/{id}/revoke", async (string id, HttpContext c, Identity auth, Rooms rooms) =>
+            await rooms.RevokeController(await auth.Authenticate(c),id));
         app.MapPost("/api/rooms/{id}/device", async (string id, DeviceTeam team, HttpContext c,
             Identity auth, Rooms rooms) => await rooms.Bind(id,await auth.Authenticate(c),team,false));
         app.MapPost("/api/rooms/{id}/device/revoke", async (string id, DeviceTeam team, HttpContext c,

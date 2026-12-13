@@ -10,7 +10,8 @@ namespace MoscoGame.Api;
 
 public record RoomName(string Name);
 public record RequestInfo(string RequestId, long? Revision, bool Generate, string? CardId, string? Topic, int? Difficulty);
-public record DeviceTeam(string TeamId);
+public record DeviceTeam(string TeamId, string? ControllerId = null);
+public record ControllerName(string Name);
 public record Press(string RequestId, string Window);
 public record DeviceStatus(string Window, string Mode, int RemainingMs, bool Armed, bool Won);
 
@@ -33,6 +34,8 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         await db.Exec("""
             UPDATE rooms SET state=$2::jsonb, updated=now(), due=$3::timestamptz WHERE id=$1
             """,m.Id,JsonSerializer.Serialize(m,Db.Json),(object?)due ?? DBNull.Value);
+        if (m.Phase == "finished")
+            await db.Exec("DELETE FROM devices WHERE room_id=$1",m.Id);
         await db.Exec("""
             INSERT INTO commands(room_id,actor,request_id,kind,revision,result)
             VALUES($1,$2,$3,$4,$5,$6::jsonb)
@@ -71,6 +74,19 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         json["code"] = actor.Id == m.OwnerId ?
             await db.Scalar("SELECT code FROM rooms WHERE id=$1",id) : "";
         json["deviceTeams"] = JsonSerializer.SerializeToNode(deviceTeams);
+        if (actor.Id == m.OwnerId)
+        {
+            var inventory = await db.Rows("""
+                SELECT c.id,c.name,d.room_id,d.team_id,coalesce(c.last_seen > now()-interval '30 seconds',false),
+                       r.state->>'name'
+                FROM controllers c LEFT JOIN devices d ON d.controller_id=c.id
+                LEFT JOIN rooms r ON r.id=d.room_id
+                WHERE c.owner_id=$1 ORDER BY c.name
+                """,r=>new {id=r.GetString(0),name=r.GetString(1),roomId=r.IsDBNull(2)?"":r.GetString(2),
+                    teamId=r.IsDBNull(3)?"":r.GetString(3),online=r.GetBoolean(4),
+                    roomName=r.IsDBNull(5)?"":r.GetString(5)},actor.Id);
+            json["controllers"] = JsonSerializer.SerializeToNode(inventory);
+        }
         json["serverNow"] = now;
         return json;
     }

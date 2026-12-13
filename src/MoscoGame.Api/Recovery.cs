@@ -5,7 +5,7 @@ namespace MoscoGame.Api;
 
 // One active Kestrel process per deployment. PostgreSQL owns the session-level lock.
 // A second process may not reinterpret a live match as a crashed match on startup.
-public sealed class Recovery(NpgsqlDataSource pool, Rooms rooms) : IHostedService, IAsyncDisposable
+public sealed class Recovery(NpgsqlDataSource pool, Rooms rooms, ILogger<Recovery> logger) : IHostedService, IAsyncDisposable
 {
     private NpgsqlConnection? lease;
     public async Task StartAsync(CancellationToken ct)
@@ -21,7 +21,19 @@ public sealed class Recovery(NpgsqlDataSource pool, Rooms rooms) : IHostedServic
         await Heartbeat();
     }
 
-    internal Task Heartbeat() => lease!.Exec("""
+    internal async Task Heartbeat()
+    {
+        try { await WriteClock(); }
+        catch (NpgsqlException ex) when (ex.IsTransient && lease?.State == System.Data.ConnectionState.Open)
+        {
+            // Retry once on the very same session. A new session would lack the exclusive lock.
+            logger.LogWarning(ex,"Errore temporaneo del clock. Nuovo tentativo sulla sessione esclusiva.");
+            await Task.Delay(150);
+            await WriteClock();
+        }
+    }
+
+    private Task WriteClock() => lease!.Exec("""
         INSERT INTO service_clock VALUES(1,clock_timestamp())
         ON CONFLICT(id) DO UPDATE SET last_seen=EXCLUDED.last_seen
         """);

@@ -5,3 +5,4 @@
 /mosco_cfg.bin
 /bench/
 __pycache__/
+/main/mosco_ca.pem

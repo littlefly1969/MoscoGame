@@ -56,6 +56,7 @@ export type RoomView = RoomSummary & {
   proposal: Verdict | null; pauseVote: Vote | null; cancelVote: Vote | null; resumeTeamIds: string[];
   visibilityVersion?: number; visibilityProfiles?: { game: Game; version: number; rules: VisibilityRule[] }[];
   isOwner: boolean; code: string; serverNow: string; deviceTeams: string[];
+  controllers?: { id: string; name: string; roomId: string; roomName: string; teamId: string; online: boolean }[];
 };
 
 export class ApiError extends Error {

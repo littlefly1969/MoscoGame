@@ -58,6 +58,11 @@ jobs:
       - name: Verify container startup with a disposable HTTPS certificate
         run: |
           bash scripts/prepare-local.sh
+          cp .env "$RUNNER_TEMP/initial.env"
+          cp certs/localhost.pem "$RUNNER_TEMP/first.pem"
+          bash scripts/prepare-local.sh --renew-cert
+          cmp .env "$RUNNER_TEMP/initial.env"
+          if cmp -s certs/localhost.pem "$RUNNER_TEMP/first.pem"; then exit 1; fi
           docker compose config --quiet
           docker compose up --build --detach
           curl --retry 20 --retry-all-errors --retry-delay 2 --fail --cacert certs/localhost.pem https://localhost:8443/health
@@ -82,6 +87,14 @@ jobs:
       - run: gradle -p tv :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
         env:
           MOSCOGAME_TV_ORIGIN: ${{ inputs.tv_origin || 'https://game.example.org' }}
+      - name: Check optional private CA for a LAN debug build
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          MOSCOGAME_TV_ORIGIN: https://game.example.org
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=TestCA -addext basicConstraints=critical,CA:TRUE -keyout "$RUNNER_TEMP/ca.key" -out "$RUNNER_TEMP/ca.pem"
+          bash scripts/prepare-tv-ca.sh "$RUNNER_TEMP/ca.pem"
+          gradle -p tv :app:assembleDebug
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:
@@ -103,6 +116,10 @@ jobs:
           . "$IDF_PATH/export.sh"
           idf.py set-target esp32
           idf.py build
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
+            openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=TestCA -keyout /tmp/ca.key -out main/mosco_ca.pem
+            idf.py -DMOSCO_PRIVATE_CA=ON build
+          fi
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:

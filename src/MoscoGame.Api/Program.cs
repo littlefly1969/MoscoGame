@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.HttpOverrides;
+using System.Net;
 using MoscoGame.Api;
 using MoscoGame.Cards;
 using Npgsql;
@@ -22,6 +24,21 @@ builder.WebHost.ConfigureKestrel(o =>
     o.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(15);
 });
 builder.Services.AddSingleton(_=>NpgsqlDataSource.Create(postgres.ConnectionString));
+// Only accept one client address from an explicitly trusted immediate peer.
+var proxies = (cfg["MOSCO_KNOWN_PROXIES"] ?? "").Split(',',
+    StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(IPAddress.Parse).ToArray();
+if (proxies.Length > 0)
+{
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
+        options.ForwardLimit = 1;
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+        foreach (var ip in proxies) options.KnownProxies.Add(ip);
+    });
+}
+builder.Services.AddSingleton<RequestLimits>();
 builder.Services.AddSingleton<Identity>();
 builder.Services.AddSingleton<Rooms>();
 builder.Services.AddSingleton(_=>new HttpClient(new SocketsHttpHandler
@@ -40,10 +57,11 @@ builder.Services.AddRateLimiter(options =>
         var path = c.Request.Path.Value?.TrimEnd('/').ToLowerInvariant();
         var (group, permits) = path switch
         {
-            "/api/login" or "/api/register" or "/api/enter" or "/api/tv/pair" => ("auth",60),
-            "/api/generate" => ("generate",12),
-            "/api/device" => ("device",7200),
-            _ => ("general",6000)
+            "/api/login" or "/api/register" or "/api/tv/pair" => ("auth",60),
+            "/api/enter" => ("enter",180),
+            "/api/generate" => ("generate",120),
+            "/api/device" => ("device",36000),
+            _ => ("general",24000)
         };
         return RateLimitPartition.GetFixedWindowLimiter($"{c.Connection.RemoteIpAddress}:{group}",_ =>
             new FixedWindowRateLimiterOptions {PermitLimit=permits,Window=TimeSpan.FromMinutes(1)});
@@ -59,6 +77,7 @@ var app = builder.Build();
 // Fail at startup if a built-in card is invalid, before opening the first room.
 _ = app.Services.GetRequiredService<CardService>().CatalogMetadata;
 await Db.Initialize(app.Services.GetRequiredService<NpgsqlDataSource>());
+if (proxies.Length > 0) app.UseForwardedHeaders();
 if (!app.Environment.IsDevelopment()) app.UseHsts();
 app.Use(async (ctx,next) =>
 {

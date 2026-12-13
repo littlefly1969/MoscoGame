@@ -1,0 +1,202 @@
+namespace MoscoGame.Core;
+
+public sealed class Card
+{
+    public string Id { get; set; } = "";
+    public string Game { get; set; } = "";
+    public string Prompt { get; set; } = "";
+    public string Answer { get; set; } = "";
+    public List<string> Forbidden { get; set; } = [];
+    public List<string> Frames { get; set; } = [];
+    public List<string> Variants { get; set; } = [];
+    public string Explanation { get; set; } = "";
+}
+
+public sealed class Team
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string OfficialId { get; set; } = "";
+    public int Score { get; set; }
+}
+
+public sealed class Member
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string TeamId { get; set; } = "";
+}
+
+public sealed class Match
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string OwnerId { get; set; } = "";
+    public string Phase { get; set; } = "lobby";
+    public string Game { get; set; } = "";
+    public long Revision { get; set; }
+    public List<Team> Teams { get; set; } = [];
+    public List<Member> Members { get; set; } = [];
+    public int Rounds { get; set; } = 3;
+    public int Turn { get; set; }
+    public string CurrentTeamId { get; set; } = "";
+    public string ExecutorId { get; set; } = "";
+    public string AnswerTeamId { get; set; } = "";
+    public int WindowNumber { get; set; }
+    public string Window { get; set; } = "";
+    public long WindowSequence { get; set; }
+    public string SkippedTeamId { get; set; } = "";
+    public bool Skip { get; set; }
+    public int RemainingPasses { get; set; }
+    public long InitialTotalTicks { get; set; }
+    public long TotalTicks { get; set; }
+    public long ResponseTicks { get; set; }
+    public int ResponseSeconds { get; set; }
+    public DateTimeOffset? ClockStartedAt { get; set; }
+    public string SuspendedPhase { get; set; } = "";
+    public string PausedPhase { get; set; } = "";
+    public Card? Card { get; set; }
+    public Card? LastCard { get; set; }
+    public List<string> UsedCardIds { get; set; } = [];
+    public List<string> UsedCardKeys { get; set; } = [];
+    public string Submission { get; set; } = "";
+    public bool TimedOut { get; set; }
+    public bool? AnswerMatches { get; set; }
+    public Proposal? Proposal { get; set; }
+    public int ProposalVersion { get; set; }
+    public Vote? PauseVote { get; set; }
+    public Vote? CancelVote { get; set; }
+    public List<string> ResumeTeamIds { get; set; } = [];
+    public List<string> PauseResumeTeamIds { get; set; } = [];
+    public List<ScoreMove> Moves { get; set; } = [];
+    public List<List<List<double>>> Strokes { get; set; } = [];
+    public List<GameVisibility> VisibilityProfiles { get; set; } = [];
+    public GameVisibility ActivityVisibility { get; set; } = new();
+    public List<GameTiming> Timings { get; set; } = [];
+    public string RoundOutcome { get; set; } = "";
+}
+
+public sealed class Move
+{
+    public string Type { get; set; } = "";
+    public string TeamId { get; set; } = "";
+    public string MemberId { get; set; } = "";
+    public string Game { get; set; } = "";
+    public string Value { get; set; } = "";
+    public string Reason { get; set; } = "";
+    public int Seconds { get; set; }
+    public int ResponseSeconds { get; set; }
+    public bool Skip { get; set; }
+    public int Rounds { get; set; }
+    public int? Passes { get; set; }
+    public List<VisibilityRule> Rules { get; set; } = [];
+}
+
+public sealed class GameTiming
+{
+    public string Game { get; set; } = "";
+    public int Seconds { get; set; }
+    public int ResponseSeconds { get; set; }
+    public int Passes { get; set; }
+}
+
+public sealed class GameVisibility
+{
+    public string Game { get; set; } = "";
+    public int Version { get; set; } = 1;
+    public List<VisibilityRule> Rules { get; set; } = [];
+}
+
+public sealed class VisibilityRule
+{
+    public string Content { get; set; } = "";
+    public string Phase { get; set; } = "";
+    public string Audience { get; set; } = "";
+}
+
+public sealed class Proposal
+{
+    public int Version { get; set; }
+    public string TeamId { get; set; } = "";
+    public string SubjectTeamId { get; set; } = "";
+    public string Value { get; set; } = "";
+    public bool Contested { get; set; }
+    public string Reason { get; set; } = "";
+    public string AcceptedBy { get; set; } = "";
+}
+
+public sealed class Vote
+{
+    public string TeamId { get; set; } = "";
+    public string Reason { get; set; } = "";
+    public List<string> YesTeamIds { get; set; } = [];
+    public List<string> NoTeamIds { get; set; } = [];
+}
+
+public sealed class ScoreMove
+{
+    public string Id { get; set; } = "";
+    public string TeamId { get; set; } = "";
+    public string Game { get; set; } = "";
+    public int Turn { get; set; }
+    public int WindowNumber { get; set; }
+    public int? ProposalVersion { get; set; }
+    public int Amount { get; set; }
+    public string Reason { get; set; } = "";
+    public string ActorId { get; set; } = "";
+    public string Reverses { get; set; } = "";
+    public bool IsResult { get; set; }
+}
+
+public sealed class RoomView
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string OwnerId { get; set; } = "";
+    public string ViewerId { get; set; } = "";
+    public string Phase { get; set; } = "";
+    public string Game { get; set; } = "";
+    public long Revision { get; set; }
+    public List<Team> Teams { get; set; } = [];
+    public List<Member> Members { get; set; } = [];
+    public string TeamId { get; set; } = "";
+    public string CurrentTeamId { get; set; } = "";
+    public string ExecutorId { get; set; } = "";
+    public string AnswerTeamId { get; set; } = "";
+    public string Window { get; set; } = "";
+    public int WindowNumber { get; set; }
+    public List<string> EligibleTeamIds { get; set; } = [];
+    public int RemainingMs { get; set; }
+    public int ResponseRemainingMs { get; set; }
+    public int RemainingPasses { get; set; }
+    public int Turn { get; set; }
+    public int Round { get; set; }
+    public int Rounds { get; set; }
+    public List<ScoreMove> Moves { get; set; } = [];
+    public List<string> Winners { get; set; } = [];
+    public string RoundOutcome { get; set; } = "";
+    public List<string> Actions { get; set; } = [];
+    public CardView? Card { get; set; }
+    public CardView? LastCard { get; set; }
+    public List<List<List<double>>> Strokes { get; set; } = [];
+    public string Submission { get; set; } = "";
+    public bool TimedOut { get; set; }
+    public bool? AnswerMatches { get; set; }
+    public Proposal? Proposal { get; set; }
+    public Vote? PauseVote { get; set; }
+    public Vote? CancelVote { get; set; }
+    public List<string> ResumeTeamIds { get; set; } = [];
+    public int VisibilityVersion { get; set; }
+    public List<GameVisibility> VisibilityProfiles { get; set; } = [];
+}
+
+public sealed class CardView
+{
+    public string Prompt { get; set; } = "";
+    public string Answer { get; set; } = "";
+    public List<string> Variants { get; set; } = [];
+    public List<string> Forbidden { get; set; } = [];
+    public string Frame { get; set; } = "";
+    public int FrameIndex { get; set; }
+    public string Explanation { get; set; } = "";
+}

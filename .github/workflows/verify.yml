@@ -1,0 +1,133 @@
+name: MoscoGame
+on:
+  pull_request:
+    paths-ignore: ['docs/**', 'README.md']
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tv_origin:
+        description: "Origine HTTPS del server per l'APK di collaudo"
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  platform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    services:
+      db:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: disposable-local-ci
+          POSTGRES_DB: test
+        ports: ['127.0.0.1:5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d test"
+          --health-interval 5s --health-timeout 3s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: web
+      - run: dotnet restore src/MoscoGame.Api --locked-mode
+      - run: dotnet build MoscoGame.slnx -c Release
+      - run: dotnet run --no-build -c Release --project tests/MoscoGame.Core.Tests
+      - run: dotnet run --no-build -c Release --project tests/MoscoGame.Cards.Tests
+      - run: dotnet run --no-build -c Release --project tools/plus -- --self-test
+      - run: sh firmware/test/run.sh
+      - run: npm ci && npx playwright install --with-deps chromium
+        working-directory: tests/browser
+      - run: bash scripts/test-api.sh
+        env:
+          MOSCO_BROWSER_TEST: '1'
+          ConnectionStrings__Postgres: Host=127.0.0.1;Database=test;Username=postgres;Password=disposable-local-ci;SSL Mode=Disable
+      - name: Verify container startup with a disposable HTTPS certificate
+        run: |
+          bash scripts/prepare-local.sh
+          cp .env "$RUNNER_TEMP/initial.env"
+          cp certs/localhost.pem "$RUNNER_TEMP/first.pem"
+          bash scripts/prepare-local.sh --renew-cert
+          cmp .env "$RUNNER_TEMP/initial.env"
+          if cmp -s certs/localhost.pem "$RUNNER_TEMP/first.pem"; then exit 1; fi
+          docker compose config --quiet
+          docker compose up --build --detach
+          curl --retry 20 --retry-all-errors --retry-delay 2 --fail --cacert certs/localhost.pem https://localhost:8443/health
+          curl --fail --cacert certs/localhost.pem https://localhost:8443/tv | grep 'id="root"'
+          docker compose down
+      - run: npm audit --omit=dev --audit-level=high
+        working-directory: web
+  tv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: gradle -p tv :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+        env:
+          MOSCOGAME_TV_ORIGIN: ${{ inputs.tv_origin || 'https://game.example.org' }}
+      - name: Check optional private CA for a LAN debug build
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          MOSCOGAME_TV_ORIGIN: https://game.example.org
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=TestCA -addext basicConstraints=critical,CA:TRUE -keyout "$RUNNER_TEMP/ca.key" -out "$RUNNER_TEMP/ca.pem"
+          bash scripts/prepare-tv-ca.sh "$RUNNER_TEMP/ca.pem"
+          gradle -p tv :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: MoscoGame-TV-debug
+          path: tv/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7
+          if-no-files-found: error
+  controller:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    container: espressif/idf:v5.5.3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - working-directory: firmware
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          idf.py set-target esp32
+          idf.py build
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
+            openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=TestCA -keyout /tmp/ca.key -out main/mosco_ca.pem
+            idf.py -DMOSCO_PRIVATE_CA=ON build
+          fi
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: MoscoGame-ESP32
+          path: |
+            firmware/build/moscogame_button.bin
+            firmware/build/bootloader/bootloader.bin
+            firmware/build/partition_table/partition-table.bin
+            firmware/build/flash_args
+          retention-days: 7
+          if-no-files-found: error

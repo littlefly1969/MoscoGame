@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MoscoGame TV</string>
+    <string name="web_loading">Connessione a MoscoGame…</string>
+    <string name="web_connection_error">MoscoGame non è raggiungibile. Controlla la connessione e riprova.</string>
+    <string name="web_origin_error">MoscoGame ha aperto una pagina TV non prevista.</string>
+    <string name="web_tls_error">Impossibile stabilire una connessione sicura con MoscoGame.</string>
+    <string name="web_unavailable">Il componente web della TV non è disponibile. Riprova o aggiorna il dispositivo.</string>
+    <string name="web_retry">Riprova</string>
+</resources>

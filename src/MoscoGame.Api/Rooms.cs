@@ -1,0 +1,218 @@
+using MoscoGame.Core;
+using MoscoGame.Cards;
+using Microsoft.AspNetCore.SignalR;
+using Npgsql;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace MoscoGame.Api;
+
+public record RoomName(string Name);
+public record RequestInfo(string RequestId, long? Revision, bool Generate, string? CardId, string? Topic, int? Difficulty);
+public record DeviceTeam(string TeamId, string? ControllerId = null);
+public record ControllerName(string Name);
+public record Press(string RequestId, string Window);
+public record DeviceStatus(string Window, string Mode, int RemainingMs, bool Armed, bool Won);
+
+public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hub, CardService cards,
+    ILogger<Rooms> logger, IConfiguration config)
+{
+    internal static async Task<Match> Load(NpgsqlConnection db, string id, bool locked)
+    {
+        var raw = await db.Scalar("SELECT state::text FROM rooms WHERE id=$1 AND schema_version=1" +
+            (locked ? " FOR UPDATE" : ""),id) ?? throw Fault.Denied();
+        return JsonSerializer.Deserialize<Match>(raw,Db.Json)!;
+    }
+
+    private async Task Commit(NpgsqlConnection db, NpgsqlTransaction tx, Match m, string actor,
+        string kind, string requestId, DeviceStatus? result=null)
+    {
+        m.Revision++;
+        var ticks = m.Phase == "answering" ? m.ResponseTicks : m.TotalTicks;
+        var due = m.ClockStartedAt?.AddTicks(ticks);
+        await db.Exec("""
+            UPDATE rooms SET state=$2::jsonb, updated=now(), due=$3::timestamptz WHERE id=$1
+            """,m.Id,JsonSerializer.Serialize(m,Db.Json),(object?)due ?? DBNull.Value);
+        if (m.Phase == "finished")
+            await db.Exec("DELETE FROM devices WHERE room_id=$1",m.Id);
+        await db.Exec("""
+            INSERT INTO commands(room_id,actor,request_id,kind,revision,result)
+            VALUES($1,$2,$3,$4,$5,$6::jsonb)
+            """,m.Id,actor,requestId,kind,m.Revision,JsonSerializer.Serialize(result,Db.Json));
+        await tx.CommitAsync();
+        try { await hub.Clients.Group(m.Id).SendAsync("Changed",m.Revision); }
+        catch (Exception ex) { logger.LogWarning(ex,"Notifica non recapitata, recupero via GET."); }
+    }
+
+    internal async Task Tick(string id)
+    {
+        await using var db = await pool.OpenConnectionAsync();
+        await using var tx = await db.BeginTransactionAsync();
+        var m = await Load(db,id,true);
+        if (Engine.Tick(m,DateTimeOffset.UtcNow))
+            await Commit(db,tx,m,"system","tick",Identity.Id());
+    }
+
+    internal async Task<JsonObject> View(string id, Actor actor)
+    {
+        await using var db = await pool.OpenConnectionAsync();
+        await Identity.Access(db,actor,id);
+        var m = await Load(db,id,false);
+        if (Engine.Tick(m,DateTimeOffset.UtcNow))
+        {
+            await Tick(id);
+            m = await Load(db,id,false);
+        }
+        var now = DateTimeOffset.UtcNow;
+        var v = Engine.View(m,actor.Id,now);
+        var deviceTeams = await db.Rows("SELECT team_id FROM devices WHERE room_id=$1 AND expires>now()",
+            r=>r.GetString(0),id);
+        if (deviceTeams.Contains(v.TeamId)) v.Actions.Remove("buzz");
+        var json = JsonSerializer.SerializeToNode(v,Db.Json)!.AsObject();
+        json["isOwner"] = m.OwnerId == actor.Id;
+        json["code"] = actor.Id == m.OwnerId ?
+            await db.Scalar("SELECT code FROM rooms WHERE id=$1",id) : "";
+        json["deviceTeams"] = JsonSerializer.SerializeToNode(deviceTeams);
+        if (actor.Id == m.OwnerId)
+        {
+            var inventory = await db.Rows("""
+                SELECT c.id,c.name,d.room_id,d.team_id,coalesce(c.last_seen > now()-interval '30 seconds',false),
+                       r.state->>'name'
+                FROM controllers c LEFT JOIN devices d ON d.controller_id=c.id
+                LEFT JOIN rooms r ON r.id=d.room_id
+                WHERE c.owner_id=$1 ORDER BY c.name
+                """,r=>new {id=r.GetString(0),name=r.GetString(1),roomId=r.IsDBNull(2)?"":r.GetString(2),
+                    teamId=r.IsDBNull(3)?"":r.GetString(3),online=r.GetBoolean(4),
+                    roomName=r.IsDBNull(5)?"":r.GetString(5)},actor.Id);
+            json["controllers"] = JsonSerializer.SerializeToNode(inventory);
+        }
+        json["serverNow"] = now;
+        return json;
+    }
+
+    internal async Task<JsonObject> Create(RoomName body, Actor actor)
+    {
+        var name = body.Name?.Trim() ?? "";
+        if (name.Length is < 1 or > 60 || name.Any(char.IsControl))
+            throw Fault.Invalid("Scegli un nome di 1–60 caratteri.");
+        var m = Engine.Create(Identity.Id(),name,actor.Id);
+        await using (var db = await pool.OpenConnectionAsync())
+        {
+            await using var tx = await db.BeginTransactionAsync();
+            await db.Exec("SELECT id FROM accounts WHERE id=$1 FOR UPDATE",actor.Id);
+            var quota = config.GetValue("MaxActiveRoomsPerOwner",20);
+            if (await db.Exec("""
+                INSERT INTO rooms(id,owner_id,code,state)
+                SELECT $1,$2,$3,$4::jsonb WHERE
+                  (SELECT count(*) FROM rooms WHERE owner_id=$2 AND state->>'phase'<>'finished') < $5
+                """,m.Id,actor.Id,Identity.Code(),JsonSerializer.Serialize(m,Db.Json),quota) != 1)
+                throw new Fault(429,"Limite di partite aperte raggiunto.");
+            await db.Exec("INSERT INTO participants VALUES($1,$2)",m.Id,actor.Id);
+            await tx.CommitAsync();
+        }
+        return await View(m.Id,actor);
+    }
+
+    internal async Task<JsonObject> Enter(PairCode body, Actor actor)
+    {
+        string id;
+        await using (var db = await pool.OpenConnectionAsync())
+        {
+            id = await db.Scalar("""
+                SELECT id FROM rooms WHERE code=$1 AND state->>'phase'='lobby'
+                """,Identity.Clean(body.Code)) ?? throw new Fault(404,"Codice non valido o partita già iniziata.");
+            await db.Exec("INSERT INTO participants VALUES($1,$2) ON CONFLICT DO NOTHING",id,actor.Id);
+        }
+        return await View(id,actor);
+    }
+
+    internal async Task<object> List(Actor actor)
+    {
+        await using var db = await pool.OpenConnectionAsync();
+        return await db.Rows("""
+            SELECT id,state->>'name',state->>'phase',(state->>'revision')::bigint,owner_id
+            FROM rooms JOIN participants ON id=room_id WHERE user_id=$1 ORDER BY updated DESC
+            """, r=>new {id=r.GetString(0),name=r.GetString(1),phase=r.GetString(2),
+                revision=r.GetInt64(3),ownerId=r.GetString(4)},actor.Id);
+    }
+
+    private Card? Pick(Match m, string game)
+    {
+        var deck = cards.Catalog.Where(c=>c.Game == game && Engine.CardAvailable(m,c)).ToList();
+        return deck.Count == 0 ? null : deck[RandomNumberGenerator.GetInt32(deck.Count)];
+    }
+
+    private static void CheckId(string? key)
+    {
+        if (key is not {Length: >= 8 and <= 80} ||
+            key.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_' and not ':' and not '.'))
+            throw Fault.Invalid("Identificativo comando non valido.");
+    }
+
+    internal async Task Move(string id, Actor actor, JsonElement body, CancellationToken ct)
+    {
+        var info = body.Deserialize<RequestInfo>(Db.Json) ?? throw Fault.Invalid("Richiesta mancante.");
+        var move = body.Deserialize<Move>(Db.Json)!;
+        CheckId(info.RequestId);
+        if (info.Revision is null || move.Type is null || move.Game is null || move.TeamId is null ||
+            move.Value is null || move.MemberId is null || move.Rules is null ||
+            move.Rules.Any(r=>r?.Content == null || r.Phase == null || r.Audience == null))
+            throw Fault.Invalid("Comando incompleto.");
+        if (info.Generate && !string.IsNullOrEmpty(info.CardId))
+            throw Fault.Invalid("Seleziona una sola sorgente per la carta.");
+        Card? card = null;
+        // Never hold the room lock during inference. Recheck revision and permissions at commit.
+        if (move.Type=="start" && info.Generate)
+        {
+            await using (var read = await pool.OpenConnectionAsync(ct))
+            {
+                await Identity.RequireOwner(read,id,actor);
+                var before = await Load(read,id,false);
+                if (before.Revision != info.Revision)
+                {
+                    if (await IsDuplicate(read,id,actor.Id,info.RequestId)) return;
+                    throw Fault.Stale();
+                }
+                if (!Engine.View(before,actor.Id,DateTimeOffset.UtcNow).Actions.Contains("start"))
+                    throw Fault.Denied();
+            }
+            card = await Generate(actor,move.Game,info.Topic ?? "",info.Difficulty,ct);
+        }
+        await using var db = await pool.OpenConnectionAsync(ct);
+        await Identity.Access(db,actor,id);
+        await using var tx = await db.BeginTransactionAsync(ct);
+        var m = await Load(db,id,true);
+        if (await IsDuplicate(db,id,actor.Id,info.RequestId)) return;
+        var now = DateTimeOffset.UtcNow;
+        if (Engine.Tick(m,now))
+        {
+            await Commit(db,tx,m,"system","tick",Identity.Id());
+            throw Fault.Stale();
+        }
+        if (m.Revision != info.Revision) throw Fault.Stale();
+        var view = Engine.View(m,actor.Id,now);
+        if (!view.Actions.Contains(move.Type)) throw Fault.Denied();
+        if (move.Type=="buzz" && await db.Scalar(
+            "SELECT team_id FROM devices WHERE room_id=$1 AND team_id=$2 AND expires>now()",id,view.TeamId) != null)
+            throw Fault.Denied();
+        if (move.Type=="start")
+        {
+            if (info.CardId is {Length: > 0})
+            {
+                var raw = await db.Scalar("SELECT data::text FROM cards WHERE id=$1 AND owner_id=$2",
+                    info.CardId,actor.Id) ?? throw Fault.Denied();
+                card = JsonSerializer.Deserialize<Card>(raw,Db.Json);
+            }
+            card ??= Pick(m,move.Game) ?? throw Fault.Invalid("Mazzo esaurito. Scegli un altro gioco o importa una carta.");
+        }
+        else if (m.Game=="words" && move.Type is "pass" or "accept") card = Pick(m,"words");
+        try { Engine.Apply(m,actor.Id,actor.Name,move,now,card); }
+        catch (InvalidOperationException ex) { throw Fault.Invalid(ex.Message); }
+        await Commit(db,tx,m,actor.Id,move.Type,info.RequestId);
+    }
+
+    private static async Task<bool> IsDuplicate(NpgsqlConnection db, string room, string actor, string key) =>
+        await db.Scalar("SELECT kind FROM commands WHERE room_id=$1 AND actor=$2 AND request_id=$3",
+            room,actor,key) != null;
+}

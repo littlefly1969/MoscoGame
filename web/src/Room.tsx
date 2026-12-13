@@ -1,0 +1,406 @@
+import { ArrowLeft, ArrowRight, Check, ChevronRight, CirclePause, Eye, EyeOff, Flag, LockKeyhole,
+  PencilLine, Play, Plus, Radio, Smartphone, Trophy, Users, X, Zap } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { useCountdown, useRoom, type Move, type RoomView, type Team, type Vote } from './api';
+import { Drawing } from './Drawing';
+import { InvitePanel, OfficialPanel, OrganizerPanel, StartPanel } from './Organizer';
+import { Loading, Notice, phaseLabel } from './ui';
+import { games, TeamMark } from './visuals';
+
+type Controls = { room: RoomView; send: (move: Move) => Promise<boolean>; disabled: boolean };
+
+function teamName(room: RoomView, id: string) {
+  return room.teams.find(team => team.id === id)?.name ?? 'Squadra';
+}
+
+function teamIndex(room: RoomView, id: string) {
+  return Math.max(0, room.teams.findIndex(team => team.id === id));
+}
+
+export function Scoreboard({ room, tv = false }: { room: RoomView; tv?: boolean }) {
+  const ranked = room.teams.slice().sort((first, second) => second.score - first.score);
+  return (
+    <section className={`scoreboard${tv ? ' tv-scoreboard' : ' sheet'}`} aria-label="Classifica">
+      <h2><Trophy size={21} aria-hidden="true" />Classifica</h2>
+      {ranked.length === 0 && <p className="hint">Le squadre appariranno qui.</p>}
+      <ol>
+        {ranked.map(team => <li key={team.id} className={team.id === room.currentTeamId ? 'score-current' : undefined}>
+          <TeamMark index={teamIndex(room, team.id)} />
+          <span><strong>{team.name}</strong>{team.id === room.currentTeamId && <small>Squadra di turno</small>}</span>
+          <strong className="score-num" aria-label={`${team.score} punti`}>{team.score}</strong>
+        </li>)}
+      </ol>
+      {!tv && room.moves.length > 0 && <details className="score-moves">
+        <summary>Movimenti punti</summary>
+        <ol>
+          {room.moves.slice().reverse().map(move => <li key={move.id}>
+            <span>{teamName(room, move.teamId)}<small>{move.reason}</small></span>
+            <strong>{move.amount > 0 ? '+' : ''}{move.amount}</strong>
+          </li>)}
+        </ol>
+      </details>}
+    </section>
+  );
+}
+
+export function Winners({ room }: { room: RoomView }) {
+  const winners = room.winners.map(id => teamName(room, id));
+  return (
+    <section className="winner-stage">
+      <Trophy aria-hidden="true" size={54} />
+      <h2>{winners.length > 1 ? 'Parità!' : winners.length === 1 ? 'Vince' : 'Partita conclusa'}</h2>
+      {winners.length > 0 && <p>{winners.join(' · ')}</p>}
+    </section>
+  );
+}
+
+function clock(ms: number) {
+  const seconds = Math.ceil(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+export function Timer({ room, syncedAt, live }: { room: RoomView; syncedAt: number; live: boolean }) {
+  const { main, response } = useCountdown(room, syncedAt, live);
+  const showingResponse = room.phase === 'answering'
+    || (response > 0 && ['pauseVote', 'paused', 'suspended'].includes(room.phase));
+  const active = showingResponse ? response : main;
+  const stalled = !live || !['playing', 'answering'].includes(room.phase);
+
+  return (
+    <div className={`timer${!stalled && active <= 5000 ? ' timer-low' : ''}`} aria-label={showingResponse ? 'Tempo di risposta' : 'Tempo della prova'}>
+      <span>{showingResponse ? 'Risposta' : 'Tempo'}{stalled && ' · fermo'}</span>
+      <strong role="timer">{clock(active)}</strong>
+      {showingResponse && <small>Prova {clock(main)} · ferma</small>}
+    </div>
+  );
+}
+
+function HiddenWord({ word, draw }: { word: string; draw: boolean }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div className="hidden-word">
+      <button type="button" className="button button-outline" aria-expanded={shown} onClick={() => setShown(!shown)}>
+        {shown ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
+        {shown ? 'Nascondi' : draw ? 'Mostra il soggetto' : 'Mostra la parola'}
+      </button>
+      {shown && <strong>{word}</strong>}
+    </div>
+  );
+}
+
+export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
+  room: RoomView; syncedAt: number; live: boolean; disabled?: boolean;
+  send?: Controls['send'];
+}) {
+  if (!room.game) return null;
+  const game = games[room.game];
+  const closed = room.phase === 'roundEnd' || room.phase === 'finished';
+  const executor = room.executorId === room.viewerId;
+  const card = room.card;
+  const secret = card?.answer || card?.prompt;
+  const isSecretGame = room.game === 'words' || room.game === 'draw';
+  const mayDraw = room.actions.includes('stroke');
+  const publicFrame = card?.frame && /^data:image\/(?:png|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(card.frame) ? card.frame : '';
+  const mainTeam = room.teams.find(team => team.id === room.currentTeamId);
+
+  return (
+    <section className={`round-stage stage-${game.color}`} aria-label={game.title}>
+      <div className="stage-head">
+        <div className="mode-info">
+          <span className={`mode-icon tile-${game.color}`}><game.Icon aria-hidden="true" size={24} /></span>
+          <div><h2>{game.title}</h2><p>{game.direction}</p></div>
+        </div>
+        {!closed && <Timer room={room} syncedAt={syncedAt} live={live} />}
+      </div>
+      {mainTeam && <p className="turn-byline"><TeamMark index={teamIndex(room, mainTeam.id)} />Turno di <strong>{mainTeam.name}</strong></p>}
+      <div className={`stage-content content-${room.game}`}>
+        {room.game === 'quiz' && (card?.prompt
+          ? <h3 className={`quiz-question ${card.prompt.length > 180 ? 'extended' : card.prompt.length > 70 ? 'long' : ''}`}>{card.prompt}</h3>
+          : <p className="hint">Domanda non disponibile per il tuo ruolo.</p>)}
+        {room.game === 'morph' && (publicFrame
+          ? <figure className="morph-frame"><img src={publicFrame} alt={closed && card?.answer ? card.answer : 'Volto in trasformazione'} /></figure>
+          : <p className="hint">Fotogramma non disponibile.</p>)}
+        {isSecretGame && !closed && secret && executor && <HiddenWord key={secret} word={secret} draw={room.game === 'draw'} />}
+        {isSecretGame && !closed && secret && !executor && <p className="revealed-word">{secret}</p>}
+        {room.game === 'words' && !closed && !secret && !card?.forbidden.length && <div className="empty-stage">
+          <LockKeyhole size={32} aria-hidden="true" />
+          <p>Ascolta gli indizi e indovina a voce.</p>
+        </div>}
+        {card?.forbidden.length ? <div className="forbidden"><h3>Parole vietate</h3><ul>{card.forbidden.map(word => <li key={word}>{word}</li>)}</ul></div> : null}
+        {room.game === 'draw' && <Drawing key={room.turn} strokes={room.strokes} editable={mayDraw}
+          disabled={disabled} send={send} undo={room.actions.includes('undo')} clear={room.actions.includes('clear')} />}
+        {closed && secret && <div className="solution">
+          <span>Soluzione</span><strong>{secret}</strong>
+          {card?.explanation && <p>{card.explanation}</p>}
+        </div>}
+        {room.game === 'words' && !closed && room.lastCard?.answer && <p className="hint">
+          Carta precedente <strong>{room.lastCard.answer}</strong>
+        </p>}
+      </div>
+      {room.answerTeamId && ['answering', 'verdict'].includes(room.phase) && <div className="booked-strip" role="status">
+        <Zap size={19} aria-hidden="true" />Prenotazione assegnata a <strong>{teamName(room, room.answerTeamId)}</strong>
+      </div>}
+    </section>
+  );
+}
+
+function TeamSetup({ room, send, disabled }: Controls) {
+  const [name, setName] = useState('');
+  return (
+    <section className="sheet team-sheet">
+      <div className="section-heading"><h2><Users size={23} aria-hidden="true" />Squadre</h2></div>
+      {room.teams.length === 0 && <p className="empty-copy">In attesa delle squadre.</p>}
+      <ul className="team-list">
+        {room.teams.map(team => {
+          const mine = room.teamId === team.id;
+          const members = room.members.filter(member => member.teamId === team.id);
+          return (
+            <li key={team.id}>
+              <div className="team-line">
+                <TeamMark index={teamIndex(room, team.id)} />
+                <div><strong>{team.name}</strong><small>{members.length} {members.length === 1 ? 'partecipante' : 'partecipanti'}{mine && ' · La tua squadra'}</small></div>
+                {room.actions.includes('join') && !mine && <button className="button button-outline button-small" disabled={disabled}
+                  aria-label={`Unisciti alla squadra ${team.name}`} onClick={() => void send({ type: 'join', teamId: team.id })}>
+                  Unisciti <ChevronRight size={17} aria-hidden="true" />
+                </button>}
+              </div>
+              {members.length > 0 && <ul className="team-members">{members.map(member => <li key={member.id}>
+                {member.name}{member.id === team.officialId && <span><Smartphone size={13} aria-hidden="true" />Ufficiale</span>}
+              </li>)}</ul>}
+              {room.actions.includes('official') && (room.isOwner || team.officialId === room.viewerId)
+                && <OfficialPanel team={team} room={room} send={send} disabled={disabled} />}
+            </li>
+          );
+        })}
+      </ul>
+      {room.actions.includes('team') && <form className="compact-form team-add" onSubmit={async event => {
+        event.preventDefault();
+        if (await send({ type: 'team', value: name.trim() })) setName('');
+      }}>
+        <label>Nome della squadra<input value={name} onChange={event => setName(event.target.value)} required maxLength={40} /></label>
+        <button className="button button-primary" disabled={disabled}><Plus size={19} aria-hidden="true" />Aggiungi</button>
+      </form>}
+    </section>
+  );
+}
+
+function Console({ room, send, disabled }: Controls) {
+  const [answer, setAnswer] = useState('');
+  const current = room.phase;
+  const official = room.teams.some(team => team.officialId === room.viewerId);
+  const publicGame = room.game === 'quiz' || room.game === 'morph';
+  const buzzPhase = publicGame && current === 'playing';
+  const responding = current === 'answering' && room.answerTeamId === room.teamId;
+  const canBuzz = room.actions.includes('buzz');
+  const canSubmit = room.actions.includes('submit');
+  const canPass = room.actions.includes('pass');
+  const canPropose = room.actions.includes('propose');
+  const canAccept = room.actions.includes('accept');
+  const canReject = room.actions.includes('reject');
+  const excluded = Boolean(room.teamId && !room.eligibleTeamIds.includes(room.teamId));
+  const device = room.deviceTeams.includes(room.teamId);
+  const proposal = room.proposal;
+
+  if (!buzzPhase && !responding && !canSubmit && !canPass && !canPropose && !proposal && !canAccept && !canReject && current !== 'verdict') {
+    return null;
+  }
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void send({ type: 'submit', value: answer.trim() });
+  };
+
+  return (
+    <section className="sheet console" aria-labelledby="console-title">
+      <h2 id="console-title">{current === 'verdict' ? 'Accordo sull’esito' : responding ? 'È il tuo momento' : 'Console di gioco'}</h2>
+      {buzzPhase && <>
+        <button className="button buzzer" disabled={disabled || !canBuzz} onClick={() => void send({ type: 'buzz' })}>
+          <Zap size={30} aria-hidden="true" />Prenota
+        </button>
+        {!canBuzz && <p className="hint">{device
+          ? 'Usa il pulsante associato alla squadra.'
+          : !official ? 'Per prenotare serve il telefono ufficiale della squadra.'
+            : excluded ? 'La tua squadra salta questa finestra di prenotazione.'
+              : 'Prenotazione in attesa di riapertura.'}</p>}
+      </>}
+      {responding && <p>Rispondi a voce. {canSubmit && 'Conferma quando hai risposto.'}</p>}
+      {responding && canSubmit && <form className="stack" onSubmit={submit}>
+        <label>Risposta scritta (facoltativa)<input value={answer} maxLength={300} onChange={event => setAnswer(event.target.value)} /></label>
+        <button className="button button-primary" disabled={disabled}>Conferma risposta<ArrowRight size={19} aria-hidden="true" /></button>
+      </form>}
+      {!responding && canSubmit && <button className="button button-primary" disabled={disabled} onClick={() => void send({ type: 'submit' })}>
+        <Check size={19} aria-hidden="true" />{room.game === 'words' ? 'Segnala parola indovinata' : 'Ho terminato'}
+      </button>}
+      {canPass && <button className="button button-outline" disabled={disabled} onClick={() => void send({ type: 'pass' })}>
+        Salta carta ({room.remainingPasses})
+      </button>}
+      {room.timedOut && <p>Tempo di risposta scaduto.</p>}
+      {room.submission && <p>Risposta dichiarata <strong>«{room.submission}»</strong></p>}
+      {room.answerMatches !== null && <p className="hint">{room.answerMatches ? 'Risposta compatibile con le soluzioni ammesse.' : 'La risposta scritta non coincide con le soluzioni ammesse.'}</p>}
+      {proposal && <div className="proposal">
+        <h3>{proposal.contested ? 'Proposta contestata' : proposal.value === 'correct' ? 'Proposta di successo' : 'Proposta di errore'}</h3>
+        <p><strong>{teamName(room, proposal.teamId)}</strong> aspetta l’accordo di <strong>{teamName(room, proposal.subjectTeamId)}</strong>.</p>
+      </div>}
+      {canPropose && <div className="button-row">
+        <button className="button button-primary" disabled={disabled} onClick={() => void send({ type: 'propose', value: 'correct' })}><Check size={19} aria-hidden="true" />Proponi successo</button>
+        <button className="button button-outline" disabled={disabled} onClick={() => void send({ type: 'propose', value: 'wrong' })}>
+          <X size={19} aria-hidden="true" />{room.game === 'words' ? 'Proponi violazione' : 'Proponi errore'}
+        </button>
+      </div>}
+      {(canAccept || canReject) && <div className="button-row">
+        {canAccept && <button className="button button-primary" disabled={disabled} onClick={() => void send({ type: 'accept' })}><Check size={19} aria-hidden="true" />Accetta</button>}
+        {canReject && <button className="button button-outline" disabled={disabled} onClick={() => void send({ type: 'reject' })}><X size={19} aria-hidden="true" />Contesta</button>}
+      </div>}
+      {current === 'verdict' && !proposal && !canPropose && <p className="hint">In attesa della proposta di una squadra avversaria.</p>}
+    </section>
+  );
+}
+
+function VoteList({ room, yes, no = [] }: { room: RoomView; yes: string[]; no?: string[] }) {
+  return <ul className="vote-list">
+    {room.teams.map(team => <li className={yes.includes(team.id) ? 'vote-yes' : no.includes(team.id) ? 'vote-no' : ''} key={team.id}>
+      <TeamMark index={teamIndex(room, team.id)} /><strong>{team.name}</strong>
+      <span>{yes.includes(team.id) ? 'Sì' : no.includes(team.id) ? 'No' : 'In attesa'}</span>
+    </li>)}
+  </ul>;
+}
+
+function VoteSummary({ room, vote, pause }: { room: RoomView; vote: Vote; pause: boolean }) {
+  const threshold = pause ? Math.floor(room.teams.length / 2) + 1 : room.teams.length;
+  return <>
+    <h2>{pause ? 'Votazione di pausa' : 'Votazione di annullamento'}</h2>
+    <p>{teamName(room, vote.teamId)} ha chiesto {pause ? 'una pausa. I timer sono fermi.' : 'di annullare la prova.'}</p>
+    {vote.reason && <p>Motivo <strong>{vote.reason}</strong></p>}
+    <p className="vote-threshold" role="status">{vote.yesTeamIds.length} sì / {threshold} necessari</p>
+    <VoteList room={room} yes={vote.yesTeamIds} no={vote.noTeamIds} />
+  </>;
+}
+
+export function ConsultationPanel({ room, disabled, send }: {
+  room: RoomView; disabled: boolean; send?: Controls['send'];
+}) {
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const vote = room.pauseVote ?? room.cancelVote;
+  const ready = room.phase === 'ready' || room.phase === 'paused';
+  const actions = room.actions;
+  const showActions = Boolean(send && (actions.includes('pause') || actions.includes('cancel')));
+  if (!vote && !ready && !showActions) return null;
+
+  return (
+    <section className="sheet consultations" aria-label="Pausa, annullamento e ripresa">
+      {vote && <VoteSummary room={room} vote={vote} pause={!!room.pauseVote} />}
+      {vote && send && <div className="button-row">
+        {actions.includes('yes') && <button className="button button-primary" disabled={disabled} onClick={() => void send({ type: 'yes' })}><Check size={19} aria-hidden="true" />Vota sì</button>}
+        {actions.includes('no') && <button className="button button-outline" disabled={disabled} onClick={() => void send({ type: 'no' })}><X size={19} aria-hidden="true" />Vota no</button>}
+      </div>}
+      {ready && <>
+        <h2>{room.phase === 'ready' ? 'In attesa di riprendere' : 'Prova in pausa'}</h2>
+        <p>Per ripartire serve il consenso di tutte le squadre.</p>
+        <VoteList room={room} yes={room.resumeTeamIds} />
+        {send && actions.includes('resume') && <button className="button button-primary" disabled={disabled}
+          onClick={() => void send({ type: 'resume' })}><Play size={18} aria-hidden="true" />Riprendi</button>}
+      </>}
+      {showActions && <div className="button-row">
+        {actions.includes('pause') && <button className="button button-outline" disabled={disabled} onClick={() => void send?.({ type: 'pause' })}>
+          <CirclePause size={19} aria-hidden="true" />Chiedi pausa
+        </button>}
+        {actions.includes('cancel') && <button className="button button-outline" disabled={disabled} aria-expanded={cancelOpen}
+          onClick={() => setCancelOpen(!cancelOpen)}><Flag size={19} aria-hidden="true" />Chiedi annullamento</button>}
+      </div>}
+      {cancelOpen && actions.includes('cancel') && <form className="compact-form" onSubmit={async event => {
+        event.preventDefault();
+        if (await send?.({ type: 'cancel', value: reason.trim() })) { setReason(''); setCancelOpen(false); }
+      }}>
+        <label>Motivo (facoltativo)<input value={reason} onChange={event => setReason(event.target.value)} maxLength={200} /></label>
+        <button className="button button-outline" disabled={disabled}>Invia richiesta</button>
+      </form>}
+    </section>
+  );
+}
+
+function ViewerRole({ room, team }: { room: RoomView; team?: Team }) {
+  const official = team?.officialId === room.viewerId;
+  const executor = room.executorId === room.viewerId;
+  return (
+    <div className="viewer-role" aria-label="Il tuo ruolo">
+      {team && <span><TeamMark index={teamIndex(room, team.id)} />{team.name}</span>}
+      {room.isOwner && <span>Organizzatore</span>}
+      {official && <span className="role-official"><Smartphone aria-hidden="true" size={16} />Telefono ufficiale</span>}
+      {executor && <span><PencilLine aria-hidden="true" size={16} />Esecutore</span>}
+      {!team && !room.isOwner && <span>Spettatore</span>}
+    </div>
+  );
+}
+
+export function Room({ id, onBack, onSignIn }: { id: string; onBack: () => void; onSignIn: () => void }) {
+  const { room, syncedAt, link, busy, error, send, refresh } = useRoom(id);
+  const [finishConfirm, setFinishConfirm] = useState(false);
+  const connected = link === 'connected';
+  const disabled = busy || !connected;
+  const back = <button className="button button-plain back-link" onClick={onBack}><ArrowLeft size={17} aria-hidden="true" />Le tue partite</button>;
+  if (!room) {
+    return <main className="container room-shell">
+      {back}
+      {link === 'loading' ? <Loading label="Recupero della partita…" /> : <>
+        <Notice error>{error || 'Connessione interrotta. Riconnessione in corso…'}</Notice>
+        {link === 'denied' && <button className="button button-outline" onClick={onSignIn}>Accedi</button>}
+        {link === 'offline' && <button className="button button-outline" onClick={() => void refresh()}>Riprova</button>}
+      </>}
+    </main>;
+  }
+  const controls = { room, disabled, send };
+  const lobby = room.phase === 'lobby';
+  const ended = room.phase === 'finished';
+  const team = room.teams.find(item => item.id === room.teamId);
+
+  return (
+    <main className="container room-shell">
+      {back}
+      <header className="page-heading room-heading">
+        <div><h1>{room.name}</h1><ViewerRole room={room} team={team} /></div>
+        <div className="room-status"><span className="phase-label"><Radio size={16} aria-hidden="true" />{phaseLabel[room.phase]}</span>
+          {!lobby && room.turn > 0 && <span>Giro {room.round}/{room.rounds}</span>}
+        </div>
+      </header>
+      {!connected && <Notice error>Connessione interrotta. Riconnessione in corso…</Notice>}
+      {error && <Notice error>{error}</Notice>}
+      <div className={`room-layout${lobby ? ' lobby-layout' : ''}`}>
+        <div className="stack">
+          {lobby ? <TeamSetup {...controls} /> : ended ? <Winners room={room} /> : room.phase === 'suspended' ? (
+            <section className="sheet suspended-sheet">
+              <CirclePause size={33} aria-hidden="true" /><h2>Partita sospesa</h2>
+              <p>Timer, punteggi e consensi sono conservati. La regia può riprendere la partita.</p>
+              {room.actions.includes('restore') && <button className="button button-primary" disabled={disabled}
+                onClick={() => void send({ type: 'restore' })}><Play size={18} aria-hidden="true" />Riprendi partita</button>}
+            </section>
+          ) : <>
+            <RoundStage {...controls} live={connected} syncedAt={syncedAt} />
+            <Console key={`${room.turn}-${room.windowNumber}`} {...controls} />
+            <ConsultationPanel {...controls} />
+          </>}
+          {room.actions.includes('start') && <StartPanel key={room.turn} {...controls} />}
+        </div>
+        <aside className="stack">
+          {lobby && room.code && <InvitePanel code={room.code} />}
+          {(!lobby || !room.code) && <Scoreboard room={room} />}
+          {!lobby && !ended && room.actions.includes('official') && <details className="sheet">
+            <summary><Users aria-hidden="true" size={20} />Ruoli delle squadre</summary>
+            {room.teams.filter(item => room.isOwner || item.id === room.teamId).map(item =>
+              <div className="handoff-team" key={item.id}><h3>{item.name}</h3><OfficialPanel {...controls} team={item} /></div>)}
+          </details>}
+          {room.isOwner && !ended && <OrganizerPanel {...controls} refresh={refresh} />}
+          {(room.actions.includes('suspend') || room.actions.includes('finish')) && <details className="sheet">
+            <summary><CirclePause aria-hidden="true" size={20} />Gestisci partita</summary>
+            <div className="stack">
+              {room.actions.includes('suspend') && <button className="button button-outline" disabled={disabled} onClick={() => void send({ type: 'suspend' })}>Salva e sospendi</button>}
+              {room.actions.includes('finish') && <button className="button button-outline" disabled={disabled}
+                aria-expanded={finishConfirm} onClick={() => setFinishConfirm(!finishConfirm)}>Concludi partita</button>}
+              {finishConfirm && room.actions.includes('finish') && <button className="button button-danger" disabled={disabled}
+                onClick={() => void send({ type: 'finish' })}>Conferma conclusione</button>}
+            </div>
+          </details>}
+        </aside>
+      </div>
+    </main>
+  );
+}

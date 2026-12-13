@@ -1,0 +1,407 @@
+using System.Text.Json;
+
+namespace MoscoGame.Core;
+
+public static partial class Engine
+{
+    private const int MaxTeams = 12;
+    private const int MaxMembers = 100;
+    private const int MaxStrokes = 300;
+    private const int MaxStrokePoints = 180;
+    private static readonly GameModule[] Games = [new QuizModule(), new WordsModule(), new DrawModule(), new MorphModule()];
+
+    public static Match Create(string id, string name, string ownerId)
+    {
+        Require(!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(ownerId) && ownerId != "tv", "Identità della partita non valida.");
+        return new Match { Id = id, Name = BoundedText(name, 60, "Nome della partita"), OwnerId = ownerId };
+    }
+
+    public static void Apply(Match match, string actorId, string actorName, Move move, DateTimeOffset now, Card? card = null)
+    {
+        Tick(match, now);
+        Require(Actions(match, actorId).Contains(move.Type), "Azione non disponibile in questa fase o per questo ruolo.");
+        var member = match.Members.Find(candidate => candidate.Id == actorId);
+        var teamId = member?.TeamId ?? "";
+
+        switch (move.Type)
+        {
+            case "team": AddTeam(match, move.Value); break;
+            case "join": Join(match, actorId, actorName, move.TeamId); break;
+            case "official": TransferOfficial(match, actorId, move); break;
+            case "start": Start(match, move, now, card); break;
+            case "finish": SetPhase(match, "finished", now); break;
+            case "buzz": Buzz(match, teamId, now); break;
+            case "submit": Submit(match, move.Value, now); break;
+            case "propose": Propose(match, teamId, move.Value, move.Reason, now); break;
+            case "accept": Accept(match, actorId, now, card); break;
+            case "reject": match.Proposal!.Contested = true; break;
+            case "pass": Pass(match, now, card); break;
+            case "cancel": Cancel(match, teamId, move.Value); break;
+            case "pause": Pause(match, teamId, now); break;
+            case "yes": VoteOnConsultation(match, actorId, teamId, yes: true, now); break;
+            case "no": VoteOnConsultation(match, actorId, teamId, yes: false, now); break;
+            case "resume": Resume(match, teamId, now); break;
+            case "suspend": Suspend(match, now); break;
+            case "restore": Restore(match, now); break;
+            case "stroke": AddStroke(match, move.Value); break;
+            case "undo": match.Strokes.RemoveAt(match.Strokes.Count - 1); break;
+            case "clear": match.Strokes.Clear(); break;
+            case "visibility": ChangeVisibility(match, move); break;
+        }
+    }
+
+    public static bool Tick(Match match, DateTimeOffset now)
+    {
+        if (match.Phase == "playing" && CurrentTotal(match, now) == 0)
+        {
+            Close(match, "timeout", now);
+            return true;
+        }
+
+        if (match.Phase == "answering" && CurrentResponse(match, now) == 0)
+        {
+            match.TimedOut = true;
+            SetPhase(match, "verdict", now);
+            return true;
+        }
+
+        return false;
+    }
+
+    public static bool CardAvailable(Match match, Card card) =>
+        !match.UsedCardIds.Contains(card.Id) && !match.UsedCardKeys.Contains(CardKey(card));
+
+    private static GameModule Module(string key) => Games.FirstOrDefault(module => module.Key == key)
+        ?? throw new InvalidOperationException("Seleziona un gioco valido.");
+
+    private static bool IsPublic(Match match) => match.Game.Length > 0 && Module(match.Game).Public;
+
+    private static bool IsClosed(string phase) => phase is "roundEnd" or "finished";
+
+    private static void AddTeam(Match match, string value)
+    {
+        Require(match.Teams.Count < MaxTeams, $"La partita può avere al massimo {MaxTeams} squadre.");
+        var name = BoundedText(value, 40, "Nome della squadra");
+        Require(!match.Teams.Any(team => string.Equals(team.Name, name, StringComparison.OrdinalIgnoreCase)),
+            "Esiste già una squadra con questo nome.");
+        match.Teams.Add(new Team { Id = Guid.NewGuid().ToString(), Name = name });
+    }
+
+    private static void Join(Match match, string actorId, string actorName, string teamId)
+    {
+        var team = match.Teams.Find(candidate => candidate.Id == teamId);
+        Require(team is not null, "La squadra non esiste.");
+        var member = match.Members.Find(candidate => candidate.Id == actorId);
+        if (member is null)
+        {
+            Require(match.Members.Count < MaxMembers, "La partita ha già raggiunto il numero massimo di partecipanti.");
+            member = new Member { Id = actorId, Name = BoundedText(actorName, 64, "Nome del giocatore") };
+            match.Members.Add(member);
+        }
+
+        if (member.TeamId == teamId)
+        {
+            return;
+        }
+
+        var previous = match.Teams.Find(candidate => candidate.Id == member.TeamId);
+        member.TeamId = teamId;
+        if (previous?.OfficialId == actorId)
+        {
+            previous.OfficialId = match.Members.FirstOrDefault(candidate => candidate.TeamId == previous.Id)?.Id ?? "";
+        }
+
+        if (team!.OfficialId.Length == 0)
+        {
+            team.OfficialId = actorId;
+        }
+    }
+
+    private static void TransferOfficial(Match match, string actorId, Move move)
+    {
+        var recipient = match.Members.Find(member => member.Id == move.MemberId);
+        Require(recipient is not null, "Scegli un componente della squadra.");
+        var team = match.Teams.First(candidate => candidate.Id == recipient!.TeamId);
+        Require(string.IsNullOrEmpty(move.TeamId) || team.Id == move.TeamId, "Il destinatario deve appartenere alla squadra selezionata.");
+        Require(actorId == match.OwnerId || team.OfficialId == actorId, "Soltanto l'organizzatore o la console ufficiale possono effettuare questo trasferimento.");
+        team.OfficialId = recipient!.Id;
+    }
+
+    private static void Start(Match match, Move move, DateTimeOffset now, Card? suppliedCard)
+    {
+        Require(match.Teams.Count >= 2 && match.Teams.All(team => team.OfficialId.Length > 0), "Servono almeno due squadre, ciascuna con un componente ufficiale.");
+        Require(move.Rounds is >= 0 and <= 20, "Scegli da 1 a 20 giri. Con 0 mantieni il valore attuale.");
+        Require(move.Passes is null or (>= 0 and <= 10), "Sono consentiti tra 0 e 10 passaggi di carta.");
+        var module = Module(move.Game);
+        var team = match.Teams[match.Turn % match.Teams.Count];
+        var executor = ResolveExecutor(match, team, module, move.MemberId);
+        var timing = ResolveTiming(match, move, module);
+        var card = SelectCard(match, module, suppliedCard);
+        Require(card is not null, "Il mazzo di questo gioco è esaurito. Seleziona un altro gioco o carica una carta.");
+
+        if (match.Turn == 0 && move.Rounds > 0)
+        {
+            match.Rounds = move.Rounds;
+        }
+
+        match.Timings.RemoveAll(candidate => candidate.Game == module.Key);
+        match.Timings.Add(timing);
+        match.Turn++;
+        match.Game = module.Key;
+        match.CurrentTeamId = team.Id;
+        match.ExecutorId = executor;
+        match.Skip = move.Skip;
+        match.RemainingPasses = module.Key == "words" ? timing.Passes : 0;
+        match.InitialTotalTicks = TimeSpan.FromSeconds(timing.Seconds).Ticks;
+        match.TotalTicks = match.InitialTotalTicks;
+        match.ResponseSeconds = timing.ResponseSeconds;
+        match.WindowNumber = module.Public ? 1 : 0;
+        match.SkippedTeamId = "";
+        match.RoundOutcome = "";
+        match.PausedPhase = "";
+        match.ResumeTeamIds.Clear();
+        match.PauseResumeTeamIds.Clear();
+        match.LastCard = null;
+        match.Strokes.Clear();
+        match.ActivityVisibility = ConfiguredVisibility(match, module);
+        ResetAttempt(match);
+        AssignCard(match, card!);
+        SetPhase(match, "playing", now);
+    }
+
+    private static string ResolveExecutor(Match match, Team team, GameModule module, string memberId)
+    {
+        if (module.Public)
+        {
+            return "";
+        }
+
+        if (string.IsNullOrEmpty(memberId))
+        {
+            return match.Members.First(member => member.TeamId == team.Id).Id;
+        }
+
+        Require(match.Members.Any(member => member.Id == memberId && member.TeamId == team.Id), "L'esecutore deve appartenere alla squadra di turno.");
+        return memberId;
+    }
+
+    private static GameTiming ResolveTiming(Match match, Move move, GameModule module)
+    {
+        var previous = match.Timings.Find(timing => timing.Game == module.Key);
+        var seconds = move.Seconds == 0 ? previous?.Seconds ?? module.Seconds : move.Seconds;
+        var responseSeconds = move.ResponseSeconds == 0 ? previous?.ResponseSeconds ?? module.ResponseSeconds : move.ResponseSeconds;
+        Require(seconds is >= 1 and <= 600, "Il tempo della prova deve essere compreso tra 1 e 600 secondi.");
+        Require(responseSeconds is >= 1 and <= 180, "Il tempo di risposta deve essere compreso tra 1 e 180 secondi.");
+        return new GameTiming
+        {
+            Game = module.Key, Seconds = seconds, ResponseSeconds = responseSeconds,
+            Passes = move.Passes ?? previous?.Passes ?? module.Passes,
+        };
+    }
+
+    private static Card? SelectCard(Match match, GameModule module, Card? card)
+    {
+        if (card is null)
+        {
+            return module.Catalog.FirstOrDefault(candidate => CardAvailable(match, candidate));
+        }
+
+        Require(card.Game == module.Key && !string.IsNullOrWhiteSpace(card.Id) && card.Id.Length <= 128,
+            "La carta selezionata non appartiene a questo gioco.");
+        Require(card.Prompt is { Length: <= 1200 } && card.Answer is { Length: <= 300 } && !string.IsNullOrWhiteSpace(card.Answer)
+            && card.Explanation is { Length: <= 1200 } && card.Variants is { Count: <= 30 }
+            && card.Variants.All(variant => variant is { Length: > 0 and <= 300 }), "La carta contiene testo mancante o troppo lungo.");
+        Require(CardAvailable(match, card), "Questa carta è già stata usata nella partita.");
+        Require(card.Forbidden is { Count: <= 20 } && card.Forbidden.All(word => word is { Length: > 0 and <= 100 }), "L'elenco delle parole vietate non è valido.");
+        Require(card.Frames is { Count: <= 240 }, "La sequenza di fotogrammi non è valida.");
+        if (module.Key == "morph")
+        {
+            Require(card.Frames.Count > 1 && card.Frames.All(IsFrame), "La carta deve contenere almeno due immagini valide per il morphing.");
+        }
+        else if (module.Key == "quiz")
+        {
+            Require(!string.IsNullOrWhiteSpace(card.Prompt), "La carta deve contenere una domanda.");
+        }
+
+        Require(module.Key == "morph" || card.Frames.Count == 0, "I fotogrammi appartengono solo alla prova Trasformazione.");
+        return card;
+    }
+
+    private static string CardKey(Card card) =>
+        $"{card.Game}:{AnswerMatching.Normalize((card.Game == "quiz" ? card.Prompt : card.Answer) ?? "")}";
+
+    private static bool IsFrame(string? frame) => frame is { Length: > 30 and <= 700_000 }
+        && (frame.StartsWith("data:image/png;base64,", StringComparison.Ordinal)
+            || frame.StartsWith("data:image/svg+xml;base64,", StringComparison.Ordinal));
+
+    private static void AssignCard(Match match, Card card)
+    {
+        match.Card = new Card
+        {
+            Id = card.Id, Game = card.Game, Prompt = card.Prompt, Answer = card.Answer, Explanation = card.Explanation,
+            Forbidden = [.. card.Forbidden], Frames = [.. card.Frames], Variants = [.. card.Variants],
+        };
+        match.UsedCardIds.Add(card.Id);
+        match.UsedCardKeys.Add(CardKey(card));
+    }
+
+    private static void Pass(Match match, DateTimeOffset now, Card? nextCard)
+    {
+        var selected = SelectNextWord(match, nextCard);
+        match.RemainingPasses--;
+        NextWord(match, now, selected);
+    }
+
+    internal static Card? SelectNextWord(Match match, Card? nextCard) => SelectCard(match, Module("words"), nextCard);
+
+    internal static void NextWord(Match match, DateTimeOffset now, Card? selected)
+    {
+        if (selected is null)
+        {
+            Close(match, "deckExhausted", now);
+            return;
+        }
+
+        match.LastCard = match.Card;
+        AssignCard(match, selected);
+        ResetAttempt(match);
+        SetPhase(match, "playing", now);
+    }
+
+    private static void Buzz(Match match, string teamId, DateTimeOffset now)
+    {
+        match.AnswerTeamId = teamId;
+        match.ResponseTicks = TimeSpan.FromSeconds(match.ResponseSeconds).Ticks;
+        SetPhase(match, "answering", now);
+    }
+
+    private static void Submit(Match match, string value, DateTimeOffset now)
+    {
+        match.Submission = BoundedText(value, 300, "Risposta", allowEmpty: true);
+        if (IsPublic(match) && match.Submission.Length > 0 && match.Card is not null)
+        {
+            match.AnswerMatches = AnswerMatching.Matches(match.Submission, match.Card.Variants.Prepend(match.Card.Answer));
+        }
+
+        SetPhase(match, "verdict", now);
+    }
+
+    private static void Propose(Match match, string teamId, string value, string reason, DateTimeOffset now)
+    {
+        Require(value is "correct" or "wrong", "Indica se la prova è riuscita oppure no.");
+        var text = BoundedText(reason, 300, "Motivo dell'esito", allowEmpty: true);
+        match.Proposal = new Proposal
+        {
+            Version = ++match.ProposalVersion,
+            TeamId = teamId,
+            SubjectTeamId = SubjectTeamId(match),
+            Value = value,
+            Reason = text,
+        };
+        if (match.Phase != "verdict")
+        {
+            SetPhase(match, "verdict", now);
+        }
+    }
+
+    private static void Accept(Match match, string actorId, DateTimeOffset now, Card? nextCard)
+    {
+        var proposal = match.Proposal!;
+        Module(match.Game).Accept(match, proposal, actorId, now, nextCard);
+        proposal.AcceptedBy = actorId;
+    }
+
+    private static string SubjectTeamId(Match match) => match.AnswerTeamId.Length > 0 ? match.AnswerTeamId : match.CurrentTeamId;
+
+    private static void ResetAttempt(Match match)
+    {
+        match.AnswerTeamId = "";
+        match.Submission = "";
+        match.AnswerMatches = null;
+        match.TimedOut = false;
+        match.Proposal = null;
+        match.ResponseTicks = 0;
+    }
+
+    internal static void AddScore(Match match, string teamId, int amount, string reason, string actorId, bool isResult, string reverses = "")
+    {
+        var move = new ScoreMove
+        {
+            Id = Guid.NewGuid().ToString(), TeamId = teamId, Game = match.Game, Turn = match.Turn,
+            Amount = amount, Reason = reason, ActorId = actorId, IsResult = isResult, Reverses = reverses,
+            WindowNumber = match.WindowNumber, ProposalVersion = isResult ? match.Proposal?.Version : null,
+        };
+        match.Teams.First(team => team.Id == teamId).Score += amount;
+        match.Moves.Add(move);
+    }
+
+    internal static void Close(Match match, string outcome, DateTimeOffset now)
+    {
+        match.RoundOutcome = outcome;
+        match.ResumeTeamIds.Clear();
+        match.PauseResumeTeamIds.Clear();
+        match.PauseVote = null;
+        match.PausedPhase = "";
+        // Even at the last deadline a pending cancellation must be decided by the teams.
+        var phase = match.Turn >= match.Rounds * match.Teams.Count && match.CancelVote is null
+            ? "finished" : "roundEnd";
+        SetPhase(match, phase, now);
+    }
+
+    private static void AddStroke(Match match, string value)
+    {
+        Require(match.Strokes.Count < MaxStrokes, "La lavagna è piena. Annulla un tratto oppure cancella il disegno.");
+        Require(value is { Length: > 0 and <= 16000 }, "Il tratto del disegno non è valido.");
+        List<List<double>>? stroke;
+        try
+        {
+            stroke = JsonSerializer.Deserialize<List<List<double>>>(value);
+        }
+        catch (JsonException)
+        {
+            throw new InvalidOperationException("Il tratto del disegno non è valido.");
+        }
+
+        Require(stroke is { Count: >= 1 and <= MaxStrokePoints }
+            && stroke.All(point => point is { Count: 2 } && point.All(coordinate => double.IsFinite(coordinate) && coordinate is >= 0 and <= 1)),
+            "Le coordinate del disegno devono essere comprese tra 0 e 1.");
+        match.Strokes.Add(stroke!);
+    }
+
+    internal static void SetPhase(Match match, string phase, DateTimeOffset now)
+    {
+        match.TotalTicks = CurrentTotal(match, now);
+        match.ResponseTicks = CurrentResponse(match, now);
+        match.ClockStartedAt = phase is "playing" or "answering" ? now : null;
+        match.Phase = phase;
+        if (match.Turn > 0)
+        {
+            match.Window = $"{match.Turn:x}-{++match.WindowSequence:x}";
+        }
+    }
+
+    private static long CurrentTotal(Match match, DateTimeOffset now) => Remaining(match.TotalTicks, match.Phase == "playing" ? match.ClockStartedAt : null, now);
+
+    private static long CurrentResponse(Match match, DateTimeOffset now) => Remaining(match.ResponseTicks, match.Phase == "answering" ? match.ClockStartedAt : null, now);
+
+    private static long Remaining(long ticks, DateTimeOffset? start, DateTimeOffset now) => start is null
+        ? ticks : Math.Max(0, ticks - Math.Max(0, (now - start.Value).Ticks));
+
+    private static int Milliseconds(long ticks) => (int)((ticks + TimeSpan.TicksPerMillisecond - 1) / TimeSpan.TicksPerMillisecond);
+
+    private static string BoundedText(string? value, int limit, string label, bool allowEmpty = false)
+    {
+        var result = value?.Trim() ?? "";
+        Require((allowEmpty || result.Length > 0) && result.Length <= limit && !result.Any(char.IsControl),
+            $"{label}: massimo {limit} caratteri, senza caratteri di controllo.");
+        return result;
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException(message);
+        }
+    }
+}

@@ -1,0 +1,1097 @@
+# MoscoGame — progetto del gioco e architettura della piattaforma
+
+**Versione:** 0.5  
+**Data:** 14 dicembre 2026  
+**Stato:** SVILUPPO AVVIATO · VERSIONE DI PROVA  
+**Repository:** [littlefly1969/MoscoGame](https://github.com/littlefly1969/MoscoGame)  
+L'utente ha autorizzato lo sviluppo e la pubblicazione nel repository. La prima versione giocabile è nella [PR #2](https://github.com/littlefly1969/MoscoGame/pull/2). Per avviarla consultare il [README](../README.md). Le funzionalità realizzate, le prove eseguite e le verifiche pendenti sono distinte nel [rapporto di collaudo](COLLAUDO.md). L'architettura descritta di seguito comprende anche obiettivi successivi alla versione di prova.
+
+Le indicazioni marcate **Requisito** riprendono la richiesta. **Confermato** identifica le scelte esplicitamente precisate dall'utente nelle note; **Proposta** identifica le scelte ancora modificabili. La sezione 20 separa decisioni confermate e punti aperti. I valori indicativi e gli obiettivi prestazionali restano da validare e misurare, salvo quelli confermati, come il passo di morphing di 1 secondo e la penalità di 1 punto per una pausa respinta. La versione 0.3 integra le richieste del 13 dicembre: più partite indipendenti, autenticazione, sospensione persistente, verifiche di sicurezza, progettazione ESP32/ESP-IDF e APK TV. Il piano ChatGPT dichiarato dall'utente è **Plus**; il suo uso nella generazione resta soggetto alla verifica ufficiale dell'integrazione.
+
+## 1. Visione del prodotto
+
+**Requisito.** Creare una piattaforma multigioco di società, a squadre, utilizzabile in cloud, con giochi aggiungibili in modo modulare. **Confermato:** il gioco senza Internet è, per questa fase, soltanto una predisposizione architetturale; la sua realizzazione è rinviata. Il primo gruppo comprende giochi di parole in stile Taboo, disegno in stile Pictionary, domande e morphing. Seguiranno mimo, riconoscimento di canzoni e altre attività.
+
+Il prodotto deve offrire una serata di gioco continua: ingresso rapido, squadre riconoscibili, alternanza dei turni, attività comuni con prenotazione, punti e penalità, carte adatte a tema e difficoltà, schermate diverse per chi conduce, chi gioca e chi guarda.
+
+**Proposta.** Nome di lavoro MoscoGame; esperienza iniziale da salotto, con persone nella stessa stanza. L'architettura cloud permette di aggiungere partecipanti remoti, ma audio/video tra giocatori e parità competitiva su reti molto diverse richiedono una fase dedicata.
+
+La prima versione usa una classifica semplice. Il motore dovrà poter ospitare in seguito tabellone, caselle, bonus, malus ed eventi che modificano il flusso.
+
+### Risultato atteso della prima versione personale
+
+- Un organizzatore autenticato può creare e gestire più partite indipendenti, scegliendo giochi, temi, difficoltà e regole.
+- Una partita può essere sospesa, conservata sul server e ripresa dopo la chiusura dell'app o un riavvio controllato.
+- I partecipanti entrano con QR o codice, scelgono una squadra e ricevono una vista coerente con il proprio ruolo.
+- Un'app TV installabile come APK sui dispositivi Android TV e Fire OS supportati mostra attività pubblica, timer, prenotazione e classifica.
+- Ogni squadra designa un telefono ufficiale per le prenotazioni. Gli altri telefoni mostrano i contenuti consentiti al partecipante; il gioco definisce le eventuali azioni specifiche dell'esecutore, come il disegno.
+- Le carte provengono da un catalogo oppure dall'AI, con controlli e riserva già pronta.
+- La partita iniziale è online. Dominio e contratti mantengono la possibilità di un successivo server locale per il gioco senza Internet.
+- I futuri pulsanti ESP32 si collegano allo stesso sistema di prenotazione dei telefoni.
+
+## 2. Requisiti e confini iniziali
+
+| ID | Requisito | Prima destinazione |
+| --- | --- | --- |
+| R01 | Backend C#/.NET, database PostgreSQL, frontend React | Fondazione |
+| R02 | PWA installabile sui dispositivi compatibili | Fondazione e verifica browser |
+| R03 | Moduli di gioco separati dal motore generale | Fondazione |
+| R04 | Squadre, partecipanti, amministratore e visibilità differenziata | Prima partita completa |
+| R05 | Attività di squadra e attività comuni con prenotazione | Prima partita completa |
+| R06 | Guadagno/perdita punti e ricompensa maggiore alla squadra di turno | Prima partita completa |
+| R07 | Catalogo di carte e generazione AI per ciascun gioco | Catalogo prima; AI dopo verifica integrazione |
+| R08 | Generazione con il piano ChatGPT Plus personale attraverso un flusso ufficiale idoneo | Prova di idoneità, consenso e richiesta completata; nessuna password OpenAI gestita dall'app |
+| R09 | Collegamento futuro a modelli tramite API | Contratti dalla fondazione; adattatori progressivi |
+| R10 | Predisposizione del futuro gioco senza Internet su più dispositivi | Confini architetturali ora; implementazione e collaudo offline futuri |
+| R11 | APK TV per Android TV e Fire TV Stick con Fire OS | Prova iniziale, telecomando, associazione sicura e build firmata; Vega OS distinto |
+| R12 | ESP32 generico, un pulsante e buzzer, firmware Espressif ESP-IDF | Progettazione ora; pin, target, batteria e compilazione specifica successivi |
+| R13 | Qualità industriale: sicurezza, test, ripristino, osservabilità | Progressiva, con criteri di accettazione |
+| R14 | Difficoltà, argomenti e AI dinamica | Configurazione iniziale; adattamento sperimentale |
+| R15 | Matrice di visibilità configurabile e versionata per ciascun gioco | Fondazione e moduli |
+| R16 | Esito concordato tra avversaria proponente e squadra interessata | Prima partita completa |
+| R17 | Telefono ufficiale, tempi per gioco e penalità limitata alla successiva riapertura | Prima partita completa |
+| R18 | Pausa immediata con maggioranza stretta; annullamento unanime | Prima partita completa |
+| R19 | N partite concorrenti, ognuna con proprietario e dati isolati | Fondazione; capacità finita configurabile e misurata |
+| R20 | Creazione/avvio da utente identificato e autenticazione di tutte le azioni | Fondazione, inclusi hub, TV e dispositivi |
+| R21 | HTTPS/WSS, autorizzazioni e verifiche DAST/penetration test | Requisiti dalla progettazione; prove prima del rilascio |
+| R22 | Sospensione persistente e ripresa della partita | Prima partita completa |
+| R23 | ESP32 con modalità risposta, buzz/prenotazione e timer; Wi-Fi/Bluetooth | Contratti e confronto delle architetture da subito |
+| R24 | Backend .NET 10 LTS e frontend React con client TV dedicato | Stack mantenuto; contenitore APK da collaudare |
+
+**Terminologia.** Si intende **PWA**, Progressive Web App: applicazione web installabile sui browser compatibili, con risorse disponibili localmente. La PWA è la parte client; il coordinamento di una partita richiede comunque un'autorità di gioco.
+
+**Fuori dal primo rilascio:** funzionamento multiplayer senza Internet, prenotazione da tutti i telefoni, tabellone articolato, pagamenti, marketplace di moduli, streaming audio/video, matchmaking pubblico, app native complete per telefoni, generazione di immagini/video durante il conto alla rovescia e produzione definitiva dei dispositivi. Il connettore AI personale locale è una sperimentazione distinta dalla futura partita offline.
+
+## 3. Attori, account, dispositivi e visibilità
+
+### 3.1 Attori della prova
+
+**Confermato.** Ogni gioco distingue la squadra che svolge la prova, i suoi componenti e una o più squadre avversarie con i rispettivi componenti. Nelle prove pubbliche tutte competono; restano distinguibili la squadra di turno e quella che ha prenotato o vinto.
+
+L'**esecutore** è il partecipante incaricato della prova, per esempio descrittore, disegnatore o mimo. È previsto salvo le prove collettive che non richiedono un esecutore individuale. Il contratto ammette un destinatario specifico per prove uno contro uno; queste modalità sono preferibilmente escluse dalla prima selezione per privilegiare il gioco di società.
+
+Identità permanente, squadra, ruolo nella prova e dispositivo sono distinti. Un telefono ufficiale non riceve automaticamente tutti i segreti: vede ciò che il ruolo del suo utilizzatore può conoscere.
+
+| Attore o dispositivo | Capacità |
+| --- | --- |
+| Amministratore della piattaforma | Configura installazione, contenuti, connettori e utenti |
+| Organizzatore della partita | Crea stanza, assegna squadre e ruoli, imposta giochi e profili |
+| Squadra di turno / che svolge la prova | Partecipa come unità, tramite i propri componenti |
+| Componenti della squadra | Vedono i contenuti previsti dal ruolo e dal gioco |
+| Esecutore della prova | Svolge l'azione assegnata e riceve l'eventuale contenuto riservato |
+| Destinatario individuale, se previsto | Riceve la prova uno contro uno; estensione non prioritaria |
+| Squadre avversarie e componenti | Vedono i contenuti previsti, osservano e possono proporre l'esito |
+| Squadra interessata dall'esito | Accetta o contesta la proposta: squadra esecutrice oppure vincitrice nelle prove pubbliche |
+| Telefono ufficiale di squadra | Unico telefono autorizzato a prenotare per quella squadra |
+| Altri telefoni | Consultazione secondo matrice; prenotazione disabilitata |
+| Display TV | Riceve la vista pubblica della partita |
+| Pulsante ESP32, futuro | Dispositivo associato alla squadra con capacità di prenotazione da collaudare |
+
+**Valutazione confermata:** il gioco ordinario usa un accordo tra squadre, descritto nella sezione 5. Non richiede un arbitro individuale dedicato. I poteri amministrativi non sostituiscono il consenso richiesto dalle regole.
+
+**Identità confermata:** chi crea o avvia una partita deve avere un account autenticato. Per i componenti si mantiene la proposta di account oppure identità ospite con sessione autenticata limitata alla stanza; un ospite non è una connessione anonima autorizzata a fare qualunque cosa. Il profilo persistente di squadra e gli eventuali account squadra restano distinti dall'identità dell'organizzatore.
+
+### 3.2 Telefono ufficiale e autorizzazioni
+
+**Confermato:** un solo telefono ufficiale per squadra effettua le prenotazioni. La modalità in cui prenotano tutti i membri è futura e non è l'impostazione iniziale.
+
+**Proposta operativa:** usare la stessa console per inviare proposte, accettazioni, voti di pausa/annullamento e comandi Riprendi. Le visualizzazioni personali restano disponibili sugli altri telefoni. Le azioni specifiche della prova, come tracciare un disegno, hanno un permesso distinto assegnato all'esecutore.
+
+La sostituzione del telefono ufficiale richiede un trasferimento esplicito e registrato. Il precedente dispositivo perde il permesso prima che il nuovo possa prenotare; due connessioni o schede dello stesso browser non diventano due console ufficiali.
+
+### 3.3 Una matrice configurabile per ciascun gioco
+
+**Confermato:** ogni modulo dispone della propria matrice di visibilità, facilmente modificabile a seguito delle prove. Non basta una matrice globale uguale per tutti.
+
+Le righe identificano contenuti; le colonne identificano relazioni e ruoli: esecutore, compagni, squadra di turno, squadra prenotata, avversarie e loro componenti, TV. Le condizioni possono dipendere dalla fase: preparazione, esecuzione, risposta, verifica o attività chiusa.
+
+**Proposta tecnica:** un profilo di visibilità dichiarativo e versionato, modificabile dalla configurazione del gioco senza riscrivere le regole del motore. Ogni partita usa una versione precisa; le modifiche sperimentali entrano in vigore all'avvio di un'attività successiva, con anteprima dei destinatari. Un cambiamento non può ritirare informazioni già viste.
+
+Le matrici della sezione 6 sono i profili iniziali da provare. In particolare, Taboo ammette che **tutti i componenti di tutte le squadre avversarie vedano le parole vietate**. Mostrare anche la parola obiettivo alle avversarie è una scelta separata, non implicita.
+
+Il backend costruisce la vista autorizzata per destinatario e fase. URL, nomi file, miniature, log e cache seguono le stesse regole. Il profilo di visibilità non può concedere accesso a credenziali AI o dati amministrativi. Anche un accesso autenticato resta limitato alle sole partite e operazioni autorizzate.
+
+### 3.4 Organizzatore che gioca
+
+L'organizzatore può essere un partecipante: la sua vista di gioco segue il medesimo profilo e la valutazione avviene tramite accordo tra le squadre. Non è necessario riservargli tutte le soluzioni. Chi ha accesso al database o prepara i mazzi resta un soggetto fidato e può conoscere contenuti prima della partita.
+
+### 3.5 Login al gioco e autenticazione delle superfici
+
+**Confermato:** tutte le funzioni operative richiedono un'identità autorizzata. Sono pubblici soltanto gli elementi necessari all'accesso e le risorse applicative che non contengono dati di partita.
+
+**Proposta:** account MoscoGame per l'organizzatore con username/email e password tramite un sistema consolidato, come ASP.NET Core Identity, con hash delle password, recupero sicuro e MFA per ruoli privilegiati. Un eventuale provider esterno è un collegamento separato.
+
+Le credenziali MoscoGame non sono le credenziali ChatGPT. L'accesso a OpenAI avviene sulla pagina ufficiale del provider mediante il flusso autorizzato; MoscoGame non raccoglie né conserva la password OpenAI.
+
+Ogni stanza ha un proprietario e una lista di ruoli. Ogni telefono, TV, ESP32 o gateway riceve soltanto le capacità necessarie alla partita assegnata. Inviti e codici di abbinamento sono limitati nel tempo, revocabili e soggetti a limiti sui tentativi. Alla TV si assegna una sessione di sola visualizzazione, non l'account dell'organizzatore.
+
+## 4. Struttura della partita e flusso generale
+
+### 4.1 Oggetti di gioco
+
+- **Partita:** stanza con squadre, profili, classifica e stato persistente.
+- **Turno di squadra:** opportunità assegnata dalla rotazione generale.
+- **Attività/prova:** evento di un modulo, riservato alla squadra corrente oppure pubblico.
+- **Carta:** contenuto versionato scelto per l'attività.
+- **Finestra di prenotazione:** singola apertura alle squadre ammesse, numerata all'interno dell'attività.
+- **Tentativo:** prenotazione e risposta di una squadra.
+- **Proposta di esito:** dichiarazione di un'avversaria, con risultato e squadra interessata.
+- **Accordo:** accettazione della proposta corrente da parte della squadra interessata.
+- **Consultazione:** votazione di pausa, annullamento o raccolta dei Riprendi, con regola propria.
+- **Movimento punti:** variazione motivata, confermata una sola volta.
+
+**Distinzione confermata:** saltare la prossima finestra di prenotazione nella stessa attività non significa saltare il successivo turno di squadra.
+
+### 4.2 Flusso della partita
+
+La rotazione e la selezione dei giochi restano proposte da validare. Una volta scelta la prova:
+
+1. Il server prepara modulo, carta, ruoli, profilo di visibilità e tempi.
+2. Ogni dispositivo riceve i contenuti consentiti; si avvia il conto alla rovescia.
+3. In una prova di squadra agiscono i partecipanti designati della squadra corrente.
+4. In una prova pubblica prenotano i telefoni ufficiali delle squadre ammesse.
+5. Il tentativo conduce a una proposta di esito da un'avversaria e all'accettazione della squadra interessata.
+6. Se l'esito è contestato, viene riformulato finché le due squadre concordano; i punti del tentativo restano da confermare.
+7. Se il tentativo non conclude una prova pubblica progressiva, si raccolgono i Riprendi di tutte le squadre.
+8. Alla chiusura si registrano i movimenti definitivi e si passa al successivo turno di squadra.
+
+**Proposta:** vincere una prova pubblica non cambia automaticamente la rotazione. Annullamento e pausa seguono i protocolli distinti della sezione 5.
+
+### 4.3 Stati della prova pubblica progressiva
+
+```mermaid
+stateDiagram-v2
+    [*] --> Preparazione
+    Preparazione --> InCorso: avvio
+    InCorso --> Risposta: prenotazione assegnata
+    Risposta --> Accordo: risposta o scadenza risposta
+    Accordo --> Accordo: contestazione e nuova proposta
+    Accordo --> AttesaRiprendi: errore concordato
+    AttesaRiprendi --> InCorso: riprendi di tutte le squadre
+    Accordo --> Chiusa: successo concordato
+    InCorso --> Chiusa: tempo totale esaurito
+    Chiusa --> [*]
+```
+
+Alla prenotazione si congela il tempo totale della prova e la progressione dei media; parte il tempo di risposta. Nel morphing questa regola è esplicitamente confermata. Accordo, pausa ed eventuale annullamento sono stati persistenti, non semplici finestre grafiche.
+
+Il diagramma mostra il percorso normale. Un annullamento approvato da tutte le squadre conduce a uno stato terminale dedicato. Una richiesta di pausa sospende lo stato corrente e conserva i tempi, senza introdurre una nuova finestra di prenotazione.
+
+### 4.4 Selezione attività e fine partita
+
+**Proposte iniziali:**
+
+- Selezione ponderata dei moduli, con limiti alle ripetizioni consecutive.
+- Bilanciamento del numero e difficoltà delle prove di squadra/pubbliche tra le squadre.
+- Sequenza e seed registrati; carte e ordine futuro restano sul server.
+- Carte non ripetute nella partita; esaurimento segnalato alla regia.
+- Fine dopo un numero configurabile di giri completi; varianti a tempo o punteggio successive.
+- Classifica ex aequo in caso di parità, oppure spareggio pubblico opzionale.
+
+Il numero di squadre di riferimento è almeno due. La fine dell'attività non viene mai provocata dall'esclusione cumulativa di tutte le squadre. Le attività possono comunque chiudersi per successo, scadenza del tempo totale o annullamento unanime.
+
+### 4.5 Più partite, sospensione e ripresa
+
+**Confermato:** il sistema gestisce **N partite**, contemporanee o sospese, con organizzatore identificato e dati indipendenti. N è un limite di capacità configurato e misurato, non una promessa di risorse infinite. Un utente può possedere più partite; un comando opera sempre su una partita esplicita e autorizzata.
+
+Stati persistenti proposti della partita: Bozza, Pronta, In corso, Sospesa, Conclusa, Annullata. Lo stato della partita contiene le attività e i loro orologi; non si perde chiudendo la finestra del browser.
+
+La sospensione conserva almeno: proprietario e ruoli, squadre, turno, modulo/carta/profilo versionati, punteggi, movimenti, finestre saltate, prenotazione assegnata, tempi residui, stato e fotogramma dei media, disegno, proposte e voti già confermati.
+
+**Proposta operativa:** il proprietario o un delegato autorizzato può salvare e sospendere la sessione con un'operazione amministrativa esplicita e registrata. Questa funzione serve a interrompere una serata e riprenderla più tardi. È distinta dalla pausa competitiva della sezione 5: non cancella penalità, non cambia l'esito di una votazione e non attribuisce punti.
+
+Il server conferma la sospensione solo dopo il commit del checkpoint e impedisce nuove azioni di gioco mentre la sessione è sospesa. Per riprendere: autentica il richiedente, verifica i permessi, ricarica una versione compatibile dei moduli, rinnova le sessioni dei dispositivi se necessario e ottiene la proprietà esclusiva della partita.
+
+Orologi e media ripartono dai valori salvati. Una proposta in attesa resta in attesa; i consensi non sono inventati dal ripristino. Le prove progressive rispettano i Riprendi di tutte le squadre. Non possono esistere due riprese attive della stessa partita o duplicazioni dei punti dopo un arresto.
+
+## 5. Esiti concordati, prenotazioni, punti e controllo dei tempi
+
+### 5.1 Tre regole di consenso distinte
+
+| Operazione | Chi la propone | Consenso richiesto | Stato |
+| --- | --- | --- | --- |
+| Conferma dell'esito | Una squadra avversaria | Squadra proponente e squadra interessata | Confermato |
+| Annullamento dell'attività | Una squadra avversaria alla squadra interessata | Tutte le squadre, inclusa quella che ha giocato | Confermato |
+| Pausa richiesta da una squadra | Qualsiasi squadra | Maggioranza stretta delle squadre | Confermato |
+| Ripresa di una prova pubblica progressiva | Ogni squadra invia Riprendi | Riprendi di tutte le squadre | Confermato |
+
+Le soglie non sono intercambiabili. Una squadra temporaneamente non ammessa a prenotare continua a partecipare ai consensi richiesti.
+
+### 5.2 Proposta e accettazione dell'esito
+
+Una delle avversarie propone il superamento della prova o l'esito del tentativo. La squadra che ha eseguito la prova, oppure quella che ha risposto/vinto nella prova pubblica, accetta o contesta. Per confermare bastano queste due squadre; le altre non hanno un voto obbligatorio sull'esito ordinario.
+
+In caso di contestazione non si assegnano definitivamente i punti proposti. Le due squadre discutono e viene presentata una nuova versione della proposta fino all'accordo. Una modifica invalida l'accettazione della versione precedente. Il server verifica che una squadra non proponga e accetti da sola il proprio esito.
+
+**Proposta tecnica:** una proposta corrente per tentativo, con proponente, squadra interessata, versione, risultato, motivazione e accettazione. Il protocollo non attribuisce a una persona il potere di arbitrare unilateralmente.
+
+Per giudicare una risposta pubblica senza compromettere i tentativi successivi, non si rivela la soluzione canonica a tutte le squadre prima della chiusura. Il modulo può fornire un riscontro sulla risposta già dichiarata; il confronto con le varianti accettate resta sul server. Un suggerimento automatico o AI non sostituisce l'accordo.
+
+Se la valutazione necessita di rivelare la soluzione, il modulo deve collocare la rivelazione in una fase che impedisca ulteriori tentativi su quel segreto. Come gestire un disaccordo protratto è una decisione ancora aperta; non si presume un arbitro di riserva.
+
+### 5.3 Prenotazione e tempo di risposta
+
+**Confermato:**
+
+- Prenota soltanto il telefono ufficiale associato alla squadra. Gli altri telefoni non possono inviare una prenotazione valida, neppure chiamando direttamente l'API.
+- L'opzione con tutti i componenti abilitati è futura.
+- Il sistema deve cercare la massima precisione possibile nell'individuare chi ha premuto per primo.
+- Il tempo di risposta è configurabile per **tipo di gioco**, separatamente dal tempo totale della prova.
+- Alla prenotazione si fermano timer totale e progressione dell'attività; parte soltanto il tempo di risposta.
+- La durata totale non deve essere consumata dalla finestra di risposta nel morphing.
+
+Il server apre una finestra identificata e assegna la prima prenotazione valida in modo atomico. Registra l'ordine osservabile con il massimo dettaglio consentito dall'infrastruttura. Il feedback di vittoria su telefono e TV segue l'assegnazione del server.
+
+**Limite da verificare:** l'ordine fisico delle pressioni può differire dall'ordine di ricezione per la latenza. La misura iniziale usa l'ordine autorevole di ricezione; i timestamp client sono diagnostici e non decidono da soli il vincitore. Gli ESP32 saranno valutati per migliorare precisione e uniformità, senza presumere un miglioramento già misurato.
+
+La risposta ricevuta o la scadenza della sua finestra porta alla valutazione. L'ammontare dell'eventuale penalità per errore o timeout resta parte del profilo del gioco; il sistema non trasforma automaticamente una contestazione in una nuova penalità.
+
+### 5.4 Esclusione temporanea e Riprendi
+
+**Confermato:** è possibile configurare che una squadra che sbaglia salti **soltanto la successiva riapertura delle prenotazioni nella stessa attività**. Dopo quella finestra torna ammessa. Non è un'esclusione per tutta l'attività né una penalità sul prossimo turno della partita.
+
+Le finestre sono numerate. La squadra che sbaglia nella finestra k può essere esclusa dalla k+1; dalla k+2 torna disponibile se l'attività prosegue. Una sospensione o un rifiuto di pausa non incrementano il numero della finestra.
+
+**Confermato:** non si possono escludere contemporaneamente tutte le squadre. Il motore e i profili devono preservare almeno una squadra ammessa a ogni nuova apertura. Nessuna chiusura per “tutte escluse”: se non arriva una risposta corretta, il limite è il tempo totale.
+
+Per una prova pubblica progressiva, prima di una nuova apertura **tutte le squadre devono inviare Riprendi**, compresa quella temporaneamente non ammessa a prenotare. I consensi valgono soltanto per la specifica ripresa e vengono azzerati alla successiva richiesta. Non si applica qui la maggioranza della pausa.
+
+### 5.5 Pausa: arresto immediato e maggioranza stretta
+
+Una squadra preme il pulsante di pausa. Il server congela immediatamente il timer interessato al valore corrente e arresta la progressione dell'attività. Non aspetta l'esito della votazione. Se è in corso una finestra di risposta, **proposta operativa**: congelare anche quel timer, così il fermo non produce un errore per timeout.
+
+Ogni squadra esprime un voto. Serve più della metà del totale delle squadre:
+
+| Squadre totali | Consensi necessari |
+| --- | --- |
+| 2 | 2 |
+| 3 | 2 |
+| 4 | 3 |
+| 5 | 3 |
+| 6 | 4 |
+
+**Proposta operativa:** la squadra proponente conta come un consenso; il denominatore comprende tutte le squadre della partita, non soltanto i dispositivi connessi. Si registra un solo voto per squadra.
+
+- Se si raggiunge la maggioranza stretta, la pausa è approvata e il timer rimane fermo.
+- Se la proposta viene respinta, la squadra proponente perde **1 punto**.
+- Dopo il rifiuto, il timer riparte **dal valore congelato**, senza sottrarre il tempo della votazione.
+- Il rifiuto conclude quella richiesta e produce al massimo un movimento di penalità, anche se il messaggio viene ripetuto.
+
+Resta da definire quando dichiarare respinta una richiesta con voti mancanti e come autorizzare la ripresa di una pausa approvata nei giochi non progressivi. Nelle prove pubbliche progressive resta valido il Riprendi di tutte le squadre.
+
+### 5.6 Annullamento dell'attività
+
+**Confermato:** una squadra avversaria propone l'annullamento e devono accettare **tutte le squadre**, inclusa quella che ha svolto o vinto la prova. La maggioranza stretta non basta.
+
+La richiesta identifica attività e motivo. Senza tutte le accettazioni non esiste un annullamento confermato; la richiesta è distinta dalla pausa e non ne eredita automaticamente né l'arresto dei timer né la penalità di 1 punto.
+
+Un annullamento confermato chiude l'attività e compensa gli effetti di punteggio legati al suo risultato. Le carte contestate possono essere segnalate e messe in quarantena. La sorte di eventuali penalità procedurali già maturate, come una pausa respinta, va fissata nel profilo prima dello sviluppo.
+
+### 5.7 Profilo punti da bilanciare
+
+| Evento | Valore o effetto | Stato |
+| --- | --- | --- |
+| Carta Taboo indovinata | +1 alla squadra corrente per carta | Proposta |
+| Uso confermato di parola vietata | -1 e cambio carta | Proposta |
+| Passaggio carta Taboo | 0; limite configurabile | Proposta |
+| Pictionary riuscito | +3 alla squadra corrente | Proposta |
+| Pictionary scaduto | 0 | Proposta |
+| Prova pubblica: corretta della squadra di turno | +3 | Proposta |
+| Prova pubblica: corretta di altra squadra | +2 | Proposta |
+| Risposta pubblica errata / timeout | -1; possibile salto della sola prossima finestra | Importo proposto; ambito del salto confermato |
+| Pausa respinta | -1 alla squadra proponente | Confermato |
+| Tempo totale esaurito senza soluzione | 0 ulteriori punti | Proposta |
+| Annullamento unanime | Compensazione dei punti di risultato dell'attività | Confermato; penalità procedurali da definire |
+
+Punteggi negativi consentiti è ancora una proposta. I valori dei diversi giochi vanno bilanciati per difficoltà, durata e numero di carte.
+
+Il motore conserva un registro dei movimenti con motivo, squadra, attività, tentativo/procedura e autore. Le rettifiche aggiungono compensazioni collegate agli originali. Nessun accordo, rifiuto o annullamento ripetuto in rete può produrre due volte lo stesso effetto.
+
+### 5.8 Esempio con due squadre
+
+A è di turno. B prenota e sbaglia; A propone l'esito e B lo accetta. Se la penalità temporanea è attiva, B salta la prossima finestra. Dopo i Riprendi di entrambe, A può prenotare. Se anche A sbaglia, B propone l'esito e A lo accetta; alla riapertura seguente A salta e B è nuovamente ammessa. Se nessuna risolve, il limite resta il tempo totale della prova.
+
+Con il profilo punti proposto, una soluzione di A vale +3, una soluzione di B +2. Dopo la chiusura il turno passa a B, secondo la rotazione generale ancora da validare.
+
+## 6. Moduli iniziali e matrici di visibilità
+
+Le matrici seguenti descrivono profili iniziali configurabili. “Dopo chiusura” significa soltanto quando il segreto non verrà riutilizzato per ulteriori tentativi. L'esecutore è un ruolo distinto; nelle prove pubbliche collettive può essere assente.
+
+| Modulo | Modalità iniziale | Contenuto | Tempo totale indicativo |
+| --- | --- | --- | --- |
+| Parole vietate, stile Taboo | Di squadra | Parola obiettivo, 5 vietate, tema e difficoltà | 60 s, più carte |
+| Disegno, stile Pictionary | Di squadra | Soggetto e criteri di accettazione | 90 s, una carta |
+| Domande | Pubblica | Domanda, soluzione, varianti, spiegazione e fonti necessarie | 30 s |
+| Morphing | Pubblica | Volto iniziale standard, sequenza di immagini, volto finale e soluzione | Da tarare sul numero di immagini |
+
+**Confermato:** tempo di risposta configurabile per tipo di gioco; per il morphing il passo è **1 secondo per immagine**. I tempi totali della tabella sono proposte.
+
+### 6.1 Parole vietate
+
+L'esecutore descrive; i compagni indovinano. Tutti i componenti delle squadre avversarie possono vedere le parole vietate per controllare la prova. L'esito o la violazione vengono proposti da un'avversaria e accettati dalla squadra che gioca.
+
+| Contenuto | Esecutore | Compagni che indovinano | Tutte le avversarie e i loro componenti | TV |
+| --- | --- | --- | --- | --- |
+| Parola obiettivo | Sì | Dopo chiusura carta | Dopo chiusura carta, profilo da provare | Dopo chiusura carta |
+| Parole vietate | Sì | Dopo chiusura carta | Sì durante la prova | Dopo chiusura carta |
+| Timer e punteggio | Sì | Sì | Sì | Sì |
+| Proposta/esito e stato dell'accordo | Sì | Sì | Sì | Sì, senza segreti anticipati |
+
+La visibilità delle vietate a tutte le avversarie è il caso richiesto da predisporre. La visibilità dell'obiettivo alle avversarie resta configurabile e separata. L'accordo non implica che tutti i membri abbiano il permesso di inviare comandi ufficiali.
+
+Difficoltà modulabile per numero/forza delle vietate, astrattezza e tempo. La carta successiva arriva all'esecutore quando la precedente è chiusa. La gestione del tempo mentre si concorda ogni carta va specificata nel profilo del modulo. Il riconoscimento vocale non è necessario al primo rilascio.
+
+### 6.2 Disegno
+
+**Proposta:** disegno su telefono/tablet, riprodotto sulla TV, con variante su lavagna fisica. L'esecutore vede il soggetto, i compagni lo indovinano. La validazione segue il medesimo accordo tra avversaria proponente e squadra che gioca.
+
+| Contenuto | Disegnatore | Compagni | Tutte le avversarie e i loro componenti | TV |
+| --- | --- | --- | --- | --- |
+| Soggetto segreto | Sì | Dopo chiusura | Dopo chiusura, profilo da provare | Dopo chiusura |
+| Disegno in corso | Sì | Sì | Sì | Sì |
+| Timer e stato della prova | Sì | Sì | Sì | Sì |
+| Proposta/esito e accordo | Sì | Sì | Sì | Sì |
+
+Il tratto compare subito sul dispositivo dell'esecutore e viene trasmesso con aggiornamenti raggruppati e coordinate normalizzate. Gomma, annulla e cancella; checkpoint per i rientri. Il server controlla autore e dimensione/frequenza dei messaggi. Il soggetto resta escluso dai metadati pubblici della tela.
+
+### 6.3 Domande
+
+Prova pubblica iniziale a risposta orale. Prenota il telefono ufficiale; una squadra diversa da quella che ha risposto propone l'esito e la squadra interessata lo accetta o contesta. Risposte scritte e scelta multipla sono estensioni del modulo.
+
+| Contenuto | Squadra di turno | Squadra prenotata | Altre squadre e componenti | TV |
+| --- | --- | --- | --- | --- |
+| Domanda | Sì | Sì | Sì | Sì |
+| Soluzione e varianti canoniche | Dopo chiusura | Dopo chiusura | Dopo chiusura | Dopo chiusura |
+| Tempo totale / tempo di risposta | Sì | Sì | Sì | Sì |
+| Risposta dichiarata, proposta e accordo | Sì | Sì | Sì | Sì |
+
+Le colonne sono relazioni che possono sovrapporsi. Nessuna squadra ottiene la soluzione anticipata solo perché è di turno o deve proporre un esito. Il server può confrontare la risposta con varianti autorizzate e offrire un riscontro; l'AI può suggerire, senza diventare decisore finale.
+
+### 6.4 Morphing di volti
+
+**Meccanica confermata dall'utente, già sperimentata in un'altra prova:**
+
+1. Si parte dal volto/maschera standard di Dalí de *La casa di carta*.
+2. Una sequenza di immagini trasforma progressivamente il volto iniziale nel volto di un personaggio famoso oppure di un'altra persona.
+3. Si avanza di **un'immagine ogni secondo**.
+4. Quando una squadra ottiene la prenotazione, si congelano **sia il morphing sia il timer totale** al valore corrente.
+5. Parte soltanto il tempo di risposta configurato per il morphing.
+6. Una squadra avversaria propone l'esito e quella che ha risposto lo accetta o contesta.
+7. Se la risposta non conclude l'attività, il morphing riparte solo dopo il **Riprendi di tutte le squadre**, applicando l'eventuale salto della successiva finestra a chi ha sbagliato.
+8. Alla ripresa continuano tempo residuo e sequenza dal punto congelato; i secondi trascorsi per risposta e attesa non vengono recuperati accelerando le immagini.
+
+| Contenuto | Squadra di turno | Squadra prenotata | Altre squadre e componenti | TV |
+| --- | --- | --- | --- | --- |
+| Immagine corrente autorizzata | Sì | Sì | Sì | Sì |
+| Immagini future / volto finale non ancora raggiunto | No | No | No | No |
+| Nome/soluzione del soggetto | Dopo chiusura | Dopo chiusura | Dopo chiusura | Dopo chiusura |
+| Timer, prenotazione e stato Riprendi | Sì | Sì | Sì | Sì |
+| Risposta dichiarata, proposta e accordo | Sì | Sì | Sì | Sì |
+
+Il profilo di visibilità può essere modificato per le prove. La prima impostazione protegge i fotogrammi futuri: non si distribuisce al browser un archivio completo contenente già la soluzione o URL prevedibili del volto finale.
+
+**Proposta di realizzazione:** sequenze preprodotte e manifest con ordine delle immagini, passo di 1 secondo, soluzione e varianti accettate. Il server conserva indice e frazione residua del passo, così una pausa non provoca salti o avanzamenti automatici alla riapertura. Le viste recuperano lo stesso stato autorevole.
+
+Numero di immagini, tempo totale, scelta dei volti e formato degli asset restano da definire. Il precedente prototipo potrà essere riutilizzato quando il relativo materiale sarà disponibile nel progetto. Preparazione della sequenza e generazione AI sono attività separate dalla riproduzione della prova.
+
+### 6.5 Moduli successivi
+
+Mimo riutilizza esecutore, segreto e timer. Indovina la canzone riutilizza media pubblici, prenotazione e consensi, con una propria matrice e tempi. Disponibilità dei brani, diritti e futuro uso offline vanno definiti prima del rilascio.
+
+I riferimenti a Taboo e Pictionary descrivono la meccanica. Nome, grafica e cataloghi del prodotto dovranno essere originali o utilizzabili con autorizzazione. Le sequenze di volti e i relativi media mantengono provenienza e condizioni d'uso.
+
+## 7. Esperienza visiva e uso dei dispositivi
+
+**Direzione proposta:** sala giochi contemporanea, sfondo scuro, accenti vivaci, carte grandi, animazioni brevi, suoni riconoscibili e forte identità delle squadre. Una famiglia grafica comune collega tutti i minigiochi.
+
+| Superficie | Priorità |
+| --- | --- |
+| Telefono personale non ufficiale | Contenuti consentiti dal profilo del gioco, ruolo e stato chiari; prenotazione non disponibile |
+| Telefono esecutore | Carta segreta leggibile, protezione dal mostrare accidentalmente il contenuto |
+| Telefono ufficiale / console squadra | Prenotazione grande, stato di abilitazione, risposta, proposte e consensi secondo permessi |
+| Regia organizzatore | Avvio, ruoli, telefono ufficiale, profili di visibilità, consultazioni e dispositivi connessi |
+| TV | Attività pubblica, timer, squadra di turno, prenotazione e classifica leggibili da lontano |
+| Catalogo carte | Ricerca, filtri, revisione, provenienza, qualità e importazione |
+
+Accessibilità: simboli insieme ai colori, contrasto adeguato, opzione movimento ridotto, testo ridimensionabile, vibrazione/audio opzionali e navigazione senza touch dove necessaria. Interfaccia iniziale italiana; struttura pronta alla localizzazione.
+
+La PWA deve segnalare chiaramente connessione persa, riconnessione, ruolo cambiato, telefono ufficiale e finestra saltata. I consensi mostrano chi ha risposto, la soglia applicata e lo stato del fermo. Le indicazioni sui contenuti offline incompleti appartengono alla futura modalità locale. Non deve mostrare una prenotazione come vincente prima della conferma del server.
+
+### TV: APK per Android TV e Fire TV Stick
+
+**Requisito aggiornato:** realizzare un client TV installabile. I primi target sono Android TV e Fire TV con **Fire OS**; la PWA sui telefoni rimane distinta dall'app TV.
+
+| Superficie | Scelta proposta |
+| --- | --- |
+| Telefoni e regia | React + TypeScript, distribuzione web/PWA |
+| Android TV | APK Android, contenitore Kotlin e vista TV React/TypeScript condivisibile |
+| Fire TV con Fire OS | Variante APK verificata su dispositivo reale, senza dipendenze obbligatorie da Google Play Services |
+| Fire TV con Vega OS | Eventuale porting e pacchetto dedicato; un APK Android non è un binario compatibile |
+
+Il riuso di React tramite WebView è una **proposta da collaudare**, adatta alla prima vista con carte, immagini e classifica. Il contenitore nativo gestisce ciclo di vita, telecomando, audio e installazione. Se i requisiti multimediali o la compatibilità lo richiedono, la vista TV può essere nativa o adottare un runtime TV dedicato senza cambiare i contratti backend.
+
+**Vincolo verificato:** Fire TV non identifica un solo sistema operativo. Amazon distingue i binari Fire OS da quelli Vega OS; prima di promettere un APK compatibile si registra modello e OS del dispositivo [S22]. Android TV richiede una UI utilizzabile con telecomando/D-pad, senza touchscreen [S21].
+
+Funzioni richieste: launcher TV, focus visibile, tasto Indietro, associazione tramite codice breve approvato dalla regia autenticata, token limitato alla stanza, HTTPS/WSS, fullscreen, gestione sospensione/riapertura e riallineamento dei media. La chiusura o sospensione della TV non modifica da sola lo stato della partita sul server.
+
+**Sicurezza proposta per il contenitore:** asset applicativi affidabili, sole origini consentite, comunicazioni remote cifrate, niente navigazione arbitraria o bridge JavaScript privilegiato esposto a pagine estranee; credenziali e segreti esclusi dai log. I media futuri del morphing mantengono le autorizzazioni server anche dentro l'APK.
+
+Il primo banco di prova include almeno un Android TV e una Fire TV con OS identificato: installazione, pairing, telecomando, audio, immagini, riconnessione e ripresa della partita. Firma e aggiornamento dell'APK fanno parte della consegna. Pubblicazione negli store è una fase separata; per la prova personale è possibile pianificare l'installazione diretta del pacchetto firmato.
+
+## 8. Architettura tecnica proposta
+
+### 8.1 Scelte principali
+
+| Area | Proposta | Motivazione |
+| --- | --- | --- |
+| Backend | C# su .NET 10 LTS e ASP.NET Core | Base supportata per API, autorizzazioni e servizi; politica verificata [S1] |
+| Realtime | ASP.NET Core SignalR con client TypeScript | Comunicazione server/client e destinatari selezionati [S3] |
+| Persistenza | PostgreSQL 18, EF Core e provider Npgsql compatibili | Relazioni, transazioni, dati di gioco e payload JSONB [S2] |
+| Frontend | React + TypeScript, build Vite e PWA per telefoni/regia | Vista TV riutilizzabile in client APK, con collaudo dedicato |
+| TV | APK Android/Fire OS, contenitore Kotlin proposto | Telecomando, lifecycle e pairing; eventuale Vega OS separato |
+| Identità | Account MoscoGame e sessioni per partecipanti/dispositivi | Organizzatore autenticato, accessi limitati per stanza |
+| Stato client | Query per dati server e store limitato alla UI | L'autorità del gioco resta nel backend |
+| Disegno | Canvas con protocollo di tratti | Feedback locale rapido e riproduzione sugli altri schermi |
+| Media | Object storage in cloud e contratto di storage portabile | Immagini e audio fuori dalle tabelle; archivio locale futuro |
+| Attività AI | Worker .NET con coda persistita e adattatori | Generazione fuori dal percorso della prenotazione |
+| Deploy iniziale | Container per applicazione, PostgreSQL e reverse proxy | Ambienti cloud riproducibili; distribuzione locale futura |
+| Osservabilità | Log strutturati, metriche e tracing OpenTelemetry | Diagnosi dei problemi di partita e dei connettori |
+| Contratti | API HTTP versionate, OpenAPI ed eventi realtime versionati | Integrazione frontend, dispositivi e compatibilità |
+
+Le versioni patch e le dipendenze React/EF Core/Npgsql saranno fissate nel progetto software dopo una verifica congiunta di supporto e compatibilità. Nessuna dipendenza obbligatoria da uno specifico servizio cloud.
+
+### 8.2 Monolite modulare come base
+
+**Proposta:** un backend distribuibile con moduli interni e confini chiari. Una soluzione industriale richiede affidabilità e contratti verificabili; il primo rilascio non richiede un servizio indipendente per ogni gioco.
+
+Moduli funzionali:
+
+- Identità e accessi.
+- Più stanze indipendenti, proprietari, squadre e partecipanti.
+- Motore di partita, turni, timer e modificatori.
+- Punteggi, proposte di esito e consensi tra squadre.
+- Profili di visibilità versionati per gioco e fase.
+- Catalogo contenuti, revisioni e pacchetti.
+- Orchestrazione AI.
+- Registro dei giochi e relativi adattatori.
+- Display e dispositivi.
+- Sospensione persistente, ripresa e portabilità; sincronizzazione offline futura.
+
+Il dominio resta separato da HTTP, SignalR, PostgreSQL e provider AI. API e hub sono ingressi dello stesso livello applicativo: non duplicano le regole.
+
+### 8.3 Relazioni fra i componenti
+
+```mermaid
+flowchart TD
+    P["PWA telefoni e regia"] --> H["API e hub SignalR"]
+    T["Vista TV"] --> H
+    E["Pulsanti ESP32 futuri"] --> D["Adattatore dispositivi"]
+    D --> M["Motore partita e moduli"]
+    H --> M
+    M --> DB["PostgreSQL"]
+    M --> C["Catalogo e media"]
+    A["Worker AI"] --> C
+    A --> L["Provider AI autorizzato"]
+```
+
+Il diagramma descrive una singola autorità, inizialmente online. Il futuro server locale riutilizzerà i contratti del dominio; la sua distribuzione non fa parte del primo rilascio. Il worker prepara contenuti; soltanto il motore può cambiare stato di gioco e punti.
+
+## 9. Contratto dei moduli e modificatori futuri
+
+Ogni modulo dichiara ID/versione, modalità ammesse, schema della carta, attori ed eventuale esecutore, capacità richieste, tempo totale, tempo di risposta, comportamento dei media e **profilo di visibilità per ruolo/fase**.
+
+Il motore fornisce prenotazione, consultazioni e movimenti punti. Il modulo interpreta la prova e propone gli effetti previsti dal profilo; non può aggirare l'accordo richiesto o concedere a un telefono personale il permesso ufficiale.
+
+| Responsabilità | Motore comune | Modulo |
+| --- | --- | --- |
+| Stanze, squadre e turnazione | Gestione autorevole | Usa i contratti |
+| Telefono ufficiale e prenotazione | Autorizzazione e assegnazione atomica | Dichiara l'uso della prenotazione |
+| Visibilità | Applica profilo versionato | Dichiara contenuti, ruoli e fasi |
+| Timer | Congela/riprende gli orologi previsti | Configura tempi per tipo di gioco |
+| Media progressivi | Stato e indice autorevoli | Definisce sequenza e passo |
+| Esito | Proposta e accettazione tra squadre | Definisce i risultati ammissibili |
+| Pausa | Fermo immediato e maggioranza stretta | Dichiara elementi temporali da sospendere |
+| Annullamento | Consenso unanime e compensazioni | Definisce gli effetti e i contenuti coinvolti |
+| Riprendi pubblico progressivo | Raccoglie tutte le squadre | Dichiara quando necessario |
+| Penalità sulla prossima finestra | Ammissione temporanea e rientro | Abilita o meno la variante |
+| Rendering | Shell e componenti condivisi | Viste React specifiche |
+
+**Modularità iniziale:** moduli fidati registrati nella build. Aggiungere un gioco può richiedere aggiornare backend e frontend; il profilo di visibilità e i parametri esposti sono invece modificabili per configurazione.
+
+La partita salva versioni di modulo, carta, regole e visibilità. Le modifiche da prove sul campo non cambiano retroattivamente segreti o punteggi di un'attività avviata.
+
+**Estensioni future:** modificatori prima della selezione, prima dell'avvio, dopo l'esito e prima del cambio turno. Effetti ordinati, versionati e controllati; prevenzione di bonus doppi, cicli e combinazioni incompatibili. L'AI può proporre soltanto azioni autorizzate.
+
+## 10. Realtime, concorrenza e ripristino
+
+**Risposta alla domanda tecnologica:** .NET e React sono adeguati per questo genere di tempo reale aggiungendo SignalR. SignalR supporta WebSocket e trasporti alternativi; non sostituisce il motore di stato e le verifiche dei comandi [S3].
+
+### 10.1 Una sola autorità per partita
+
+- Il server decide ordine delle azioni, stato, timer e prenotazione; conferma gli esiti solo dopo i consensi richiesti.
+- Ogni comando porta identificativo univoco, partita, attività e versione attesa quando serve.
+- L'attore è ricavato dalla sessione autenticata; squadra, ruolo e qualifica di telefono ufficiale sono verificati sul server.
+- I cambiamenti di stato sono serializzati per partita e confermati in transazione; partite indipendenti non condividono un blocco globale.
+- Ogni query, canale e lavoro AI porta il contesto della partita e verifica l'accesso; conoscere un ID non autorizza a usarlo.
+- I limiti di stanze, connessioni e generazioni sono configurabili per organizzatore e per installazione.
+- Una prenotazione usa una condizione atomica sullo stato; l'assegnazione non dipende da due controlli separati.
+- Un vincolo persistente e una chiave di idempotenza impediscono doppi tentativi, doppi voti della stessa squadra o doppi punti.
+- Proposte e consultazioni hanno un ID/versione; un consenso tardivo per una richiesta già conclusa viene respinto.
+- Prenotazione, pausa e scadenza concorrenti sono ordinate sulla stessa autorità: una pausa successiva non rende valido un comando già scaduto.
+- Stato, movimenti punti ed eventi da pubblicare vengono salvati insieme, con outbox transazionale.
+- La consegna può ripetersi: client e consumatori deduplicano gli eventi tramite ID/versione.
+
+Una coda in memoria può ordinare le richieste nel singolo processo; la correttezza non dipende soltanto da quella coda. Una seconda istanza richiederà proprietà esclusiva della stanza, lease/fencing o partizionamento verificabile. Un backplane SignalR distribuisce messaggi ma non risolve la concorrenza di gioco.
+
+### 10.2 Timer e riconnessione
+
+Il server mantiene separati tempo totale della prova, tempo di risposta e progresso dei media. Trasmette stato, ora di riferimento, scadenze, tempi congelati, indice del morphing e stato dei consensi. Il client disegna i contatori con un orologio monotono ricalibrato; gli scatti del morphing sono eventi della timeline, non l'orologio autorevole del gioco.
+
+Nel morphing la prenotazione congela tempo totale e immagini e attiva il solo timer di risposta. Al termine del tentativo i tempi restano sospesi durante accordo e attesa dei Riprendi. Una pausa respinta riprende dal valore memorizzato, senza sottrarre il periodo di voto e senza generare un nuovo salto di finestra.
+
+Alla riconnessione, il server rivalida appartenenza e ruolo e invia una nuova vista autorizzata con versione corrente. Non si presume che i messaggi persi siano stati consegnati. I gruppi SignalR sono strumenti di instradamento, non un confine di autorizzazione [S4].
+
+Un telefono sospeso dal sistema operativo non può garantire una connessione continua. Al rientro la UI recupera lo stato; per il gioco attivo si raccomanda lo schermo in primo piano, con blocco spegnimento dove supportato e un comportamento di fallback.
+
+**Proposta di ripristino:** dopo riavvio del server una prova incompleta torna in un fermo tecnico che conserva punti, tempi, fotogramma, telefono ufficiale e consultazioni persistite. Il fermo tecnico è distinto dalla pausa chiesta da una squadra e non assegna penalità. La procedura di ripartenza deve rispettare i consensi del gioco, in particolare i Riprendi unanimi delle prove pubbliche progressive.
+
+La perdita di una connessione non riduce automaticamente il numero di squadre necessario per un consenso. La gestione delle assenze prolungate resta da decidere.
+
+## 11. Offline: predisposizione architetturale per una fase futura
+
+### 11.1 Ambito confermato
+
+**Confermato:** per ora la partita offline è **soltanto una predisposizione**. Il primo rilascio giocabile richiede la connessione all'autorità online. Non include installatore di server locale, sincronizzazione, pacchetti offline completi o collaudo di una serata senza Internet.
+
+Un backend avviato sul PC durante lo sviluppo o un connettore AI personale locale non costituiscono una consegna di multiplayer offline.
+
+### 11.2 Cosa predisporre ora
+
+- Dominio indipendente da uno specifico servizio cloud.
+- Contratti portabili per storage, identità di stanza e provider di contenuti.
+- Stato, orologi e consensi persistibili con una sola autorità.
+- Identificativi e versioni adatti alla futura esportazione di partite e contenuti.
+- Media con manifest e riferimenti gestibili anche da storage locale.
+- Frontend PWA con gestione chiara della disconnessione, senza simulare una partita autonoma.
+- Configurazione e dipendenze che consentano un successivo pacchetto locale.
+
+Questi confini fanno parte della fondazione; implementazione e verifica del trasporto/salvataggio offline verranno pianificate separatamente.
+
+### 11.3 Ipotesi di evoluzione, da validare quando richiesta
+
+| Modalità futura | Autorità possibile | Requisiti da verificare |
+| --- | --- | --- |
+| Locale con Internet | Server .NET/PostgreSQL sul PC o mini PC | LAN, accesso dai dispositivi, contenuti e connettori autorizzati |
+| Locale senza Internet | Stesso server con contenuti predisposti | Media completi, autenticazione locale, risorse prive di dipendenze esterne |
+| Pratica su singolo dispositivo | Runtime dedicato o modulo separato | Scopo e regole ancora da definire |
+
+Per il multiplayer locale si considera un server sul PC dell'organizzatore, distinto dai browser dei telefoni. Shell PWA in cache e partita multiplayer operativa sono capacità diverse.
+
+Service worker e installabilità richiedono HTTPS oppure localhost del dispositivo [S5]. Il futuro pacchetto locale dovrà risolvere nomi, certificati attendibili e accessibilità LAN su telefoni e TV reali. Queste prove non bloccano ora il primo rilascio online.
+
+### 11.4 Disconnessione nel rilascio iniziale
+
+Un dispositivo che perde il canale online mostra l'attesa e si riallinea alla riconnessione. Non accoda prenotazioni/risposte competitive da riprodurre in seguito. Se manca l'autorità di gioco, la partita non prosegue autonomamente sui client.
+
+La futura sincronizzazione dovrà preservare una sola storia della partita, deduplicare importazioni e impedire due autorità contemporanee. Migrazione cloud-locale durante una prova e fusione di partite divergenti non sono capacità iniziali.
+
+## 12. Contenuti e catalogo delle carte
+
+Ogni gioco offre tre strategie selezionabili: **catalogo**, **generazione diretta**, **ibrida**. Nella modalità ibrida l'AI prepara contenuti in anticipo e il catalogo offre una riserva valida.
+
+### 12.1 Modello della carta
+
+Campi comuni proposti: ID e versione, modulo/schema, lingua, tema, difficoltà editoriale, fascia di pubblico, titolo interno, payload specifico, risposte accettate, classificazione dei segreti, media, provenienza, licenza, stato di revisione, impronta antiripetizione e data di validità quando rilevante.
+
+**Campi AI aggiuntivi:** provider/modello, versione prompt, configurazione di generazione, verifiche eseguite, rapporti di revisione, eventuali fonti, revisore umano e consumi registrati quando disponibili. Le chiavi e i token non fanno parte della carta.
+
+Il database mantiene separati i contenuti pubblici dalle viste di risposta. Un payload JSONB specifico del modulo resta soggetto a schema e versione; non è un contenitore privo di controlli.
+
+### 12.2 Ciclo di vita e pacchetti
+
+Stati proposti: bozza, generata, verificata automaticamente, in revisione, approvata, respinta, in quarantena, ritirata. Le carte approvate sono disponibili per partite affidabili; modificare una carta crea una nuova revisione.
+
+Importazione/esportazione iniziale in JSON con validazione, anteprima ed errori per riga/elemento. Formati CSV potranno essere aggiunti per carte semplici. I pacchetti includono manifest, versioni richieste, checksum, licenze e media; l'importatore impone limiti di dimensione e impedisce percorsi file non consentiti.
+
+Si registrano le carte già usate nella partita; la memoria d'uso tra serate è opzionale. Se i filtri esauriscono il catalogo, la regia sceglie se cambiare filtri, importare o generare: niente ripetizioni nascoste.
+
+## 13. AI: accesso personale, API e uso dinamico
+
+### 13.1 Piano ChatGPT Plus, API e credenziali
+
+**Requisito:** generare carte/azioni usando, quando consentito, la disponibilità del proprio abbonamento ChatGPT, con alternativa tramite API di un provider generico. **Dato comunicato dall'utente il 13 dicembre 2026: abbonamento ChatGPT Plus.**
+
+La password del proprio account non è un'API. MoscoGame propone il pulsante ufficiale di collegamento; l'utente si autentica presso OpenAI e concede separatamente i permessi per usare il piano. L'app custodisce i token autorizzati, non username/password OpenAI [S6][S7].
+
+**Verifica al 13 dicembre 2026:** Plus non include la normale fatturazione API, ma gli utenti idonei possono autorizzare strumenti partecipanti a usare la disponibilità del piano tramite Sign in with ChatGPT [S10]. Idoneità di MoscoGame, modalità locale/remota, account, capacità e quote devono essere provate prima di promettere questa funzione.
+
+| Percorso | Autorizzazione | Impiego previsto |
+| --- | --- | --- |
+| Piano ChatGPT Plus | Flusso ufficiale e consenso all'uso del piano | Prima verifica personale, rispettando la disponibilità documentata per l'integrazione |
+| Normali API OpenAI | Chiave API di progetto protetta sul backend | Percorso distinto con budget e fatturazione API |
+| Crediti API legati ad abbonamento idoneo | Beneficio attivato sull'organizzazione API | Opzione documentata per piani idonei Pro/Business; non assunta per il Plus dichiarato [S11] |
+| Altro provider | Credenziali/endpoint previsti dal servizio | Versione pubblica o scelta futura, con contratto di capacità |
+
+**Prova iniziale obbligatoria di fattibilità:** login ufficiale, controllo dei permessi, richiesta realmente completata, rinnovo/revoca e gestione delle quote nel tipo di installazione previsto. Un login riuscito non prova da solo il permesso di inferenza.
+
+L'uso remoto/commerciale non viene dedotto dal solo fatto che il repository sia pubblico. Se l'integrazione disponibile richiede un runtime personale locale, si valuta generazione/importazione delle carte senza trasformarlo in un servizio pubblico che redistribuisce l'account. Il collegamento live al cloud richiede un percorso esplicitamente ammesso. In caso di indisponibilità si usa il catalogo o una scelta esplicita dell'organizzatore; nessun passaggio automatico a consumo API a pagamento.
+
+### 13.2 Provider, risorse e separazione delle partite
+
+I provider sono adattatori con capacità dichiarate: testo strutturato, revisione, immagini, trasformazioni, audio e ricerca con fonti. Endpoint simili non garantiscono capacità o output equivalenti.
+
+Le connessioni AI hanno un titolare. I lavori portano partita, richiedente e connessione autorizzata; un giocatore o un dispositivo non può consumare liberamente la disponibilità personale dell'organizzatore.
+
+Il budget del piano resta condiviso tra le N partite che lo usano: creare un'altra stanza non crea nuova quota. Sono previsti limiti di concorrenza, coda equa, cancellazione lavori non più necessari, registrazione di token/costi quando disponibili e buffer di carte approvate. Un'attività sospesa non deve continuare a generare senza una necessità dichiarata.
+
+Le credenziali restano sul backend o nel runtime personale autorizzato, protette a riposo e revocabili; sono escluse da React, TV, ESP32, URL e log. Si applicano timeout e ritentativi limitati. Eventuali nuovi provider o percorsi di addebito richiedono configurazione esplicita.
+
+Il connettore personale locale è distinto dall'offline multiplayer, che resta soltanto predisposto.
+
+### 13.3 Livelli di impiego dell'AI
+
+| Livello | Funzione | Prima collocazione |
+| --- | --- | --- |
+| A — Preparazione | Generare mazzi per tema, lingua, pubblico e difficoltà | Primo uso, con revisione |
+| B — Generazione diretta | Preparare la prossima carta durante la partita | Dopo collaudo; buffer e fallback |
+| C — Adattamento | Proporre difficoltà o argomenti in base agli esiti | Sperimentazione misurata |
+| D — Azioni dinamiche | Suggerire varianti/eventi fra azioni consentite | Fase successiva con conferma regia |
+
+Il timer parte soltanto quando contenuto e risorse sono pronti e la prova può essere avviata. La generazione non blocca prenotazioni o assegnazione punti. Timeout, quota esaurita o carta respinta attivano una carta pronta con filtri compatibili; se manca, la regia riceve una richiesta di scelta prima dell'avvio.
+
+**Adattamento equo:** difficoltà inizialmente scelta dall'organizzatore. Successivamente si possono usare frequenza di successo, tempo di risposta e giudizi sulle carte; un suggerimento AI resta entro limiti fissati, viene registrato e si applica preferibilmente fra giri completi. Non si altera in segreto il vantaggio di una squadra.
+
+**Azioni dinamiche:** l'AI propone un tipo di azione e parametri validati. Il motore controlla prerequisiti, limiti e compatibilità; solo dopo l'eventuale conferma applica l'effetto. Nessuna esecuzione di codice prodotto dal modello e nessuna riscrittura libera delle regole.
+
+## 14. Verifica della qualità delle carte AI
+
+La qualità è un requisito centrale. Una seconda risposta dello stesso modello non è una prova di correttezza: può ripetere lo stesso errore. Il processo combina controlli deterministici, riscontri e revisione umana.
+
+### 14.1 Procedura proposta
+
+1. **Generazione strutturata:** contenuto secondo lo schema del modulo e i parametri richiesti.
+2. **Validazione formale:** campi obbligatori, limiti, lingua, file/media esistenti e compatibilità.
+3. **Controlli specifici:** duplicati, parola obiettivo fra quelle vietate, forme linguistiche, risposta mancante, ambiguità rilevabili e segreti nei campi pubblici.
+4. **Revisione critica separata:** nuova richiesta con rubrica di valutazione e rapporto dei difetti; opzionalmente modello/provider diverso per ridurre errori correlati.
+5. **Verifica fattuale per i quiz:** riscontro della soluzione su fonti affidabili dove necessario. Un URL inventato dal modello non conta come fonte verificata.
+6. **Revisione umana:** richiesta per pubblicare un mazzo stabile. Chi approva un mazzo non dovrebbe poi ricevere un vantaggio competitivo nella stessa serata.
+7. **Monitoraggio in partita:** segnalazione della carta, proposta di annullamento da un'avversaria e accettazione unanime quando necessaria; quarantena prima del riuso.
+8. **Valutazione periodica:** confronto con un insieme di carte controllate e casi difettosi, prima di cambiare modello o prompt.
+
+### 14.2 Rubrica per gioco
+
+| Modulo | Difetti da cercare |
+| --- | --- |
+| Parole vietate | Parola segreta ripetuta, vietate duplicate o inutili, difficoltà incoerente, soggetto incomprensibile |
+| Disegno | Soggetto difficilmente rappresentabile, più interpretazioni incompatibili, istruzioni che rivelano la soluzione |
+| Domande | Falso fattuale, domanda ambigua, risposta non univoca, nozione scaduta, varianti legittime non accettate |
+| Morphing | Media errato/mancante, soluzione riconoscibile solo per errore, risposta nel nome file, trasformazione inutilizzabile, provenienza mancante |
+
+**Modalità affidabile:** catalogo approvato. **Modalità sperimentale:** generazione durante la partita, verificata automaticamente, esplicitamente abilitata e contestabile; non viene presentata come equivalente a una revisione umana.
+
+L'organizzatore che gioca non deve ricevere soluzioni anticipate per approvare una carta durante la partita. Può usare un catalogo preparato da altri oppure la modalità sperimentale con verifiche automatiche e valutazione concordata tra squadre. La revisione editoriale di un mazzo e l'accordo sul risultato di una prova sono processi distinti.
+
+Obiettivo di valutazione iniziale proposto: campione umano di almeno 50 carte per ciascun modulo testuale, più un insieme di errori intenzionali. Si misurano validità dello schema, errori fattuali/ambiguità, adeguatezza della difficoltà, duplicazioni, costo e tempo di generazione. I casi gravi noti devono essere respinti; non si promette assenza assoluta di errori su contenuti nuovi.
+
+Le richieste AI trattano temi e materiale importato come dati, con strumenti e accessi limitati. Il modello non riceve credenziali né un accesso libero al database della partita.
+
+## 15. Modello dati concettuale
+
+| Entità | Scopo e vincoli principali |
+| --- | --- |
+| User / ExternalIdentity | Account interno e identità esterne; collegamento con identificatore verificato |
+| GameSession | Proprietario autenticato, stanza, autorità, stato, configurazione e versione |
+| SessionCheckpoint / SuspensionRecord | Checkpoint durabile, causa di sospensione, tempi congelati e autore della ripresa |
+| Team / TeamMembership | Profilo squadra e appartenenza nella sessione |
+| Participant / SessionRole | Identità ospite o utente, ruolo e permessi correnti |
+| GameDefinition / GameModuleVersion | Modulo, capacità e versione compatibile |
+| RulesetVersion | Punteggi, limiti, selezione e modificatori congelati per partita |
+| VisibilityProfileVersion | Matrice per modulo, contenuto, ruolo e fase; versione usata dall'attività |
+| GameTimingProfile | Tempo totale, risposta e progresso per tipo di gioco |
+| Turn / Activity | Squadra di turno, modulo, carta, ruoli, orologi separati e stato |
+| ActivityMediaState | Indice del fotogramma e frazione residua del passo congelato |
+| Card / CardRevision | Identità della carta, payload immutabile e ciclo di revisione |
+| ContentPack / MediaAsset | Pacchetti, integrità, file, provenienza e disponibilità |
+| BuzzWindow / BuzzAttempt / AnswerAttempt | Finestra numerata, ammissione, richiesta ufficiale, risposta e idempotenza |
+| WindowEligibility | Eventuale esclusione dalla sola finestra successiva e rientro |
+| OutcomeProposal / OutcomeAcceptance | Proponente avversaria, squadra interessata, versione dell'esito e accordo |
+| Consultation / TeamVote | Pausa o annullamento, soglia, squadre richieste e voto univoco |
+| ResumeAcknowledgement | Riprendi di ogni squadra per la specifica ripresa |
+| ScoreEntry | Movimento punti firmato dal comando applicativo e motivo |
+| Device / DeviceAssignment | Telefono ufficiale, altri telefoni, display o pulsante futuro; capacità e trasferimenti |
+| AiConnection / GenerationJob | Riferimento protetto al provider e lavoro di generazione |
+| ValidationReport / ContentFeedback | Controlli, difetti, revisione e segnalazioni |
+| OutboxEvent / AuditEntry | Pubblicazione affidabile e operazioni rilevanti |
+| ImportReceipt, futura | Deduplicazione delle importazioni nella futura modalità portabile |
+
+Relazioni e vincoli fanno riferimento alla partita: appartenere alla squadra X in una stanza non autorizza accesso a un'altra. Timestamp di persistenza in UTC e formattazione locale nell'interfaccia. UUID o identificativi equivalenti per importazione senza collisioni.
+
+PostgreSQL conserva dati transazionali e metadati. File multimediali restano nello storage, con riferimenti opachi e controlli di accesso. La cronologia dei punti e l'audit non implicano un'architettura event sourcing completa.
+
+## 16. Modulo ESP32: progettazione iniziale
+
+**Requisito aggiornato:** progettare da subito un modulo con **ESP32, un pulsante e un buzzer**, a batteria ricaricabile. L'utente dispone di più modelli con Wi-Fi/Bluetooth: si usa per ora un target logico generico; pin, scheda, alimentazione e compilazione specifica verranno specializzati successivamente.
+
+**Vincolo confermato:** firmware con **Espressif ESP-IDF**, senza framework Arduino. Il progetto fisico definitivo e la realizzazione del contenitore 3D seguono il prototipo misurato.
+
+### 16.1 Funzioni del pulsante
+
+Il server invia la modalità, la partita, la squadra e la finestra corrente. Il dispositivo interpreta il singolo pulsante secondo la prova; non decide autonomamente punti, consenso o scadenze.
+
+| Modalità | Pressione | Feedback |
+| --- | --- | --- |
+| Risposta | Evento di risposta/prontezza della squadra, secondo il modulo | Ricezione e stato confermati dal sistema |
+| Buzz / prenotazione | Richiesta di assegnazione della risposta nella finestra aperta | Suono diverso per richiesta inviata, prenotazione vinta o rifiutata |
+| Timer | Richiesta di azione temporale ammessa dal gioco | Avvio/fermo/scadenza confermati; la pausa rispetta i consensi |
+| Non armato / disconnesso | Nessuna azione competitiva valida | Segnale sonoro di stato, senza simulare una prenotazione riuscita |
+
+Le modalità Risposta e Buzz non determinano da sole se debba rispondere una sola squadra o tutte: lo decide il modulo. La mappa dei gesti e il significato esatto di “funzione timer” restano da validare. Non si introduce una nuova regola di risposta simultanea senza definirla.
+
+Il buzzer fisico può emettere feedback e segnalazioni della prova; la scelta di buzzer attivo o passivo dipende dall'hardware. LED e display sono espansioni successive, non componenti necessari al primo modulo.
+
+### 16.2 Blocchi hardware generici
+
+| Blocco | Predisposizione |
+| --- | --- |
+| ESP32 | Scheda con radio compatibile; configurazioni per target separate |
+| Pulsante | Ingresso GPIO con pull-up/pull-down e debounce coerente tra dispositivi |
+| Buzzer | Uscita tramite circuito di pilotaggio dimensionato per il componente |
+| Alimentazione | Batteria, protezione, ricarica, regolazione e interruttore da scegliere sul target reale |
+| Programmazione | Collegamento di debug/flash accessibile nel prototipo |
+| Contenitore | Supporto e accessibilità di pulsante e ricarica; modello 3D dopo le misure |
+
+Non vengono fissati pin o collegamenti elettrici universali tra schede diverse. Tipo di batteria, tensioni, corrente del buzzer, ingombri e protezioni servono prima dello schema definitivo.
+
+### 16.3 Struttura firmware ESP-IDF
+
+**Proposta:** componenti C/C++ su ESP-IDF con task/queue FreeRTOS, configurazione Kconfig e build riproducibili per target. ESP-IDF è il framework ufficiale Espressif [S12].
+
+Componenti: acquisizione pulsante, orologio monotono, trasporto radio, protocollo, macchina a stati, feedback sonoro, provisioning, conservazione protetta delle credenziali e diagnostica.
+
+L'evento di pressione viene registrato vicino all'acquisizione GPIO e passato a una coda; niente rete o suoni bloccanti nella routine di interrupt. Il debounce deve evitare duplicati senza introdurre differenze arbitrarie fra squadre. ESP-IDF offre un timer leggibile anche nei contesti previsti per misure fini; risoluzione del contatore e precisione della prenotazione sono grandezze diverse [S14].
+
+Stati proposti: Da associare, Connesso, Armato, Richiesta inviata, Prenotazione assegnata, Temporaneamente escluso, Pausa, Disconnesso. Solo un'assegnazione autorevole produce il suono di vittoria.
+
+### 16.4 Trasporto: confronto prima della scelta
+
+| Opzione | Percorso | Valutazione progettuale |
+| --- | --- | --- |
+| Wi-Fi diretto | Pulsante → WSS → server online | Primo riferimento semplice; Internet entra nella variabilità temporale |
+| Bluetooth LE | Pulsante → gateway → HTTPS/WSS → server | Richiede gateway e gestione sicura dell'associazione; supporto del target da verificare |
+| ESP-NOW | Pulsanti → coordinatore ESP32/gateway → HTTPS/WSS → server | Candidato per raccogliere localmente le pressioni e usare un punto comune |
+| Scambio distribuito tra pulsanti | Nodi che si comunicano gli eventi | Da studiare; non scelto come prima autorità perché può produrre vincitori discordanti |
+
+**Raccomandazione progettuale:** confrontare il Wi-Fi diretto con un **coordinatore locale unico**, eventualmente tramite ESP-NOW. La prossimità fra pulsanti rende sensato il banco locale ma non elimina interferenze, perdita di pacchetti o ritardi.
+
+ESP-NOW è documentato da Espressif per comunicazioni tra dispositivi e richiede comunque controlli applicativi di ricezione e duplicazione [S13]. Non è HTTPS: la tratta radio usa protezione e associazione proprie; il gateway usa HTTPS/WSS verso MoscoGame. Per BLE valgono analogamente autenticazione e cifratura del collegamento, non una presunta sessione HTTPS radio.
+
+Il coordinatore per le prenotazioni è una periferica del gioco online. Non implica la realizzazione anticipata dell'intero multiplayer offline.
+
+### 16.5 Un'unica decisione e una precisione misurata
+
+Nessuna delle radio proposte garantisce da sola tempi deterministici. Si distinguono istante fisico di pressione, timestamp del dispositivo, arrivo al coordinatore e conferma del server.
+
+Per il primo prototipo diretto vale l'ordine osservato dall'autorità server. Nel prototipo con coordinatore, **proposta**: il server delega esplicitamente una finestra a quel coordinatore, con identificatore, scadenza e capacità revocabile. I pulsanti della finestra passano tutti dallo stesso arbitratore tecnico, che decide una sola assegnazione e la riferisce al server.
+
+La delega riguarda solo l'ordine delle prenotazioni, non il giudizio delle squadre sull'esito. Non devono coesistere, nella stessa finestra, un ordine cloud indipendente e un ordine locale concorrente. Il canale del telefono ufficiale viene sostituito o instradato secondo un profilo esplicito, non lasciato in gara con un percorso non comparabile.
+
+Timestamp provenienti da nodi diversi richiedono sincronizzazione e una stima dell'incertezza. Il primo banco può usare un singolo orologio di ricezione sul coordinatore; anche questo include la variabilità radio e non prova l'ordine fisico assoluto. Una variante con timestamp locali deve prevedere drift, reset, integrità e controlli anti-manomissione.
+
+Il collaudo registra latenza p50/p95/p99, dispersione, differenze per dispositivo, riordini, ritrasmissioni e pressioni quasi simultanee. Per la simultaneità si usa un segnale di riferimento comune e, quando disponibile, un analizzatore logico. Soglia di indistinguibilità e regola di spareggio si scelgono sui risultati; nessuna promessa anticipata al millisecondo.
+
+### 16.6 Protocollo e sicurezza
+
+**Versione di prova.** Registrazione una tantum per organizzatore, credenziale revocabile e assegnazione a una sola squadra in una sola partita. Una nuova assegnazione cambia la finestra valida anche se due partite sono allo stesso turno. La sospensione mantiene il legame, la chiusura lo libera. La regia può scollegare la scheda e ripristinare il telefono ufficiale. Il firmware attuale interroga il server via HTTPS. [Procedura per il pulsante](../firmware/README.md).
+
+Messaggi proposti: associazione, stato/modalità, apertura finestra, pressione, ricevuta, assegnazione, blocco, pausa/ripresa, scadenza e diagnostica. Un evento porta almeno versione del protocollo, dispositivo, partita, finestra, sessione di avvio, contatore e ID univoco. Il timestamp da solo non autorizza una pressione.
+
+Pairing approvato dall'organizzatore autenticato, identità per dispositivo, permessi limitati alla squadra e revoca. Contatori/sessioni proteggono da replay; ACK e ritentativi limitati non generano doppie prenotazioni. Una pressione vecchia non viene conservata offline per vincere una finestra successiva.
+
+WSS verifica certificato e server; le alternative radio richiedono pairing e protezione adeguati. Il dispositivo non riceve password OpenAI né chiavi amministrative del backend. Per il prodotto si valuteranno storage protetto, firmware firmato e aggiornamenti verificati in base al chip selezionato [S15]. Provisioning definitivo e attivazione delle protezioni hardware verranno provati sul target specifico.
+
+### 16.7 Consegne e prove
+
+1. Contratti e progetto ESP-IDF generico, con adattatori di scheda.
+2. Prototipo minimo pulsante/buzzer e simulatore del protocollo.
+3. Due moduli reali sul banco: pressioni simultanee, connessione, duplicati e timer.
+4. Confronto Wi-Fi diretto e gateway, con misure ripetibili.
+5. Scelta del trasporto e del profilo che sostituisce la prenotazione da telefono.
+6. Specializzazione per scheda, circuito batteria/buzzer e compilazione.
+7. Misura consumo/autonomia, contenitore 3D e test di uso prolungato.
+
+La progettazione è inclusa ora. Firmware, schema definitivo, flashing e prove fisiche richiedono la successiva fase di implementazione e la selezione del target; nessun test hardware è già dichiarato eseguito.
+
+## 17. Sicurezza, autenticazione e affidabilità
+
+**Requisito confermato:** protezione delle identità, delle partite e dei dispositivi, comunicazioni cifrate e verifiche di sicurezza. “A prova di sicurezza” viene tradotto in requisiti verificabili: nessun software può essere dichiarato immune da qualunque attacco.
+
+### 17.1 Identità, trasporto e autorizzazione
+
+- Account autenticato obbligatorio per creare, avviare, sospendere e riprendere una partita.
+- Identità autenticata di partecipante oppure dispositivo per qualunque azione operativa. Gli ospiti ottengono una sessione limitata e revocabile.
+- HTTPS per frontend/API/media protetti, WSS per realtime e dispositivi IP; nessun invio di credenziali in chiaro e nessuna modalità che disabiliti la verifica dei certificati.
+- Policy TLS aggiornate e HSTS in produzione; verifica del trasporto anche tra proxy e servizi secondo il deployment.
+- Database e storage non pubblicamente esposti; accesso di servizio con privilegi minimi e TLS verificato sulle tratte di rete.
+- Cookie Secure/HttpOnly/SameSite, gestione CSRF, origini WebSocket consentite, scadenza e revoca delle sessioni.
+- Verifica di partita, proprietario, ruolo, telefono ufficiale e fase a ogni comando, non soltanto all'apertura della connessione.
+- Collegamento OpenAI tramite flusso ufficiale e consensi; password OpenAI mai nel database MoscoGame.
+- Credenziali applicative gestite da un componente consolidato, limitazione tentativi, recupero sicuro e MFA per ruoli privilegiati come proposta iniziale.
+
+I collegamenti BLE/ESP-NOW non sono HTTPS: richiedono autenticazione/cifratura radio e protezione dei messaggi appropriate. Il gateway espone solo le capacità assegnate e comunica con il backend su canale protetto.
+
+### 17.2 Isolamento fra N partite e protezione dei contenuti
+
+Un ID di partita o squadra non è un'autorizzazione. Query, hub, storage dei media, proposte, voti, lavori AI e comandi di dispositivo verificano sempre il contesto autorizzato.
+
+Profili di visibilità versionati, anteprima per ruolo/fase, dati segreti esclusi dalle cache generiche, pulizia al cambio identità e nessun fotogramma futuro del morphing inviato in anticipo. TV e telefoni personali non possono accedere alla console amministrativa tramite chiamate dirette.
+
+Limiti su connessioni, messaggi, payload, caricamenti e generazioni per impedire che una stanza esaurisca le risorse delle altre. Upload e importazioni verificano tipo, dimensione e percorsi; richieste verso provider/media esterni sono limitate alle destinazioni autorizzate.
+
+Per i consensi: un voto per squadra, versione della proposta e nessun quorum ridotto automaticamente dalla disconnessione. Riutilizzare un messaggio non duplica punti, penalità o assegnazioni.
+
+### 17.3 Verifiche richieste: DAST, codice e penetration test
+
+Il riferimento a “dust test” viene interpretato progettualmente come **DAST**, test dinamici dell'applicazione, insieme a verifiche del codice e penetration test. Il piano segue un insieme applicabile e tracciato di requisiti OWASP ASVS, proposto a livello 2 [S16].
+
+| Verifica | Cosa deve provare |
+| --- | --- |
+| Analisi del codice e dipendenze | Errori rilevabili staticamente, librerie vulnerabili e segreti accidentali |
+| Test negativi di autorizzazione | Utente non autenticato, ruolo errato, stanza altrui, console revocata e token scaduto respinti |
+| DAST autenticato | Percorsi raggiungibili dai vari ruoli e API; risultati conservati e riprovati dopo le correzioni |
+| Realtime / WebSocket | Origini, handshake, revoche, autorizzazione dei singoli messaggi e limiti di volume |
+| Abusi di gioco | Replay, due prenotazioni, voti ripetuti, alterazione punteggio e finestra chiusa |
+| Ripristino | Arresto tra commit e risposta, ripresa doppia e sospensione con consenso incompleto |
+| IoT e APK | Pairing, perdita/trasferimento dispositivo, certificati, storage e superfici native |
+| Penetration test | Controllo manuale e indipendente sui rischi che gli scanner non coprono |
+
+ZAP può eseguire scansioni attive e autenticate; vanno effettuate su un ambiente di collaudo autorizzato con dati di prova [S17]. La copertura realtime richiede prove specifiche e non viene dedotta da un report HTTP verde [S18].
+
+**Proposta di gate di rilascio:** nessuna vulnerabilità critica o alta nota aperta nel perimetro concordato; ogni eccezione ha motivazione, titolare e scadenza. Report, limiti della verifica e difetti residui sono espliciti. Un penetration test indipendente è una consegna da pianificare prima della pubblicazione, non un risultato già ottenuto.
+
+### 17.4 Affidabilità, sospensione e operatività
+
+Migrazioni versionate, backup di database/media/chiavi necessari e prova di ripristino. Checkpoint di partita, movimenti punti e outbox persistenti; le informazioni confermate non risiedono soltanto nella memoria del processo.
+
+Sospensione/ripresa idempotenti e autorizzate, lease/proprietà esclusiva quando si usano più istanze, recupero in fermo tecnico se l'arresto è inatteso. Un riavvio non consuma il timer congelato o assegna penalità retroattive.
+
+Deploy tra partite, compatibilità dei moduli, aggiornamenti controllati di PWA/APK/firmware, health check, metriche e tracing. Log senza token, password o soluzioni riservate. Configurazioni di sviluppo/collaudo/produzione separate; nessuna chiave nel repository.
+
+Il rilascio pubblico richiederà inoltre scelte esplicite su conservazione e cancellazione dei dati, fasce d'età e condizioni d'uso.
+
+### 17.5 Prove funzionali significative
+
+Rotazione e punteggi; telefono non ufficiale respinto; esito bilaterale; pausa a maggioranza; annullamento e Riprendi unanimi; penalità applicata una sola volta; salto della sola finestra successiva; blocco completo del morphing; separazione delle partite; checkpoint in ogni fase rilevante.
+
+Integrazione con PostgreSQL reale, più browser/dispositivi e riavvio del backend. Test end-to-end con APK TV e, nella fase hardware, due ESP32. Simulazioni non sostituiscono le misure radio e i test su TV reali.
+
+## 18. Dimensionamento e criteri di accettazione proposti
+
+**Profilo personale di riferimento:** 2–6 squadre, fino a 24 giocatori, una regia e una TV per partita. **Requisito:** N partite indipendenti. Il primo benchmark proposto resta di 10 stanze contemporanee su hardware dichiarato, con limiti configurabili. N e i tempi sono capacità da misurare, non promesse di carico illimitato.
+
+| Criterio | Verifica proposta |
+| --- | --- |
+| Ordine prenotazioni | Ordine autorevole registrato e confronto fra istante di pressione misurato e ricezione; nessuna promessa di precisione assoluta |
+| Realtime cloud | p95 entro 500 ms nel profilo di rete dichiarato, con RTT riportato |
+| Prenotazioni concorrenti | Un solo vincitore valido per finestra; telefoni non ufficiali respinti; nessun doppio punto |
+| Consensi | Esito bilaterale, annullamento unanime, pausa a maggioranza stretta e Riprendi di tutti verificati separatamente |
+| Pausa respinta | Ripresa dal valore congelato e -1 applicato una sola volta |
+| Esclusione temporanea | Solo la prossima finestra saltata; rientro alla seguente e almeno una squadra ammessa |
+| Morphing | 1 immagine/s; prenotazione congela immagini e tempo totale; risposta ha timer proprio; Riprendi di tutte le squadre |
+| Profili di visibilità | Ogni modulo ha matrice modificabile; Taboo può mostrare le vietate a tutti i componenti avversari |
+| Riconnessione | Vista coerente entro 5 s dal ripristino del canale nel banco di riferimento |
+| Timer | Congelamento e ripresa coerenti, senza consumare il periodo di voto; accuratezza visiva misurata sul banco dichiarato |
+| Riservatezza | Soluzioni assenti da payload, storage e cache dei ruoli non autorizzati |
+| Predisposizione offline | Contratti portabili e dipendenze cloud isolate; partita senza WAN da collaudare in una fase futura |
+| Indisponibilità AI | Avvio con carta di riserva oppure scelta esplicita prima del timer |
+| Ripristino server | Punti, tempi, indice morphing e consensi conservati; recupero in fermo tecnico |
+| Autenticazione | Creazione/avvio/sospensione/ripresa anonimi respinti; ospiti e dispositivi limitati ai propri permessi |
+| Più partite | N stanze nel carico concordato senza diffusione di contenuti o comandi tra stanze |
+| Sospensione persistente | Chiusura client e riavvio backend conservano punti, tempi, turni, media e consensi; una sola ripresa attiva |
+| Sicurezza | Controlli ASVS applicabili tracciati, DAST autenticato, prove realtime e difetti classificati |
+| PWA | Installazione/riapertura verificate sui telefoni dichiarati supportati |
+| APK TV | Installazione firmata e uso D-pad su Android TV e Fire OS identificati; Vega OS escluso dal binario APK |
+| ESP32 | Firmware ESP-IDF senza Arduino, modalità dichiarate e banco con due dispositivi nella fase dedicata |
+| Disegno | Tratti e checkpoint recuperabili senza inviare il soggetto ai solutori |
+| Manutenibilità | Nuovo modulo aggiunto tramite i contratti senza riscrivere la turnazione |
+
+La misurazione registra server, browser, dispositivi, Wi-Fi e numero di connessioni. Il tempo del feedback locale sul telefono non viene confuso con la conferma autorevole. Android/iOS in background, TV e reti ospiti saranno scenari espliciti del collaudo.
+
+## 19. Piano di sviluppo e uso degli agenti
+
+### 19.1 Incrementi dopo la validazione
+
+| Fase | Consegna | Condizione di completamento |
+| --- | --- | --- |
+| 0 — Prove che guidano l'architettura | Accesso Plus autorizzato, APK TV sui target scelti, contratto ESP-IDF e confronto dei trasporti, modello delle minacce | Vincoli e punti aperti registrati prima del codice esteso |
+| 1 — Fondazione | .NET 10, PostgreSQL, React, account, isolamento stanze, HTTPS/WSS, migrazioni, CI e checkpoint | Avvio riproducibile, più partite e permessi verificati |
+| 2 — Partita completa iniziale | Quiz, telefono ufficiale, consensi, punti, timer, sospensione/ripresa e prima vista APK TV | Partita giocabile e recuperabile dopo riavvio |
+| 3 — ESP32 minimo | Firmware ESP-IDF generico, pulsante/buzzer, protocollo e due moduli reali | Associazione sicura e misure comparate di prenotazione |
+| 4 — Multigioco | Taboo, disegno e morphing, con matrici per gioco | Partite miste e timeline congelabile senza diffusione di segreti |
+| 5 — AI e contenuti | Catalogo revisionabile, provider autorizzato, generazione e fallback | Qualità e quote misurate; indisponibilità gestita |
+| 6 — Consolidamento | DAST autenticato, test negativi, prove di carico/ripristino, verifica TV/IoT e documentazione | Gate di sicurezza/affidabilità soddisfatti e limiti dichiarati |
+| Futuro — Offline | Server locale, pacchetti/media e sincronizzazione | Partita senza WAN collaudata nella fase dedicata |
+| Futuro — Pubblico ed espansioni | Provider API, gestione del servizio, nuovi giochi e tabellone | Riesame prima della distribuzione pubblica |
+
+La progettazione ESP32 e APK è già inclusa nel documento. Le fasi sono incrementi verificabili, non stime di calendario. L'offline resta predisposto senza diventare una condizione per il primo rilascio online.
+
+### 19.2 Organizzazione del lavoro
+
+La [nota di sviluppo](SVILUPPO.md) raccoglie le indicazioni su delega, coordinamento, modelli e costi.
+
+## 20. Decisioni confermate e punti da validare
+
+### 20.1 Decisioni recepite dalle note dell'utente
+
+| ID | Decisione confermata |
+| --- | --- |
+| C01 | Offline soltanto predisposto in questa fase; realizzazione futura |
+| C02 | Attori: squadra esecutrice e componenti; avversarie e componenti; esecutore salvo prove collettive |
+| C03 | Destinatario individuale possibile per uno contro uno, modalità da evitare nella selezione iniziale |
+| C04 | Matrice configurabile e modificabile per ciascun gioco; Taboo deve poter mostrare le vietate a tutte le avversarie |
+| C05 | Esito proposto da un'avversaria e accettato dalla squadra interessata; accordo delle due sufficiente |
+| C06 | Annullamento proposto da un'avversaria e accettato da tutte le squadre, inclusa quella che ha giocato |
+| C07 | Un telefono ufficiale per squadra prenota; prenotazione di tutti i membri futura |
+| C08 | Tempo di risposta configurabile per tipo di gioco |
+| C09 | Penalità opzionale: salto della sola prossima riapertura nella stessa attività; non possono essere escluse tutte le squadre |
+| C10 | Massima precisione possibile sulle pressioni; futuro confronto con ESP32 |
+| C11 | Pausa richiesta da una squadra: timer subito congelato e maggioranza stretta per approvarla |
+| C12 | Pausa respinta: -1 alla proponente e ripresa dal valore congelato, senza sottrarre il tempo del voto |
+| C13 | Prova pubblica progressiva: Riprendi necessario da tutte le squadre |
+| C14 | Morphing da volto/maschera standard di Dalí a volto famoso o altra persona, 1 immagine ogni secondo |
+| C15 | Prenotazione nel morphing: fermi immagini e timer totale; parte il tempo di risposta |
+| C16 | N partite indipendenti e organizzatore autenticato obbligatorio per crearle/avviarle |
+| C17 | Possibilità di sospendere in modo persistente e riprendere una partita |
+| C18 | Autenticazione, HTTPS/WSS e verifiche di sicurezza come requisiti del rilascio |
+| C19 | Piano dell'utente: ChatGPT Plus; uso personale desiderato attraverso integrazione autorizzata, non password gestita dall'app |
+| C20 | Progettazione ESP32 inclusa ora: un pulsante e buzzer, firmware Espressif ESP-IDF senza Arduino |
+| C21 | Target ESP32 generico Wi-Fi/Bluetooth; pin, collegamenti e compilazione specifica successivi |
+| C22 | Modalità del modulo: risposta, buzz e timer; precisione temporale da studiare e misurare |
+| C23 | Preferenza per .NET 10 LTS e React, con APK TV per Android TV e Fire OS supportati |
+
+Lo sviluppo è stato autorizzato dopo la raccolta delle conferme. Le decisioni ancora aperte vanno verificate durante le prove.
+
+### 20.2 Proposte ancora da validare
+
+| ID | Decisione | Proposta corrente | Quando serve |
+| --- | --- | --- | --- |
+| D01 | Pubblico iniziale | Gruppo in presenza, interfaccia italiana | Fondazione |
+| D02 | Architettura | Mantenere .NET 10 LTS e React secondo preferenza; PostgreSQL 18, monolite modulare e SignalR restano nella proposta complessiva | Fondazione |
+| D03 | Account e identità | Organizzatore autenticato obbligatorio; componenti con account oppure sessione ospite limitata; identità squadra separata | Modello utenti |
+| D04 | ChatGPT Plus personale | Prova ufficiale di consenso/inferenza e idoneità dell'installazione; API normali separate e nessun credito API Plus presunto | Prima dell'AI |
+| D05 | Console e comandi di consenso | Telefono ufficiale anche per proposte, voti, accettazioni e Riprendi | Prima del quiz |
+| D06 | Punteggi | +3 corrente, +2 altre, -1 errore, negativi ammessi; -1 pausa respinta già confermato | Prima del quiz |
+| D07 | Fine partita e turnazione | Giri completi, senza cambio del prossimo turno in base al vincitore pubblico | Prima partita |
+| D08 | Profili di visibilità | Matrici iniziali della sezione 6, in particolare visibilità dell'obiettivo alle avversarie | Prima dei moduli |
+| D09 | Disegno | Digitale e variante fisica | Prima del modulo |
+| D10 | Qualità AI | Catalogo approvato, live sperimentale e contestabile | Prima della generazione live |
+| D11 | TV | APK Android TV/Fire OS; prototipo Kotlin/WebView React, telecomando e modello esatto della Fire Stick; Vega OS distinto | Prima del client TV |
+| D12 | Contenuti | Fasce d'età, argomenti, difficoltà e volti del morphing | Prima dei mazzi |
+| D13 | Licenza | Conservare GPL v3 attualmente presente | Distribuzione |
+| D14 | Evoluzione offline | Eventuale PC host, LAN e certificati | Soltanto nella futura fase offline |
+| D15 | Sospensione amministrativa | Proprietario/delegato autorizzato, checkpoint e audit; distinta dalla pausa competitiva | Prima partita completa |
+| D16 | Trasporto ESP32 | Confrontare Wi-Fi diretto e coordinatore locale via ESP-NOW/BLE; scelta su misure | Prototipo hardware |
+| D17 | APK TV | Confermare contenitore React dopo prova di media, lifecycle e telecomando su hardware reale | Prima dei moduli TV |
+| D18 | Organizzazione dello sviluppo | [Nota separata](SVILUPPO.md) | Rivedere a ogni incremento |
+
+### 20.3 Dettagli operativi ancora aperti
+
+| ID | Punto da definire | Vincolo già fissato |
+| --- | --- | --- |
+| O01 | Durata delle votazioni e conseguenza dei voti mancanti/disconnessioni | Soglie di maggioranza/unanimità non ridotte implicitamente |
+| O02 | Ripresa di una pausa approvata nei giochi non progressivi | Per le pubbliche progressive serve già Riprendi di tutte le squadre |
+| O03 | Gestione di un disaccordo prolungato sull'esito | Accordo tra proponente e interessata; nessun arbitro sostitutivo assunto |
+| O04 | Effetto dell'annullamento sulle penalità procedurali | Compensazione dei punti del risultato; -1 di una pausa respinta è distinto |
+| O05 | Tempi durante accordo delle singole carte nelle prove senza prenotazione | Profilo per tipo di gioco; nessuna pausa unilaterale dell'organizzatore |
+| O06 | Numero immagini e tempo totale del morphing, formati e recupero del prototipo | Passo di 1 s e fermo completo alla prenotazione confermati |
+| O07 | Gestione del timer di risposta se viene richiesta una pausa | Proposta: congelarlo insieme al resto |
+| O08 | Uscita definitiva di una squadra e trasferimento della console | Almeno due squadre per le regole attuali; consensi validi per squadra |
+| O09 | Numero N iniziale e risorse dell'hosting | Più partite isolate, limiti configurabili e capacità provata |
+| O10 | Poteri di sospensione e ripartenza di un consenso incompleto | Identità autorizzata, checkpoint e nessuna cancellazione degli esiti |
+| O11 | Accesso Plus utilizzabile nella concreta installazione | Account Plus noto; consenso, quote e tipo di client da collaudare |
+| O12 | Significato esatto delle modalità Risposta e Timer del singolo pulsante | Nessun cambiamento implicito delle regole di prenotazione |
+| O13 | Precisione richiesta e regola per pressioni indistinguibili | Un solo arbitratore tecnico per finestra; soglie determinate con misure |
+| O14 | Modello e OS della Fire Stick | APK su Fire OS, pacchetto diverso su Vega OS |
+| O15 | Specializzazione ESP32, buzzer e alimentazione | Per ora modello logico generico; niente pin o eFuse universali |
+
+### Registro di validazione
+
+- [x] Note e chiarimenti dell'utente integrati fino alla versione 0.3 del 13 dicembre 2026.
+- [x] Offline ricondotto alla sola predisposizione.
+- [x] Regole di consenso, telefono ufficiale e morphing registrate.
+- [x] N partite, identità, sospensione e verifiche di sicurezza aggiunte ai requisiti.
+- [x] Progettazione ESP-IDF generica e client APK TV aggiunti al piano.
+- [ ] Visione e perimetro della prima versione approvati complessivamente.
+- [ ] Architettura proposta approvata.
+- [ ] Profili iniziali di gioco, visibilità e punteggi approvati.
+- [ ] Dettagli operativi necessari alla prima implementazione risolti.
+- [ ] Strategia AI personale e futura strategia API approvate.
+- [ ] Avvio del progetto software autorizzato dall'utente.
+
+**Stato attuale:** versione 0.3 aggiornata con le richieste del 13 dicembre 2026, ancora in bozza. Nessuna implementazione software o prova di sicurezza/hardware dichiarata eseguita.
+
+## 21. Rischi concreti e contromisure progettuali
+
+| Rischio | Effetto | Risposta prevista |
+| --- | --- | --- |
+| Flusso ChatGPT non idoneo | Generazione con abbonamento indisponibile | Prova preliminare, catalogo/importazione; API se scelta |
+| Quiz AI plausibile ma errato | Esito contestato | Verifiche, accordo, annullamento unanime e quarantena |
+| Soluzione o fotogramma futuro inviato a ruolo errato | Attività compromessa | Matrici server, controllo di URL/payload/cache |
+| Modifica visibilità durante la prova | Segreto già visto e non revocabile | Versioni e applicazione alle attività successive |
+| Confusione tra i tre tipi di consenso | Esito o fermo applicati con soglia errata | Procedure distinte e verifiche dedicate |
+| Squadra che non vota o non invia Riprendi | Attesa prolungata | Stato consensi visibile; politica assenze da definire |
+| Pause ripetute per guadagnare tempo di discussione | Disturbo della partita | -1 se respinte; eventuali limiti antiabuso da valutare senza cambiare il fermo confermato |
+| Telefono ufficiale perso/sospeso | Squadra impossibilitata a prenotare | Trasferimento autorizzato, revoca del precedente e riallineamento |
+| Accesso tra partite diverse | Dati o comandi di un'altra stanza esposti | Autorizzazione server per partita e prove negative |
+| Sospensione incompleta o doppia ripresa | Perdita stato o autorità concorrenti | Commit del checkpoint, versioni e proprietà esclusiva |
+| Confusione tra Plus e API | Collegamento o consumo non disponibili | Prova del percorso ufficiale e budget distinti |
+| Fire Stick con OS incompatibile | APK non installabile | Identificare Fire OS/Vega OS prima della build di riferimento |
+| Delega locale e cloud concorrenti | Due assegnazioni di prenotazione | Finestra con una sola autorità tecnica e capacità revocabile |
+| Fiducia eccessiva negli scanner | Difetti logici non rilevati | ASVS applicabile, DAST autenticato, prove manuali e limiti dichiarati |
+| Caduta Internet nel rilascio online | Gioco non autonomo | Attesa e riconnessione; offline esplicitamente rinviato |
+| TV con browser insufficiente | Vista non usabile | Hardware reale, HDMI e contenitore TV successivo |
+| Gara fra comandi o voti ripetuti | Doppie prenotazioni/penalità | Transazioni, versioni e idempotenza |
+| Latenze diverse tra canali | Ordine di pressione percepito come ingiusto | Misure e confronto telefoni/ESP32, senza promettere ordine fisico perfetto |
+| Complessità eccessiva iniziale | Ritardo nel gioco utilizzabile | Quiz online completo, poi moduli e capacità future |
+
+I rischi relativi a certificati LAN, pacchetti mancanti e sincronizzazione verranno affrontati nella futura fase offline; ora ne restano predisposti i confini.
+
+## 22. Fonti tecniche e verifiche
+
+Fonti iniziali consultate il **16 novembre 2026**; verifiche aggiuntive per .NET, ChatGPT Plus/API, agenti, ESP-IDF, sicurezza e TV svolte il **13 dicembre 2026**. Le regole e le scelte di progetto restano distinte dalle capacità documentate delle tecnologie. I riferimenti non sostituiscono il collaudo.
+
+| Rif. | Fonte | Uso nel progetto |
+| --- | --- | --- |
+| S1 | [Microsoft — politica di supporto .NET](https://dotnet.microsoft.com/en-us/platform/support/policy) | Scelta di una base LTS supportata |
+| S2 | [PostgreSQL — politica delle versioni](https://www.postgresql.org/support/versioning/) | Versione supportata e aggiornamenti |
+| S3 | [Microsoft — introduzione a SignalR](https://learn.microsoft.com/en-us/aspnet/core/signalr/introduction?view=aspnetcore-10.0) | Trasporti e comunicazione realtime |
+| S4 | [Microsoft — autenticazione SignalR](https://learn.microsoft.com/en-us/aspnet/core/signalr/authn-and-authz?view=aspnetcore-10.0) e [utenti/gruppi](https://learn.microsoft.com/en-us/aspnet/core/signalr/groups?view=aspnetcore-10.0) | Autorizzazione, connessioni e instradamento |
+| S5 | [MDN — installabilità PWA](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable) e [service worker](https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API/Using_Service_Workers) | HTTPS, cache e disponibilità offline |
+| S6 | [OpenAI — Sign in with ChatGPT quickstart](https://developers.openai.com/siwc/quickstart) | Identità, consenso e disponibilità |
+| S7 | [OpenAI — integrazione in app open source e progetti locali](https://developers.openai.com/cookbook/articles/sign-in-with-chatgpt) | Possibilità di uso del piano e vincoli di distribuzione |
+| S8 | [OpenAI — fatturazione ChatGPT e API](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform) | Distinzione fra abbonamento e API |
+| S9 | [Espressif — ESP-MQTT](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/protocols/mqtt.html) | Riferimento iniziale per l'alternativa MQTT |
+| S10 | [OpenAI — ChatGPT Plus](https://help.openai.com/en/articles/6950777-what-is-chatgpt-plus) | Piano, API separate e uso autorizzato in strumenti partecipanti |
+| S11 | [OpenAI — crediti API per abbonamenti idonei](https://developers.openai.com/api/docs/guides/chatgpt-api-credits) | Beneficio API distinto dal piano Plus dichiarato |
+| S12 | [Espressif — avvio con ESP-IDF](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/get-started/) | Framework e target firmware |
+| S13 | [Espressif — ESP-NOW](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/network/esp_now.html) | Radio, ACK e duplicazioni |
+| S14 | [Espressif — ESP Timer](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/esp_timer.html) | Timestamp e acquisizione temporale |
+| S15 | [Espressif — sicurezza](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/security/security.html) | Identità, firmware e protezione credenziali |
+| S16 | [OWASP — ASVS](https://asvs.owasp.org/) | Requisiti verificabili di sicurezza |
+| S17 | [ZAP — full scan](https://www.zaproxy.org/docs/docker/full-scan/) | DAST attivo e autenticato |
+| S18 | [OWASP — sicurezza WebSocket](https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html) | Controlli specifici realtime |
+| S19 | [OpenAI — code generation](https://developers.openai.com/api/docs/guides/code-generation) | Scelta proposta dei modelli per il lavoro |
+| S20 | [OpenAI — subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents) e [modelli](https://learn.chatgpt.com/docs/models) | Orchestrazione, disponibilità e consumo |
+| S21 | [Android — hardware TV](https://developer.android.com/training/tv/get-started/hardware) | Telecomando e vincoli del dispositivo |
+| S22 | [Amazon — binari Fire OS e Vega OS](https://developer.amazon.com/docs/app-submission/submitting-apps-to-amazon-appstore) | APK/AAB e VPKG distinti |
+
+## 23. Cronologia del documento
+
+| Versione | Data | Modifica |
+| --- | --- | --- |
+| 0.1 | 16 novembre 2026 | Prima proposta di gioco, architettura, offline, AI, qualità carte, dispositivi e piano |
+| 0.2 | 16 novembre 2026 | Integrazione delle note: offline solo predisposto; attori e matrici per gioco; telefono ufficiale; accordo bilaterale, annullamento unanime, pausa a maggioranza stretta; esclusione di una sola finestra; morphing di volti a 1 immagine/s con fermo di immagini e timer totale |
+| 0.3 | 13 dicembre 2026 | N partite, identità e HTTPS/WSS, checkpoint/sospensione, piano Plus e API distinti, sicurezza verificabile, ESP32 ESP-IDF generico e modalità radio, APK Android TV/Fire OS e distinzione Vega, proposta di sviluppo con agenti |
+| 0.4 | 13 dicembre 2026 | Avvio dello sviluppo autorizzato, collegamenti a sorgenti, istruzioni, collaudo e limiti del prototipo |
+| 0.5 | 14 dicembre 2026 | Registro dei pulsanti riutilizzabili, configurazione TLS e proxy, conservazione e separazione della nota di sviluppo |
+
+Il documento viene aggiornato a seguito della revisione dell'utente. Le decisioni architetturali significative verranno registrate in ADR collegati, mantenendo questa pagina come quadro generale del prodotto. La prossima validazione riguarda la versione corrente e i punti ancora aperti della sezione 20.

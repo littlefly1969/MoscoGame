@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../MoscoGame.Core/MoscoGame.Core.csproj" />
+    <ProjectReference Include="../MoscoGame.Cards/MoscoGame.Cards.csproj" />
+    <PackageReference Include="Npgsql" Version="10.0.4" />
+    <EmbeddedResource Include="Schema.sql" />
+  </ItemGroup>
+</Project>

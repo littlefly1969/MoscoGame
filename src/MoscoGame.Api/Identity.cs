@@ -1,0 +1,156 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Options;
+using Npgsql;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace MoscoGame.Api;
+
+public record Actor(string Id, string Name, string Role, string RoomId);
+public record Login(string Name, string Password);
+public record PairCode(string Code);
+public record PairSecret(string Secret);
+
+public sealed class Identity(NpgsqlDataSource pool)
+{
+    internal const string Cookie = "__Host-mosco";
+    private static readonly PasswordHasher<string> Hasher = new(
+        Options.Create(new PasswordHasherOptions { IterationCount = 220000 }));
+    private static readonly Lazy<string> Dummy = new(() => Hasher.HashPassword("", Secret()));
+    internal static string Secret() => WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+    internal static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+    internal static string Code() => RandomNumberGenerator.GetString("ABCDEFGHJKMNPQRSTUVWXYZ23456789", 8);
+    internal static string Id() => Guid.NewGuid().ToString("N");
+    internal static string Clean(string? code) => code?.Trim().ToUpperInvariant() ?? "";
+
+    public async Task<Actor> Authenticate(HttpContext ctx, bool allowTv = false)
+    {
+        if (!ctx.Request.Cookies.TryGetValue(Cookie, out var token)) throw Fault.Unauthorized();
+        await using var db = await pool.OpenConnectionAsync();
+        var digest = Hash(token);
+        var user = (await db.Rows("""
+            SELECT a.id, a.name, s.room_id FROM sessions s LEFT JOIN accounts a ON a.id=s.user_id
+            WHERE s.digest=$1 AND s.expires>now()
+            """, r => r.IsDBNull(0) ? new Actor("tv","TV","tv",r.GetString(2)) :
+                new Actor(r.GetString(0),r.GetString(1),"user",""), digest)).SingleOrDefault()
+            ?? throw Fault.Unauthorized();
+        RequestLimits.Session(ctx,digest);
+        if (user.Role == "tv" && !allowTv) throw Fault.Denied();
+        return user;
+    }
+
+    internal static async Task Access(NpgsqlConnection db, Actor actor, string room)
+    {
+        if (actor.Role == "tv" ? actor.RoomId != room :
+            await db.Scalar("SELECT room_id FROM participants WHERE user_id=$1 AND room_id=$2",
+                actor.Id,room) is null) throw Fault.Denied();
+    }
+
+    private static async Task<Actor> Issue(HttpContext ctx, NpgsqlConnection db, NpgsqlTransaction tx, Actor user)
+    {
+        var token = Secret();
+        var tv = user.Role == "tv";
+        var life = TimeSpan.FromHours(tv ? 12 : 24);
+        if (tv)
+            await db.Exec("INSERT INTO sessions(digest,room_id,expires) VALUES($1,$2,now()+$3)",
+                Hash(token),user.RoomId,life);
+        else
+            await db.Exec("""
+                INSERT INTO sessions(digest,user_id,expires) VALUES($1,$2,now()+$3)
+                ON CONFLICT(user_id) WHERE user_id IS NOT NULL
+                DO UPDATE SET digest=EXCLUDED.digest, expires=EXCLUDED.expires
+                """,Hash(token),user.Id,life);
+        await tx.CommitAsync();
+        ctx.Response.Cookies.Append(Cookie, token, new CookieOptions
+        {
+            Path = "/", HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict, MaxAge = life
+        });
+        return user;
+    }
+
+    private async Task<Actor> SignIn(HttpContext ctx, Login input, bool create)
+    {
+        var name = input.Name?.Trim().Normalize() ?? "";
+        if (!Regex.IsMatch(name, @"\A[\p{L}\p{Nd}_. -]{3,32}\z") ||
+            input.Password is not { Length: >= 12 and <= 128 })
+            throw Fault.Invalid("Nome di 3–32 caratteri e password di 12–128 caratteri.");
+        var key = name.ToUpperInvariant();
+        await using var db = await pool.OpenConnectionAsync();
+        await using var tx = await db.BeginTransactionAsync();
+        string id;
+        if (create)
+        {
+            id = Id();
+            if (await db.Exec("""
+                INSERT INTO accounts(id,name,normalized,hash) VALUES($1,$2,$3,$4)
+                ON CONFLICT(normalized) DO NOTHING
+                """,id,name,key,Hasher.HashPassword(key,input.Password)) == 0)
+                throw new Fault(409,"Nome non disponibile.");
+        }
+        else
+        {
+            var account = (await db.Rows("SELECT id,name,hash FROM accounts WHERE normalized=$1",
+                r => new {Id=r.GetString(0), Name=r.GetString(1), Hash=r.GetString(2)},key)).SingleOrDefault();
+            var valid = Hasher.VerifyHashedPassword(key, account?.Hash ?? Dummy.Value, input.Password);
+            if (valid == PasswordVerificationResult.Failed || account == null)
+                throw new Fault(401,"Credenziali non valide.");
+            (id, name) = (account.Id,account.Name);
+        }
+        return await Issue(ctx,db,tx,new Actor(id,name,"user",""));
+    }
+
+    public static void Map(WebApplication app)
+    {
+        app.MapPost("/api/register", (HttpContext c, Login body, Identity auth) => auth.SignIn(c,body,true));
+        app.MapPost("/api/login", (HttpContext c, Login body, Identity auth) => auth.SignIn(c,body,false));
+        app.MapGet("/api/me", (HttpContext c, Identity auth) => auth.Authenticate(c,true));
+        app.MapPost("/api/logout", async (HttpContext c, NpgsqlDataSource pool) =>
+        {
+            await using var db = await pool.OpenConnectionAsync();
+            if (c.Request.Cookies.TryGetValue(Cookie,out var raw))
+                await db.Exec("DELETE FROM sessions WHERE digest=$1", Hash(raw));
+            c.Response.Cookies.Delete(Cookie,new CookieOptions { Path="/", Secure=true, HttpOnly=true });
+            return Results.Ok(new { });
+        });
+        app.MapPost("/api/tv/pair", async (NpgsqlDataSource pool) =>
+        {
+            var secret = Secret();
+            var code = Code();
+            await using var db = await pool.OpenConnectionAsync();
+            await db.Exec("INSERT INTO pairing(digest,code) VALUES ($1,$2)",Hash(secret),code);
+            return new { code, secret };
+        });
+        app.MapPost("/api/rooms/{id}/pair", async (string id, PairCode input, HttpContext c,
+            Identity auth, NpgsqlDataSource pool) =>
+        {
+            var actor = await auth.Authenticate(c);
+            await using var db = await pool.OpenConnectionAsync();
+            await RequireOwner(db,id,actor);
+            if (await db.Exec("""
+                UPDATE pairing SET room_id=$1 WHERE code=$2 AND room_id IS NULL AND expires>now()
+                """,id,Clean(input.Code)) != 1) throw Fault.Invalid("Codice TV scaduto o inesistente.");
+            return Results.Ok(new { });
+        });
+        app.MapPost("/api/tv/check", async Task<IResult> (PairSecret input, HttpContext c, NpgsqlDataSource pool) =>
+        {
+            await using var db = await pool.OpenConnectionAsync();
+            await using var tx = await db.BeginTransactionAsync();
+            var digest = Hash(input.Secret ?? "");
+            var id = await db.Scalar("""
+                DELETE FROM pairing WHERE digest=$1 AND room_id IS NOT NULL AND expires>now()
+                RETURNING room_id
+                """,digest);
+            if (id != null) return Results.Ok(await Issue(c,db,tx,new Actor("tv","TV","tv",id)));
+            if (await db.Scalar("SELECT digest FROM pairing WHERE digest=$1 AND expires>now()",digest) is null)
+                throw new Fault(410,"Codice scaduto. Avvia un nuovo abbinamento.");
+            return Results.Json(new { }, statusCode:202);
+        });
+    }
+
+    public static async Task RequireOwner(NpgsqlConnection db, string id, Actor actor)
+    {
+        if (await db.Scalar("SELECT owner_id FROM rooms WHERE id=$1",id) != actor.Id) throw Fault.Denied();
+    }
+}

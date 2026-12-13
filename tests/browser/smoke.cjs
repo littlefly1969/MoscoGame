@@ -1,0 +1,88 @@
+// Runs only on the local, disposable HTTPS instance created by scripts/test-api.sh.
+const { chromium } = require('playwright');
+const { randomUUID } = require('node:crypto');
+const assert = require('node:assert/strict');
+
+async function smoke() {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    proxy: process.env.MOSCO_ZAP === '1' ? {server:'http://127.0.0.1:8899',bypass:'<-loopback>'} : undefined
+  });
+  const errors = [];
+  const page = async (width,height) => {
+    const p = await browser.newPage({ viewport: {width,height}, ignoreHTTPSErrors: true });
+    p.setDefaultTimeout(11000);
+    p.on('pageerror', e => errors.push(e.message));
+    p.on('console', msg => {
+      if (msg.type() === 'error' && /Content Security Policy/i.test(msg.text())) errors.push(msg.text());
+    });
+    return p;
+  };
+  const button = (p,name) => p.getByRole('button', {name,exact:true}).click();
+  const base = 'https://localhost:8443';
+  const register = async p => {
+    await button(p,'Prima volta? Registrati');
+    await p.getByLabel('Nome utente').fill('Test-' + randomUUID().slice(0,8));
+    await p.getByLabel('Password').fill(randomUUID());
+    await button(p,'Registrati');
+  };
+  const check = async (p,name) => {
+    await p.evaluate(() => document.fonts.ready);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),name+' exceeds viewport');
+    if (process.env.SHOTS) await p.screenshot({path:process.env.SHOTS+'/'+name+'.png',fullPage:true});
+  };
+  const host=await page(1280,800), phone=await page(390,844), tv=await page(1280,720);
+  try {
+    await host.goto(base);
+    await check(host,'home');
+    await host.getByText('Organizza una partita').click();
+    await register(host);
+    await host.getByLabel('Nome della partita').fill('Sabato tra amici');
+    await button(host,'Crea partita');
+    const code = await host.locator('.invite-code').innerText();
+    for(const team of ['Volpi','Gufi']) {
+      await host.getByLabel('Nome della squadra').fill(team);
+      await button(host,'Aggiungi');
+      await host.getByText(team,{exact:true}).first().waitFor();
+    }
+    await button(host,'Unisciti alla squadra Volpi');
+    await phone.goto(base);
+    await check(phone,'mobile');
+    await phone.getByLabel('Codice della partita').fill(code);
+    await button(phone,'Entra');
+    await register(phone);
+    await button(phone,'Unisciti alla squadra Gufi');
+    await tv.goto(base+'/tv');
+    await button(tv,'Mostra codice TV');
+    const pair = await tv.locator('.tv-code').innerText();
+    await host.getByText('Dispositivi e regole',{exact:true}).click();
+    await host.getByLabel('Nome del nuovo pulsante').fill('Rosso');
+    await button(host,'Registra pulsante');
+    await host.getByLabel('Token mostrato una sola volta').waitFor();
+    await button(host,'Ho salvato il token');
+    await host.getByLabel('Squadra per il pulsante ESP32').selectOption({label:'Volpi'});
+    await button(host,'Associa pulsante');
+    await button(host,'Scollega pulsante');
+    await host.getByText('Pulsante scollegato.',{exact:false}).waitFor();
+    await host.getByLabel('Codice visualizzato sulla TV').fill(pair);
+    await button(host,'Associa TV');
+    await tv.locator('.tv-game').waitFor();
+    await button(host,'Avvia la partita');
+    await phone.locator('.buzzer').waitFor();
+    await tv.getByText(/In gioco/).first().waitFor();
+    await check(phone,'quiz-phone');
+    await check(tv,'quiz-tv');
+    await button(phone,'Prenota');
+    await button(phone,'Conferma risposta');
+    await button(host,'Proponi successo');
+    await button(phone,'Accetta');
+    await tv.locator('.score-num').filter({hasText:'2'}).waitFor();
+    assert.deepEqual(errors,[]);
+    console.log('OK: browser registration, mobile team, TV pairing, public quiz, buzz, consent and +2.');
+  } catch(e) {
+    for(const p of [host,phone,tv]) console.error(p.url().split('?')[0], (await p.locator('body').innerText()).slice(0,450));
+    console.error(errors);
+    throw e;
+  } finally { await browser.close(); }
+}
+smoke().catch(e=>{console.error(e);process.exitCode=1;});

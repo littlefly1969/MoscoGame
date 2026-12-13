@@ -1,0 +1,347 @@
+import { ArrowDownRight, ArrowLeft, ArrowRight, Gamepad2, LogOut, Monitor, Plus, Radio, Settings2 } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
+import { api, ApiError, message, type Identity, type RoomSummary, type RoomView } from './api';
+import { CardLibrary } from './Organizer';
+import { Room } from './Room';
+import { Television } from './Television';
+import { getCode, Loading, Notice, phaseLabel } from './ui';
+import { games, HeroArt, Wordmark } from './visuals';
+
+type Navigate = (to: string) => void;
+
+function localLink(event: MouseEvent, to: string, navigate: Navigate) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  navigate(to);
+}
+
+function Link({ to, navigate, children, className }: {
+  to: string; navigate: Navigate; children: ReactNode; className?: string;
+}) {
+  return <a className={className} href={to} onClick={event => localLink(event, to, navigate)}>{children}</a>;
+}
+
+function Header({ user, navigate, logout }: {
+  user: Identity | null; navigate: Navigate; logout: () => void;
+}) {
+  return (
+    <header className="site-header">
+      <Link to="/" navigate={navigate} className="brand-link"><Wordmark /></Link>
+      <nav aria-label="Navigazione principale" className="main-nav">
+        <Link to="/tv" navigate={navigate} className="nav-link"><Monitor size={18} aria-hidden="true" /><span>Modalità TV</span></Link>
+        <Link to="/regia" navigate={navigate} className="button button-outline button-small">
+          <Settings2 size={17} aria-hidden="true" /><span>Regia</span>
+        </Link>
+        {user && <button className="button button-icon button-small" aria-label="Esci dall’account" onClick={logout}><LogOut size={18} aria-hidden="true" /></button>}
+      </nav>
+    </header>
+  );
+}
+
+function CodeForm({ onEnter, busy, initialCode = '' }: {
+  onEnter: (code: string) => void; busy: boolean; initialCode?: string;
+}) {
+  const [code, setCode] = useState(initialCode);
+  return (
+    <form className="code-form" onSubmit={event => { event.preventDefault(); onEnter(code); }}>
+      <label htmlFor="room-code">Codice della partita</label>
+      <div className="code-field">
+        <input id="room-code" value={code} onChange={event => setCode(getCode(event.target.value))}
+          placeholder="Es. A7K9QF" required minLength={4} maxLength={12}
+          autoCapitalize="characters" autoCorrect="off" autoComplete="off" spellCheck={false} />
+        <button className="button button-primary" disabled={busy} type="submit">
+          {busy ? 'Ingresso…' : 'Entra'}<ArrowRight size={20} aria-hidden="true" />
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function Landing({ enter, busy, navigate, error }: {
+  enter: (code: string) => void; busy: boolean; navigate: Navigate; error: string;
+}) {
+  return (
+    <main className="landing container">
+      <section className="home-hero" aria-labelledby="home-title">
+        <div className="hero-copy">
+          <h1 id="home-title">La serata<br /> <em>si gioca.</em></h1>
+          <p>Domande, disegni e colpi di scena. Raduna le squadre, accendi la TV e dai il via alla partita.</p>
+          <CodeForm onEnter={enter} busy={busy} />
+          {error && <Notice error>{error}</Notice>}
+          <Link to="/regia" navigate={navigate} className="inline-link">Organizza una partita <ArrowDownRight aria-hidden="true" size={18} /></Link>
+        </div>
+        <HeroArt />
+      </section>
+      <section className="home-games" aria-labelledby="game-title">
+        <h2 id="game-title">Quattro modi di giocare</h2>
+        <div className="game-gallery">
+          {Object.values(games).map(({ title, description, color, Icon }) =>
+            <article key={title} className={`game-tile tile-${color}`}>
+              <Icon size={28} strokeWidth={2.25} aria-hidden="true" />
+              <h3>{title}</h3>
+              <p>{description}</p>
+            </article>)}
+        </div>
+      </section>
+      <footer className="site-footer"><Wordmark /><Link to="/tv" navigate={navigate}><Monitor size={17} aria-hidden="true" /> Apri la modalità TV</Link></footer>
+    </main>
+  );
+}
+
+function Auth({ register, setRegister, submit, pendingCode, busy, error }: {
+  register: boolean; setRegister: (value: boolean) => void; submit: (name: string, password: string) => void;
+  busy: boolean; error: string; pendingCode: string;
+}) {
+  return (
+    <main className="container auth-shell">
+      <section className="sheet auth-sheet" aria-labelledby="auth-title">
+        <Gamepad2 size={36} className="auth-icon" aria-hidden="true" />
+        <h1 id="auth-title">{register ? 'Crea un account' : 'Accedi a MoscoGame'}</h1>
+        {pendingCode && <p>Accedi per entrare nella partita <strong>{pendingCode}</strong>.</p>}
+        <form className="stack" onSubmit={event => {
+          event.preventDefault();
+          const fields = new FormData(event.currentTarget);
+          submit(String(fields.get('name') ?? '').trim(), String(fields.get('password') ?? ''));
+        }}>
+          <label>Nome utente<input name="name" autoComplete="username" required minLength={3} maxLength={32} /></label>
+          <label>Password
+            <input name="password" type="password" autoComplete={register ? 'new-password' : 'current-password'}
+              required minLength={register ? 12 : undefined} maxLength={128}
+              aria-describedby={register ? 'password-help' : undefined} />
+          </label>
+          {register && <small id="password-help" className="hint">Usa almeno 12 caratteri.</small>}
+          {error && <Notice error>{error}</Notice>}
+          <button type="submit" className="button button-primary" disabled={busy}>
+            {busy ? 'Caricamento…' : register ? 'Registrati' : 'Accedi'}<ArrowRight aria-hidden="true" size={18} />
+          </button>
+        </form>
+        <button type="button" className="button button-plain" onClick={() => setRegister(!register)}>
+          {register ? 'Hai già un account? Accedi' : 'Prima volta? Registrati'}
+        </button>
+      </section>
+    </main>
+  );
+}
+
+function Dashboard({ user, navigate, enter, entryBusy, entryError }: {
+  user: Identity; navigate: Navigate; enter: (code: string) => void; entryBusy: boolean; entryError: string;
+}) {
+  const [rooms, setRooms] = useState<RoomSummary[] | null>(null);
+  const [roomName, setRoomName] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+
+  useEffect(() => {
+    const scope = new AbortController();
+    const update = () => {
+      void api<RoomSummary[]>('/api/rooms', undefined, scope.signal).then(setRooms).catch(issue => {
+        if (!scope.signal.aborted) setError(message(issue));
+      });
+    };
+    update();
+    window.addEventListener('focus', update);
+    return () => { scope.abort(); window.removeEventListener('focus', update); };
+  }, []);
+
+  const create = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const room = await api<RoomView>('/api/rooms', { name: roomName.trim() });
+      navigate(`/stanza/${room.id}`);
+    } catch (issue) {
+      setError(message(issue));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <main className="container dashboard">
+      <div className="page-heading">
+        <div><h1>Le tue partite</h1><p>Ciao {user.name}. Da quale partita cominciamo?</p></div>
+        <button className="button button-outline" aria-expanded={libraryOpen} onClick={() => setLibraryOpen(!libraryOpen)}>
+          <Gamepad2 size={18} aria-hidden="true" />Catalogo carte
+        </button>
+      </div>
+      {libraryOpen && <CardLibrary />}
+      <div className="dashboard-grid">
+        <section className="sheet rooms-sheet" aria-labelledby="rooms-title">
+          <h2 id="rooms-title">Stanze</h2>
+          {error && <Notice error>{error}</Notice>}
+          {!rooms && !error && <Loading label="Recupero delle partite…" />}
+          {rooms?.length === 0 && <p className="empty-copy">Le partite che crei o a cui partecipi appariranno qui.</p>}
+          <ul className="room-list">
+            {rooms?.map(room => <li key={room.id}>
+              <Link to={`/stanza/${room.id}`} navigate={navigate}>
+                <span className="room-icon"><Radio aria-hidden="true" size={22} /></span>
+                <span><strong>{room.name}</strong><small>{room.ownerId === user.id ? 'Organizzatore' : 'Partecipante'}</small></span>
+                <span className="phase-label">{phaseLabel[room.phase]}</span><ArrowRight aria-hidden="true" size={20} />
+              </Link>
+            </li>)}
+          </ul>
+        </section>
+        <aside className="stack">
+          <section className="sheet">
+            <h2>Nuova partita</h2>
+            <form className="stack" onSubmit={create}>
+              <label>Nome della partita<input value={roomName} onChange={event => setRoomName(event.target.value)} required minLength={1} maxLength={60} /></label>
+              <button type="submit" className="button button-primary" disabled={busy}><Plus size={18} aria-hidden="true" />{busy ? 'Creazione…' : 'Crea partita'}</button>
+            </form>
+          </section>
+          <section className="sheet">
+            <h2>Entra con codice</h2>
+            <CodeForm onEnter={enter} busy={entryBusy} />
+            {entryError && <Notice error>{entryError}</Notice>}
+          </section>
+        </aside>
+      </div>
+    </main>
+  );
+}
+
+export default function App() {
+  const [address, setAddress] = useState(() => location.pathname + location.search);
+  const [user, setUser] = useState<Identity | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [sessionError, setSessionError] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [register, setRegister] = useState(false);
+  const [entryError, setEntryError] = useState('');
+  const [entryBusy, setEntryBusy] = useState(false);
+  const mainRef = useRef<HTMLDivElement>(null);
+  const url = new URL(address, location.origin);
+  const tv = url.pathname === '/tv';
+  const pendingCode = getCode(url.searchParams.get('code') ?? '');
+  const match = /^\/stanza\/([a-z0-9-]+)$/i.exec(url.pathname);
+  const dashboard = url.pathname === '/regia';
+  const joining = url.pathname === '/join';
+  const authRoute = url.pathname === '/accesso';
+  const savedRoom = url.searchParams.get('room');
+  const returnRoom = savedRoom && /^[a-z0-9-]+$/i.test(savedRoom) ? savedRoom : match?.[1];
+
+  function navigate(to: string) {
+    if (location.pathname + location.search !== to) history.pushState(null, '', to);
+    setAuthError('');
+    setEntryError('');
+    setAddress(to);
+    window.scrollTo(0, 0);
+    mainRef.current?.focus({ preventScroll: true });
+  }
+
+  const checkSession = async (signal?: AbortSignal) => {
+    setSessionError('');
+    try {
+      setUser(await api<Identity>('/api/me', undefined, signal));
+    } catch (issue) {
+      if (signal?.aborted) return;
+      setUser(null);
+      if (!(issue instanceof ApiError && issue.status === 401)) setSessionError(message(issue));
+    } finally {
+      if (!signal?.aborted) setChecking(false);
+    }
+  };
+
+  useEffect(() => {
+    const scope = new AbortController();
+    const pop = () => {
+      setAuthError('');
+      setEntryError('');
+      setAddress(location.pathname + location.search);
+    };
+    void checkSession(scope.signal);
+    window.addEventListener('popstate', pop);
+    return () => { scope.abort(); window.removeEventListener('popstate', pop); };
+  }, []);
+
+  const enter = async (code: string, identity = user) => {
+    if (!identity || identity.role !== 'user') {
+      navigate(`/accesso?code=${code}`);
+      return;
+    }
+    setEntryBusy(true);
+    setEntryError('');
+    try {
+      const room = await api<RoomView>('/api/enter', { code });
+      navigate(`/stanza/${room.id}`);
+    } catch (issue) {
+      if (issue instanceof ApiError && issue.status === 401) {
+        setUser(null);
+        navigate(`/accesso?code=${code}`);
+      } else {
+        setEntryError(message(issue));
+      }
+    } finally {
+      setEntryBusy(false);
+    }
+  };
+
+  const authenticate = async (name: string, password: string) => {
+    setAuthBusy(true);
+    setAuthError('');
+    try {
+      const identity = await api<Identity>(register ? '/api/register' : '/api/login', { name, password });
+      setUser(identity);
+      if (pendingCode) {
+        navigate(`/join?code=${pendingCode}`);
+        await enter(pendingCode, identity);
+      } else {
+        navigate(returnRoom ? `/stanza/${returnRoom}` : '/regia');
+      }
+    } catch (issue) {
+      setAuthError(message(issue));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const logout = async () => {
+    try {
+      await api('/api/logout', {});
+      setUser(null);
+      if (!tv) navigate('/');
+    } catch (issue) {
+      setSessionError(message(issue));
+    }
+  };
+
+  if (tv) {
+    return <Television user={user} checking={checking} sessionError={sessionError}
+      onPair={setUser} onLogout={logout} onRetry={() => void checkSession()} />;
+  }
+
+  const signedIn = user?.role === 'user';
+  let content = <Landing enter={enter} busy={entryBusy} navigate={navigate} error={entryError} />;
+  if (dashboard || joining || authRoute || match) {
+    if (checking) {
+      content = <main className="container"><Loading /></main>;
+    } else if (joining && signedIn) {
+      content = <main className="container auth-shell"><section className="sheet auth-sheet">
+        <h1>Entra in partita</h1>
+        <CodeForm key={pendingCode} onEnter={enter} busy={entryBusy} initialCode={pendingCode} />
+        {entryError && <Notice error>{entryError}</Notice>}
+      </section></main>;
+    } else if (!signedIn) {
+      content = <Auth register={register} setRegister={value => { setRegister(value); setAuthError(''); }}
+        submit={authenticate} pendingCode={pendingCode} error={authError} busy={authBusy} />;
+    } else if (match) {
+      content = <Room key={match[1]} id={match[1]} onBack={() => navigate('/regia')}
+        onSignIn={() => { setUser(null); navigate(`/accesso?room=${match[1]}`); }} />;
+    } else {
+      content = <Dashboard user={user} navigate={navigate} enter={enter} entryBusy={entryBusy} entryError={entryError} />;
+    }
+  }
+
+  return (
+    <>
+      <a className="skip-link" href="#page-content">Salta al contenuto</a>
+      <Header user={signedIn ? user : null} navigate={navigate} logout={logout} />
+      {sessionError && <div className="container"><Notice error>{sessionError}</Notice></div>}
+      <div id="page-content" tabIndex={-1} ref={mainRef}>{content}</div>
+      {joining && <div className="container"><Link className="inline-link" navigate={navigate} to="/"><ArrowLeft size={17} aria-hidden="true" /> Torna alla home</Link></div>}
+    </>
+  );
+}

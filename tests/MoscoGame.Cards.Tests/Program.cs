@@ -1,0 +1,201 @@
+using System.Buffers.Binary;
+using System.IO.Compression;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Xml.Linq;
+using MoscoGame.Cards;
+using MoscoGame.Core;
+
+var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+var offlineHandler = new Replies();
+using var offlineClient = new HttpClient(offlineHandler);
+Environment.SetEnvironmentVariable("MOSCO_AI_ENABLED", "false");
+var cards = new CardService(offlineClient);
+var corpus = cards.Catalog;
+Assert(corpus.Count(card => card.Game == "words") >= 50, "catalogo parole");
+Assert(corpus.Count(card => card.Game == "draw") >= 50, "catalogo disegno");
+Assert(corpus.Count(card => card.Game == "quiz") >= 50, "catalogo domande");
+Assert(corpus.Count(card => card.Game == "morph") >= 8, "catalogo trasformazioni");
+Assert(corpus.All(card => Guid.TryParse(card.Id, out _)), "identificativi stabili");
+Assert(corpus.Select(CardService.Fingerprint).Distinct().Count() == corpus.Count, "impronte distinte");
+Assert(cards.CatalogMetadata.All(info => info.Language == "it" && info.ReviewState == "approvata"), "metadati");
+
+var clock = await cards.NextAsync(new CardQuery("quiz", "tempo", 1), false, default);
+var metadata = cards.CatalogMetadata.Single(info => info.Id == clock.Id);
+Assert(metadata.Theme == "Tempo" && metadata.Difficulty == 1, "filtri catalogo");
+var usedIds = cards.CatalogMetadata.Where(info => info.Game == "quiz").Select(info => info.Id).ToHashSet();
+await ExpectFailure(() => cards.NextAsync(new CardQuery("quiz", UsedIds: usedIds), false, default), "Nessuna carta nuova");
+clock.Answer = "modifica temporanea";
+Assert(cards.Catalog.Single(card => card.Id == clock.Id).Answer != clock.Answer, "copie isolate");
+await ExpectFailure(() => cards.NextAsync("quiz", true, default), "disattivata");
+Assert(offlineHandler.Count == 0, "AI senza consenso");
+Assert(cards.NextHybrid("una-partita", new CardQuery("quiz")).Game == "quiz", "riserva ibrida");
+
+foreach (var card in corpus.Where(card => card.Game == "morph"))
+{
+    var frameMarkup = card.Frames.Select(frame =>
+    {
+        Assert(frame.StartsWith("data:image/svg+xml;base64,"), "formato SVG interno");
+        return Encoding.UTF8.GetString(Convert.FromBase64String(frame[(frame.IndexOf(',') + 1)..]));
+    }).ToArray();
+    Assert(frameMarkup.Length == 10 && frameMarkup.Distinct().Count() == 10, "sequenza di fotogrammi");
+    foreach (var markup in frameMarkup)
+    {
+        Assert(XDocument.Parse(markup).Root?.Name.LocalName == "svg", "SVG ben formato");
+        Assert(!markup.Contains("href=", StringComparison.OrdinalIgnoreCase) &&
+            !markup.Contains("<script", StringComparison.OrdinalIgnoreCase), "asset autonomo");
+        Assert(!markup.Contains(card.Answer, StringComparison.OrdinalIgnoreCase), "nessuna soluzione nei media");
+    }
+    await ExpectFailure(() => ParseAsync(JsonSerializer.Serialize(card, jsonOptions)), "PNG");
+}
+
+var words = CardService.ParseImport("""
+    {"id":"fornito","game":"words","prompt":"Ambulanza","forbidden":["sirena","ospedale","barella","soccorso","lampeggiante"]}
+    """);
+Assert(words.Answer == "Ambulanza" && words.Id != "fornito", "profilo d'importazione");
+await ExpectFailure(() => ParseAsync("""
+    {"game":"words","prompt":"Scacchiera","forbidden":["scacchiere","pedone","re","regina","torre"]}
+    """), "soggetto");
+await ExpectFailure(() => ParseAsync("""
+    {"game":"words","answer":"Mela","forbidden":["pícca","picca","frutto","seme","albero"]}
+    """), "ripetuti");
+await ExpectFailure(() => ParseAsync("""
+    {"game":"quiz","prompt":"Quanto fa uno più uno? Risposta: due","answer":"Due"}
+    """), "contiene la soluzione");
+await ExpectFailure(() => ParseAsync("{"), "formato");
+await ExpectFailure(() => ParseAsync(new string('a', 1024 * 1024 + 1)), "supera 1 MiB");
+
+var custom = new Card
+{
+    Game = "morph",
+    Answer = "Scatola verde",
+    Frames = [Pixel(10), Pixel(20), Pixel(40), Pixel(80)]
+};
+Assert(CardService.ParseImport(JsonSerializer.Serialize(custom, jsonOptions)).Frames.Count == 4, "PNG validi");
+custom.Frames[0] = Pixel(10)[..^8] + "abcdefgh";
+await ExpectFailure(() => ParseAsync(JsonSerializer.Serialize(custom, jsonOptions)), "Fotogramma PNG");
+
+var packageCards = corpus.Where(card => card.Game is "quiz" or "morph").Select(card =>
+{
+    var item = cards.CatalogMetadata.Single(info => info.Id == card.Id);
+    return new PackageCard(card, item.Theme, item.Difficulty, item.Language, item.Audience, item.Origin, item.License);
+}).ToArray();
+var exported = CardPackages.Export("Mazzo di prova", packageCards);
+var preview = CardPackages.Preview(exported);
+Assert(preview.Rows.Count == packageCards.Length && preview.Rows.All(row => row.Error is null), "pacchetto con immagini");
+var approved = CardPackages.Approve(preview, [1, preview.Rows.Count], "Valentina");
+Assert(approved.Count == 2 && approved.All(item => item.Info.Reviewer == "Valentina"), "approvazione selettiva");
+await ExpectFailure(() => Task.FromResult(CardPackages.Preview(exported.Replace("Geometria", "Teatro"))), "checksum");
+
+// Exercise the real transport contract without consuming a provider quota.
+Environment.SetEnvironmentVariable("MOSCO_AI_ENABLED", "true");
+Environment.SetEnvironmentVariable("MOSCO_AI_ENDPOINT", "http://example.test/v1/chat/completions");
+Environment.SetEnvironmentVariable("MOSCO_AI_MODEL", "test-model");
+var insecure = new CardService(offlineClient);
+await ExpectFailure(() => insecure.GenerateAsync("quiz", "numeri", default), "HTTPS");
+Assert(offlineHandler.Count == 0, "nessuna chiamata in chiaro");
+
+Environment.SetEnvironmentVariable("MOSCO_AI_ENDPOINT", "https://example.test/v1/chat/completions");
+Environment.SetEnvironmentVariable("MOSCO_AI_API_KEY", "test-key");
+Environment.SetEnvironmentVariable("MOSCO_AI_DAILY_REQUESTS", "2");
+const string generation = """
+    {"language":"it","game":"quiz","prompt":"Se da sette togli quattro, quanto resta?","answer":"Tre","variants":["3"],"explanation":"Sette meno quattro fa tre."}
+    """;
+var goodReplies = new Replies(generation, """{"valid":true}""");
+using var goodClient = new HttpClient(goodReplies);
+var ai = new CardService(goodClient);
+var generated = await ai.GeneratePreviewAsync(new CardQuery("quiz", "numeri"), default);
+Assert(generated.Card.Answer == "Tre" && goodReplies.Count == 2 && generated.Info.Tokens == 32, "generazione e revisione AI");
+Assert(goodReplies.LastRequest.Contains("test-model") && !goodReplies.LastRequest.Contains("test-key"), "configurazione provider");
+await ExpectFailure(() => ai.NextAsync("quiz", true, default), "quota");
+Assert(goodReplies.Count == 2, "quota condivisa");
+
+var badReplies = new Replies(generation, """{"valid":false}""");
+using var badClient = new HttpClient(badReplies);
+var rejected = new CardService(badClient);
+await ExpectFailure(() => rejected.GenerateAsync("quiz", "numeri", default), "respinto");
+await ExpectFailure(() => rejected.GenerateAsync("morph", "", default), "fotogrammi");
+Assert(badReplies.Count == 2, "uscita senza fallback a provider");
+var preparationReplies = new Replies(generation, """{"valid":true}""");
+using var preparationClient = new HttpClient(preparationReplies);
+var hybrid = new CardService(preparationClient);
+var filter = new CardQuery("quiz", "numeri");
+await hybrid.PrepareAsync("room-1", filter, default);
+await ExpectFailure(() => Task.FromResult(hybrid.NextHybrid("room-2", filter)), "Nessuna carta nuova");
+Assert(hybrid.NextHybrid("room-1", filter).Answer == "Tre", "buffer per partita");
+await ExpectFailure(() => Task.FromResult(hybrid.NextHybrid("room-1", filter)), "Nessuna carta nuova");
+Assert(preparationReplies.Count == 2, "nessun consumo quando si estrae dal buffer");
+Console.WriteLine($"Verifiche carte superate ({corpus.Count} carte di catalogo).");
+
+static Task<Card> ParseAsync(string json) => Task.FromResult(CardService.ParseImport(json));
+
+static async Task ExpectFailure(Func<Task> action, string message)
+{
+    try
+    {
+        await action();
+    }
+    catch (InvalidOperationException failure) when (failure.Message.Contains(message, StringComparison.OrdinalIgnoreCase))
+    {
+        return;
+    }
+    throw new Exception($"Errore atteso: {message}");
+}
+
+static void Assert(bool condition, string message)
+{
+    if (!condition)
+        throw new Exception(message);
+}
+
+static string Pixel(byte shade)
+{
+    using var file = new MemoryStream();
+    file.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
+    WriteChunk(file, "IHDR"u8, [0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
+    using var data = new MemoryStream();
+    using (var zlib = new ZLibStream(data, CompressionLevel.SmallestSize, true))
+        zlib.Write(new byte[] { 0, 0, shade, 0 });
+    WriteChunk(file, "IDAT"u8, data.ToArray());
+    WriteChunk(file, "IEND"u8, []);
+    return "data:image/png;base64," + Convert.ToBase64String(file.ToArray());
+}
+
+static void WriteChunk(Stream output, ReadOnlySpan<byte> type, ReadOnlySpan<byte> data)
+{
+    Span<byte> integer = stackalloc byte[4];
+    BinaryPrimitives.WriteInt32BigEndian(integer, data.Length);
+    output.Write(integer);
+    output.Write(type);
+    output.Write(data);
+    uint crc = 0xffffffff;
+    foreach (var value in type.ToArray().Concat(data.ToArray()))
+    {
+        crc ^= value;
+        for (var bit = 0; bit < 8; bit++)
+            crc = (crc >> 1) ^ ((crc & 1) != 0 ? 0xedb88320u : 0);
+    }
+    BinaryPrimitives.WriteUInt32BigEndian(integer, ~crc);
+    output.Write(integer);
+}
+
+sealed class Replies(params string[] replies) : HttpMessageHandler
+{
+    public int Count { get; private set; }
+    public string LastRequest { get; private set; } = "";
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        if (request.RequestUri?.Scheme != "https" || request.Headers.Authorization?.Parameter != "test-key")
+            throw new Exception("Richiesta AI configurata male.");
+        LastRequest = await request.Content!.ReadAsStringAsync(ct);
+        var content = replies[Count++];
+        var body = JsonSerializer.Serialize(new
+        {
+            choices = new[] { new { message = new { content } } },
+            usage = new { total_tokens = 16 }
+        });
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
+    }
+}

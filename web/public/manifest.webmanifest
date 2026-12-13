@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "MoscoGame",
+  "short_name": "MoscoGame",
+  "lang": "it",
+  "description": "La serata di giochi a squadre sul telefono e in TV.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#191528",
+  "theme_color": "#191528",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

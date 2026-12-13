@@ -1,0 +1,238 @@
+import { HubConnectionBuilder } from '@microsoft/signalr';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+export type Game = 'quiz' | 'words' | 'draw' | 'morph';
+export type Phase = 'lobby' | 'playing' | 'answering' | 'verdict' | 'ready' | 'paused'
+  | 'pauseVote' | 'finished' | 'suspended' | 'roundEnd';
+export type Point = number[];
+export type Stroke = Point[];
+export type Action = 'team' | 'join' | 'official' | 'start' | 'buzz' | 'submit' | 'propose'
+  | 'accept' | 'reject' | 'cancel' | 'yes' | 'no' | 'pause' | 'resume' | 'suspend' | 'restore'
+  | 'finish' | 'stroke' | 'clear' | 'undo' | 'pass' | 'visibility';
+export type RoomSummary = { id: string; name: string; phase: Phase; revision: number; ownerId: string };
+export type Identity = { id: string; name: string; role: 'user' | 'tv'; roomId?: string };
+export type Team = { id: string; name: string; officialId: string; score: number };
+export type Member = { id: string; name: string; teamId: string };
+export type Card = { id: string; game: Game; prompt: string; answer: string; forbidden: string[]; frames: string[]; variants?: string[]; explanation?: string };
+export type CardView = { prompt: string; answer: string; forbidden: string[]; frame: string; frameIndex: number; explanation?: string };
+export type Verdict = { version: number; teamId: string; subjectTeamId: string; value: 'correct' | 'wrong'; contested: boolean };
+export type Vote = { teamId: string; reason: string; yesTeamIds: string[]; noTeamIds: string[] };
+export type ScoreMove = {
+  id: string; teamId: string; game: Game; turn: number; amount: number;
+  reason: string; actorId: string; reverses: string;
+};
+
+export type VisibilityRule = {
+  content: 'prompt' | 'answer' | 'forbidden' | 'frame' | 'drawing' | 'submission';
+  phase: '*' | 'playing' | 'answering' | 'verdict' | 'ready' | 'closed';
+  audience: 'all' | 'tv' | 'executor' | 'turn' | 'opponents' | 'booked' | 'members';
+};
+
+export type Move = {
+  type: Action;
+  teamId?: string;
+  memberId?: string;
+  game?: Game;
+  value?: string;
+  seconds?: number;
+  responseSeconds?: number;
+  rounds?: number;
+  skip?: boolean;
+  generate?: boolean;
+  topic?: string;
+  difficulty?: number;
+  cardId?: string;
+  rules?: VisibilityRule[];
+  passes?: number;
+};
+
+export type RoomView = RoomSummary & {
+  viewerId: string; game: Game | ''; teams: Team[]; members: Member[]; teamId: string;
+  currentTeamId: string; executorId: string; answerTeamId: string; window: string;
+  windowNumber: number; eligibleTeamIds: string[]; remainingMs: number; responseRemainingMs: number;
+  remainingPasses: number; turn: number; round: number; rounds: number; moves: ScoreMove[];
+  roundOutcome?: 'correct' | 'wrong' | 'timeout' | 'cancelled' | ''; winners: string[]; actions: Action[]; card: CardView | null; lastCard: CardView | null;
+  strokes: Stroke[]; submission: string; timedOut: boolean; answerMatches: boolean | null;
+  proposal: Verdict | null; pauseVote: Vote | null; cancelVote: Vote | null; resumeTeamIds: string[];
+  visibilityVersion?: number; visibilityProfiles?: { game: Game; version: number; rules: VisibilityRule[] }[];
+  isOwner: boolean; code: string; serverNow: string; deviceTeams: string[];
+  controllers?: { id: string; name: string; roomId: string; roomName: string; teamId: string; online: boolean }[];
+};
+
+export class ApiError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+export function message(error: unknown) {
+  return error instanceof ApiError ? error.message : 'Connessione interrotta. Riprova tra poco.';
+}
+
+export async function api<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const request = new AbortController();
+  const close = () => request.abort();
+  if (signal?.aborted) close();
+  signal?.addEventListener('abort', close, { once: true });
+  const generating = path === '/api/generate' || (typeof body === 'object' && body !== null && 'generate' in body && body.generate === true);
+  const timeout = window.setTimeout(close, generating ? 60000 : 15000);
+  try {
+    const response = await fetch(path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json', 'X-Mosco': '1' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal: request.signal,
+    });
+    if (!response.ok) {
+      const problem = await response.json().catch(() => null);
+      const detail = response.status === 401 ? 'Accedi per continuare.' : 'Operazione non riuscita.';
+      throw new ApiError(response.status, typeof problem?.error === 'string' ? problem.error : detail);
+    }
+    if (response.status === 204) return undefined as T;
+    return await response.json() as T;
+  } finally {
+    signal?.removeEventListener('abort', close);
+    window.clearTimeout(timeout);
+  }
+}
+
+function requestId() {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('');
+}
+
+export function useRoom(id: string) {
+  const [room, setRoom] = useState<RoomView | null>(null);
+  const [syncedAt, setSyncedAt] = useState(0);
+  const [link, setLink] = useState<'loading' | 'connected' | 'offline' | 'denied'>('loading');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+  const latest = useRef<{ revision: number; serverNow: number } | null>(null);
+  const current = useRef<RoomView | null>(null);
+  const lifetime = useRef<AbortController | null>(null);
+
+  const update = useCallback((view: RoomView) => {
+    const serverNow = Date.parse(view.serverNow);
+    if (latest.current && (view.revision < latest.current.revision
+      || (view.revision === latest.current.revision && serverNow < latest.current.serverNow))) return;
+    latest.current = { serverNow, revision: view.revision };
+    current.current = view;
+    setRoom(view);
+    setSyncedAt(performance.now());
+    setLink('connected');
+  }, []);
+
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const view = await api<RoomView>(`/api/rooms/${encodeURIComponent(id)}`, undefined, signal);
+      if (signal?.aborted) return;
+      update(view);
+    } catch (issue) {
+      if (signal?.aborted) return;
+      if (issue instanceof ApiError && [401, 403, 404].includes(issue.status)) {
+        current.current = null;
+        latest.current = null;
+        setRoom(null);
+        setError(issue.message);
+        setLink('denied');
+      } else {
+        setLink('offline');
+      }
+    }
+  }, [id, update]);
+
+  useEffect(() => {
+    const scope = new AbortController();
+    lifetime.current = scope;
+    let fetching = false;
+    let refreshRequested = false;
+    let timer: number | undefined;
+    const poll = async () => {
+      if (scope.signal.aborted) return;
+      window.clearTimeout(timer);
+      if (fetching) {
+        refreshRequested = true;
+        return;
+      }
+      fetching = true;
+      await refresh(scope.signal);
+      fetching = false;
+      if (scope.signal.aborted) return;
+      const view = current.current;
+      const morph = view?.game === 'morph' && view.phase === 'playing';
+      const interval = morph ? Math.max(100, (view.remainingMs % 1000 || 1000) + 35) : 5000;
+      timer = window.setTimeout(poll, refreshRequested ? 0 : interval);
+      refreshRequested = false;
+    };
+    void poll();
+
+    const hub = new HubConnectionBuilder().withUrl('/hub').withAutomaticReconnect().build();
+    const watch = () => hub.invoke('Watch', id).then(poll).catch(poll);
+    hub.on('Changed', poll);
+    hub.onreconnected(watch);
+    void hub.start().then(() => scope.signal.aborted ? undefined : watch()).catch(() => undefined);
+
+    const markOffline = () => setLink('offline');
+    const onVisible = () => { if (!document.hidden) void poll(); };
+    window.addEventListener('online', poll);
+    window.addEventListener('offline', markOffline);
+    window.addEventListener('pageshow', poll);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      scope.abort();
+      window.clearTimeout(timer);
+      void hub.stop().catch(() => undefined);
+      window.removeEventListener('online', poll);
+      window.removeEventListener('offline', markOffline);
+      window.removeEventListener('pageshow', poll);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [id, refresh]);
+
+  const send = async (move: Move) => {
+    const view = current.current;
+    const signal = lifetime.current?.signal;
+    if (!view || pending.current || link !== 'connected') return false;
+    pending.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      update(await api<RoomView>(`/api/rooms/${encodeURIComponent(id)}/moves`, {
+        ...move, revision: view.revision, requestId: requestId(),
+      }, signal));
+      return true;
+    } catch (issue) {
+      if (signal?.aborted) return false;
+      setError(issue instanceof ApiError && issue.status === 409
+        ? 'Lo stato della partita è cambiato. Controlla la schermata aggiornata.'
+        : message(issue));
+      await refresh(signal);
+      return false;
+    } finally {
+      pending.current = false;
+      if (!signal?.aborted) setBusy(false);
+    }
+  };
+
+  return { room, syncedAt, link, busy, error, send, refresh: () => refresh(lifetime.current?.signal) };
+}
+
+export function useCountdown(room: RoomView, syncedAt: number, live: boolean) {
+  const [now, setNow] = useState(() => performance.now());
+  const active = live && (room.phase === 'playing' || room.phase === 'answering');
+  useEffect(() => {
+    setNow(performance.now());
+    if (!active) return;
+    const timer = window.setInterval(() => setNow(performance.now()), 150);
+    return () => window.clearInterval(timer);
+  }, [active, syncedAt]);
+  const elapsed = active ? Math.max(0, now - syncedAt) : 0;
+  return {
+    main: Math.max(0, room.remainingMs - (room.phase === 'playing' ? elapsed : 0)),
+    response: Math.max(0, room.responseRemainingMs - (room.phase === 'answering' ? elapsed : 0)),
+  };
+}

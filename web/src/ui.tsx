@@ -1,0 +1,30 @@
+import { CircleAlert, LoaderCircle } from 'lucide-react';
+import type { ReactNode } from 'react';
+import type { Phase } from './api';
+
+export const phaseLabel: Record<Phase, string> = {
+  lobby: 'Sala d’attesa', playing: 'In gioco', answering: 'Risposta', verdict: 'Esito in verifica',
+  ready: 'In attesa dei Riprendi', paused: 'In pausa', pauseVote: 'Voto di pausa',
+  finished: 'Conclusa', suspended: 'Sospesa', roundEnd: 'Fine prova',
+};
+
+export function Notice({ children, error = false }: { children: ReactNode; error?: boolean }) {
+  return (
+    <div className={`notice${error ? ' notice-error' : ''}`} role={error ? 'alert' : 'status'}>
+      {error && <CircleAlert size={19} aria-hidden="true" />}<span>{children}</span>
+    </div>
+  );
+}
+
+export function Loading({ label = 'Caricamento…' }: { label?: string }) {
+  return <div className="loading" role="status"><LoaderCircle size={24} aria-hidden="true" />{label}</div>;
+}
+
+export function getCode(raw: string) {
+  return raw.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 12);
+}
+
+export async function makeQr(url: string) {
+  const { toDataURL } = await import('qrcode');
+  return toDataURL(url, { width: 144, margin: 3, errorCorrectionLevel: 'M' });
+}

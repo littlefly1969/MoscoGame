@@ -1,0 +1,73 @@
+# MoscoGame
+
+Una serata di giochi a squadre con regia, telefoni e schermo condiviso. L'organizzatore sceglie una prova per turno. Il server conserva la partita, assegna le prenotazioni e mostra a ciascun giocatore soltanto i contenuti consentiti.
+
+**Versione di prova per gruppi privati.** Il repository comprende i sorgenti, il profilo di avvio locale, la verifica automatica e i progetti per Android TV, Fire OS ed ESP32. Per giocare sullo stesso computer bastano due sessioni browser separate. Il primo avvio funziona con il catalogo incluso, senza account AI o chiavi a pagamento.
+
+[Progetto e regole](docs/PROGETTO_MOSCOGAME.md) · [Esiti del collaudo e limiti](docs/COLLAUDO.md) · [API, configurazione e sicurezza](docs/ESERCIZIO.md) · [TV](tv/README.md) · [Pulsanti](firmware/README.md) · [ChatGPT personale](tools/plus/README.md)
+
+![Pagina iniziale di MoscoGame](docs/anteprima/home.png)
+
+## Prima partita sul computer
+
+Servono Docker con Compose v2, Bash e OpenSSL. Da Windows si può usare WSL con Docker Desktop. Eseguire i comandi alla radice del progetto.
+
+```bash
+bash scripts/prepare-local.sh
+docker compose up --build -d
+curl --cacert certs/localhost.pem https://localhost:8443/health
+```
+
+La preparazione crea password casuali in `.env` e un certificato locale valido 30 giorni. Si esegue una sola volta. Per le prove nel browser, autorizzare il certificato pubblico `certs/localhost.pem` nel profilo di test per localhost. Conservare il file con la chiave privata e le password sul computer. Il servizio di prova ascolta soltanto sul computer locale.
+
+1. Aprire [MoscoGame](https://localhost:8443), scegliere **Organizza una partita** e registrarsi con nome e password di almeno 12 caratteri.
+2. Creare una partita, aggiungere due squadre e unirsi alla prima. L'organizzatore può anche restare fuori dalle squadre.
+3. In un altro profilo browser, entrare con il codice, registrare il secondo giocatore e unirsi alla seconda squadra. Il primo componente diventa il telefono ufficiale. Un nuovo accesso allo stesso account sostituisce la sessione precedente.
+4. Facoltativamente, in una terza sessione aprire [Modalità TV](https://localhost:8443/tv). Scegliere **Mostra codice TV**, poi nella regia aprire **Dispositivi e regole** e confermare quel codice.
+5. Selezionare **Domande**, impostare i secondi di risposta e premere **Avvia la partita**. Prenotarsi da un telefono ufficiale e confermare la risposta. Una squadra avversaria propone l'esito. La squadra interessata accetta o contesta.
+6. In **Gestisci partita** scegliere **Salva e sospendi**. Dalla regia si può rientrare nella stanza e riprendere la stessa prova.
+
+Per fermare e riavviare i contenitori usare `docker compose stop` e `docker compose start`. I dati risiedono nel volume PostgreSQL. Evitare di cancellare il volume se si vogliono conservare partite e account.
+
+**Per giocare con più telefoni** serve un indirizzo HTTPS raggiungibile da tutti, con certificato attendibile anche sui dispositivi. Il QR usa l'indirizzo aperto dalla regia. Su ciascun telefono, `localhost` indica quel telefono. Leggere la [configurazione di rete](docs/ESERCIZIO.md) prima di aprire il servizio in LAN o in cloud.
+
+## I quattro giochi
+
+| Prova | Chi gioca | Regola adottata nel prototipo |
+| --- | --- | --- |
+| Domande | Tutti | +3 alla squadra di turno, +2 a un'altra, −1 per risposta errata |
+| Parole vietate | Squadra di turno | Un componente descrive, gli avversari vedono le parole vietate. +1 per successo, −1 per violazione concordata |
+| Disegno | Squadra di turno | Solo l'esecutore riceve il soggetto. Il disegno appare sugli altri schermi. +3 per successo |
+| Morphing | Tutti | Una figura cambia ogni secondo. Una prenotazione ferma fotogramma e timer totale. Resta attivo il solo tempo di risposta |
+
+Il gioco alterna le squadre. Un successo fuori turno non sposta la rotazione. Dopo un errore pubblico tutte le squadre confermano **Riprendi**. L'opzione di esclusione vale solo per la prima finestra successiva. Una richiesta di pausa congela subito i tempi, richiede più della metà delle squadre e costa un punto alla proponente se respinta. L'annullamento richiede il consenso di tutti. La regia può modificare i profili di visibilità per la prova successiva.
+
+[Schermata del telefono](docs/anteprima/quiz-phone.png) · [Schermata della TV](docs/anteprima/quiz-tv.png)
+
+## Carte e AI
+
+Il catalogo comprende **158 carte originali**. Le otto sequenze di morphing dimostrative usano figure illustrate. Si possono importare sequenze PNG proprie già preparate. Il prototipo non sintetizza transizioni da due fotografie.
+
+- **Catalogo personale** — In regia aprire **Catalogo carte → Importa JSON**. Esempio di carta giocabile nel formato indicato sotto.
+- **ChatGPT Plus** — Il [programma locale](tools/plus/README.md) usa un flusso di consenso nel browser e produce un file da controllare e importare. L'accesso reale dipende dall'account. Il server di gioco non riceve le credenziali ChatGPT.
+- **API del gestore** — La generazione diretta si abilita esplicitamente per gli account ammessi. Tema e difficoltà sono selezionabili. Una seconda richiesta valuta la proposta. Per le carte da riutilizzare è disponibile un'anteprima da approvare. Le partite restano utilizzabili con il catalogo se il servizio AI è assente.
+
+```json
+{"game":"quiz","prompt":"Quante facce ha un cubo?","answer":"Sei","variants":["6"],"explanation":"Un cubo è delimitato da sei quadrati."}
+```
+
+## Sviluppo e prove
+
+La soluzione .NET 10 contiene il motore, i servizi delle carte, l'API ASP.NET Core e il programma personale. La PWA usa React, TypeScript e SignalR. Il server serve la compilazione di `web/dist` dalla stessa origine. PostgreSQL 18 conserva utenti, sessioni, carte private, partite e comandi accettati. L'applicazione usa un processo server attivo per database.
+
+```bash
+npm --prefix web ci
+npm --prefix web run build
+dotnet build MoscoGame.slnx -c Release
+dotnet run -c Release --no-build --project tests/MoscoGame.Core.Tests
+dotnet run -c Release --no-build --project tests/MoscoGame.Cards.Tests
+dotnet run -c Release --no-build --project tools/plus -- --self-test
+sh firmware/test/run.sh
+```
+
+La [pipeline GitHub Actions](.github/workflows/verify.yml) verifica anche PostgreSQL, riavvio, dieci stanze in parallelo, il percorso browser con tre sessioni, contenitori, Android TV e firmware. La guida di [collaudo](docs/COLLAUDO.md) distingue i controlli automatizzati dalle prove sul campo. L'offline completo resta una fase successiva.

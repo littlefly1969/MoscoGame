@@ -1,0 +1,52 @@
+# Collaudo della versione di prova
+
+**13 dicembre 2026** · [Progetto funzionale](PROGETTO_MOSCOGAME.md) · [Guida di avvio](../README.md) · [Esecuzioni GitHub Actions](https://github.com/littlefly1969/MoscoGame/actions)
+
+La [pipeline sul codice di questa versione](https://github.com/littlefly1969/MoscoGame/actions/runs/49153766005) ha completato con successo tutti e tre i lavori. Oltre alle prove descritte sotto, GitHub ha avviato i contenitori con Compose, verificato la salute del database e ricevuto via HTTPS la risposta di salute del server e la pagina TV.
+
+## Che cosa è stato verificato
+
+| Componente | Evidenza | Limite della prova |
+| --- | --- | --- |
+| Release .NET 10 | Soluzione compilata con SDK 10.0.405, zero errori e zero avvisi. Test deterministici del motore superati in 11 scenari | I punteggi e i valori iniziali restano da valutare giocando |
+| Carte | 158 elementi iniziali controllati. Verifiche di validazione, contenuti duplicati, pacchetti e risposte AI simulate | La validazione automatica non certifica la correttezza editoriale |
+| API HTTPS e PostgreSQL 18.7 | 11 scenari di integrazione superati, inclusi accessi negati, cambio del telefono ufficiale, segreti delle carte, isolamento TV e pulsanti, notifiche SignalR e timer | Ambiente locale con database temporaneo. [Dettagli delle prove](../tests/integration/README.md) |
+| Recupero | Arresto e riavvio di Kestrel sullo stesso database. Ripristinate una proposta in sospeso e una seconda partita interrotta durante il conto alla rovescia | Non sono stati simulati guasti del disco, corruzioni del database o ripristini da backup remoto |
+| Browser | Chromium con tre sessioni isolate. Registrazione, creazione squadre, codice di ingresso, associazione TV, quiz, prenotazione fuori turno, accordo e +2 visibili sulla TV | I profili desktop, telefono e TV usano dimensioni diverse dello stesso browser. Restano da provare installazione PWA, sospensione del telefono e Wi-Fi reale |
+| TV | JDK 17, Gradle 8.9, Android SDK 35. Compilazioni debug e release, tre test JVM superati. Lint senza errori, due avvisi sulla struttura della schermata che ospita la WebView dinamica | La release va firmata con una chiave del gestore. Scegliere l'origine reale e collaudare telecomando, WebView e ripresa su Android TV e Fire OS. Vega OS escluso |
+| ESP32 | Build ESP-IDF 5.5.3 per il target generico esp32. Immagine da 986.288 byte, 37% della partizione applicativa libero. Verificati checksum, hash, logica C e tre modalità API | Nessun firmware caricato su schede. Restano da validare GPIO, buzzer, batteria, contenitore e ordine di pressione con due moduli fisici |
+| ChatGPT personale | Il test locale copre consenso, callback di loopback, PKCE, rifiuto di stato errato, retry controllato, lettura dello stream, revoca e carta importabile | Provider simulato. Il piano Plus dell'organizzatore non è stato usato né addebitato |
+
+## Prenotazioni simultanee
+
+La prova locale ha creato 10 stanze indipendenti, ognuna con due squadre e una carta privata. Su 20 richieste HTTPS sono risultate 10 prenotazioni valide e 10 conflitti. In ogni stanza è stato assegnato un solo punteggio. Le letture incrociate sono state respinte.
+
+Nell'esecuzione di riferimento con PostgreSQL 18.7, il tempo di andata e ritorno delle 20 richieste aveva mediana 42,12 ms e p95 49,19 ms. Gli avvii dei client erano distribuiti su 14,35 ms. I tempi includono TLS, processo server, scheduling e database sullo stesso ambiente Linux. Questo piccolo campione verifica la gestione dei conflitti. Non misura la distanza temporale minima distinguibile fra due pulsanti fisici né la latenza cloud.
+
+Per confrontare il Wi-Fi diretto con un coordinatore locale servono due moduli e impulsi di riferimento comuni. La [guida firmware](../firmware/README.md) descrive quali misure raccogliere. Al momento il server assegna la prenotazione al primo comando valido che ottiene il blocco della stanza.
+
+## Sicurezza
+
+Sono stati eseguiti i test di autorizzazione e di sessione, `npm audit --omit=dev` per il sito e il controllo NuGet del backend, dipendenze transitive incluse. I due controlli dei pacchetti non hanno segnalato vulnerabilità note nelle fonti consultate al momento della prova.
+
+ZAP 2.17.1 ha analizzato passivamente il percorso browser autenticato su localhost. La prima esecuzione ha segnalato l'autorizzazione agli stili inline. Il foglio di stile della pagina offline è stato separato e la CSP ammette ora solo gli stili della stessa origine. Nella seconda esecuzione, nessuna segnalazione alta o media. Le 24 osservazioni basse riguardavano HSTS assente sulle risposte locali. Le 10 informative riguardavano sessioni, cache e applicazione web. HSTS viene attivato fuori da Development per gli host supportati e va verificato sul dominio definitivo.
+
+Prima del rilascio pubblico restano da eseguire una valutazione ASVS con evidenze, un DAST attivo autorizzato in staging, una revisione indipendente di permessi e gestione segreti e un ripristino completo da backup. Il profilo di prova è per un gruppo privato.
+
+## Riproduzione
+
+Dopo la compilazione descritta nel README, preparare un database PostgreSQL **di collaudo** vuoto e dedicato. L'account di prova deve poter creare le tabelle nel proprio schema. Impostare `ConnectionStrings__Postgres` nell'ambiente. Lo script usa la porta 8443, genera un certificato temporaneo e lascia i dati di test nel database. Richiede Bash, OpenSSL, curl e Python 3.
+
+```bash
+npm --prefix tests/browser ci
+(cd tests/browser && npx playwright install chromium)
+MOSCO_BROWSER_TEST=1 bash scripts/test-api.sh
+```
+
+Per ripetere l'analisi passiva, mantenere il backend di prova in esecuzione su `https://localhost:8443`, con la PWA compilata e i dati di collaudo. Impostare `ZAP_HOME` alla cartella di installazione di ZAP e lanciare `bash scripts/passive-check.sh`. Lo script avvia un proxy sul loopback, esegue il percorso in tre finestre, controlla che siano passati comandi autenticati e riporta il conteggio per classe di segnalazione. Il profilo del proxy viene rimosso alla chiusura. Il browser accetta il certificato temporaneo soltanto nel contesto di questo test locale.
+
+## Dispositivi e distribuzione
+
+Le istruzioni per costruire localmente i due progetti sono in [tv](../tv/README.md) e [firmware](../firmware/README.md). Quando il workflow è disponibile sul ramo predefinito, l'avvio manuale di **MoscoGame** in GitHub Actions accetta l'origine HTTPS della partita, senza percorso. A fine verifica conserva per sette giorni l'APK di debug e il firmware generico come artefatti di collaudo. Le build automatiche della PR usano un dominio dimostrativo. Per il dispositivo reale serve l'origine corretta. Wi-Fi e token del pulsante vanno configurati a parte.
+
+Il gioco senza connessione è solo predisposto. La PWA mostra una pagina di riconnessione e non conserva in cache le carte o i dati di gioco. La gestione di una partita interamente offline, il coordinatore radio locale e le ulteriori prove musicali o di mimo sono sviluppi successivi.

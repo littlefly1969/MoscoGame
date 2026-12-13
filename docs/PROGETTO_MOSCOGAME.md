@@ -1,12 +1,12 @@
 # MoscoGame — progetto del gioco e architettura della piattaforma
 
-**Versione:** 0.3  
+**Versione:** 0.4  
 **Data:** 13 dicembre 2026  
-**Stato:** BOZZA DA VALIDARE  
+**Stato:** SVILUPPO AVVIATO · VERSIONE DI PROVA  
 **Repository:** [littlefly1969/MoscoGame](https://github.com/littlefly1969/MoscoGame)  
-**Ambito di questa consegna:** progettazione funzionale e tecnica. L'implementazione software inizierà dopo la validazione dell'utente.
+L'utente ha autorizzato lo sviluppo e la pubblicazione nel repository. La prima versione giocabile è nella [PR #2](https://github.com/littlefly1969/MoscoGame/pull/2). Per avviarla consultare il [README](../README.md). Le funzionalità realizzate, le prove eseguite e le verifiche pendenti sono distinte nel [rapporto di collaudo](COLLAUDO.md). L'architettura descritta di seguito comprende anche obiettivi successivi alla versione di prova.
 
-Le indicazioni marcate **Requisito** riprendono la richiesta. **Confermato** identifica le scelte esplicitamente precisate dall'utente nelle note; **Proposta** identifica le scelte ancora modificabili. La sezione 20 separa decisioni confermate e punti aperti. I valori indicativi e gli obiettivi prestazionali restano da validare e misurare, salvo quelli confermati, come il passo di morphing di 1 secondo e la penalità di 1 punto per una pausa respinta. L'elaborazione delle note non costituisce approvazione complessiva né autorizzazione ad avviare il software. La versione 0.3 integra le richieste del 13 dicembre: più partite indipendenti, autenticazione, sospensione persistente, verifiche di sicurezza, progettazione ESP32/ESP-IDF e APK TV. Il piano ChatGPT dichiarato dall'utente è **Plus**; il suo uso nella generazione resta soggetto alla verifica ufficiale dell'integrazione.
+Le indicazioni marcate **Requisito** riprendono la richiesta. **Confermato** identifica le scelte esplicitamente precisate dall'utente nelle note; **Proposta** identifica le scelte ancora modificabili. La sezione 20 separa decisioni confermate e punti aperti. I valori indicativi e gli obiettivi prestazionali restano da validare e misurare, salvo quelli confermati, come il passo di morphing di 1 secondo e la penalità di 1 punto per una pausa respinta. La versione 0.3 integra le richieste del 13 dicembre: più partite indipendenti, autenticazione, sospensione persistente, verifiche di sicurezza, progettazione ESP32/ESP-IDF e APK TV. Il piano ChatGPT dichiarato dall'utente è **Plus**; il suo uso nella generazione resta soggetto alla verifica ufficiale dell'integrazione.
 
 ## 1. Visione del prodotto
 
@@ -944,7 +944,7 @@ La progettazione ESP32 e APK è già inclusa nel documento. Le fasi sono increme
 | Firmware | GPT-6.2 Sol; revisione Astra dove serve | ESP-IDF, protocollo e prove di temporizzazione |
 | Revisione critica | GPT-6.3 Astra su compiti mirati | Autorizzazioni, concorrenza, ripristino e sicurezza |
 
-È una strategia di progetto, non una configurazione già applicata. Non occorre riscrivere il progetto in una nuova chat: documento e repository restano la fonte comune. Si può scegliere il coordinatore dal selettore del client quando il modello è disponibile [S20].
+Lo sviluppo iniziale è stato suddiviso fra motore, web, carte, TV, firmware e test. Il coordinatore ha curato API, persistenza, integrazione e revisione. Il repository resta la fonte comune. Si può scegliere il coordinatore dal selettore del client quando il modello è disponibile [S20].
 
 ### 19.3 Controllo del lavoro e dei token
 
@@ -988,7 +988,7 @@ Si registrano consumo e problemi risolti per fase; budget e limite di parallelis
 | C22 | Modalità del modulo: risposta, buzz e timer; precisione temporale da studiare e misurare |
 | C23 | Preferenza per .NET 10 LTS e React, con APK TV per Android TV e Fire OS supportati |
 
-Queste conferme aggiornano i requisiti specifici. Non equivalgono alla validazione completa della piattaforma o all'avvio del codice.
+Lo sviluppo è stato autorizzato dopo la raccolta delle conferme. Le decisioni ancora aperte vanno verificate durante le prove.
 
 ### 20.2 Proposte ancora da validare
 
@@ -1111,5 +1111,6 @@ Fonti iniziali consultate il **16 novembre 2026**; verifiche aggiuntive per .NET
 | 0.1 | 16 novembre 2026 | Prima proposta di gioco, architettura, offline, AI, qualità carte, dispositivi e piano |
 | 0.2 | 16 novembre 2026 | Integrazione delle note: offline solo predisposto; attori e matrici per gioco; telefono ufficiale; accordo bilaterale, annullamento unanime, pausa a maggioranza stretta; esclusione di una sola finestra; morphing di volti a 1 immagine/s con fermo di immagini e timer totale |
 | 0.3 | 13 dicembre 2026 | N partite, identità e HTTPS/WSS, checkpoint/sospensione, piano Plus e API distinti, sicurezza verificabile, ESP32 ESP-IDF generico e modalità radio, APK Android TV/Fire OS e distinzione Vega, proposta di sviluppo con agenti |
+| 0.4 | 13 dicembre 2026 | Avvio dello sviluppo autorizzato, collegamenti a sorgenti, istruzioni, collaudo e limiti del prototipo |
 
 Il documento viene aggiornato a seguito della revisione dell'utente. Le decisioni architetturali significative verranno registrate in ADR collegati, mantenendo questa pagina come quadro generale del prodotto. La prossima validazione riguarda la versione corrente e i punti ancora aperti della sezione 20.

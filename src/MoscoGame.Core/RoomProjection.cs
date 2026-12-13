@@ -1,0 +1,324 @@
+namespace MoscoGame.Core;
+
+public static partial class Engine
+{
+    public static RoomView View(Match match, string actorId, DateTimeOffset now)
+    {
+        var teamId = match.Members.Find(member => member.Id == actorId)?.TeamId ?? "";
+        var phase = VisiblePhase(match);
+        var remainingTotal = CurrentTotal(match, now);
+        var showSubmission = Allows(match, "submission", phase, actorId, teamId);
+        var resumeVotes = phase == "ready" ? match.ResumeTeamIds : new List<string>();
+        if (UnderlyingPhase(match) == "paused")
+        {
+            resumeVotes = match.PauseResumeTeamIds;
+        }
+
+        return new RoomView
+        {
+            Id = match.Id, Name = match.Name, OwnerId = match.OwnerId, ViewerId = actorId,
+            Phase = match.Phase, Game = match.Game, Revision = match.Revision, TeamId = teamId,
+            Teams = match.Teams.Select(CopyTeam).ToList(),
+            Members = match.Members.Select(CopyMember).ToList(),
+            CurrentTeamId = match.CurrentTeamId, ExecutorId = match.ExecutorId, AnswerTeamId = match.AnswerTeamId,
+            Window = match.Window, WindowNumber = match.WindowNumber,
+            EligibleTeamIds = match.Phase == "playing" && IsPublic(match)
+                ? match.Teams.Where(team => CanBuzz(match, team.Id)).Select(team => team.Id).ToList() : [],
+            RemainingMs = Milliseconds(remainingTotal), ResponseRemainingMs = Milliseconds(CurrentResponse(match, now)),
+            RemainingPasses = match.RemainingPasses, Turn = match.Turn, Rounds = match.Rounds,
+            Round = match.Turn > 0 ? (match.Turn - 1) / match.Teams.Count + 1 : 0,
+            Moves = match.Moves.Select(CopyScoreMove).ToList(),
+            Winners = Winners(match), Actions = Actions(match, actorId),
+            Card = ProjectCard(match, match.Card, phase, actorId, teamId, remainingTotal),
+            LastCard = ProjectCard(match, match.LastCard, "closed", actorId, teamId, remainingTotal),
+            Strokes = Allows(match, "drawing", phase, actorId, teamId)
+                ? match.Strokes.Select(stroke => stroke.Select(point => point.ToList()).ToList()).ToList() : [],
+            Submission = showSubmission ? match.Submission : "", AnswerMatches = showSubmission ? match.AnswerMatches : null,
+            TimedOut = match.TimedOut,
+            Proposal = match.Proposal is { } proposal ? CopyProposal(proposal) : null,
+            PauseVote = CopyVote(match.PauseVote), CancelVote = CopyVote(match.CancelVote), ResumeTeamIds = [.. resumeVotes],
+            VisibilityVersion = match.Turn > 0 ? match.ActivityVisibility.Version : 0,
+            VisibilityProfiles = actorId == match.OwnerId ? match.VisibilityProfiles.Select(CopyProfile).ToList() : [],
+        };
+    }
+
+    private static List<string> Actions(Match match, string actorId)
+    {
+        if (string.IsNullOrEmpty(actorId) || actorId == "tv")
+        {
+            return [];
+        }
+
+        var member = match.Members.Find(candidate => candidate.Id == actorId);
+        var teamId = member?.TeamId ?? "";
+        var owner = actorId == match.OwnerId;
+        var official = match.Teams.Any(team => team.Id == teamId && team.OfficialId == actorId);
+        return Actions(match, actorId, teamId, owner, official);
+    }
+
+    private static List<string> Actions(Match match, string actorId, string teamId, bool owner, bool official)
+    {
+        if (match.Phase == "suspended")
+        {
+            return owner ? ["restore"] : [];
+        }
+
+        List<string> actions = [];
+        if (owner)
+        {
+            AddOwnerActions(match, actions);
+        }
+
+        if (match.Phase == "lobby")
+        {
+            actions.Add("join");
+        }
+
+        if (match.Phase != "finished" && (owner || official) && match.Members.Count > 0)
+        {
+            actions.Add("official");
+        }
+
+        if (match.Game == "draw" && match.Phase == "playing" && match.ExecutorId == actorId)
+        {
+            if (match.Strokes.Count < MaxStrokes)
+            {
+                actions.Add("stroke");
+            }
+
+            if (match.Strokes.Count > 0)
+            {
+                actions.AddRange(["undo", "clear"]);
+            }
+        }
+
+        if (match.Game == "words" && match.Phase == "playing" && match.RemainingPasses > 0
+            && (match.ExecutorId == actorId || (official && match.CurrentTeamId == teamId)))
+        {
+            actions.Add("pass");
+        }
+
+        if (official)
+        {
+            AddTeamActions(match, teamId, actions);
+        }
+
+        return actions;
+    }
+
+    private static void AddOwnerActions(Match match, List<string> actions)
+    {
+        if (!IsClosed(match.Phase) || match.Phase == "roundEnd")
+        {
+            actions.AddRange(["suspend", "visibility"]);
+        }
+
+        if (match.Phase == "lobby")
+        {
+            if (match.Teams.Count < MaxTeams)
+            {
+                actions.Add("team");
+            }
+
+            if (match.Teams.Count >= 2 && match.Teams.All(team => team.OfficialId.Length > 0))
+            {
+                actions.Add("start");
+            }
+        }
+        else if (match.Phase == "roundEnd" && match.CancelVote is null)
+        {
+            actions.AddRange(["start", "finish"]);
+        }
+    }
+
+    private static void AddTeamActions(Match match, string teamId, List<string> actions)
+    {
+        var subject = teamId == SubjectTeamId(match);
+        if (match.Phase == "playing" && IsPublic(match) && CanBuzz(match, teamId))
+        {
+            actions.Add("buzz");
+        }
+        else if (subject && (match.Phase == "answering" || (match.Phase == "playing" && !IsPublic(match))))
+        {
+            actions.Add("submit");
+        }
+
+        if (match.Phase == "verdict" || (match.Phase == "playing" && !IsPublic(match)))
+        {
+            AddVerdictActions(match.Proposal, subject, teamId, actions);
+        }
+
+        var vote = match.PauseVote ?? match.CancelVote;
+        if (vote is not null && !vote.YesTeamIds.Contains(teamId) && !vote.NoTeamIds.Contains(teamId))
+        {
+            actions.AddRange(["yes", "no"]);
+        }
+        else if (vote is null && match.Turn > 0)
+        {
+            if (match.Phase is "playing" or "answering" or "verdict" or "ready")
+            {
+                actions.Add("pause");
+            }
+
+            if (!subject && match.RoundOutcome != "cancelled")
+            {
+                actions.Add("cancel");
+            }
+        }
+
+        if ((match.Phase == "ready" && !match.ResumeTeamIds.Contains(teamId))
+            || (match.Phase == "paused" && !match.PauseResumeTeamIds.Contains(teamId)))
+        {
+            actions.Add("resume");
+        }
+    }
+
+    private static void AddVerdictActions(Proposal? proposal, bool subject, string teamId, List<string> actions)
+    {
+        if (proposal is null && !subject || proposal is { Contested: true } && proposal.TeamId == teamId)
+        {
+            actions.Add("propose");
+        }
+        else if (proposal is { Contested: false } && subject)
+        {
+            actions.AddRange(["accept", "reject"]);
+        }
+    }
+
+    private static bool CanBuzz(Match match, string teamId) => teamId != match.SkippedTeamId || match.Teams.Count < 2;
+
+    private static string UnderlyingPhase(Match match) => match.Phase == "suspended" ? match.SuspendedPhase : match.Phase;
+
+    private static string VisiblePhase(Match match)
+    {
+        var phase = UnderlyingPhase(match);
+        if (phase is "paused" or "pauseVote")
+        {
+            phase = match.PausedPhase;
+        }
+
+        return IsClosed(phase) ? "closed" : phase;
+    }
+
+    private static List<string> Winners(Match match)
+    {
+        if (match.Phase != "finished" || match.Teams.Count == 0)
+        {
+            return [];
+        }
+
+        var best = match.Teams.Max(team => team.Score);
+        return match.Teams.Where(team => team.Score == best).Select(team => team.Id).ToList();
+    }
+
+    private static CardView? ProjectCard(Match match, Card? card, string phase, string actorId, string teamId, long totalTicks)
+    {
+        if (card is null)
+        {
+            return null;
+        }
+
+        bool Show(string content) => Allows(match, content, phase, actorId, teamId);
+        var frameIndex = -1;
+        var frame = "";
+        if (match.Game == "morph" && card.Frames.Count > 0 && Show("frame"))
+        {
+            var elapsedSeconds = Math.Max(0, match.InitialTotalTicks - totalTicks) / TimeSpan.TicksPerSecond;
+            frameIndex = (int)Math.Min(card.Frames.Count - 1, elapsedSeconds);
+            frame = card.Frames[frameIndex];
+        }
+
+        var answerVisible = Show("answer");
+        return new CardView
+        {
+            Prompt = Show("prompt") ? card.Prompt : "",
+            Answer = answerVisible ? card.Answer : "",
+            Explanation = answerVisible ? card.Explanation : "",
+            Forbidden = Show("forbidden") ? [.. card.Forbidden] : [],
+            Frame = frame, FrameIndex = frameIndex,
+        };
+    }
+
+    private static bool Allows(Match match, string content, string phase, string actorId, string teamId)
+    {
+        if (content == "answer" && phase != "closed" && IsPublic(match))
+        {
+            return false;
+        }
+
+        var rules = match.ActivityVisibility.Rules;
+        if (rules.Any(rule => rule.Content == content))
+        {
+            return rules.Any(rule => rule.Content == content && (rule.Phase == "*" || rule.Phase == phase)
+                && MatchesAudience(match, actorId, teamId, rule.Audience));
+        }
+
+        return content switch
+        {
+            "prompt" => IsPublic(match) || phase == "closed" || actorId == match.ExecutorId,
+            "answer" => phase == "closed" || (actorId.Length > 0 && actorId == match.ExecutorId),
+            "forbidden" => match.Game == "words" && (phase == "closed" || actorId == match.ExecutorId
+                || MatchesAudience(match, actorId, teamId, "opponents")),
+            "frame" => match.Game == "morph",
+            "drawing" => match.Game == "draw",
+            "submission" => match.Turn > 0,
+            _ => false,
+        };
+    }
+
+    private static bool MatchesAudience(Match match, string actorId, string teamId, string audience) => audience switch
+    {
+        "all" => true,
+        "tv" => actorId == "tv",
+        "executor" => match.ExecutorId.Length > 0 && actorId == match.ExecutorId,
+        "turn" => teamId.Length > 0 && teamId == match.CurrentTeamId,
+        "opponents" => teamId.Length > 0 && teamId != match.CurrentTeamId,
+        "booked" => teamId.Length > 0 && teamId == match.AnswerTeamId,
+        "members" => teamId.Length > 0,
+        _ => false,
+    };
+
+    private static void ChangeVisibility(Match match, Move move)
+    {
+        var module = Module(move.Game);
+        Require(move.Rules is { Count: <= 120 }, "Il profilo contiene troppe regole.");
+        Require(move.Rules.All(rule => rule is not null
+            && rule.Content is "prompt" or "answer" or "forbidden" or "frame" or "drawing" or "submission"
+            && rule.Phase is "*" or "playing" or "answering" or "verdict" or "ready" or "closed"
+            && rule.Audience is "all" or "tv" or "executor" or "turn" or "opponents" or "booked" or "members"),
+            "Il profilo contiene un contenuto, una fase o un destinatario non valido.");
+        Require(!module.Public || move.Rules.All(rule => rule.Content != "answer" || rule.Phase == "closed"),
+            "Nelle prove pubbliche la soluzione è disponibile solo dopo la chiusura.");
+        var current = match.VisibilityProfiles.Find(profile => profile.Game == module.Key);
+        var updated = new GameVisibility { Game = module.Key, Version = (current?.Version ?? 1) + 1, Rules = move.Rules };
+        match.VisibilityProfiles.RemoveAll(profile => profile.Game == module.Key);
+        match.VisibilityProfiles.Add(CopyProfile(updated));
+    }
+
+    private static GameVisibility CopyProfile(GameVisibility profile) => new()
+    {
+        Game = profile.Game, Version = profile.Version,
+        Rules = profile.Rules.Select(rule => new VisibilityRule { Content = rule.Content, Phase = rule.Phase, Audience = rule.Audience }).ToList(),
+    };
+
+    private static Team CopyTeam(Team team) => new() { Id = team.Id, Name = team.Name, OfficialId = team.OfficialId, Score = team.Score };
+
+    private static Member CopyMember(Member member) => new() { Id = member.Id, Name = member.Name, TeamId = member.TeamId };
+
+    private static ScoreMove CopyScoreMove(ScoreMove move) => new()
+    {
+        Id = move.Id, TeamId = move.TeamId, Game = move.Game, Turn = move.Turn, Amount = move.Amount,
+        Reason = move.Reason, ActorId = move.ActorId, Reverses = move.Reverses, IsResult = move.IsResult,
+    };
+
+    private static Proposal CopyProposal(Proposal proposal) => new()
+    {
+        Version = proposal.Version, TeamId = proposal.TeamId, SubjectTeamId = proposal.SubjectTeamId,
+        Value = proposal.Value, Contested = proposal.Contested,
+    };
+
+    private static Vote? CopyVote(Vote? vote) => vote is null ? null : new Vote
+    {
+        TeamId = vote.TeamId, Reason = vote.Reason, YesTeamIds = [.. vote.YesTeamIds], NoTeamIds = [.. vote.NoTeamIds],
+    };
+}

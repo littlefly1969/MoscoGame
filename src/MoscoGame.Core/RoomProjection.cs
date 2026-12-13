@@ -115,6 +115,7 @@ public static partial class Engine
 
         if (match.Phase == "lobby")
         {
+            actions.Add("finish");
             if (match.Teams.Count < MaxTeams)
             {
                 actions.Add("team");
@@ -202,7 +203,7 @@ public static partial class Engine
 
     private static List<string> Winners(Match match)
     {
-        if (match.Phase != "finished" || match.Teams.Count == 0)
+        if (match.Phase != "finished" || match.Turn == 0 || match.Teams.Count == 0)
         {
             return [];
         }

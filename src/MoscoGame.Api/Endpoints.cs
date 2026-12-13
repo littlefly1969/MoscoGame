@@ -13,7 +13,34 @@ public sealed partial class Rooms
     {
         var allowed = (config["MOSCO_AI_ALLOWED_IDS"] ?? "").Split(',',StringSplitOptions.TrimEntries);
         if (!allowed.Contains(actor.Id)) throw new Fault(403,"Generazione AI non abilitata per questo account.");
-        try { return await cards.GenerateAsync(game,topic,ct); }
+        if (game is not ("words" or "draw" or "quiz") || topic.Length > 100)
+            throw Fault.Invalid("Gioco o argomento non valido per la generazione.");
+        if (!config.GetValue("MOSCO_AI_ENABLED",false))
+            throw new Fault(503,"Generazione disattivata. Scegli una carta dal catalogo.");
+        // Each candidate entails at most two API calls, including a separate review.
+        // Reserve before inference, without holding the database connection over the network.
+        var budget = Math.Clamp(config.GetValue("MOSCO_AI_DAILY_REQUESTS",40),2,1000);
+        string reservation;
+        await using (var db = await pool.OpenConnectionAsync(ct))
+        {
+            await using var tx = await db.BeginTransactionAsync(ct);
+            await db.Exec("SELECT pg_advisory_xact_lock(46732493)");
+            reservation = await db.Scalar("""
+                INSERT INTO generation_usage(account_id,day,game)
+                SELECT $1,(now() AT TIME ZONE 'UTC')::date,$2 WHERE
+                  (SELECT count(*) FROM generation_usage WHERE day=(now() AT TIME ZONE 'UTC')::date)<$3
+                RETURNING id::text
+                """,actor.Id,game,budget/2) ?? throw new Fault(429,"Quota giornaliera AI esaurita.");
+            await tx.CommitAsync(ct);
+        }
+        try
+        {
+            var generated = await cards.GeneratePreviewAsync(new CardQuery(game,topic),ct);
+            await using var db = await pool.OpenConnectionAsync(ct);
+            await db.Exec("UPDATE generation_usage SET status='completed',tokens=$2::int WHERE id=$1::bigint",
+                reservation,(object?)generated.Info.Tokens ?? DBNull.Value);
+            return generated.Card;
+        }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or
             JsonException or TimeoutException || ex is OperationCanceledException && !ct.IsCancellationRequested)
         {

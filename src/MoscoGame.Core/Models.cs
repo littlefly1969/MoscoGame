@@ -58,6 +58,7 @@ public sealed class Match
     public Card? Card { get; set; }
     public Card? LastCard { get; set; }
     public List<string> UsedCardIds { get; set; } = [];
+    public List<string> UsedCardKeys { get; set; } = [];
     public string Submission { get; set; } = "";
     public bool TimedOut { get; set; }
     public bool? AnswerMatches { get; set; }
@@ -86,7 +87,6 @@ public sealed class Move
     public int Seconds { get; set; }
     public int ResponseSeconds { get; set; }
     public bool Skip { get; set; }
-    public bool? SkipOverride { get; set; }
     public int Rounds { get; set; }
     public int? Passes { get; set; }
     public List<VisibilityRule> Rules { get; set; } = [];

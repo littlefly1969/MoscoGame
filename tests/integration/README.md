@@ -26,6 +26,16 @@ python3 -B tests/integration/run.py --ca-file /percorso/certificato-locale.pem \
 | TV e SignalR | Abbinamento e uso singolo del codice segreto, sola lettura, viste filtrate, autorizzazione alla sottoscrizione e notifica della revisione via HTTPS Long Polling |
 | ESP32 | API con token per squadra, esclusività del buzzer, modalità buzz/risposta/timer, finestra obsoleta, deduplicazione e revoca |
 
+## Dieci partite concorrenti
+
+```bash
+python3 -B tests/integration/concurrency.py --ca-file /percorso/certificato-locale.pem
+```
+
+Il test prepara 10 stanze distinte con due squadre e una domanda privata per stanza. Avvia i quiz in parallelo e rilascia insieme 20 richieste di prenotazione. Per ogni stanza verifica una sola risposta di prenotazione riuscita, un solo conflitto, esito e punti assegnati una sola volta e accesso negato alle altre partite osservate.
+
+Il report mostra lo scarto tra gli istanti di avvio delle richieste nei client e i tempi minimi, p50, p95 e massimi delle 20 richieste HTTPS. I percentili usano il rango più vicino e sono ripartiti anche per risposta riuscita e conflitto. Le misure includono TLS, elaborazione, accesso al database e scheduling sul banco locale. Il campione serve a una verifica di concorrenza locale. La latenza su WAN, il trasporto SignalR e la capacità massima richiedono misure dedicate.
+
 ## Ripristino dopo riavvio
 
 Imposta `MOSCO_CHECKPOINT_NAME` e `MOSCO_CHECKPOINT_PASSWORD` per un nuovo account di collaudo. Usa un nome tra 3 e 32 caratteri e una password tra 12 e 128. Il file di checkpoint è nuovo e conserva la vista di gioco senza credenziali.

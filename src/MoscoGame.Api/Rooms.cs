@@ -123,7 +123,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
 
     private Card? Pick(Match m, string game)
     {
-        var deck = cards.Catalog.Where(c=>c.Game == game && !m.UsedCardIds.Contains(c.Id)).ToList();
+        var deck = cards.Catalog.Where(c=>c.Game == game && Engine.CardAvailable(m,c)).ToList();
         return deck.Count == 0 ? null : deck[RandomNumberGenerator.GetInt32(deck.Count)];
     }
 
@@ -143,6 +143,8 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             move.Value is null || move.MemberId is null || move.Rules is null ||
             move.Rules.Any(r=>r?.Content == null || r.Phase == null || r.Audience == null))
             throw Fault.Invalid("Comando incompleto.");
+        if (info.Generate && !string.IsNullOrEmpty(info.CardId))
+            throw Fault.Invalid("Seleziona una sola sorgente per la carta.");
         Card? card = null;
         // Never hold the room lock during inference. Recheck revision and permissions at commit.
         if (move.Type=="start" && info.Generate)

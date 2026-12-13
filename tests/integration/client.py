@@ -1,11 +1,23 @@
 import http.cookiejar
 import json
+import re
 import ssl
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+
+
+def loopback_origin(value):
+    match = re.fullmatch(
+        r"https://(?:localhost|127\.0\.0\.1|\[::1\])(?::([1-9][0-9]{0,4}))?/?",
+        value,
+        re.ASCII | re.IGNORECASE,
+    )
+    if not match or (match[1] and int(match[1]) > 65_535):
+        raise ValueError("--base-url must be a loopback HTTPS origin")
+    return value.rstrip("/").lower()
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -26,7 +38,7 @@ class Response:
 
 class Client:
     def __init__(self, base_url, ca_file=None):
-        self.base_url = base_url
+        self.base_url = loopback_origin(base_url)
         self.cookies = http.cookiejar.CookieJar()
         context = ssl.create_default_context(cafile=ca_file)
         self.opener = urllib.request.build_opener(

@@ -22,7 +22,7 @@ public sealed class GameHub(Identity identity, NpgsqlDataSource pool) : Hub
     }
 }
 
-public sealed class ClockWorker(NpgsqlDataSource pool, Rooms rooms, ILogger<ClockWorker> logger) : BackgroundService
+public sealed class ClockWorker(NpgsqlDataSource pool, Rooms rooms, Recovery recovery, ILogger<ClockWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -30,6 +30,8 @@ public sealed class ClockWorker(NpgsqlDataSource pool, Rooms rooms, ILogger<Cloc
         var cleanup = DateTimeOffset.MinValue;
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
+            // Loss of the exclusive database session must stop this process.
+            await recovery.Heartbeat();
             try
             {
                 List<string> ids;

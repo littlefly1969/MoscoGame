@@ -41,3 +41,13 @@ CREATE TABLE IF NOT EXISTS cards (
 CREATE INDEX IF NOT EXISTS card_owner ON cards(owner_id);
 -- One active login per account, so two phones cannot both represent the same official.
 CREATE UNIQUE INDEX IF NOT EXISTS active_login ON sessions(user_id) WHERE user_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS service_clock (
+    id int PRIMARY KEY CHECK(id=1), last_seen timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS generation_usage (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    account_id text NOT NULL REFERENCES accounts, day date NOT NULL,
+    game text NOT NULL, created timestamptz NOT NULL DEFAULT now(),
+    status text NOT NULL DEFAULT 'reserved', tokens int
+);
+CREATE INDEX IF NOT EXISTS generation_by_day ON generation_usage(day);

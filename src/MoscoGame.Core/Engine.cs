@@ -68,6 +68,9 @@ public static partial class Engine
         return false;
     }
 
+    public static bool CardAvailable(Match match, Card card) =>
+        !match.UsedCardIds.Contains(card.Id) && !match.UsedCardKeys.Contains(CardKey(card));
+
     private static GameModule Module(string key) => Games.FirstOrDefault(module => module.Key == key)
         ?? throw new InvalidOperationException("Seleziona un gioco valido.");
 
@@ -147,7 +150,7 @@ public static partial class Engine
         match.Game = module.Key;
         match.CurrentTeamId = team.Id;
         match.ExecutorId = executor;
-        match.Skip = move.SkipOverride ?? move.Skip;
+        match.Skip = move.Skip;
         match.RemainingPasses = module.Key == "words" ? timing.Passes : 0;
         match.InitialTotalTicks = TimeSpan.FromSeconds(timing.Seconds).Ticks;
         match.TotalTicks = match.InitialTotalTicks;
@@ -200,15 +203,15 @@ public static partial class Engine
     {
         if (card is null)
         {
-            return module.Catalog.FirstOrDefault(candidate => !match.UsedCardIds.Contains(candidate.Id));
+            return module.Catalog.FirstOrDefault(candidate => CardAvailable(match, candidate));
         }
 
         Require(card.Game == module.Key && !string.IsNullOrWhiteSpace(card.Id) && card.Id.Length <= 128,
             "La carta selezionata non appartiene a questo gioco.");
-        Require(!match.UsedCardIds.Contains(card.Id), "Questa carta è già stata usata nella partita.");
         Require(card.Prompt is { Length: <= 1200 } && card.Answer is { Length: <= 300 } && !string.IsNullOrWhiteSpace(card.Answer)
             && card.Explanation is { Length: <= 1200 } && card.Variants is { Count: <= 30 }
             && card.Variants.All(variant => variant is { Length: > 0 and <= 300 }), "La carta contiene testo mancante o troppo lungo.");
+        Require(CardAvailable(match, card), "Questa carta è già stata usata nella partita.");
         Require(card.Forbidden is { Count: <= 20 } && card.Forbidden.All(word => word is { Length: > 0 and <= 100 }), "L'elenco delle parole vietate non è valido.");
         Require(card.Frames is { Count: <= 240 }, "La sequenza di fotogrammi non è valida.");
         if (module.Key == "morph")
@@ -220,8 +223,12 @@ public static partial class Engine
             Require(!string.IsNullOrWhiteSpace(card.Prompt), "La carta deve contenere una domanda.");
         }
 
+        Require(module.Key == "morph" || card.Frames.Count == 0, "I fotogrammi appartengono solo alla prova Trasformazione.");
         return card;
     }
+
+    private static string CardKey(Card card) =>
+        $"{card.Game}:{AnswerMatching.Normalize((card.Game == "quiz" ? card.Prompt : card.Answer) ?? "")}";
 
     private static bool IsFrame(string? frame) => frame is { Length: > 30 and <= 700_000 }
         && (frame.StartsWith("data:image/png;base64,", StringComparison.Ordinal)
@@ -235,6 +242,7 @@ public static partial class Engine
             Forbidden = [.. card.Forbidden], Frames = [.. card.Frames], Variants = [.. card.Variants],
         };
         match.UsedCardIds.Add(card.Id);
+        match.UsedCardKeys.Add(CardKey(card));
     }
 
     private static void Pass(Match match, DateTimeOffset now, Card? nextCard)

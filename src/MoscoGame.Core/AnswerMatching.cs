@@ -16,7 +16,7 @@ internal static class AnswerMatching
         return normalized.Length > 0 && acceptedAnswers.Any(candidate => Normalize(candidate) == normalized);
     }
 
-    private static string Normalize(string value)
+    internal static string Normalize(string value)
     {
         var result = new StringBuilder(value.Length);
         var separatorPending = false;

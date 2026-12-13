@@ -11,6 +11,7 @@ var tests = new (string Name, Action Run)[]
     ("Parole vietate, passaggio e profilo versionato", WordVisibility),
     ("Disegno, autorizzazioni e salvataggio", Drawing),
     ("Morphing, fotogrammi e orologi indipendenti", Morphing),
+    ("Contenuto non ripetuto e chiusura prima dell'avvio", CatalogAndEmptyMatch),
 };
 
 foreach (var test in tests)
@@ -237,7 +238,10 @@ static void Drawing()
 static void Morphing()
 {
     var room = new TestRoom();
-    var frames = Enumerable.Range(0, 10).Select(i => "data:image/png;base64,YnVpbHQtaW4tZnJhbWU=" + i).ToList();
+    const string firstFrame = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQDC0HAAFYAN5yXxWBAAAAAElFTkSuQmCC";
+    const string futureFrame = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPoWPUfAAPvAjIIJqgkAAAAAElFTkSuQmCC";
+    var frames = Enumerable.Repeat(firstFrame, 10).ToList();
+    frames[3] = futureFrame;
     room.Start("morph", at: 0, seconds: 10, responseSeconds: 4, card: new Card
     {
         Id = "morph-1", Game = "morph", Prompt = "Chi apparirà?", Answer = "Elia", Frames = frames,
@@ -260,9 +264,30 @@ static void Morphing()
     room.Send("p1", "resume", 57);
     Equal(2, room.View("tv", 57.54).Card!.FrameIndex);
     Equal(3, room.View("tv", 57.55).Card!.FrameIndex);
+    Equal(futureFrame, room.View("tv", 57.55).Card!.Frame);
     Equal(7_000, room.View("tv", 57.55).RemainingMs);
     True(Engine.Tick(room.Match, room.At(64.55)));
     Equal("Elia", room.View("tv", 64.55).Card!.Answer);
+}
+
+static void CatalogAndEmptyMatch()
+{
+    var room = new TestRoom();
+    var imported = new Card
+    {
+        Game = "words", Id = "importata", Answer = "Sòffitta",
+        Forbidden = ["Studio", "Finestra", "Magazzino", "Legna", "Sopra"],
+    };
+    room.Start("words", at: 0, card: imported);
+    room.SaveAndLoad();
+    True(!Engine.CardAvailable(room.Match, new Card { Game = "words", Id = "altro-id", Answer = " SOFFITTA. " }));
+    room.Send("p0", "pass", 2);
+    Equal("Lanterna", room.View("p0", 2).Card!.Answer);
+
+    var abandoned = new TestRoom();
+    abandoned.Send("owner", "finish", 0);
+    Equal("finished", abandoned.Match.Phase);
+    Equal(0, abandoned.View("tv", 0).Winners.Count);
 }
 
 static void True(bool value)

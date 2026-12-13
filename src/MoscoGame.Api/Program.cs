@@ -29,6 +29,8 @@ builder.Services.AddSingleton(_=>new HttpClient(new SocketsHttpHandler
     AllowAutoRedirect=false, UseCookies=false, PooledConnectionLifetime=TimeSpan.FromMinutes(5)
 }) {Timeout=TimeSpan.FromSeconds(20)});
 builder.Services.AddSingleton<CardService>();
+builder.Services.AddSingleton<Recovery>();
+builder.Services.AddHostedService(sp=>sp.GetRequiredService<Recovery>());
 builder.Services.AddHostedService<ClockWorker>();
 builder.Services.AddSignalR(o=>o.MaximumReceiveMessageSize=4096);
 builder.Services.AddRateLimiter(options =>

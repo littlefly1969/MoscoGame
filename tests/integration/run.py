@@ -8,11 +8,10 @@ import sys
 import threading
 import time
 import unittest
-import urllib.parse
 import uuid
 from pathlib import Path
 
-from client import Client, SignalR
+from client import Client, SignalR, loopback_origin
 
 
 def random_id():
@@ -731,10 +730,12 @@ class MoscoGameIntegration(unittest.TestCase):
         room = self.move(opponent, room, "propose", value="correct")
         suspended = self.move(owner, room, "suspend")
         self.assertEqual(suspended["phase"], "suspended")
+        running, _ = self.teams(owner, [[owner], [opponent]])
+        running = self.start(owner, running, "quiz", seconds=90)
         with path.open("x", encoding="utf-8") as file:
             json.dump(
                 {"baseUrl": self.base_url, "ownerTeam": owner_team,
-                 "view": self.checkpoint_fields(suspended)},
+                 "running": running["id"], "view": self.checkpoint_fields(suspended)},
                 file,
                 indent=2,
             )
@@ -744,6 +745,14 @@ class MoscoGameIntegration(unittest.TestCase):
         self.assertEqual(checkpoint["baseUrl"], self.base_url)
         owner = self.browser()
         self.expect(owner.request("POST", "/api/login", credentials))
+        technical = self.room_view(owner, checkpoint["running"])
+        self.assertEqual(technical["phase"], "suspended")
+        self.assertGreater(technical["remainingMs"], 0)
+        time.sleep(0.3)
+        restored_game = self.move(owner, technical, "restore")
+        self.assertEqual(restored_game["phase"], "playing")
+        self.assertLessEqual(restored_game["remainingMs"], technical["remainingMs"])
+        self.assertEqual(restored_game["moves"], [])
         snapshot = checkpoint["view"]
         suspended = self.room_view(owner, snapshot["id"])
         self.assertEqual(self.checkpoint_fields(suspended), snapshot)
@@ -766,19 +775,10 @@ def main():
     parser.add_argument("tests", nargs="*", help="Optional unittest test names to run")
     args = parser.parse_args()
 
-    url = urllib.parse.urlsplit(args.base_url)
-    if (
-        url.scheme != "https"
-        or url.hostname not in {"localhost", "127.0.0.1", "::1"}
-        or url.username
-        or url.password
-        or url.path not in {"", "/"}
-        or url.query
-        or url.fragment
-    ):
-        parser.error("--base-url must be a loopback HTTPS origin")
-
-    MoscoGameIntegration.base_url = args.base_url.rstrip("/")
+    try:
+        MoscoGameIntegration.base_url = loopback_origin(args.base_url)
+    except ValueError as error:
+        parser.error(str(error))
     MoscoGameIntegration.ca_file = args.ca_file
     if args.prepare_checkpoint or args.verify_checkpoint:
         try:

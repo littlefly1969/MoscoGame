@@ -14,7 +14,7 @@ Usare una scheda di sviluppo con Wi-Fi, il relativo schema dei pin e l’aliment
 
 Il valore iniziale di debounce è 20 ms. L’interrupt accoda livello e timestamp monotono. La task del pulsante richiede stabilità in entrambi i sensi e usa l’istante dell’ultimo fronte che si è stabilizzato. Tenere premuto genera una sola pressione. Una pressione già presente all’avvio è ignorata fino al rilascio. Rete e suoni procedono su task proprie. I collegamenti e la sezione di alimentazione per batteria, ricarica e protezione si definiscono quando sarà selezionata la scheda. [Riferimento GPIO Espressif](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32/api-reference/peripherals/gpio.html)
 
-Da una shell con l’ambiente ESP-IDF attivo, nella radice del repository:
+Attivare l’ambiente ESP-IDF e compilare dalla radice del repository.
 
 ```sh
 cd firmware
@@ -69,7 +69,7 @@ CSV e binario di configurazione contengono credenziali in chiaro e sono esclusi 
 
 ## Test e misure
 
-Da radice del repository, con un compilatore C:
+Eseguire i test dalla radice del repository con un compilatore C.
 
 ```sh
 sh firmware/test/run.sh

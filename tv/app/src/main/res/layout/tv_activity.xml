@@ -2,8 +2,7 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/tv_screen"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@color/tv_background">
+    android:layout_height="match_parent">
 
     <LinearLayout
         android:id="@+id/tv_status"

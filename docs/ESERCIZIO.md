@@ -40,7 +40,8 @@ I POST usano JSON. Per le operazioni web che modificano lo stato inviare `X-Mosc
 | `GET /api/rooms/{id}` | Vista per il ruolo corrente, azioni consentite, versione e orologi |
 | `POST /api/rooms/{id}/moves` | Comando con `type`, `revision`, `requestId` univoco e parametri indicati in [Move](../src/MoscoGame.Core/Models.cs) |
 | `POST /api/tv/pair`, `POST /api/tv/check`, `POST /api/rooms/{id}/pair` | Codice TV temporaneo, verifica con segreto monouso, approvazione da parte del proprietario |
-| `POST /api/rooms/{id}/device` e suffisso `/revoke` | Associare o revocare il pulsante di `teamId` |
+| `POST /api/controllers` e `POST /api/controllers/{id}/revoke` | Registrare una scheda con `name` univoco per organizzatore o invalidarne definitivamente il token. Massimo 32 schede per account |
+| `POST /api/rooms/{id}/device` e suffisso `/revoke` | Assegnare o liberare una scheda con `teamId` e `controllerId`. Il percorso precedente con solo `teamId` resta temporaneo per 12 ore |
 | `GET /api/device`, `POST /api/device` | Leggere modalità e finestra, inviare pressione autenticata con `window` e `requestId` |
 | `GET /api/cards`, `POST /api/cards`, `DELETE /api/cards/{id}` | Archivio personale. I dati della carta già in partita restano nel checkpoint |
 | `POST /api/generate` | Anteprima per `game`, `topic` e `difficulty` da 1 a 3. Per la generazione diretta inviare `generate: true` nel comando `start` |
@@ -53,3 +54,17 @@ Con un codice 409 ricaricare la stanza. Ritentare una richiesta di esito incerto
 Ogni istanza assume un blocco esclusivo PostgreSQL. Il prototipo ammette un processo attivo per database con molte stanze, con un limite iniziale di 20 partite aperte per proprietario tramite `MaxActiveRoomsPerOwner`. Una sospensione esplicita conserva lo stato. Alla ripartenza una prova rimasta in corso passa in fermo tecnico, usando l'ultima conferma di attività o l'ultima modifica persistita. L'intervallo nominale di aggiornamento è 250 ms e non costituisce una garanzia sull'errore del timer. La regia può riprendere dal punto salvato. Una gara di prenotazione segue l'ordine osservato dal server, non l'istante fisico esatto di pressione.
 
 Le scelte modificabili per la prova sono durata, tempo di risposta, numero di giri iniziali, passaggi, esecutore, salto della finestra, carta e matrice di visibilità. La regia sceglie il modulo a ogni turno. Le votazioni non hanno una scadenza automatica. Se una squadra si disconnette, ricollegare il giocatore o trasferire la funzione ufficiale a un altro componente. Una penalità di pausa respinta rimane nel registro anche se viene annullata la prova.
+
+## Certificati, proxy e limiti
+
+Per TV ed ESP32 scegliere un certificato pubblico con catena riconosciuta sia dal sistema Android/Fire OS sia dal bundle ESP-IDF. In LAN privata si può incorporare una CA dedicata nelle build [TV](../tv/README.md) e [firmware](../firmware/README.md). Il certificato del profilo localhost è riservato al computer di prova. Il [rinnovo locale](../README.md) mantiene le password e richiede di ricreare il servizio game per rimontare il PFX.
+
+Senza `MOSCO_KNOWN_PROXIES` l'app usa l'indirizzo della connessione. Per un proxy amministrato impostare il suo IP esatto, ad esempio `MOSCO_KNOWN_PROXIES=10.10.0.5`. Per più ingressi alternativi usare IP separati da virgole. Il proxy deve sovrascrivere `X-Forwarded-For` con l'indirizzo del client e connettersi in HTTPS. Viene considerato solo l'ultimo salto. Evitare configurazioni globali che abilitino l'inoltro da qualunque mittente. Limitare l'accesso diretto a Kestrel.
+
+I limiti per minuto hanno due livelli. Login, registrazione e avvio dell'abbinamento TV condividono 60 richieste per IP. Gli ingressi consentono 180 per IP e 60 per sessione, la generazione diretta 120 e 12. Il traffico ordinario consente 24.000 per IP e 6.000 per sessione verificata. I pulsanti hanno 36.000 per IP e 7.200 per credenziale verificata. La regia mostra solo i propri dispositivi e l'ultimo stato noto. Il polling ESP32 predefinito è ogni 500 ms. Un pulsante offline resta assegnato finché la regia lo scollega o termina la partita.
+
+## Continuità e conservazione
+
+Il server ritenta una volta dopo 150 ms un errore temporaneo del clock se la stessa sessione PostgreSQL è ancora aperta. Se perde il blocco esclusivo o fallisce il nuovo tentativo, il processo si arresta. Al riavvio controllare in regia le prove in fermo tecnico e riprenderle singolarmente.
+
+La manutenzione ogni sei ore elimina lo storico di generazione oltre 90 giorni UTC e i comandi delle sole partite concluse da oltre 30 giorni. I punteggi restano nello stato della partita. Le partite restano archiviate per impostazione predefinita. Impostando `MOSCO_FINISHED_DAYS` a un numero positivo di giorni, fino a 36500, vengono eliminate definitivamente le partite concluse più vecchie della soglia con partecipazioni, abbinamenti e comandi collegati. Prima di attivare la cancellazione verificare un ripristino da backup. Il valore 0 la disabilita. Le partite sospese, gli account, le carte salvate e le registrazioni dei pulsanti restano disponibili. La cancellazione degli account richiede ancora una procedura amministrativa.

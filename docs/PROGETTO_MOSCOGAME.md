@@ -1,7 +1,7 @@
 # MoscoGame — progetto del gioco e architettura della piattaforma
 
-**Versione:** 0.4  
-**Data:** 13 dicembre 2026  
+**Versione:** 0.5  
+**Data:** 14 dicembre 2026  
 **Stato:** SVILUPPO AVVIATO · VERSIONE DI PROVA  
 **Repository:** [littlefly1969/MoscoGame](https://github.com/littlefly1969/MoscoGame)  
 L'utente ha autorizzato lo sviluppo e la pubblicazione nel repository. La prima versione giocabile è nella [PR #2](https://github.com/littlefly1969/MoscoGame/pull/2). Per avviarla consultare il [README](../README.md). Le funzionalità realizzate, le prove eseguite e le verifiche pendenti sono distinte nel [rapporto di collaudo](COLLAUDO.md). L'architettura descritta di seguito comprende anche obiettivi successivi alla versione di prova.
@@ -801,6 +801,8 @@ Il collaudo registra latenza p50/p95/p99, dispersione, differenze per dispositiv
 
 ### 16.6 Protocollo e sicurezza
 
+**Versione di prova.** Registrazione una tantum per organizzatore, credenziale revocabile e assegnazione a una sola squadra in una sola partita. Una nuova assegnazione cambia la finestra valida anche se due partite sono allo stesso turno. La sospensione mantiene il legame, la chiusura lo libera. La regia può scollegare la scheda e ripristinare il telefono ufficiale. Il firmware attuale interroga il server via HTTPS. [Procedura per il pulsante](../firmware/README.md).
+
 Messaggi proposti: associazione, stato/modalità, apertura finestra, pressione, ricevuta, assegnazione, blocco, pausa/ripresa, scadenza e diagnostica. Un evento porta almeno versione del protocollo, dispositivo, partita, finestra, sessione di avvio, contatore e ID univoco. Il timestamp da solo non autorizza una pressione.
 
 Pairing approvato dall'organizzatore autenticato, identità per dispositivo, permessi limitati alla squadra e revoca. Contatori/sessioni proteggono da replay; ACK e ritentativi limitati non generano doppie prenotazioni. Una pressione vecchia non viene conservata offline per vincere una finestra successiva.
@@ -932,31 +934,9 @@ La misurazione registra server, browser, dispositivi, Wi-Fi e numero di connessi
 
 La progettazione ESP32 e APK è già inclusa nel documento. Le fasi sono incrementi verificabili, non stime di calendario. L'offline resta predisposto senza diventare una condizione per il primo rilascio online.
 
-### 19.2 Strategia proposta per modelli e agenti
+### 19.2 Organizzazione del lavoro
 
-**Raccomandazione al 13 dicembre 2026:** un coordinatore unico sul repository, con GPT-6.3 Astra per architettura, integrazione e revisione dei rischi; GPT-6.2 Sol per attività di codice circoscritte. Le guide ufficiali distinguono l'uso quotidiano di Sol dai cambiamenti complessi di Astra [S19]. La scelta concreta dipende dai modelli e dalle quote disponibili nel client.
-
-| Responsabilità | Modello proposto | Perimetro |
-| --- | --- | --- |
-| Coordinamento | GPT-6.3 Astra | Piano, contratti, priorità, integrazione e accettazione |
-| Backend | GPT-6.2 Sol | Parti assegnate di .NET/PostgreSQL e test relativi |
-| Frontend / APK | GPT-6.2 Sol | React e contenitore TV, con contratti condivisi |
-| Firmware | GPT-6.2 Sol; revisione Astra dove serve | ESP-IDF, protocollo e prove di temporizzazione |
-| Revisione critica | GPT-6.3 Astra su compiti mirati | Autorizzazioni, concorrenza, ripristino e sicurezza |
-
-Lo sviluppo iniziale è stato suddiviso fra motore, web, carte, TV, firmware e test. Il coordinatore ha curato API, persistenza, integrazione e revisione. Il repository resta la fonte comune. Si può scegliere il coordinatore dal selettore del client quando il modello è disponibile [S20].
-
-### 19.3 Controllo del lavoro e dei token
-
-Proposta: al massimo 2–3 agenti operativi contemporanei su parti indipendenti. Un contratto condiviso viene stabilizzato prima che backend, UI e firmware lo implementino. Ogni attività ha obiettivo, file assegnati, dipendenze, criteri di completamento e verifiche. Si usano branch/worktree o ownership dei file per evitare scritture concorrenti.
-
-Il coordinatore integra i risultati e verifica ogni incremento end-to-end. Nessun agente considera completato il proprio pezzo se il comportamento non si integra nella partita. Revisioni mirate sono separate dalla stesura iniziale.
-
-Più agenti possono consumare più token; il beneficio va misurato, non dato per certo [S20]. Si conserva un breve stato di avanzamento nel repository, si fornisce a ciascun agente solo il contesto pertinente e si limita l'output dei log. Ragionamento più intenso per rischi reali, non per ogni modifica.
-
-Si registrano consumo e problemi risolti per fase; budget e limite di parallelismo si adattano sulla base dei primi incrementi. Non si promettono percentuali di risparmio o consegna completa con un solo prompt.
-
-**Prima dell'avvio del codice:** consolidare le decisioni, predisporre backlog e criteri di verifica, poi implementare una partita completa di quiz con autenticazione e ripresa. I quattro giochi, l'AI, la TV e l'ESP32 restano nel piano: non vengono dimenticati dopo il prototipo iniziale.
+La [nota di sviluppo](SVILUPPO.md) raccoglie le indicazioni su delega, coordinamento, modelli e costi.
 
 ## 20. Decisioni confermate e punti da validare
 
@@ -1011,7 +991,7 @@ Lo sviluppo è stato autorizzato dopo la raccolta delle conferme. Le decisioni a
 | D15 | Sospensione amministrativa | Proprietario/delegato autorizzato, checkpoint e audit; distinta dalla pausa competitiva | Prima partita completa |
 | D16 | Trasporto ESP32 | Confrontare Wi-Fi diretto e coordinatore locale via ESP-NOW/BLE; scelta su misure | Prototipo hardware |
 | D17 | APK TV | Confermare contenitore React dopo prova di media, lifecycle e telecomando su hardware reale | Prima dei moduli TV |
-| D18 | Sviluppo con agenti | Coordinatore GPT-6.3 Astra e GPT-6.2 Sol su compiti indipendenti; 2–3 agenti massimi iniziali | Prima di delegare il codice |
+| D18 | Organizzazione dello sviluppo | [Nota separata](SVILUPPO.md) | Rivedere a ogni incremento |
 
 ### 20.3 Dettagli operativi ancora aperti
 
@@ -1112,5 +1092,6 @@ Fonti iniziali consultate il **16 novembre 2026**; verifiche aggiuntive per .NET
 | 0.2 | 16 novembre 2026 | Integrazione delle note: offline solo predisposto; attori e matrici per gioco; telefono ufficiale; accordo bilaterale, annullamento unanime, pausa a maggioranza stretta; esclusione di una sola finestra; morphing di volti a 1 immagine/s con fermo di immagini e timer totale |
 | 0.3 | 13 dicembre 2026 | N partite, identità e HTTPS/WSS, checkpoint/sospensione, piano Plus e API distinti, sicurezza verificabile, ESP32 ESP-IDF generico e modalità radio, APK Android TV/Fire OS e distinzione Vega, proposta di sviluppo con agenti |
 | 0.4 | 13 dicembre 2026 | Avvio dello sviluppo autorizzato, collegamenti a sorgenti, istruzioni, collaudo e limiti del prototipo |
+| 0.5 | 14 dicembre 2026 | Registro dei pulsanti riutilizzabili, configurazione TLS e proxy, conservazione e separazione della nota di sviluppo |
 
 Il documento viene aggiornato a seguito della revisione dell'utente. Le decisioni architetturali significative verranno registrate in ADR collegati, mantenendo questa pagina come quadro generale del prodotto. La prossima validazione riguarda la versione corrente e i punti ancora aperti della sezione 20.

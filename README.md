@@ -20,6 +20,8 @@ curl --cacert certs/localhost.pem https://localhost:8443/health
 
 La preparazione crea password casuali in `.env` e un certificato locale valido 30 giorni. Si esegue una sola volta. Per le prove nel browser, autorizzare il certificato pubblico `certs/localhost.pem` nel profilo di test per localhost. Conservare il file con la chiave privata e le password sul computer. Il servizio di prova ascolta soltanto sul computer locale.
 
+Per rinnovare il certificato di **localhost** eseguire `bash scripts/prepare-local.sh --renew-cert`, poi `docker compose up -d --force-recreate --no-deps game`. Autorizzare il nuovo `certs/localhost.pem` nel profilo di test e rimuovere il vecchio certificato. Conservare `.env` per mantenere l'accesso al volume PostgreSQL.
+
 1. Aprire [MoscoGame](https://localhost:8443), scegliere **Organizza una partita** e registrarsi con nome e password di almeno 12 caratteri.
 2. Creare una partita, aggiungere due squadre e unirsi alla prima. L'organizzatore può anche restare fuori dalle squadre.
 3. In un altro profilo browser, entrare con il codice, registrare il secondo giocatore e unirsi alla seconda squadra. Il primo componente diventa il telefono ufficiale. Un nuovo accesso allo stesso account sostituisce la sessione precedente.
@@ -28,6 +30,10 @@ La preparazione crea password casuali in `.env` e un certificato locale valido 3
 6. In **Gestisci partita** scegliere **Salva e sospendi**. Dalla regia si può rientrare nella stanza e riprendere la stessa prova.
 
 Per fermare e riavviare i contenitori usare `docker compose stop` e `docker compose start`. I dati risiedono nel volume PostgreSQL. Evitare di cancellare il volume se si vogliono conservare partite e account.
+
+**Per TV e pulsanti ESP32** usare un nome DNS con certificato pubblico riconosciuto da entrambi. L'APK standard usa le CA di sistema e l'ESP32 il bundle ESP-IDF. Installare una CA sul telefono non estende la fiducia agli altri dispositivi. Per reti private sono disponibili le procedure di compilazione [TV](tv/README.md) e [ESP32](firmware/README.md) con una CA dedicata.
+
+In **Dispositivi e regole**, registra ogni pulsante una volta e scrivi la credenziale sulla scheda. Selezionalo per assegnarlo alla squadra. Durante l'associazione la prenotazione dal telefono ufficiale è disabilitata. Scollega il pulsante se è scarico o per spostarlo. La chiusura della partita libera automaticamente le schede. La sospensione mantiene le assegnazioni.
 
 **Per giocare con più telefoni** serve un indirizzo HTTPS raggiungibile da tutti, con certificato attendibile anche sui dispositivi. Il QR usa l'indirizzo aperto dalla regia. Su ciascun telefono, `localhost` indica quel telefono. Leggere la [configurazione di rete](docs/ESERCIZIO.md) prima di aprire il servizio in LAN o in cloud.
 

@@ -53,3 +53,9 @@ adb install -r "$signed_apk"
 Per aggiornare un'installazione, usare lo stesso identificativo e certificato di firma e un codice versione più alto. Provare l'aggiornamento su entrambi i dispositivi prima della distribuzione. L'installazione diretta si abilita secondo le impostazioni del dispositivo. Per un eventuale rilascio negli store, verificare i requisiti del canale scelto.
 
 [Android TV, configurazione e launcher](https://developer.android.com/training/tv/get-started/create) · [Android Gradle Plugin 8.7](https://developer.android.com/build/releases/agp-8-7-0-release-notes) · [Amazon, versioni di Fire OS](https://developer.amazon.com/docs/fire-tv/fire-os-overview)
+
+## CA dedicata per una LAN di prova
+
+L'APK standard usa solo le autorità di sistema. Una CA aggiunta dall'utente sul telefono o sulla TV non è sufficiente. Per un server con certificato privato, dalla radice eseguire `bash scripts/prepare-tv-ca.sh /percorso/ca.pem` e poi la compilazione debug indicata sopra. Usare il certificato pubblico della CA dedicata. L'APK debug risultante si fida esclusivamente di quella CA, continua a verificare il nome HTTPS e mantiene il blocco del traffico in chiaro. La configurazione release resta invariata.
+
+Per tornare alle CA di sistema togliere i due file locali generati `tv/app/src/debug/res/raw/mosco_ca.pem` e `tv/app/src/debug/res/xml/network_security_config.xml` e ricompilare. La build manuale su GitHub usa il profilo standard.

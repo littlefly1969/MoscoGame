@@ -53,3 +53,7 @@ python3 -B tests/integration/run.py --ca-file /percorso/certificato-locale.pem \
 ```
 
 Il collaudo copre i contratti HTTP e SignalR. Installazione PWA/APK e hardware ESP32 richiedono le rispettive prove su dispositivi.
+
+## Regressioni per i dispositivi e la rete
+
+La suite copre registrazione permanente, accesso riservato al proprietario, stato online, sgancio automatico a fine partita, riassegnazione fra partite contemporanee, scarto di una pressione in ritardo, revoca e limiti distinti per sessioni sullo stesso IP. L'orchestrazione `scripts/test-api.sh` verifica anche gli indirizzi inoltrati prima e dopo il riavvio su un server HTTPS di test isolato.

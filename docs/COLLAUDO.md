@@ -1,8 +1,10 @@
 # Collaudo della versione di prova
 
-**13 dicembre 2026** · [Progetto funzionale](PROGETTO_MOSCOGAME.md) · [Guida di avvio](../README.md) · [Esecuzioni GitHub Actions](https://github.com/littlefly1969/MoscoGame/actions)
+**14 dicembre 2026** · [Progetto funzionale](PROGETTO_MOSCOGAME.md) · [Guida di avvio](../README.md) · [Esecuzioni GitHub Actions](https://github.com/littlefly1969/MoscoGame/actions)
 
-La [pipeline sul codice di questa versione](https://github.com/littlefly1969/MoscoGame/actions/runs/49153766005) ha completato con successo tutti e tre i lavori. Oltre alle prove descritte sotto, GitHub ha avviato i contenitori con Compose, verificato la salute del database e ricevuto via HTTPS la risposta di salute del server e la pagina TV.
+La [verifica delle correzioni della PR #2](https://github.com/littlefly1969/MoscoGame/actions/runs/49176824688) ha superato i tre lavori. I 12 scenari API di questa esecuzione includono il riuso della scheda fra partite, la separazione fra proprietari e lo scarto di una pressione ritardata. Il browser ha registrato, associato e scollegato il pulsante. Compose è partito dopo il rinnovo del certificato con lo stesso file di configurazione. Il firmware e l'APK di debug sono stati compilati sia nel profilo standard sia con CA dedicata. L'esecuzione corrente comprende anche controlli per i proxy, i limiti di sessione e lo sgancio a fine partita. I valori dimensionali sotto si riferiscono alla prima build.
+
+La [pipeline della prima versione](https://github.com/littlefly1969/MoscoGame/actions/runs/49153766005) ha completato con successo tutti e tre i lavori. Oltre alle prove descritte sotto, GitHub ha avviato i contenitori con Compose, verificato la salute del database e ricevuto via HTTPS la risposta di salute del server e la pagina TV.
 
 ## Che cosa è stato verificato
 

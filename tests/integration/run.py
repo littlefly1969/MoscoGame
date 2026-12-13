@@ -604,6 +604,15 @@ class MoscoGameIntegration(unittest.TestCase):
         closed = self.move(self.host, proposed, "accept")
         self.assertEqual(team_by_id(closed, team_a)["score"], 3)
 
+    def test_independent_session_limits_behind_one_ip(self):
+        # Both sessions share localhost. Neither can call a real model in this fixture.
+        one, two = self.register(), self.register()
+        body = {"game": "quiz", "topic": "Test"}
+        for _ in range(12):
+            self.expect(one.request("POST", "/api/generate", body), 403)
+        self.expect(one.request("POST", "/api/generate", body), 429)
+        self.expect(two.request("POST", "/api/generate", body), 403)
+
     def test_controller_inventory_transfer_and_delayed_press(self):
         owner = self.host
         first, (a, _) = self.teams(owner, [[owner], [self.bruno]])
@@ -637,6 +646,14 @@ class MoscoGameIntegration(unittest.TestCase):
         foreign = self.move(self.bruno, foreign, "team", value="Terza")
         self.expect(self.bruno.request("POST", f"/api/rooms/{foreign['id']}/device",
                     {"teamId": foreign["teams"][0]["id"], "controllerId": reg["id"]}), 403)
+
+        # A match ending in the lobby must release the controller without revoking it.
+        lobby = self.create_room(owner)
+        lobby = self.move(owner, lobby, "team", value="Prova")
+        self.expect(bind(f"/api/rooms/{lobby['id']}/device", lobby["teams"][0]["id"]))
+        closed = self.move(owner, self.room_view(owner, lobby["id"]), "finish")
+        self.assertEqual(closed["deviceTeams"], [])
+        self.assertEqual(status()["mode"], "idle")
 
         self.expect(bind(one, a))
         self.expect(bind(two, b), 409)

@@ -26,15 +26,24 @@ start_api() {
   exit 1
 }
 suite() { python3 -B tests/integration/run.py --ca-file "$tmp/localhost.pem" "$@"; }
+# The first instance ignores forwarded client addresses. Only the second trusts
+# the local test proxy. Use invalid input so the checks cannot create accounts.
+check_proxy() {
+  python3 -B tests/integration/proxy.py "$tmp/localhost.pem" "$1"
+}
+export MOSCO_KNOWN_PROXIES=''
 start_api
 suite
 suite --prepare-checkpoint "$tmp/checkpoint.json"
+check_proxy direct
 kill -TERM "$pid"
 wait "$pid"
 unset pid
+export MOSCO_KNOWN_PROXIES=127.0.0.1
 start_api
 suite --verify-checkpoint "$tmp/checkpoint.json"
 python3 -B tests/integration/concurrency.py --ca-file "$tmp/localhost.pem"
 if [[ "${MOSCO_BROWSER_TEST:-0}" == 1 ]]; then
   node tests/browser/smoke.cjs
 fi
+check_proxy trusted

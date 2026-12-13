@@ -26,7 +26,9 @@ Il progetto usa la tabella partizioni in `partitions.csv`. Il firmware e le impo
 
 ## Associazione e flash
 
-L’organizzatore associa il modulo alla squadra dalla relativa partita. L’API `POST /api/rooms/{id}/device` riceve `{"teamId":"…"}` e restituisce il token una volta. Per il prototipo si scrive il token nella partizione NVS `mosco_cfg` della scheda, insieme alla configurazione Wi-Fi. Il nome `label` distingue le schede nelle misure. Usare soltanto lettere ASCII, cifre, trattini e trattini bassi per quel nome. Usare una rete WPA2/WPA3 PSK e un URL HTTPS del backend con nome coerente con il suo certificato, senza barra finale. Il firmware verifica la catena tramite il bundle CA di ESP-IDF, il nome del server e le date del certificato. Sincronizza l’orologio via SNTP prima della prima richiesta. Per una rete di laboratorio isolata, impostare un server SNTP raggiungibile nel menu **MoscoGame**.
+In **Dispositivi e regole** il proprietario sceglie un nome e preme **Registra pulsante**. `POST /api/controllers` accetta `{"name":"Rosso"}` e restituisce ID e token una sola volta. Il token è personale della scheda e rimane valido fino alla revoca. Il server conserva solo il digest. Prima di chiudere il pannello copia il token e custodiscilo come una password. Per il prototipo si scrive il token nella partizione NVS `mosco_cfg` della scheda, insieme alla configurazione Wi-Fi. Il nome `label` distingue le schede nelle misure. Usare soltanto lettere ASCII, cifre, trattini e trattini bassi per quel nome. Usare una rete WPA2/WPA3 PSK e un URL HTTPS del backend con nome coerente con il suo certificato, senza barra finale. Il firmware verifica la catena tramite il bundle CA di ESP-IDF, il nome del server e le date del certificato. Sincronizza l’orologio via SNTP prima della prima richiesta. Per una rete di laboratorio isolata, impostare un server SNTP raggiungibile nel menu **MoscoGame**.
+
+Con la configurazione standard serve una catena riconosciuta dal bundle di CA pubbliche ESP-IDF. Per una rete privata, dalla directory `firmware` estrarre soltanto il certificato pubblico della CA dedicata con `openssl x509 -in /percorso/ca.pem -out main/mosco_ca.pem`, poi compilare con `idf.py -DMOSCO_PRIVATE_CA=ON build`. Questa configurazione sostituisce il bundle. Per tornare alla modalità standard usare `idf.py -DMOSCO_PRIVATE_CA=OFF build`. Verificare che il nome DNS coincida con il certificato del server anche in LAN.
 
 Creare localmente `mosco_cfg.csv` con i propri dati. I valori qui sotto sono segnaposto.
 
@@ -53,7 +55,11 @@ python "$IDF_PATH/components/partition_table/parttool.py" --port "$MOSCO_PORT" \
 idf.py -p "$MOSCO_PORT" monitor
 ```
 
-CSV e binario di configurazione contengono credenziali in chiaro e sono esclusi da Git. La partizione del prototipo è in chiaro. La revoca si esegue dalla partita o con `POST /api/rooms/{id}/device/revoke` e lo stesso `teamId`. Nel test di sostituzione, verificare che la vecchia credenziale riceva HTTP 401 e che quella nuova funzioni dopo il provisioning. [Generatore NVS](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32/api-reference/storage/nvs_partition_gen.html) · [Gestione partizioni](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32/api-guides/partition-tables.html)
+Con la scheda accesa selezionare **Aggiorna stato**. Online indica una richiesta negli ultimi 30 secondi. Una scheda libera riceve `idle`. Assegnare la scheda alla squadra con **Associa pulsante** o `POST /api/rooms/{id}/device` con `{"teamId":"…","controllerId":"…"}`. Per liberarla usare **Scollega pulsante** o aggiungere `/revoke` allo stesso percorso con lo stesso corpo. Ripetere solo l'assegnazione per ogni nuova partita. Una finestra appartiene a una singola assegnazione. Le pressioni ritardate della precedente vengono scartate.
+
+Il vecchio endpoint senza `controllerId` emette ancora un token di 12 ore per una sola squadra e partita. Scollegare la vecchia associazione e scrivere una volta la nuova credenziale permanente per migrare. Non promuovere un token temporaneo esistente.
+
+CSV e binario di configurazione contengono credenziali in chiaro e sono esclusi da Git. La partizione del prototipo è in chiaro. Una scheda smarrita va subito revocata con **Revoca credenziale** o `POST /api/controllers/{id}/revoke` con corpo `{}`. Nel test di sostituzione, verificare che la vecchia credenziale riceva HTTP 401 e che quella nuova funzioni dopo il provisioning. [Generatore NVS](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32/api-reference/storage/nvs_partition_gen.html) · [Gestione partizioni](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32/api-guides/partition-tables.html)
 
 ## Comportamento
 

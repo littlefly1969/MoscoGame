@@ -1,0 +1,212 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.WebUtilities;
+using MoscoGame.Cards;
+
+namespace MoscoGame.Plus;
+
+internal static class SelfTest
+{
+    private const string Issuer = "https://auth.openai.com";
+    private const string Resource = "https://api.openai.com/v1";
+    private const string ClientId = "oaiapp_offline_test";
+    private const string Access = "simulated-access";
+    private const string Refresh = "simulated-refresh";
+    private const string Scope = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
+    private const string Candidate = """
+        {"game":"quiz","prompt":"Quanto fa due più tre?","answer":"cinque","variants":["5"],
+         "forbidden":[],"explanation":"La somma di due e tre è cinque."}
+        """;
+
+    internal static async Task<int> RunAsync()
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var ct = timeout.Token;
+            using var temporary = new TemporaryDirectory(Directory.CreateTempSubdirectory("moscogame-plus-").FullName);
+            using var key = RSA.Create(2048);
+            var provider = new SimulatedOpenAi(key);
+            using var http = new HttpClient(provider);
+            using var loopback = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false });
+            var openAi = new OpenAiPlan(http);
+            var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+            var profilePath = Path.Combine(temporary.Path, "profilo.json");
+            var profile = new ProfileStore(profilePath, $"urn:uuid:{Guid.NewGuid():D}", json);
+
+            async Task CompleteInBrowser(Uri uri)
+            {
+                Check(uri.GetLeftPart(UriPartial.Path) == Issuer + "/api/accounts/authorize", "Endpoint di autorizzazione");
+                var fields = QueryHelpers.ParseQuery(uri.Query);
+                var redirect = new Uri(fields["redirect_uri"].ToString());
+                Check(redirect.Scheme == "http" && redirect.Host == "127.0.0.1" && redirect.Port != 80 &&
+                    redirect.AbsolutePath == "/auth/callback", "Callback loopback");
+                Check(fields["ext_agent_host_id"] == profile.HostId && fields["code_challenge_method"] == "S256" &&
+                    fields["scope"] == Scope && fields["resource"] == Resource && fields["response_type"] == "code",
+                    "Parametri di autorizzazione");
+                if (provider.AllowPlan)
+                    Check(fields["client_id"] == "dynamic_agent_client" && fields["agent_name_hint"] == "MoscoGame" &&
+                        !fields.ContainsKey("prompt"), "Prima registrazione");
+                else
+                    Check(fields["client_id"] == ClientId && !fields.ContainsKey("agent_name_hint") &&
+                        fields["prompt"] == "consent", "Rinnovo del consenso");
+
+                var state = fields["state"].ToString();
+                var nonce = fields["nonce"].ToString();
+                provider.SetAuthorization(redirect.AbsoluteUri, nonce, fields["code_challenge"].ToString());
+                var callback = new Dictionary<string, string?> { ["code"] = "simulated-code", ["state"] = "invalid" };
+                if (provider.AllowPlan)
+                    callback["client_id"] = ClientId;
+                using var rejected = await loopback.GetAsync(QueryHelpers.AddQueryString(redirect.AbsoluteUri, callback), ct);
+                Check(rejected.StatusCode == HttpStatusCode.BadRequest, "Rifiuto dello state errato");
+                callback["state"] = state;
+                using var accepted = await loopback.GetAsync(QueryHelpers.AddQueryString(redirect.AbsoluteUri, callback), ct);
+                Check(accepted.IsSuccessStatusCode, "Callback valido");
+            }
+
+            var session = await openAi.SignInAsync(profile, consent: false, ct, CompleteInBrowser);
+            Check(profile.Read() == new ProfileStore.Registration(ClientId, "simulated-subject") &&
+                !File.ReadAllText(profilePath).Contains("simulated-refresh", StringComparison.Ordinal), "Registrazione senza token su disco");
+            var model = await openAi.SelectModelAsync(session, requested: null, ct);
+            var card = await CardDraft.GenerateAsync(openAi, session, model, "quiz", "Calcolo", json, ct);
+            var output = Path.Combine(temporary.Path, "carta.json");
+            ProfileStore.WriteProtected(output, JsonSerializer.Serialize(card, json));
+            Check(CardService.ParseImport(File.ReadAllText(output)).Answer == "cinque", "Importazione della carta");
+            await RejectAsync(() => openAi.CompleteAsync(session, model, "Prova", "Prova", ct), "prima della conferma");
+            await openAi.RevokeAsync(session);
+
+            provider.AllowPlan = false;
+            await RejectAsync(() => openAi.SignInAsync(profile, consent: true, ct, CompleteInBrowser), "piano ChatGPT non è autorizzato");
+            Check(provider.Responses == 3 && provider.Revocations == 2, "Richieste di inferenza e revoca delle sessioni");
+
+            Console.WriteLine("Test locale superato. OAuth simulato, streaming, validazione e importazione della carta.");
+            return 0;
+        }
+        catch (Exception failure)
+        {
+            Console.Error.WriteLine($"Test locale fallito. {failure.Message}");
+            return 1;
+        }
+    }
+
+    private static void Check(bool condition, string description)
+    {
+        if (!condition)
+            throw new InvalidOperationException(description);
+    }
+
+    private static async Task RejectAsync(Func<Task> action, string message)
+    {
+        try
+        {
+            await action();
+        }
+        catch (InvalidOperationException failure) when (failure.Message.Contains(message, StringComparison.Ordinal))
+        {
+            return;
+        }
+        throw new InvalidOperationException($"Errore atteso: {message}");
+    }
+
+    private sealed record TemporaryDirectory(string Path) : IDisposable
+    {
+        public void Dispose() => Directory.Delete(Path, recursive: true);
+    }
+
+    private sealed class SimulatedOpenAi(RSA key) : HttpMessageHandler
+    {
+        private string redirect = "";
+        private string nonce = "";
+        private string challenge = "";
+        internal bool AllowPlan { get; set; } = true;
+        internal int Responses { get; private set; }
+        internal int Revocations { get; private set; }
+
+        internal void SetAuthorization(string redirectUri, string nonceValue, string pkceChallenge)
+        {
+            redirect = redirectUri;
+            nonce = nonceValue;
+            challenge = pkceChallenge;
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            switch (request.Method.Method + " " + request.RequestUri!.AbsoluteUri)
+            {
+                case "GET " + Issuer + "/.well-known/openid-configuration":
+                    return Json(new { issuer = Issuer, jwks_uri = Issuer + "/.well-known/jwks.json",
+                        revocation_endpoint = Issuer + "/api/accounts/oauth/revoke" });
+                case "GET " + Issuer + "/.well-known/jwks.json":
+                    var publicKey = key.ExportParameters(includePrivateParameters: false);
+                    return Json(new { keys = new[] { new { kid = "offline", kty = "RSA", alg = "RS256", use = "sig",
+                        n = OpenAiPlan.Encode(publicKey.Modulus!), e = OpenAiPlan.Encode(publicKey.Exponent!) } } });
+                case "POST " + Issuer + "/api/accounts/oauth/token":
+                    var tokenForm = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(ct));
+                    Check(tokenForm["client_id"] == ClientId && tokenForm["grant_type"] == "authorization_code" &&
+                        tokenForm["code"] == "simulated-code" && tokenForm["redirect_uri"] == redirect &&
+                        tokenForm["resource"] == Resource && !tokenForm.ContainsKey("client_secret"), "Scambio del codice");
+                    Check(challenge == OpenAiPlan.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(tokenForm["code_verifier"].ToString()))),
+                        "Verifica PKCE");
+                    return Json(new { id_token = CreateIdToken(), access_token = Access, refresh_token = Refresh,
+                        token_type = "Bearer", scope = AllowPlan ? Scope : "openid profile email offline_access" });
+                case "GET " + Resource + "/models":
+                    CheckBearer(request);
+                    return Json(new { models = new[] { new { visibility = "hidden", slug = "non-visibile", display_name = "Nascosto" },
+                        new { visibility = "list", slug = "test-model", display_name = "Modello di prova" } } });
+                case "POST " + Resource + "/responses":
+                    CheckBearer(request);
+                    using (var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct)))
+                    {
+                        var input = body.RootElement;
+                        Check(input.GetProperty("model").GetString() == "test-model" && !input.GetProperty("store").GetBoolean() &&
+                            input.GetProperty("stream").GetBoolean() && input.GetProperty("input")[0].GetProperty("role").GetString() == "user" &&
+                            input.TryGetProperty("instructions", out _), "Contratto Responses");
+                    }
+                    return ++Responses switch
+                    {
+                        1 => Events(Candidate, completed: true),
+                        2 => Events("{\"valid\":true}", completed: true),
+                        _ => Events(Candidate, completed: false)
+                    };
+                case "POST " + Issuer + "/api/accounts/oauth/revoke":
+                    var revokeForm = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(ct));
+                    Check(revokeForm["client_id"] == ClientId && revokeForm["token"] == Refresh &&
+                        revokeForm["token_type_hint"] == "refresh_token", "Revoca della sessione");
+                    Revocations++;
+                    return new HttpResponseMessage(HttpStatusCode.OK);
+                default:
+                    throw new InvalidOperationException("Richiesta inattesa al servizio simulato.");
+            }
+        }
+
+        private string CreateIdToken()
+        {
+            var header = OpenAiPlan.Encode(JsonSerializer.SerializeToUtf8Bytes(new { alg = "RS256", kid = "offline" }));
+            var payload = OpenAiPlan.Encode(JsonSerializer.SerializeToUtf8Bytes(new { iss = Issuer, aud = ClientId, nonce,
+                sub = "simulated-subject", exp = DateTimeOffset.UtcNow.AddMinutes(2).ToUnixTimeSeconds() }));
+            var data = $"{header}.{payload}";
+            var signature = key.SignData(Encoding.ASCII.GetBytes(data), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            return $"{data}.{OpenAiPlan.Encode(signature)}";
+        }
+
+        private void CheckBearer(HttpRequestMessage request) => Check(AllowPlan &&
+            request.Headers.Authorization?.Scheme == "Bearer" && request.Headers.Authorization.Parameter == Access,
+            "Token OAuth applicato quando il piano è autorizzato");
+
+        private static HttpResponseMessage Json<T>(T payload) => new(HttpStatusCode.OK) { Content = JsonContent.Create(payload) };
+
+        private static HttpResponseMessage Events(string output, bool completed)
+        {
+            var halfway = output.Length / 2;
+            static string Event(string delta) => $"event: response.output_text.delta\ndata: {JsonSerializer.Serialize(new
+                { type = "response.output_text.delta", delta })}\n\n";
+            var events = Event(output[..halfway]) + Event(output[halfway..]);
+            events += completed ? "data: {\"type\":\"response.completed\"}\n\n" : "data: [DONE]\n\n";
+            return new HttpResponseMessage(HttpStatusCode.OK)
+                { Content = new StringContent(events, Encoding.UTF8, "text/event-stream") };
+        }
+    }
+}

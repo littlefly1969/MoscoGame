@@ -1,0 +1,120 @@
+using MoscoGame.Api;
+using MoscoGame.Cards;
+using Npgsql;
+using System.Text.Json;
+using System.Threading.RateLimiting;
+
+var webRoot = Path.GetFullPath("../../web/dist");
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args=args, WebRootPath=Directory.Exists(webRoot) && !Directory.Exists("wwwroot") ? webRoot : "wwwroot"
+});
+var cfg = builder.Configuration;
+var postgres = new NpgsqlConnectionStringBuilder(cfg.GetConnectionString("Postgres")
+    ?? throw new InvalidOperationException("Impostare ConnectionStrings__Postgres."));
+if (postgres.Host is not ("127.0.0.1" or "localhost" or "::1") &&
+    !((postgres.Host ?? "").StartsWith('/')) && postgres.SslMode != SslMode.VerifyFull)
+    throw new InvalidOperationException("PostgreSQL remoto richiede SSL Mode=VerifyFull.");
+builder.WebHost.ConfigureKestrel(o =>
+{
+    o.AddServerHeader = false;
+    o.Limits.MaxRequestBodySize = 1024 * 1024;
+    o.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(15);
+});
+builder.Services.AddSingleton(_=>NpgsqlDataSource.Create(postgres.ConnectionString));
+builder.Services.AddSingleton<Identity>();
+builder.Services.AddSingleton<Rooms>();
+builder.Services.AddSingleton(_=>new HttpClient(new SocketsHttpHandler
+{
+    AllowAutoRedirect=false, UseCookies=false, PooledConnectionLifetime=TimeSpan.FromMinutes(5)
+}) {Timeout=TimeSpan.FromSeconds(20)});
+builder.Services.AddSingleton<CardService>();
+builder.Services.AddHostedService<ClockWorker>();
+builder.Services.AddSignalR(o=>o.MaximumReceiveMessageSize=4096);
+builder.Services.AddRateLimiter(options =>
+{
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext,string>(c =>
+    {
+        var path = c.Request.Path.Value?.TrimEnd('/').ToLowerInvariant();
+        var (group, permits) = path switch
+        {
+            "/api/login" or "/api/register" or "/api/enter" or "/api/tv/pair" => ("auth",60),
+            "/api/generate" => ("generate",12),
+            "/api/device" => ("device",7200),
+            _ => ("general",6000)
+        };
+        return RateLimitPartition.GetFixedWindowLimiter($"{c.Connection.RemoteIpAddress}:{group}",_ =>
+            new FixedWindowRateLimiterOptions {PermitLimit=permits,Window=TimeSpan.FromMinutes(1)});
+    });
+    options.OnRejected = async (ctx,ct) =>
+    {
+        ctx.HttpContext.Response.StatusCode=429;
+        await ctx.HttpContext.Response.WriteAsJsonAsync(new {error="Troppe richieste. Attendi un minuto."},ct);
+    };
+});
+
+var app = builder.Build();
+// Fail at startup if a built-in card is invalid, before opening the first room.
+_ = app.Services.GetRequiredService<CardService>().CatalogMetadata;
+await Db.Initialize(app.Services.GetRequiredService<NpgsqlDataSource>());
+if (!app.Environment.IsDevelopment()) app.UseHsts();
+app.Use(async (ctx,next) =>
+{
+    var req = ctx.Request;
+    var headers = ctx.Response.Headers;
+    headers.XContentTypeOptions = "nosniff";
+    headers["Referrer-Policy"] = "no-referrer";
+    headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+    headers.XFrameOptions = "DENY";
+    headers.CacheControl = "no-store";
+    try
+    {
+        if (!req.IsHttps) throw Fault.Invalid("È richiesto HTTPS.");
+        if (!Uri.TryCreate($"https://{req.Host}",UriKind.Absolute,out var origin) ||
+            origin.Authority != req.Host.Value && origin.Host != req.Host.Value)
+            throw Fault.Invalid("Host non valido.");
+        headers.ContentSecurityPolicy = "default-src 'self'; base-uri 'none'; form-action 'self'; " +
+            "object-src 'none'; frame-src 'none'; frame-ancestors 'none'; img-src 'self' data: blob:; " +
+            $"connect-src 'self' wss://{origin.Authority}; style-src 'self' 'unsafe-inline'";
+        if (req.Path.StartsWithSegments("/api") || req.Path.StartsWithSegments("/hub"))
+        {
+            if (req.Path.StartsWithSegments("/api") && HttpMethods.IsPost(req.Method) && !req.HasJsonContentType())
+                throw new Fault(415,"Invia la richiesta in formato JSON.");
+            if (req.Headers.Origin.Count > 0 &&
+                !string.Equals(req.Headers.Origin.ToString(),origin.GetLeftPart(UriPartial.Authority),
+                    StringComparison.OrdinalIgnoreCase)) throw Fault.Denied();
+            if (req.Path.StartsWithSegments("/api") && !HttpMethods.IsGet(req.Method) &&
+                !req.Path.Equals("/api/device") && req.Headers["X-Mosco"] != "1") throw Fault.Denied();
+        }
+        await next();
+    }
+    catch (Exception ex) when (!ctx.Response.HasStarted && !ctx.RequestAborted.IsCancellationRequested)
+    {
+        var fault = ex switch
+        {
+            Fault f => f,
+            JsonException or BadHttpRequestException => Fault.Invalid("Richiesta non valida."),
+            _ => new Fault(500,"Errore interno. Riprova tra poco.")
+        };
+        if (fault.Status==500) app.Logger.LogError(ex,"Richiesta non completata {Trace}",ctx.TraceIdentifier);
+        ctx.Response.StatusCode=fault.Status;
+        await ctx.Response.WriteAsJsonAsync(new {error=fault.Message});
+    }
+});
+app.UseRateLimiter();
+app.UseStatusCodePages(async ctx =>
+    await ctx.HttpContext.Response.WriteAsJsonAsync(new {error="Richiesta non valida o risorsa non trovata."}));
+app.UseWhen(c=>c.Request.Path.StartsWithSegments("/hub"),branch=>branch.Use(async (c,next)=>
+{
+    await c.RequestServices.GetRequiredService<Identity>().Authenticate(c,true);
+    await next();
+}));
+app.UseDefaultFiles();
+app.UseStaticFiles();
+app.MapGet("/health",()=>Results.Ok(new {status="ok"}));
+app.MapHub<GameHub>("/hub");
+Identity.Map(app);
+Rooms.Map(app);
+app.MapFallback("/api/{**path}",()=>Results.NotFound());
+app.MapFallbackToFile("index.html");
+app.Run();

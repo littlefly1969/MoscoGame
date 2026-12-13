@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MoscoGame.Api/MoscoGame.Api.csproj" />
+    <Project Path="src/MoscoGame.Cards/MoscoGame.Cards.csproj" />
+    <Project Path="src/MoscoGame.Core/MoscoGame.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MoscoGame.Cards.Tests/MoscoGame.Cards.Tests.csproj" />
+    <Project Path="tests/MoscoGame.Core.Tests/MoscoGame.Core.Tests.csproj" />
+  </Folder>
+</Solution>

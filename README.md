@@ -10,7 +10,7 @@ Una serata di giochi a squadre con regia, telefoni e schermo condiviso. L'organi
 
 ## Installazione su Ubuntu con Docker
 
-Per il server AMD64 seguire la [guida al rilascio dietro Apache e Nginx](deploy/README.md). GitHub Actions prepara l'immagine della piattaforma e la prova con entrambi i proxy. Il profilo server usa HTTPS e registrazione solo su invito. Il primo gestore genera sul server il proprio codice di attivazione. I successivi inviti ai giocatori si creano dalla regia.
+Per il server AMD64 seguire la [guida al rilascio dietro Apache e Nginx](deploy/README.md). GitHub Actions prepara l'immagine della piattaforma e la prova con entrambi i proxy. Il profilo server richiede HTTPS pubblico e registrazione su invito. Si può terminare TLS sul proxy di ingresso e successivamente passare da Apache a Nginx diretto mantenendo i container. Il profilo con TLS interno rimane disponibile. Il primo gestore genera sul server il proprio codice di attivazione. I successivi inviti ai giocatori si creano dalla regia.
 
 ## Prima partita sul computer
 

@@ -1,0 +1,29 @@
+# Apache 2.4.47+ on the internet-facing server. Configure DNS and TLS first.
+<VirtualHost *:443>
+    ServerName @HOST@
+    SSLEngine on
+    SSLCertificateFile /etc/letsencrypt/live/@HOST@/fullchain.pem
+    SSLCertificateKeyFile /etc/letsencrypt/live/@HOST@/privkey.pem
+    SSLProtocol -all +TLSv1.2 +TLSv1.3
+    ProxyRequests Off
+    ProxyPreserveHost Off
+    ProxyAddHeaders Off
+    RequestHeader unset Forwarded
+    RequestHeader unset X-Forwarded-Host
+    RequestHeader set X-Forwarded-For "expr=%{REMOTE_ADDR}"
+    RequestHeader set X-Forwarded-Proto "https"
+    SSLProxyEngine On
+    SSLProxyVerify require
+    SSLProxyVerifyDepth 2
+    SSLProxyCheckPeerName On
+    SSLProxyCheckPeerExpire On
+    SSLProxyCACertificateFile /etc/moscogame/ca.pem
+    ProxyTimeout 120
+    <Location "/">
+        Require @ACCESS@
+    </Location>
+    ProxyPass "/" "https://moscogame-ingress.internal:9443/" upgrade=websocket
+    ProxyPassReverse "/" "https://moscogame-ingress.internal:9443/"
+    # Avoid logging SignalR query strings or invitation codes.
+    CustomLog /dev/null common
+</VirtualHost>

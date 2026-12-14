@@ -8,13 +8,14 @@ using System.Text.RegularExpressions;
 
 namespace MoscoGame.Api;
 
-public record Actor(string Id, string Name, string Role, string RoomId);
-public record Login(string Name, string Password);
+public record Actor(string Id, string Name, string Role, string RoomId, bool CanInvite = false);
+public record Login(string Name, string Password, string? Invite = null);
 public record PairCode(string Code);
 public record PairSecret(string Secret);
 
-public sealed class Identity(NpgsqlDataSource pool)
+public sealed class Identity(NpgsqlDataSource pool, IConfiguration config)
 {
+    private readonly bool inviteOnly = config.GetValue("MOSCO_INVITE_ONLY",false);
     internal const string Cookie = "__Host-mosco";
     private static readonly PasswordHasher<string> Hasher = new(
         Options.Create(new PasswordHasherOptions { IterationCount = 220000 }));
@@ -31,10 +32,10 @@ public sealed class Identity(NpgsqlDataSource pool)
         await using var db = await pool.OpenConnectionAsync();
         var digest = Hash(token);
         var user = (await db.Rows("""
-            SELECT a.id, a.name, s.room_id FROM sessions s LEFT JOIN accounts a ON a.id=s.user_id
+            SELECT a.id, a.name, s.room_id, a.can_invite FROM sessions s LEFT JOIN accounts a ON a.id=s.user_id
             WHERE s.digest=$1 AND s.expires>now()
             """, r => r.IsDBNull(0) ? new Actor("tv","TV","tv",r.GetString(2)) :
-                new Actor(r.GetString(0),r.GetString(1),"user",""), digest)).SingleOrDefault()
+                new Actor(r.GetString(0),r.GetString(1),"user","",inviteOnly && r.GetBoolean(3)), digest)).SingleOrDefault()
             ?? throw Fault.Unauthorized();
         RequestLimits.Session(ctx,digest);
         if (user.Role == "tv" && !allowTv) throw Fault.Denied();
@@ -80,29 +81,67 @@ public sealed class Identity(NpgsqlDataSource pool)
         await using var db = await pool.OpenConnectionAsync();
         await using var tx = await db.BeginTransactionAsync();
         string id;
+        var canInvite = false;
         if (create)
         {
+            if (inviteOnly)
+            {
+                var code = Clean(input.Invite);
+                if (code.Length != 32 || !code.All(char.IsAsciiHexDigit))
+                    throw new Fault(403,"Serve un invito valido per registrarti.");
+                // Consume atomically. Duplicate account or failed session rolls back the invitation.
+                var role = await db.Scalar("""
+                    DELETE FROM registration_invites WHERE digest=$1 AND expires>clock_timestamp()
+                    RETURNING CASE WHEN manager THEN 'manager' ELSE 'player' END
+                    """,Hash(code)) ?? throw new Fault(403,"Invito non valido, scaduto o già utilizzato.");
+                canInvite = role == "manager";
+            }
             id = Id();
             if (await db.Exec("""
-                INSERT INTO accounts(id,name,normalized,hash) VALUES($1,$2,$3,$4)
+                INSERT INTO accounts(id,name,normalized,hash,can_invite) VALUES($1,$2,$3,$4,$5)
                 ON CONFLICT(normalized) DO NOTHING
-                """,id,name,key,Hasher.HashPassword(key,input.Password)) == 0)
+                """,id,name,key,Hasher.HashPassword(key,input.Password),canInvite) == 0)
                 throw new Fault(409,"Nome non disponibile.");
         }
         else
         {
-            var account = (await db.Rows("SELECT id,name,hash FROM accounts WHERE normalized=$1",
-                r => new {Id=r.GetString(0), Name=r.GetString(1), Hash=r.GetString(2)},key)).SingleOrDefault();
+            var account = (await db.Rows("SELECT id,name,hash,can_invite FROM accounts WHERE normalized=$1",
+                r => new {Id=r.GetString(0), Name=r.GetString(1), Hash=r.GetString(2),Invite=r.GetBoolean(3)},key)).SingleOrDefault();
             var valid = Hasher.VerifyHashedPassword(key, account?.Hash ?? Dummy.Value, input.Password);
             if (valid == PasswordVerificationResult.Failed || account == null)
                 throw new Fault(401,"Credenziali non valide.");
             (id, name) = (account.Id,account.Name);
+            canInvite = inviteOnly && account.Invite;
         }
-        return await Issue(ctx,db,tx,new Actor(id,name,"user",""));
+        return await Issue(ctx,db,tx,new Actor(id,name,"user","",canInvite));
     }
 
     public static void Map(WebApplication app)
     {
+        app.MapGet("/api/registration", (Identity auth) => new { auth.inviteOnly });
+        app.MapPost("/api/invites", async (HttpContext c, Identity auth, NpgsqlDataSource pool) =>
+        {
+            var actor = await auth.Authenticate(c);
+            if (!actor.CanInvite) throw Fault.Denied();
+            var token = RandomNumberGenerator.GetHexString(32);
+            await using var db = await pool.OpenConnectionAsync();
+            await using var tx = await db.BeginTransactionAsync();
+            await db.Exec("SELECT id FROM accounts WHERE id=$1 FOR UPDATE",actor.Id);
+            if (await db.Exec("""
+                INSERT INTO registration_invites(digest,issuer)
+                SELECT $1,$2 WHERE (SELECT count(*) FROM registration_invites WHERE issuer=$2 AND expires>now())<100
+                """,Hash(token),actor.Id) == 0)
+                throw new Fault(429,"Limite di 100 inviti attivi raggiunto.");
+            await tx.CommitAsync();
+            return new {token};
+        });
+        app.MapPost("/api/invites/revoke", async (HttpContext c, Identity auth, NpgsqlDataSource pool) =>
+        {
+            var actor = await auth.Authenticate(c);
+            if (!actor.CanInvite) throw Fault.Denied();
+            await using var db = await pool.OpenConnectionAsync();
+            return new {count=await db.Exec("DELETE FROM registration_invites WHERE issuer=$1",actor.Id)};
+        });
         app.MapPost("/api/register", (HttpContext c, Login body, Identity auth) => auth.SignIn(c,body,true));
         app.MapPost("/api/login", (HttpContext c, Login body, Identity auth) => auth.SignIn(c,body,false));
         app.MapGet("/api/me", (HttpContext c, Identity auth) => auth.Authenticate(c,true));

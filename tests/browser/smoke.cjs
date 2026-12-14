@@ -51,10 +51,14 @@ async function smoke() {
     await host.getByText('Organizza una partita').click();
     if (behindProxy) {
       const denyRegistration = async code => {
-        const res = await host.request.post(base+'/api/register', {
-          headers:{'X-Mosco':'1'}, data:{name:'New-'+randomUUID().slice(0,8),password:randomUUID(),invite:code}
-        });
-        assert.equal(res.status(),403);
+        const status = await host.evaluate(async invite => {
+          const res = await fetch('/api/register', {
+            method:'POST', headers:{'X-Mosco':'1','Content-Type':'application/json'},
+            body:JSON.stringify({name:'New-'+crypto.randomUUID().slice(0,8),password:crypto.randomUUID(),invite})
+          });
+          return res.status;
+        },code);
+        assert.equal(status,403);
       };
       await denyRegistration('');
       await register(host);
@@ -86,8 +90,10 @@ async function smoke() {
     await register(phone);
     await button(phone,'Unisciti alla squadra Gufi');
     if (behindProxy) {
-      const denied = await phone.request.post(base+'/api/invites', {headers:{'X-Mosco':'1'},data:{}});
-      assert.equal(denied.status(),403);
+      const denied = await phone.evaluate(async () => (await fetch('/api/invites', {
+        method:'POST',headers:{'X-Mosco':'1','Content-Type':'application/json'},body:'{}'
+      })).status);
+      assert.equal(denied,403);
       console.log('OK: mandatory one-use invitations, revocation and issuer authorization.');
     }
     await tv.goto(base+'/tv');

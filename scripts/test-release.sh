@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 cleanup() {
     if [[ $? != 0 ]]; then
-        docker logs mosco-ci-apache 2>&1 | tail -15 || true
+        docker logs mosco-ci-apache 2>&1 | tail -45 || true
         docker logs mosco-ci-nginx 2>&1 | tail -15 || true
     fi
     docker rm -f mosco-ci-apache mosco-ci-nginx >/dev/null 2>&1 || true
@@ -37,11 +37,13 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=game.test \
 docker run -d --name mosco-ci-nginx --network host \
     -v "$PWD/deploy/rendered/nginx.conf:/etc/nginx/conf.d/default.conf:ro" \
     -v "$tmp/nginx:/etc/moscogame:ro" nginx:stable
+curl --noproxy '*' --resolve moscogame-ingress.internal:9443:127.0.0.1 --cacert deploy/certs/ca.pem --fail --retry 5 --retry-all-errors --retry-delay 1 https://moscogame-ingress.internal:9443/health
 docker run -d --name mosco-ci-apache --network host --add-host moscogame-ingress.internal:127.0.0.1 \
     -v "$tmp/edge:/etc/letsencrypt/live/game.test:ro" -v "$tmp/apache:/etc/moscogame:ro" \
     httpd:2.4 sh -ec '
       sed -Ei "s/^#(LoadModule (ssl|socache_shmcb|headers|proxy|proxy_http)_module .*)/\\1/; s/^Listen 80$/Listen 443/" conf/httpd.conf
       echo "Include /etc/moscogame/apache.conf" >> conf/httpd.conf
+      echo "LogLevel warn ssl:info" >> conf/httpd.conf
       httpd -t
       exec httpd-foreground'
 curl --noproxy '*' --resolve game.test:443:127.0.0.1 --cacert "$tmp/edge/fullchain.pem" \

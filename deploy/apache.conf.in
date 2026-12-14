@@ -6,7 +6,7 @@
     SSLCertificateKeyFile /etc/letsencrypt/live/@HOST@/privkey.pem
     SSLProtocol -all +TLSv1.2 +TLSv1.3
     ProxyRequests Off
-    ProxyPreserveHost On
+    ProxyPreserveHost Off
     ProxyAddHeaders Off
     RequestHeader unset Forwarded
     RequestHeader unset X-Forwarded-Host
@@ -14,6 +14,7 @@
     RequestHeader set X-Forwarded-Proto "https"
     SSLProxyEngine On
     SSLProxyVerify require
+    SSLProxyVerifyDepth 2
     SSLProxyCheckPeerName On
     SSLProxyCheckPeerExpire On
     SSLProxyCACertificateFile /etc/moscogame/ca.pem

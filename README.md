@@ -8,6 +8,10 @@ Una serata di giochi a squadre con regia, telefoni e schermo condiviso. L'organi
 
 ![Pagina iniziale di MoscoGame](docs/anteprima/home.png)
 
+## Installazione su Ubuntu con Docker
+
+Per il server AMD64 seguire la [guida al rilascio dietro Apache e Nginx](deploy/README.md). GitHub Actions prepara l'immagine della piattaforma e la prova con entrambi i proxy. Il profilo server usa HTTPS e registrazione solo su invito. Il primo gestore genera sul server il proprio codice di attivazione. I successivi inviti ai giocatori si creano dalla regia.
+
 ## Prima partita sul computer
 
 Servono Docker con Compose v2, Bash e OpenSSL. Da Windows si può usare WSL con Docker Desktop. Eseguire i comandi alla radice del progetto.

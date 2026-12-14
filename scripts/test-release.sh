@@ -9,7 +9,7 @@ cleanup() {
         docker logs mosco-ci-nginx 2>&1 | tail -15 || true
     fi
     docker rm -f mosco-ci-apache mosco-ci-nginx >/dev/null 2>&1 || true
-    MOSCO_IMAGE="$image" docker compose -f deploy/compose.yaml down || true
+    (cd deploy && MOSCO_IMAGE="$image" docker compose down) || true
     rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -20,25 +20,45 @@ docker save "$image" | gzip -1 > "$archive"
 printf 'REVISION=%s\nIMAGE_ID=%s\nARCHIVE_SHA256=%s\n' "$GITHUB_SHA" \
     "$(docker image inspect "$image" --format '{{.Id}}')" "$(sha256sum "$archive" | cut -d' ' -f1)" > deploy/version.env
 docker image rm "$image"
-config=(python3 deploy/prepare.py --host game.test --apache 127.0.0.1 --internet)
+# Existing installations retain the fully encrypted configuration.
+mkdir "$tmp/legacy"
+cp deploy/{prepare.py,*.in,*.yaml} "$tmp/legacy/"
+config=(python3 "$tmp/legacy/prepare.py" --host game.test --apache 127.0.0.1 --internet)
 "${config[@]}"
-sha256sum deploy/.env deploy/certs/ca.pem > "$tmp/check"
+sha256sum "$tmp/legacy/.env" "$tmp/legacy/certs/ca.pem" > "$tmp/check"
 "${config[@]}" --renew
 sha256sum -c "$tmp/check"
+(cd "$tmp/legacy" && MOSCO_IMAGE="$image" docker compose config --quiet)
+grep -q 'SSLProxyVerify require' "$tmp/legacy/rendered/apache.conf"
+grep -q 'proxy_ssl_verify on' "$tmp/legacy/rendered/nginx.conf"
+
+# Start from a clean HTTP profile. The public TLS key stays at the edge.
+config=(python3 deploy/prepare.py --host game.test --apache 127.0.0.1 --nginx 127.0.0.1 --internet)
+"${config[@]}"
+sha256sum deploy/.env > "$tmp/credentials"
+"${config[@]}"
+sha256sum -c "$tmp/credentials"
+test ! -e deploy/certs
 bash deploy/run.sh "$archive"
+# Kestrel must never treat an unmarked HTTP request as an HTTPS session.
+for scheme in '' http 'http, https'; do
+    code=$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' -H "X-Forwarded-Proto: $scheme" \
+        -H 'X-Forwarded-For: 127.0.0.1' -H 'Host: game.test' http://127.0.0.1:8180/health)
+    test "$code" = 403
+done
 
 # Test the actual vhost snippets without installing any proxy on the runner.
-mkdir -p "$tmp/nginx" "$tmp/apache" "$tmp/edge"
-cp deploy/certs/{ingress.key,ingress.pem,ca.pem} "$tmp/nginx/"
-cp deploy/certs/ca.pem "$tmp/apache/"
+mkdir -p "$tmp/apache" "$tmp/edge"
 cp deploy/rendered/apache.conf "$tmp/apache/"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=game.test \
     -addext subjectAltName=DNS:game.test -keyout "$tmp/edge/privkey.pem" -out "$tmp/edge/fullchain.pem" 2>/dev/null
 docker run -d --name mosco-ci-nginx --network host \
     -v "$PWD/deploy/rendered/nginx.conf:/etc/nginx/conf.d/default.conf:ro" \
-    -v "$tmp/nginx:/etc/moscogame:ro" nginx:stable
-curl --noproxy '*' --resolve moscogame-ingress.internal:9443:127.0.0.1 --cacert deploy/certs/ca.pem --fail --retry 5 --retry-all-errors --retry-delay 1 https://moscogame-ingress.internal:9443/health
-docker run -d --name mosco-ci-apache --network host --add-host moscogame-ingress.internal:127.0.0.1 \
+    nginx:stable
+curl --noproxy '*' --fail --retry 5 --retry-all-errors --retry-delay 1 -H 'X-Forwarded-For: 127.0.0.1' http://127.0.0.1:9080/health
+test "$(curl --noproxy '*' --interface 127.0.0.2 -s -o /dev/null -w '%{http_code}' \
+    -H 'X-Forwarded-For: 127.0.0.1' http://127.0.0.1:9080/health)" = 403
+docker run -d --name mosco-ci-apache --network host \
     -v "$tmp/edge:/etc/letsencrypt/live/game.test:ro" -v "$tmp/apache:/etc/moscogame:ro" \
     httpd:2.4 sh -ec '
       sed -Ei "s/^#(LoadModule (ssl|socache_shmcb|headers|proxy|proxy_http)_module .*)/\\1/; s/^Listen 80$/Listen 443/" conf/httpd.conf
@@ -46,6 +66,21 @@ docker run -d --name mosco-ci-apache --network host --add-host moscogame-ingress
       echo "LogLevel warn ssl:info" >> conf/httpd.conf
       httpd -t
       exec httpd-foreground'
-curl --noproxy '*' --resolve game.test:443:127.0.0.1 --cacert "$tmp/edge/fullchain.pem" \
-    --fail --retry 8 --retry-all-errors --retry-delay 1 https://game.test/health
-MOSCO_MANAGER_INVITE=$(bash deploy/invite.sh) MOSCO_PROXY_TEST=1 node tests/browser/smoke.cjs
+play() {
+    curl --noproxy '*' --resolve game.test:443:127.0.0.1 --cacert "$tmp/edge/fullchain.pem" \
+        --fail --retry 8 --retry-all-errors --retry-delay 1 https://game.test/health
+    MOSCO_MANAGER_INVITE=$(bash deploy/invite.sh) MOSCO_PROXY_TEST=1 node tests/browser/smoke.cjs
+}
+echo 'Public HTTPS on Apache, HTTP on the private network'
+play
+
+# Move TLS to Nginx without changing the app or database.
+docker rm -f mosco-ci-apache mosco-ci-nginx
+sha256sum deploy/.env > "$tmp/credentials"
+python3 deploy/prepare.py --host game.test --direct --internet
+sha256sum -c "$tmp/credentials"
+docker run -d --name mosco-ci-nginx --network host \
+    -v "$PWD/deploy/rendered/nginx-direct.conf:/etc/nginx/conf.d/default.conf:ro" \
+    -v "$tmp/edge:/etc/letsencrypt/live/game.test:ro" nginx:stable
+echo 'Public HTTPS on Nginx, Apache removed'
+play

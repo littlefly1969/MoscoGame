@@ -123,7 +123,7 @@ async function smoke() {
     await tv.locator('.score-num').filter({hasText:'2'}).waitFor();
     if (behindProxy) {
       assert.equal(live.size,3,'Expected SignalR over WSS for all three clients');
-      console.log('OK: Apache -> Nginx -> Kestrel, three SignalR WebSockets.');
+      console.log('OK: Three SignalR WebSockets across the configured proxy chain.');
     }
     assert.deepEqual(errors,[]);
     console.log('OK: browser registration, mobile team, TV pairing, public quiz, buzz, consent and +2.');

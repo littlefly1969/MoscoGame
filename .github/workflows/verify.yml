@@ -74,7 +74,7 @@ jobs:
         run: bash scripts/test-release.sh
       - name: Package server files without local secrets
         run: |
-          tar -czf "$RUNNER_TEMP/moscogame-server.tar.gz" deploy/{prepare.py,run.sh,invite.sh,compose.yaml,version.env,nginx.conf.in,apache.conf.in,README.md} scripts/init-postgres.sql
+          tar -czf "$RUNNER_TEMP/moscogame-server.tar.gz" deploy/{prepare.py,run.sh,invite.sh,compose.yaml,transport-http.yaml,transport-tls.yaml,version.env,nginx.conf.in,apache.conf.in,README.md} scripts/init-postgres.sql
           tar -tzf "$RUNNER_TEMP/moscogame-server.tar.gz"
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

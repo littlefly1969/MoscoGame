@@ -1,0 +1,8 @@
+services:
+  listener:
+    ports:
+      - "127.0.0.1:8180:8180"
+  backend:
+    environment:
+      ASPNETCORE_URLS: "http://+:8180"
+      MOSCO_TRUST_PROXY_HTTPS: "true"

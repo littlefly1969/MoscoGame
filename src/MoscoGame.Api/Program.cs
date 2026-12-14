@@ -27,11 +27,19 @@ builder.Services.AddSingleton(_=>NpgsqlDataSource.Create(postgres.ConnectionStri
 // Only accept one client address from an explicitly trusted immediate peer.
 var proxies = (cfg["MOSCO_KNOWN_PROXIES"] ?? "").Split(',',
     StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(IPAddress.Parse).ToArray();
+var externalTls = cfg.GetValue("MOSCO_TRUST_PROXY_HTTPS",false);
+if (externalTls && proxies.Length == 0)
+    throw new InvalidOperationException("Indicare gli IP dei proxy HTTPS attendibili.");
 if (proxies.Length > 0)
 {
     builder.Services.Configure<ForwardedHeadersOptions>(options =>
     {
         options.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
+        if (externalTls)
+        {
+            options.ForwardedHeaders |= ForwardedHeaders.XForwardedProto;
+            options.RequireHeaderSymmetry = true;
+        }
         options.ForwardLimit = 1;
         options.KnownIPNetworks.Clear();
         options.KnownProxies.Clear();
@@ -77,6 +85,27 @@ var app = builder.Build();
 // Fail at startup if a built-in card is invalid, before opening the first room.
 _ = app.Services.GetRequiredService<CardService>().CatalogMetadata;
 await Db.Initialize(app.Services.GetRequiredService<NpgsqlDataSource>());
+if (externalTls)
+{
+    // One hop only. Reject ambiguous/missing values before interpreting any scheme.
+    app.Use(async (ctx,next) =>
+    {
+        if (!ctx.Request.IsHttps)
+        {
+            var headers = ctx.Request.Headers;
+            var peer = ctx.Connection.RemoteIpAddress;
+            if (peer?.IsIPv4MappedToIPv6 == true) peer = peer.MapToIPv4();
+            if (peer == null || !proxies.Contains(peer) ||
+                headers["X-Forwarded-Proto"].ToString() != "https" ||
+                !IPAddress.TryParse(headers["X-Forwarded-For"].ToString(),out _))
+            {
+                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+        }
+        await next();
+    });
+}
 if (proxies.Length > 0) app.UseForwardedHeaders();
 if (!app.Environment.IsDevelopment()) app.UseHsts();
 app.Use(async (ctx,next) =>

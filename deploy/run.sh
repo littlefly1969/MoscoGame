@@ -5,7 +5,7 @@ archive=${1:-}
 if [[ -n $archive ]]; then archive=$(realpath "$archive"); fi
 cd "$(dirname "$0")"
 [[ $(uname -m) == x86_64 ]] || { echo 'Questo rilascio richiede Linux AMD64.' >&2; exit 1; }
-[[ -s .env && -s certs/game.pfx && -s version.env ]] || {
+[[ -s .env && -s version.env ]] || {
     echo 'Occorrono il pacchetto di rilascio e la configurazione preparata con prepare.py.' >&2; exit 1;
 }
 # The release file contains identifiers only, never shell commands.
@@ -29,9 +29,14 @@ fi
     { echo 'ID immagine inatteso.' >&2; exit 2; }
 docker compose config --quiet
 docker compose up --no-build --pull missing -d --wait --wait-timeout 120
-curl --noproxy '*' --fail --silent --show-error --retry 30 --retry-all-errors --retry-delay 1 \
-    --resolve moscogame-app.internal:8443:127.0.0.1 --cacert certs/ca.pem \
-    -H "Host: $(sed -n 's/^GAME_HOST=//p' .env)" https://moscogame-app.internal:8443/health
+host=$(sed -n 's/^GAME_HOST=//p' .env)
+probe=(curl --noproxy '*' --fail --silent --show-error --retry 30 --retry-all-errors --retry-delay 1
+       --connect-timeout 2 --max-time 5 -H "Host: $host")
+if grep -qx 'MOSCO_TRANSPORT=http' .env; then
+    "${probe[@]}" -H 'X-Forwarded-Proto: https' -H 'X-Forwarded-For: 127.0.0.1' http://127.0.0.1:8180/health
+else
+    "${probe[@]}" --resolve moscogame-app.internal:8443:127.0.0.1 --cacert certs/ca.pem https://moscogame-app.internal:8443/health
+fi
 echo
 # Keep plain docker compose logs/ps usable after the first successful startup.
 umask 077

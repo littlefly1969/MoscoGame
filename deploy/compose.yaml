@@ -11,8 +11,9 @@ services:
     volumes:
       - data:/var/lib/postgresql
       - ../scripts/init-postgres.sql:/docker-entrypoint-initdb.d/10-mosco.sql:ro
-    ports:
-      - "127.0.0.1:8443:8443"
+    extends:
+      file: transport-${MOSCO_TRANSPORT:-tls}.yaml
+      service: listener
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U mosco -d mosco"]
       interval: 3s
@@ -20,6 +21,9 @@ services:
       retries: 20
     restart: unless-stopped
   game:
+    extends:
+      file: transport-${MOSCO_TRANSPORT:-tls}.yaml
+      service: backend
     image: ${MOSCO_IMAGE:?Usare bash run.sh}
     network_mode: service:database
     depends_on:
@@ -29,8 +33,6 @@ services:
     environment:
       ConnectionStrings__Postgres: "Host=127.0.0.1;Database=mosco;Username=mosco;Password=${DB_PASSWORD};SSL Mode=Disable"
       AllowedHosts: "${GAME_HOST:?Missing host}"
-      ASPNETCORE_Kestrel__Certificates__Default__Path: /certs/game.pfx
-      ASPNETCORE_Kestrel__Certificates__Default__Password: ${PFX_PASSWORD:?Missing PFX password}
       MOSCO_KNOWN_PROXIES: "${MOSCO_NET:-172.30.78}.1,127.0.0.1"
       MOSCO_INVITE_ONLY: "true"
       MOSCO_FINISHED_DAYS: "${MOSCO_FINISHED_DAYS:-0}"
@@ -40,8 +42,6 @@ services:
       MOSCO_AI_API_KEY: "${MOSCO_AI_API_KEY:-}"
       MOSCO_AI_MODEL: "${MOSCO_AI_MODEL:-}"
       MOSCO_AI_ALLOWED_IDS: "${MOSCO_AI_ALLOWED_IDS:-}"
-    volumes:
-      - ./certs/game.pfx:/certs/game.pfx:ro
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]

@@ -1,0 +1,10 @@
+services:
+  listener:
+    ports:
+      - "127.0.0.1:8443:8443"
+  backend:
+    environment:
+      ASPNETCORE_Kestrel__Certificates__Default__Path: /certs/game.pfx
+      ASPNETCORE_Kestrel__Certificates__Default__Password: ${PFX_PASSWORD:?Missing PFX password}
+    volumes:
+      - ./certs/game.pfx:/certs/game.pfx:ro

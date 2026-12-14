@@ -20,7 +20,7 @@ docker save "$image" | gzip -1 > "$archive"
 printf 'REVISION=%s\nIMAGE_ID=%s\nARCHIVE_SHA256=%s\n' "$GITHUB_SHA" \
     "$(docker image inspect "$image" --format '{{.Id}}')" "$(sha256sum "$archive" | cut -d' ' -f1)" > deploy/version.env
 docker image rm "$image"
-config=(python3 deploy/prepare.py --host game.test --apache 127.0.0.1 --players 127.0.0.1)
+config=(python3 deploy/prepare.py --host game.test --apache 127.0.0.1 --internet)
 "${config[@]}"
 sha256sum deploy/.env deploy/certs/ca.pem > "$tmp/check"
 "${config[@]}" --renew
@@ -46,4 +46,4 @@ docker run -d --name mosco-ci-apache --network host --add-host moscogame-ingress
       exec httpd-foreground'
 curl --noproxy '*' --resolve game.test:443:127.0.0.1 --cacert "$tmp/edge/fullchain.pem" \
     --fail --retry 8 --retry-all-errors --retry-delay 1 https://game.test/health
-MOSCO_PROXY_TEST=1 node tests/browser/smoke.cjs
+MOSCO_MANAGER_INVITE=$(bash deploy/invite.sh) MOSCO_PROXY_TEST=1 node tests/browser/smoke.cjs

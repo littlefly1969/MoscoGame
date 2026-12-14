@@ -43,6 +43,7 @@ public sealed class ClockWorker(NpgsqlDataSource pool, Rooms rooms, Recovery rec
                     if (cleanup < DateTimeOffset.UtcNow)
                     {
                         await db.Exec("""
+                            DELETE FROM registration_invites WHERE expires<=now();
                             DELETE FROM sessions WHERE expires<=now();
                             DELETE FROM pairing WHERE expires<=now();
                             DELETE FROM devices WHERE expires<=now();

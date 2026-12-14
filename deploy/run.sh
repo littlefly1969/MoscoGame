@@ -29,8 +29,15 @@ fi
     { echo 'ID immagine inatteso.' >&2; exit 2; }
 docker compose config --quiet
 docker compose up --no-build --pull missing -d --wait --wait-timeout 120
-curl --noproxy '*' --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 \
+curl --noproxy '*' --fail --silent --show-error --retry 30 --retry-all-errors --retry-delay 1 \
     --resolve moscogame-app.internal:8443:127.0.0.1 --cacert certs/ca.pem \
     -H "Host: $(sed -n 's/^GAME_HOST=//p' .env)" https://moscogame-app.internal:8443/health
 echo
+# Keep plain docker compose logs/ps usable after the first successful startup.
+umask 077
+tmp=$(mktemp .env.XXXXXX)
+trap 'rm -f "$tmp"' EXIT
+awk '!/^MOSCO_IMAGE=/' .env > "$tmp"
+printf 'MOSCO_IMAGE=%s\n' "$MOSCO_IMAGE" >> "$tmp"
+mv -f "$tmp" .env
 echo "MoscoGame $revision pronto sul loopback. Controlla i due proxy."

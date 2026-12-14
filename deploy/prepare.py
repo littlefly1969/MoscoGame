@@ -14,7 +14,9 @@ os.umask(0o077)
 parser = argparse.ArgumentParser()
 parser.add_argument("--host", required=True, help="Nome DNS pubblico")
 parser.add_argument("--apache", required=True, type=ipaddress.ip_address, help="IP di Apache visto da Nginx")
-parser.add_argument("--players", required=True, nargs="+", help="IP o reti dei giocatori visti da Apache")
+access = parser.add_mutually_exclusive_group(required=True)
+access.add_argument("--players", nargs="+", help="IP o reti dei giocatori visti da Apache")
+access.add_argument("--internet", action="store_true", help="Accesso Internet, registrazione solo su invito")
 parser.add_argument("--net", default="172.30.78.0/24", help="Rete Docker privata, solo al primo avvio")
 parser.add_argument("--renew", action="store_true", help="Rinnova i certificati interni")
 args = parser.parse_args()
@@ -27,7 +29,7 @@ net = ipaddress.ip_network(args.net)
 if net.version != 4 or net.prefixlen != 24 or not any(net.subnet_of(ipaddress.ip_network(s))
         for s in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")) or args.apache in net:
     parser.error("Scegli una rete Docker privata /24 separata dalla LAN")
-players = [ipaddress.ip_network(s, strict=True) for s in args.players]
+players = [ipaddress.ip_network(s, strict=True) for s in (args.players or [])]
 if any(s.prefixlen == 0 for s in players):
     parser.error("Limita l'accesso agli indirizzi dei partecipanti")
 
@@ -87,6 +89,6 @@ if fresh or args.renew:
 for service in ("apache", "nginx"):
     content = Path(service + ".conf.in").read_text()
     content = content.replace("@HOST@", host).replace("@APACHE@", str(args.apache))
-    content = content.replace("@PLAYERS@", " ".join(str(s) for s in players))
+    content = content.replace("@ACCESS@", "all granted" if args.internet else "ip " + " ".join(str(s) for s in players))
     (rendered / (service + ".conf")).write_text(content)
 print("File pronti in deploy/rendered. Nessun servizio è stato modificato.")

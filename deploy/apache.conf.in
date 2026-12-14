@@ -19,7 +19,7 @@
     SSLProxyCACertificateFile /etc/moscogame/ca.pem
     ProxyTimeout 120
     <Location "/">
-        Require ip @PLAYERS@
+        Require @ACCESS@
     </Location>
     ProxyPass "/" "https://moscogame-ingress.internal:9443/" upgrade=websocket
     ProxyPassReverse "/" "https://moscogame-ingress.internal:9443/"

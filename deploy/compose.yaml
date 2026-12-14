@@ -7,7 +7,7 @@ services:
       POSTGRES_DB: mosco
       POSTGRES_USER: postgres
       MOSCO_DB_PASSWORD: ${DB_PASSWORD:?Missing database password}
-      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?Run bash prepare.sh first}
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?Run python3 prepare.py first}
     volumes:
       - data:/var/lib/postgresql
       - ../scripts/init-postgres.sql:/docker-entrypoint-initdb.d/10-mosco.sql:ro
@@ -32,6 +32,7 @@ services:
       ASPNETCORE_Kestrel__Certificates__Default__Path: /certs/game.pfx
       ASPNETCORE_Kestrel__Certificates__Default__Password: ${PFX_PASSWORD:?Missing PFX password}
       MOSCO_KNOWN_PROXIES: "${MOSCO_NET:-172.30.78}.1,127.0.0.1"
+      MOSCO_INVITE_ONLY: "true"
       MOSCO_FINISHED_DAYS: "${MOSCO_FINISHED_DAYS:-0}"
       MOSCO_AI_DAILY_REQUESTS: "${MOSCO_AI_DAILY_REQUESTS:-40}"
       MOSCO_AI_ENABLED: "${MOSCO_AI_ENABLED:-false}"

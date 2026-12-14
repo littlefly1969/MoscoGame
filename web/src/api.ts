@@ -10,7 +10,7 @@ export type Action = 'team' | 'join' | 'official' | 'start' | 'buzz' | 'submit' 
   | 'accept' | 'reject' | 'cancel' | 'yes' | 'no' | 'pause' | 'resume' | 'suspend' | 'restore'
   | 'finish' | 'stroke' | 'clear' | 'undo' | 'pass' | 'visibility';
 export type RoomSummary = { id: string; name: string; phase: Phase; revision: number; ownerId: string };
-export type Identity = { id: string; name: string; role: 'user' | 'tv'; roomId?: string };
+export type Identity = { id: string; name: string; role: 'user' | 'tv'; canInvite?: boolean; roomId?: string };
 export type Team = { id: string; name: string; officialId: string; score: number };
 export type Member = { id: string; name: string; teamId: string };
 export type Card = { id: string; game: Game; prompt: string; answer: string; forbidden: string[]; frames: string[]; variants?: string[]; explanation?: string };

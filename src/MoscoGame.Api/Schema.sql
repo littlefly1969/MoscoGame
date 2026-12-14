@@ -1,9 +1,16 @@
--- Schema v2 (room JSON v1). The admission lock makes simultaneous cold starts safe.
+-- Schema v3 (room JSON v1). The admission lock makes simultaneous cold starts safe.
 SELECT pg_advisory_xact_lock(46732491);
 CREATE TABLE IF NOT EXISTS accounts (
     id text PRIMARY KEY, name text NOT NULL, normalized text UNIQUE NOT NULL, hash text NOT NULL,
     created timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS can_invite boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS registration_invites (
+    digest text PRIMARY KEY, expires timestamptz NOT NULL DEFAULT now() + interval '24 hours',
+    issuer text REFERENCES accounts ON DELETE CASCADE, manager boolean NOT NULL DEFAULT false,
+    CHECK (manager = (issuer IS NULL))
+);
+CREATE INDEX IF NOT EXISTS invite_issuer ON registration_invites(issuer);
 CREATE TABLE IF NOT EXISTS rooms (
     id text PRIMARY KEY, owner_id text NOT NULL REFERENCES accounts, code text UNIQUE NOT NULL,
     state jsonb NOT NULL, updated timestamptz NOT NULL DEFAULT now(), due timestamptz,

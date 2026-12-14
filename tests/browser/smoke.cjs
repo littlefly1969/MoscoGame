@@ -22,10 +22,15 @@ async function smoke() {
   };
   const button = (p,name) => p.getByRole('button', {name,exact:true}).click();
   const base = behindProxy ? 'https://game.test' : 'https://localhost:8443';
+  let invite = process.env.MOSCO_MANAGER_INVITE;
   const register = async p => {
     await button(p,'Prima volta? Registrati');
     await p.getByLabel('Nome utente').fill('Test-' + randomUUID().slice(0,8));
     await p.getByLabel('Password').fill(randomUUID());
+    if (behindProxy) {
+      assert.ok(invite && invite.length === 32);
+      await p.getByLabel('Invito di registrazione').fill(invite);
+    }
     await button(p,'Registrati');
   };
   const check = async (p,name) => {
@@ -44,7 +49,27 @@ async function smoke() {
     await host.goto(base);
     await check(host,'home');
     await host.getByText('Organizza una partita').click();
-    await register(host);
+    if (behindProxy) {
+      const denyRegistration = async code => {
+        const res = await host.request.post(base+'/api/register', {
+          headers:{'X-Mosco':'1'}, data:{name:'New-'+randomUUID().slice(0,8),password:randomUUID(),invite:code}
+        });
+        assert.equal(res.status(),403);
+      };
+      await denyRegistration('');
+      await register(host);
+      await button(host,'Genera invito');
+      await denyRegistration(invite);
+      invite = await host.getByLabel('Invito monouso').inputValue();
+      await button(host,'Nascondi invito');
+      host.once('dialog', dialog => dialog.accept());
+      await button(host,'Revoca tutti gli inviti in attesa');
+      await host.getByText('Inviti revocati · 1').waitFor();
+      await denyRegistration(invite);
+      await button(host,'Genera invito');
+      invite = await host.getByLabel('Invito monouso').inputValue();
+      await button(host,'Nascondi invito');
+    } else await register(host);
     await host.getByLabel('Nome della partita').fill('Sabato tra amici');
     await button(host,'Crea partita');
     const code = await host.locator('.invite-code').innerText();
@@ -60,6 +85,11 @@ async function smoke() {
     await button(phone,'Entra');
     await register(phone);
     await button(phone,'Unisciti alla squadra Gufi');
+    if (behindProxy) {
+      const denied = await phone.request.post(base+'/api/invites', {headers:{'X-Mosco':'1'},data:{}});
+      assert.equal(denied.status(),403);
+      console.log('OK: mandatory one-use invitations, revocation and issuer authorization.');
+    }
     await tv.goto(base+'/tv');
     await button(tv,'Mostra codice TV');
     const pair = await tv.locator('.tv-code').innerText();

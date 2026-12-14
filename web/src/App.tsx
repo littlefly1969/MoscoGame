@@ -89,9 +89,17 @@ function Landing({ enter, busy, navigate, error }: {
 }
 
 function Auth({ register, setRegister, submit, pendingCode, busy, error }: {
-  register: boolean; setRegister: (value: boolean) => void; submit: (name: string, password: string) => void;
+  register: boolean; setRegister: (value: boolean) => void; submit: (name: string, password: string, invite: string) => void;
   busy: boolean; error: string; pendingCode: string;
 }) {
+  const [inviteOnly, setInviteOnly] = useState(false);
+  useEffect(() => {
+    const scope = new AbortController();
+    void api<{ inviteOnly: boolean }>('/api/registration', undefined, scope.signal)
+      .then(result => setInviteOnly(result.inviteOnly))
+      .catch(() => { if (!scope.signal.aborted) setInviteOnly(true); });
+    return () => scope.abort();
+  }, []);
   return (
     <main className="container auth-shell">
       <section className="sheet auth-sheet" aria-labelledby="auth-title">
@@ -101,7 +109,7 @@ function Auth({ register, setRegister, submit, pendingCode, busy, error }: {
         <form className="stack" onSubmit={event => {
           event.preventDefault();
           const fields = new FormData(event.currentTarget);
-          submit(String(fields.get('name') ?? '').trim(), String(fields.get('password') ?? ''));
+          submit(String(fields.get('name') ?? '').trim(), String(fields.get('password') ?? ''), String(fields.get('invite') ?? '').trim());
         }}>
           <label>Nome utente<input name="name" autoComplete="username" required minLength={3} maxLength={32} /></label>
           <label>Password
@@ -110,6 +118,10 @@ function Auth({ register, setRegister, submit, pendingCode, busy, error }: {
               aria-describedby={register ? 'password-help' : undefined} />
           </label>
           {register && <small id="password-help" className="hint">Usa almeno 12 caratteri.</small>}
+          {register && inviteOnly && <label>Invito di registrazione
+            <input name="invite" type="password" autoComplete="off" required maxLength={64} spellCheck={false} />
+            <small className="hint">Incolla il codice personale di 32 caratteri. Il codice della partita serve dopo l’accesso.</small>
+          </label>}
           {error && <Notice error>{error}</Notice>}
           <button type="submit" className="button button-primary" disabled={busy}>
             {busy ? 'Caricamento…' : register ? 'Registrati' : 'Accedi'}<ArrowRight aria-hidden="true" size={18} />
@@ -121,6 +133,44 @@ function Auth({ register, setRegister, submit, pendingCode, busy, error }: {
       </section>
     </main>
   );
+}
+
+function Invitations() {
+  const [token, setToken] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const issue = async (revoke: boolean) => {
+    if (revoke && !window.confirm('Revocare tutti i tuoi inviti ancora inutilizzati?')) return;
+    setBusy(true);
+    setNotice('');
+    try {
+      if (revoke) {
+        const { count } = await api<{count: number}>('/api/invites/revoke', {});
+        setToken('');
+        setNotice('Inviti revocati · ' + count);
+      } else {
+        const result = await api<{token: string}>('/api/invites', {});
+        setToken(result.token);
+      }
+    } catch (issue) { setNotice(message(issue)); }
+    finally { setBusy(false); }
+  };
+  return <section className="sheet stack">
+    <h2>Invita una persona</h2>
+    <p className="hint">Ogni invito crea un solo account e scade dopo 24 ore. Condividilo in privato.</p>
+    {token ? <>
+      <label>Invito monouso<input readOnly value={token} onFocus={event => event.currentTarget.select()} /></label>
+      <button className="button button-outline" onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(token);
+          setNotice('Invito copiato.');
+        } catch { setNotice('Seleziona il codice e copialo manualmente.'); }
+      }}>Copia invito</button>
+      <button className="button button-plain" onClick={() => { setToken(''); setNotice(''); }}>Nascondi invito</button>
+    </> : <button className="button button-outline" disabled={busy} onClick={() => void issue(false)}>Genera invito</button>}
+    <button className="button button-plain button-small" disabled={busy} onClick={() => void issue(true)}>Revoca tutti gli inviti in attesa</button>
+    {notice && <Notice>{notice}</Notice>}
+  </section>;
 }
 
 function Dashboard({ user, navigate, enter, entryBusy, entryError }: {
@@ -196,6 +246,7 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError }: {
             <CodeForm onEnter={enter} busy={entryBusy} />
             {entryError && <Notice error>{entryError}</Notice>}
           </section>
+          {user.canInvite && <Invitations />}
         </aside>
       </div>
     </main>
@@ -279,11 +330,11 @@ export default function App() {
     }
   };
 
-  const authenticate = async (name: string, password: string) => {
+  const authenticate = async (name: string, password: string, invite: string) => {
     setAuthBusy(true);
     setAuthError('');
     try {
-      const identity = await api<Identity>(register ? '/api/register' : '/api/login', { name, password });
+      const identity = await api<Identity>(register ? '/api/register' : '/api/login', { name, password, invite: register ? invite : undefined });
       setUser(identity);
       if (pendingCode) {
         navigate(`/join?code=${pendingCode}`);

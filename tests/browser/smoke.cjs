@@ -4,7 +4,9 @@ const { randomUUID } = require('node:crypto');
 const assert = require('node:assert/strict');
 
 async function smoke() {
+  const behindProxy = process.env.MOSCO_PROXY_TEST === '1';
   const browser = await chromium.launch({
+    args: behindProxy ? ['--host-resolver-rules=MAP game.test 127.0.0.1', '--no-proxy-server'] : [],
     executablePath: process.env.CHROMIUM_PATH || undefined,
     proxy: process.env.MOSCO_ZAP === '1' ? {server:'http://127.0.0.1:8899',bypass:'<-loopback>'} : undefined
   });
@@ -19,7 +21,7 @@ async function smoke() {
     return p;
   };
   const button = (p,name) => p.getByRole('button', {name,exact:true}).click();
-  const base = 'https://localhost:8443';
+  const base = behindProxy ? 'https://game.test' : 'https://localhost:8443';
   const register = async p => {
     await button(p,'Prima volta? Registrati');
     await p.getByLabel('Nome utente').fill('Test-' + randomUUID().slice(0,8));
@@ -33,6 +35,12 @@ async function smoke() {
   };
   const host=await page(1280,800), phone=await page(390,844), tv=await page(1280,720);
   try {
+    const live = new Set();
+    for (const p of [host,phone,tv]) {
+      p.on('websocket', socket => {
+        if (new URL(socket.url()).pathname === '/hub') socket.on('framereceived', () => live.add(p));
+      });
+    }
     await host.goto(base);
     await check(host,'home');
     await host.getByText('Organizza una partita').click();
@@ -77,6 +85,10 @@ async function smoke() {
     await button(host,'Proponi successo');
     await button(phone,'Accetta');
     await tv.locator('.score-num').filter({hasText:'2'}).waitFor();
+    if (behindProxy) {
+      assert.equal(live.size,3,'Expected SignalR over WSS for all three clients');
+      console.log('OK: Apache -> Nginx -> Kestrel, three SignalR WebSockets.');
+    }
     assert.deepEqual(errors,[]);
     console.log('OK: browser registration, mobile team, TV pairing, public quiz, buzz, consent and +2.');
   } catch(e) {

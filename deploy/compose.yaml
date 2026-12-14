@@ -1,0 +1,55 @@
+name: moscogame-server
+services:
+  database:
+    image: postgres:18
+    command: ["postgres", "-c", "listen_addresses=127.0.0.1"]
+    environment:
+      POSTGRES_DB: mosco
+      POSTGRES_USER: postgres
+      MOSCO_DB_PASSWORD: ${DB_PASSWORD:?Missing database password}
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?Run bash prepare.sh first}
+    volumes:
+      - data:/var/lib/postgresql
+      - ../scripts/init-postgres.sql:/docker-entrypoint-initdb.d/10-mosco.sql:ro
+    ports:
+      - "127.0.0.1:8443:8443"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U mosco -d mosco"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  game:
+    image: ${MOSCO_IMAGE:?Usare bash run.sh}
+    network_mode: service:database
+    depends_on:
+      database:
+        condition: service_healthy
+    # The containers share loopback. PostgreSQL has no externally bound listener.
+    environment:
+      ConnectionStrings__Postgres: "Host=127.0.0.1;Database=mosco;Username=mosco;Password=${DB_PASSWORD};SSL Mode=Disable"
+      AllowedHosts: "${GAME_HOST:?Missing host}"
+      ASPNETCORE_Kestrel__Certificates__Default__Path: /certs/game.pfx
+      ASPNETCORE_Kestrel__Certificates__Default__Password: ${PFX_PASSWORD:?Missing PFX password}
+      MOSCO_KNOWN_PROXIES: "${MOSCO_NET:-172.30.78}.1,127.0.0.1"
+      MOSCO_FINISHED_DAYS: "${MOSCO_FINISHED_DAYS:-0}"
+      MOSCO_AI_DAILY_REQUESTS: "${MOSCO_AI_DAILY_REQUESTS:-40}"
+      MOSCO_AI_ENABLED: "${MOSCO_AI_ENABLED:-false}"
+      MOSCO_AI_ENDPOINT: "${MOSCO_AI_ENDPOINT:-}"
+      MOSCO_AI_API_KEY: "${MOSCO_AI_API_KEY:-}"
+      MOSCO_AI_MODEL: "${MOSCO_AI_MODEL:-}"
+      MOSCO_AI_ALLOWED_IDS: "${MOSCO_AI_ALLOWED_IDS:-}"
+    volumes:
+      - ./certs/game.pfx:/certs/game.pfx:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    restart: unless-stopped
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: "${MOSCO_NET:-172.30.78}.0/24"
+          gateway: "${MOSCO_NET:-172.30.78}.1"
+volumes:
+  data:

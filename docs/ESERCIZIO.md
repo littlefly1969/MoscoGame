@@ -12,6 +12,8 @@ Nel profilo locale la registrazione è aperta a chi raggiunge l'istanza. Il [pro
 
 ## Configurazione AI
 
+Il [servizio personale](../tools/plus/README.md) del profilo Ubuntu accetta chiamate dal gioco tramite il socket Unix configurato in `MOSCO_PLAN_SOCKET`. L’identificativo deriva dall’account autenticato e da un riferimento casuale in PostgreSQL. Il client non sceglie l’organizzatore. Il servizio verifica il token di identità e rifiuta il riuso dello stesso identificativo di soggetto o registrazione OAuth fra due profili server. Il rinnovo viene serializzato per profilo e salvato prima della generazione. La regia ricontrolla il collegamento prima di usare la carta. In assenza del piano può intervenire il catalogo. Non esiste un account OpenAI comune.
+
 Il [connettore locale](../tools/plus/README.md) usa Sign in with ChatGPT per l’account dell’organizzatore. L’accesso e la chiamata al modello avvengono sul computer che avvia il connettore. La regia riceve solo il nome del modello e il risultato rivisto. I token OpenAI rimangono in memoria sul computer locale. Il server conserva l’impronta del codice di collegamento. Verificare sempre dominio e utente prima di consentire l'uso del piano.
 
 La generazione nel gioco accetta soltanto il piano personale. Una richiesta esplicita con provider `api` viene respinta anche se sono ancora presenti le vecchie variabili `MOSCO_AI_*`. L'adattatore generico rimane separato per uno sviluppo futuro. La bozza viene revisionata con una seconda richiesta. Se la revisione fallisce, il connettore non invia la bozza. Non inserire dati personali o credenziali nei campi di gioco.
@@ -37,6 +39,8 @@ I POST usano JSON. Per le operazioni web che modificano lo stato inviare `X-Mosc
 | `GET/POST /api/screens`, `POST /api/screens/{id}/{assign,release,revoke}` | Registro TV personale e gestione della partita assegnata |
 | `GET /api/chat`, `POST /api/chat/{link,revoke}` | Stato, modello, compatibilità, associazione e revoca del connettore personale |
 | `GET /api/chat/settings`, `POST /api/chat/settings` | Preferenze dell’organizzatore. Il campo `instructions` contiene solo le chiavi dei giochi da modificare. Una stringa vuota ripristina le istruzioni iniziali |
+| `POST /api/chat/server/link`, `GET /chatgpt-pair.py` | L’organizzatore autenticato richiede un codice monouso e scarica il programma di associazione |
+| `POST /api/chat/server/{start,finish}` | Il programma presenta il codice come Bearer, avvia e conclude l’autorizzazione OAuth |
 | `POST /api/chat/poll`, `POST /api/chat/result` | Il connettore usa il protocollo 2. La consegna richiede il riferimento alla richiesta, il modello e la revisione completata |
 | `POST /api/tv/pair`, `POST /api/tv/check`, `POST /api/rooms/{id}/pair` | Codice TV temporaneo, verifica con segreto monouso, approvazione da parte del proprietario |
 | `POST /api/controllers` e `POST /api/controllers/{id}/revoke` | Registrare una scheda con `name` univoco per organizzatore o invalidarne definitivamente il token. Massimo 32 schede per account |

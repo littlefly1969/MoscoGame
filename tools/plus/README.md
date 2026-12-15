@@ -1,10 +1,27 @@
 # Generare una carta con il proprio piano ChatGPT
 
-Il programma esegue una richiesta di gioco alla volta sul computer dell’organizzatore. Usa il flusso **Sign in with ChatGPT** per applicazioni open source eseguite localmente, disponibile per account Plus e Pro idonei. Servono il .NET SDK 10, un browser sullo stesso dispositivo e una connessione a OpenAI. La registrazione OAuth avviene nel browser e non richiede una chiave API. [Guida OpenAI per app open source](https://developers.openai.com/siwc/token-sharing-open-source)
+Ogni organizzatore autorizza il proprio piano. La regia supporta un solo collegamento personale per volta, valido per le sue partite. La scelta del modello e il consumo dipendono dal piano autorizzato. Non servono chiavi API. Le credenziali di accesso vanno inserite solo nel sito di OpenAI.
 
-OpenAI documenta questa modalità per applicazioni open source eseguite localmente. Il connettore esegue le richieste da quel computer. L’uso per app commerciali o ospitate da remoto richiede una verifica separata delle condizioni di OpenAI. Il fatto che ogni organizzatore abbia il proprio account, da solo, non garantisce l’idoneità di una distribuzione.
+## Server personale Ubuntu
 
-## Collegare il proprio piano alla regia
+Il profilo Docker di rilascio include il servizio `ai`. Usalo solo su un server personale che controlli e per cui hai verificato l’idoneità. Leggi le indicazioni di OpenAI per [software open source](https://developers.openai.com/siwc/token-sharing-open-source) e [macchine autogestite](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms). L’isolamento tecnico dei profili non costituisce un’autorizzazione a offrire servizi ospitati a terzi. Chi ha privilegi di amministrazione su Ubuntu o Docker può accedere ai segreti.
+
+1. In **Regia → Le mie risorse → ChatGPT personale** revoca l’eventuale collegamento locale e premi **Collega sul server**. Conserva la pagina aperta. Il codice dura dieci minuti e si usa una sola volta.
+2. Sul PC Linux con il browser scarica **chatgpt-pair.py** dalla regia. Apri un terminale nella cartella del file e usa il comando della pagina con il tuo dominio. Basta Python 3.9 o successivo.
+
+   ```bash
+   python3 chatgpt-pair.py https://gioco.example.org
+   ```
+
+3. Incolla il codice al prompt nascosto. Verifica dominio e organizzatore prima di digitare `SI`. Scegli il tuo account nel browser e autorizza MoscoGame. Attendi la conferma nel terminale. Se il tentativo si interrompe genera un nuovo codice.
+4. Controlla in regia il modello collegato. Puoi chiudere il terminale e spegnere il PC. Da un altro dispositivo accedi con lo stesso account MoscoGame e genera un’anteprima di **Domande** con **ChatGPT personale**. Controlla il modello indicato e distingui il risultato dal ripiego sul catalogo.
+5. Se OpenAI richiede una nuova autorizzazione, usa **Rinnova accesso** con lo stesso profilo. Per cambiare account usa **Revoca collegamento**. Il servizio elimina il profilo e tenta anche la revoca presso OpenAI. Se il servizio è irraggiungibile intervieni nelle impostazioni di ChatGPT e ripeti la revoca dalla regia quando torna disponibile.
+
+Il programma Python intercetta il ritorno del browser su una porta temporanea di 127.0.0.1. Inoltra il codice OAuth alla regia via HTTPS. Solo il servizio sul server dispone del verificatore PKCE, scambia il codice e rinnova i token. Il programma sul PC termina dopo l’associazione. Proteggi anche i tratti di rete interni fra i proxy.
+
+## Alternativa sul PC con .NET 10
+
+Per eseguire le richieste dal PC usa **Usa il connettore sul PC** se disponibile. Servono il .NET SDK 10, un browser sullo stesso dispositivo e una connessione a OpenAI. I passaggi seguenti riguardano solo questa modalità.
 
 1. Apri **Regia → Le mie risorse → ChatGPT personale → Collega ChatGPT**. Conserva il codice di 43 caratteri in un gestore di password personale. La regia lo mostra una volta sola.
 2. Sul computer dove usi ChatGPT, apri un terminale nella radice di MoscoGame e avvia il comando mostrato in regia. Sostituisci il dominio dell’esempio con l’origine HTTPS del tuo server.

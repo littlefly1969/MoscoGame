@@ -35,8 +35,13 @@ internal sealed class PersonalPlans(PlanVault vault, OpenAiPlan plan)
 
     internal Status GetStatus(string binding)
     {
-        var saved=vault.Find(binding);
-        return new(saved==null,saved?.NeedsLogin==true,saved is { NeedsLogin:false },saved?.Model??"");
+        lock (gate)
+        {
+            var saved=vault.Find(binding);
+            var pending=saved==null || (saved.NeedsLogin && tickets.Values.Any(t=>
+                t.Binding==binding && t.Until>DateTimeOffset.UtcNow));
+            return new(pending,!pending && saved?.NeedsLogin==true,saved is { NeedsLogin:false },saved?.Model??"");
+        }
     }
 
     private void RemoveTickets(string binding)
@@ -164,6 +169,11 @@ internal sealed class PersonalPlans(PlanVault vault, OpenAiPlan plan)
                 var card=await CardDraft.GenerateAsync(plan,session,saved.Model,job,Json,stop.Token);
                 stop.Token.ThrowIfCancellationRequested();
                 return (card,saved.Model);
+            }
+            catch (OpenAiPlan.RenewalRejected)
+            {
+                vault.Update(binding,saved with {NeedsLogin=true});
+                throw LoginNeeded();
             }
             catch (OpenAiPlan.OpenAiHttpException ex) when (ex.Status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden ||
                 ex.Code is "invalid_grant" or "invalid_client" or "invalid_token")

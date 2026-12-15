@@ -1,6 +1,6 @@
 # MoscoGame
 
-[GNU General Public License v3.0](LICENSE) · La licenza si applica al gioco e al connettore locale. I brani scelti dai giocatori restano soggetti ai diritti dei rispettivi titolari.
+[GNU General Public License v3.0](LICENSE) · La licenza si applica al gioco e ai connettori personali. I brani scelti dai giocatori restano soggetti ai diritti dei rispettivi titolari.
 
 Una serata di giochi a squadre con regia, telefoni e schermo condiviso. L'organizzatore sceglie una prova per turno. Il server conserva la partita, assegna le prenotazioni e mostra a ciascun giocatore soltanto i contenuti consentiti.
 
@@ -68,19 +68,11 @@ Il gioco alterna le squadre. Un successo fuori turno non sposta la rotazione. Do
 Il catalogo comprende **258 carte originali**. Le otto sequenze di morphing dimostrative usano figure illustrate. Si possono importare sequenze PNG proprie già preparate. Per la modalità fotografica carica una maschera e un ritratto autorizzati in **Regia → Le mie risorse → Archivio volti e maschere**. Scegli **Morphing → Volti**. Il server prepara tutta la sequenza prima di avviare il tempo. Consulta [Archivio, tempi e penalità](docs/MORPHING.md).
 
 - **Catalogo personale** — In regia aprire **Catalogo carte → Importa JSON**. Esempio di carta giocabile nel formato indicato sotto.
-- **ChatGPT personale** — Aggiorna il [connettore locale](tools/plus/README.md) insieme al server. In **Regia → Le mie risorse → ChatGPT personale** collega il tuo abbonamento e apri **Preferenze e istruzioni**. Per ogni gioco puoi personalizzare le indicazioni iniziali. Scegli difficoltà, pubblico, generazione, tema e tono. La modalità esplicita richiede una platea di soli maggiorenni.
+- **ChatGPT personale** — Segui la [guida al collegamento personale](tools/plus/README.md). In **Regia → Le mie risorse → ChatGPT personale** collega il tuo abbonamento e apri **Preferenze e istruzioni**. Per ogni gioco puoi personalizzare le indicazioni iniziali. Scegli difficoltà, pubblico, generazione, tema e tono. La modalità esplicita richiede una platea di soli maggiorenni.
 - **Durante la partita** — Scegli **ChatGPT personale** come fonte e modifica il profilo prima della prova. Le preferenze di questa partita restano separate dalle altre. Il modello propone il contenuto, poi lo controlla e può riscriverlo. La seconda chiamata deve restituire la carta completa. La regia mostra il modello o l'eventuale ricorso al catalogo.
 - **Riserva** — PostgreSQL contiene le 258 carte iniziali per famiglie. Con la riserva attiva il gioco cerca una carta inedita alla difficoltà più vicina se la richiesta fallisce. In musica il catalogo è quello del lettore in uso e la scelta assistita richiede il consenso a inviare titoli e artisti. Le chiavi API a consumo sono escluse dal flusso di gioco.
 
-L'accesso usa OAuth sul computer dell'organizzatore ed è subordinato all'idoneità del piano. Dal progetto aggiornato avvia il connettore con SDK .NET 10 e l'origine HTTPS della tua regia.
-
-```bash
-dotnet run --project tools/plus -- connect https://gioco.example.org
-```
-
-Per l'importazione manuale si può usare una carta come questa.
-
-```json
+Nel profilo Ubuntu gestito da te scegli **Collega sul server**. Dal PC con il browser scarica il programma dalla regia e avvialo con Python 3. Autorizza il tuo piano idoneo nella pagina di OpenAI. Il servizio `ai` gestisce le richieste successive anche a PC spento. Ogni organizzatore collega il proprio account. Per tenere le credenziali solo in memoria sul PC resta disponibile il connettore locale .NET 10.json
 {"game":"quiz","prompt":"Quante facce ha un cubo?","answer":"Sei","variants":["6"],"explanation":"Un cubo è delimitato da sei quadrati."}
 ```
 

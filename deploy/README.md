@@ -15,7 +15,7 @@ Quando si rimuove Apache, Nginx termina direttamente HTTPS e rimane un solo trat
 
 ## 1. Scegliere il rilascio
 
-Da [GitHub Actions](https://github.com/littlefly1969/MoscoGame/actions/workflows/verify.yml) scegliere una verifica **push** riuscita sul ramo **main**. Scaricare un solo pacchetto da **Artifacts**. L'immagine contiene API e PWA compilate insieme da GitHub. I profili non contengono segreti. Installare su Ubuntu con Docker Engine aggiornato, Compose v2 recente, Bash, Python 3, OpenSSL, curl e unzip. Servono permessi Docker. Usare un utente fidato dedicato. Il primo avvio scarica anche PostgreSQL 18.
+Da [GitHub Actions](https://github.com/littlefly1969/MoscoGame/actions/workflows/verify.yml) scegliere una verifica **push** riuscita sul ramo **main**. Scaricare un solo pacchetto da **Artifacts**. L'immagine contiene API, servizio AI e PWA compilati insieme da GitHub. I profili non contengono segreti. Installare su Ubuntu con Docker Engine aggiornato, Compose v2 recente, Bash, Python 3, OpenSSL, curl e unzip. Servono permessi Docker. Usare un utente fidato dedicato. Il primo avvio scarica anche PostgreSQL 18.
 
 - **MoscoGame-Ubuntu-amd64** contiene l'immagine compressa e i file server. Rimane in Actions per 7 giorni. È la via più semplice per la prima prova.
 - **MoscoGame-GHCR** contiene solo i file server e il digest del pacchetto su GitHub Container Registry. Rimane per 30 giorni. È la via consigliata per gli aggiornamenti. Il server scarica solo gli strati necessari. Se il pacchetto è privato, usare `docker login ghcr.io -u NOME_GITHUB` e fornire al prompt un token personale classic con `read:packages` di un account autorizzato. Tenere il token fuori da file e cronologia della shell. [Documentazione GHCR](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
@@ -84,6 +84,12 @@ bash deploy/invite.sh
 Il codice di 32 caratteri vale 30 minuti e crea un account autorizzato a emettere inviti. Usarlo personalmente in **Regia → Prima volta? Registrati**. Una nuova esecuzione invalida ogni codice amministrativo ancora in attesa. Proteggere l'accesso a Docker e al terminale. Lo script consente di creare altri gestori in caso di necessità.
 
 Chi gioca può entrare da ospite con QR o codice della partita e soprannome. Conservare il codice all’interno del gruppo. Nella regia usare **Genera invito** per chi vuole creare un account. Gli inviti normali valgono 24 ore e si usano una sola volta. È possibile revocare tutti quelli emessi dal proprio account e ancora in attesa. Ogni invitato può creare partite e amministrare le proprie. Solo i gestori possono invitare nuovi account. Per unirsi a una stanza serve separatamente il suo codice o QR. La TV si abbina con il codice della schermata `/tv`. Per l'APK usare l'origine pubblica HTTPS senza percorso. Gli ESP32 usano lo stesso indirizzo come `base_url`.
+
+### Collegare ChatGPT sul server personale
+
+Il rilascio avvia anche `ai` dalla stessa immagine. Non servono nuove porte in ingresso, modifiche al proxy o chiavi API. Consentire le connessioni HTTPS in uscita verso OpenAI. Da Ubuntu, nella cartella `deploy`, verificare `docker compose ps` e, in caso di problemi, `docker compose logs --tail 40 ai`. Lo stato del container verifica il socket locale. Per provare l’accesso al modello seguire la [procedura di associazione](../tools/plus/README.md) dalla regia e generare una carta.
+
+Il gioco monta solo il volume del socket. Il servizio AI mantiene il file cifrato AES-GCM nel volume `plan-data` e la chiave separatamente in `plan-key`. Entrambi persistono agli aggiornamenti. Non usare `docker compose down -v`. Proteggere i backup separatamente e non avviare copie concorrenti della stessa sessione. Ripristinare versioni vecchie dei token dopo un rinnovo può richiedere nuove autorizzazioni. Se si perdono i volumi, revocare anche in ChatGPT e rifare l’associazione.
 
 ## 6. Passare da Apache a Nginx diretto
 

@@ -91,6 +91,11 @@ internal static class Program
         storage.Save(new(origin,token,devices[index-1].Serial,credentials));
         Console.WriteLine("Echo associato. Avvia il servizio.");
     }
+    // A gap can invalidate playback, but must never prevent a subsequent stop.
+    internal static bool LostPlayback(long elapsed,bool active,string? previous,string command) =>
+        active && elapsed>4500 && command is not ("stop" or "idle") &&
+        previous?.StartsWith("play|",StringComparison.Ordinal)!=true;
+
     private static async Task Serve(string origin,Storage storage,CancellationToken ct)
     {
         var profile=storage.Read();
@@ -123,12 +128,13 @@ internal static class Program
                     await gate.WaitAsync(signal);
                     try
                     {
-                        if(poll.ElapsedMilliseconds>4500&&player.Active&&previous?.StartsWith("play|",StringComparison.Ordinal)!=true)
-                            throw new AlexaFailure("collegamento regia interrotto");
+                        var gap=poll.ElapsedMilliseconds;
                         poll.Restart();
+                        if(LostPlayback(gap,player.Active,previous,command))
+                            throw new AlexaFailure("collegamento regia interrotto");
                         if(command=="idle")
                         {
-                            if(player.Active)throw new AlexaFailure("regia ha perso il lettore");
+                            if(player.Active)await player.ReleaseIdle(signal);
                             previous=null;outcome=null;
                         }
                         else
@@ -153,8 +159,8 @@ internal static class Program
                                 catch(Exception e) when(e is not Revoked&&!signal.IsCancellationRequested)
                                 {
                                     Report(e);
-                                    await SafeSilence();
                                     if(command=="stop")throw;
+                                    await SafeSilence();
                                     outcome=new("failed",0);
                                 }
                                 previous=key;observed.Restart();
@@ -183,7 +189,8 @@ internal static class Program
                         if(player.Active)
                         {
                             await SafeSilence();
-                            outcome=new("failed",0);
+                            // A failed stop needs another verification, never a cached failed ack.
+                            outcome=previous?.StartsWith("stop|",StringComparison.Ordinal)==true ? null : new("failed",0);
                         }
                     }finally{gate.Release();}
                     // Do not reissue an uncertain command after losing the bridge.
@@ -235,7 +242,8 @@ internal static class Program
     private static void Report(Exception e)
     {
         // Never log raw exceptions, response bodies, redirect URLs, cookie or token data.
-        if(e is AlexaFailure a)Console.Error.WriteLine(a.Stage+(a.Status is int n?" (HTTP "+n+")":""));
+        if(e is Revoked)Console.Error.WriteLine("Codice Echo scaduto o revocato. Generane uno nuovo in regia.");
+        else if(e is AlexaFailure a)Console.Error.WriteLine(a.Stage+(a.Status is int n?" (HTTP "+n+")":""));
         else Console.Error.WriteLine(e is OperationCanceledException?"Operazione scaduta.":"Errore di rete o dati non validi.");
     }
     private static async Task<int> Main(string[] args)

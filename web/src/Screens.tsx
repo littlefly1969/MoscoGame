@@ -1,5 +1,4 @@
-import { Monitor } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { api, message } from './api';
 import { Notice, getCode } from './ui';
 
@@ -8,7 +7,7 @@ type Screen = {
   finished: boolean; pending: boolean; online: boolean;
 };
 
-export function Screens({ roomId }: { roomId?: string }) {
+export function Screens({ roomId, active = true }: { roomId?: string; active?: boolean }) {
   const [screens, setScreens] = useState<Screen[]>([]);
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
@@ -16,9 +15,10 @@ export function Screens({ roomId }: { roomId?: string }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
-  const open = useRef<HTMLDetailsElement>(null);
+
 
   useEffect(() => {
+    if (!active || busy) return;
     const scope = new AbortController();
     let timer: number;
     const load = async () => {
@@ -28,11 +28,11 @@ export function Screens({ roomId }: { roomId?: string }) {
       } catch (issue) {
         if (!scope.signal.aborted) setError(message(issue));
       }
-      if (!scope.signal.aborted && open.current?.open) timer = window.setTimeout(load, 6000);
+      if (!scope.signal.aborted) timer = window.setTimeout(load, 6000);
     };
-    if (open.current?.open) void load();
+    void load();
     return () => { scope.abort(); window.clearTimeout(timer); };
-  }, [revision, roomId]);
+  }, [revision, roomId, active, busy]);
 
   async function send(path: string, body: object, success: string) {
     setBusy(true);
@@ -55,22 +55,21 @@ export function Screens({ roomId }: { roomId?: string }) {
     void send('', { code, name, roomId }, 'Conferma inviata. Lascia la TV accesa per completare il collegamento.');
   }
 
-  return <details className={roomId ? '' : 'sheet'} ref={open} onToggle={() => setRevision(value => value + 1)}>
-    <summary><Monitor size={18} aria-hidden="true" />Le mie TV</summary>
-    <div className="stack">
-      <p className="hint">Apri Modalità TV o l’app sullo schermo e scegli Mostra codice TV.
-        La TV resterà tra i tuoi dispositivi fino alla revoca.</p>
-      <form className="compact-form" onSubmit={register}>
+  return <section className="stack">
+      {roomId ? <h3>Salva o assegna una TV</h3> : <h2>Le mie TV</h2>}
+      <p className="hint">Sul televisore apri <strong>Modalità TV</strong> e scegli <strong>Mostra codice TV</strong>. Inserisci qui il codice entro 3 minuti. Potrai riutilizzare lo schermo in altre partite.</p>
+      <form className="compact-form device-form" onSubmit={register}>
         <label>Nome della TV<input required maxLength={32} placeholder="Es. Salotto" value={name}
           onChange={event => setName(event.target.value)} /></label>
-        <label>Codice per salvare la TV<input required minLength={8} maxLength={8} autoComplete="off"
-          value={code} onChange={event => setCode(getCode(event.target.value))} /></label>
-        <button className="button button-outline" disabled={busy || !name.trim() || code.length !== 8}>Salva TV</button>
+        <label>Codice per salvare la TV<input placeholder="8 caratteri" required minLength={8} maxLength={8} autoComplete="off"
+          value={code} onChange={event => setCode(getCode(event.target.value).slice(0,8))} /></label>
+        <button className="button button-primary" disabled={busy || !name.trim() || code.length !== 8}>Salva TV</button>
       </form>
       {roomId && <p className="hint">La nuova TV verrà assegnata anche a questa partita.</p>}
       {error ? <Notice error>{error}</Notice> : notice && <Notice>{notice}</Notice>}
-      {screens.map(screen => <section key={screen.id}>
-        <p><strong>{screen.name}</strong> · {screen.pending ? 'In attesa della TV' : screen.online ? 'Online' : 'Offline'}</p>
+      {!roomId && <p className="hint">Per usarla, apri la partita e scegli Dispositivi e regole → TV → TV salvate → Assegna TV.</p>}
+      {screens.map(screen => <section className="device-item" key={screen.id}>
+        <div className="device-title"><strong>{screen.name}</strong><span className="device-state" data-online={!screen.pending && screen.online}>{screen.pending ? 'In attesa della TV' : screen.online ? 'Online' : 'Offline'}</span></div>
         <p className="hint">{screen.roomId ? screen.roomName + (screen.finished ? ' · Conclusa' : '') : 'Disponibile'}</p>
         <div className="button-row">
           {roomId && roomId !== screen.roomId && (!screen.roomId || screen.finished) &&
@@ -89,6 +88,5 @@ export function Screens({ roomId }: { roomId?: string }) {
             }}>Revoca TV</button>
         </div>
       </section>)}
-    </div>
-  </details>;
+  </section>;
 }

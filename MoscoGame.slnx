@@ -8,7 +8,9 @@
     <Project Path="tests/MoscoGame.Cards.Tests/MoscoGame.Cards.Tests.csproj" />
     <Project Path="tests/MoscoGame.Core.Tests/MoscoGame.Core.Tests.csproj" />
   </Folder>
-  <Folder Name="/tools/" />
+  <Folder Name="/tools/">
+    <Project Path="tools/alexa-dotnet/MoscoGame.Alexa.csproj" />
+  </Folder>
   <Folder Name="/tools/plus/">
     <Project Path="tools/plus/MoscoGame.Plus.csproj" />
   </Folder>

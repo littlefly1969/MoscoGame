@@ -146,6 +146,12 @@ internal sealed class Player(Amazon amazon,Device device)
         }
     }
     private void Clear(){song=null;track=null;activity=null;}
+    internal async Task ReleaseIdle(CancellationToken ct)
+    {
+        if(!Active)return;
+        await Silence(ct);
+        Clear();
+    }
     internal async Task Silence(CancellationToken ct)
     {
         if(!Active)return;
@@ -157,6 +163,6 @@ internal sealed class Player(Amazon amazon,Device device)
             await Command("pause",ct);
             if((await Read(ct)).State!="PAUSED")throw new AlexaFailure("ferma Echo manualmente");
         }
-        // Keep the reservation until an explicit, confirmed stop. Manual controls stay blocked.
+        // Only stop or idle may release the reservation after confirming the pause.
     }
 }

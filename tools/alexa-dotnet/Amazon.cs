@@ -43,7 +43,9 @@ internal sealed class Enrollment
     private bool consumed;
     internal string AuthDomain { get; }
     internal string Marketplace { get; }
-    private string DeviceId => Convert.ToHexString(Encoding.ASCII.GetBytes(serial + "23413249564c5635564d32573831")).ToLowerInvariant();
+    private const string DeviceType = "A2IVLV5VM2W81";
+    // Encode the whole serial#type once. The suffix used to be hex encoded twice.
+    private string DeviceId => Convert.ToHexString(Encoding.ASCII.GetBytes(serial + "#" + DeviceType)).ToLowerInvariant();
     internal Enrollment(string authDomain = "amazon.com", string marketplace = "amazon.it")
     {
         if (authDomain is not ("amazon.com" or "amazon.it") || marketplace != "amazon.it")
@@ -99,7 +101,7 @@ internal sealed class Enrollment
         request.Content = JsonContent.Create(new {
             requested_extensions = new[] {"device_info", "customer_info"},
             cookies = new {website_cookies=Array.Empty<object>(), domain="." + AuthDomain},
-            registration_data = new {domain="Device", app_version=AppVersion, device_type="A2IVLV5VM2W81",
+            registration_data = new {domain="Device", app_version=AppVersion, device_type=DeviceType,
                 device_name="%FIRST_NAME%'s%DUPE_STRATEGY_1ST%Amazon Alexa", os_version="18.3.1",
                 device_serial=serial, device_model="iPhone", app_name=AppName, software_version="1"},
             auth_data = new {client_id=DeviceId, authorization_code=code, code_verifier=verifier,

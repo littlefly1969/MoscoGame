@@ -10,6 +10,7 @@ internal sealed class Storage(string folder, string keys)
     internal bool Exists => File.Exists(PathName);
     private static void PrivateWrite(string file, byte[] bytes)
     {
+        if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         using var stream = new FileStream(file,new FileStreamOptions {
             Mode=FileMode.CreateNew,Access=FileAccess.Write,Share=FileShare.None,
             UnixCreateMode=UnixFileMode.UserRead | UnixFileMode.UserWrite });

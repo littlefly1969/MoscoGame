@@ -66,6 +66,7 @@ async function smoke() {
       // before OAuth, without opening a browser on any third-party origin.
       const resources = host.getByText('Le mie risorse', {exact:true});
       await resources.click();
+      await button(host,'ChatGPT personale');
       const [issue] = await Promise.all([
         host.waitForResponse(r=>r.url().endsWith('/api/chat/server/link')),
         button(host,'Collega sul server')
@@ -85,10 +86,16 @@ async function smoke() {
       await button(host,'Revoca collegamento');
       await host.getByRole('button',{name:'Collega sul server',exact:true}).waitFor();
       // Pair a mock personal device without ever opening the Amazon login flow.
+      await button(host,'Amazon Echo');
       await host.getByLabel('Nome Echo',{exact:true}).fill('Test salotto');
       await button(host,'Associa Echo');
       const code=await host.getByLabel('Codice monouso Echo',{exact:true}).inputValue();
       assert.equal(code.length,43);
+      await host.getByText('bash deploy/echo-native.sh pair test-salotto',{exact:true}).waitFor();
+      await button(host,'Le mie TV');
+      await host.getByLabel('Nome della TV').waitFor();
+      await button(host,'Amazon Echo');
+      assert.equal(await host.getByLabel('Codice monouso Echo',{exact:true}).inputValue(),code);
       assert.equal(await host.evaluate(async token=>(await fetch('/api/echo/activate',{
         method:'POST',headers:{'X-Mosco':'1','Content-Type':'application/json',Authorization:'Bearer '+token},
         body:'{}'
@@ -102,7 +109,7 @@ async function smoke() {
       await button(host,'Revoca Echo');
       await host.getByRole('button',{name:'Revoca Echo'}).waitFor({state:'detached'});
       console.log('OK: Echo owner pairing, song list and revocation in browser.');
-      await resources.click();
+      await host.getByRole('link',{name:'Inviti',exact:true}).click();
       console.log('OK: server connector socket, one-use code, private helper and revocation behind proxy.');
       await button(host,'Genera invito');
       // Exercise the real two-proxy body limit with a synthetic normalized RGB upload.
@@ -132,6 +139,7 @@ async function smoke() {
       await button(host,'Genera invito');
       invite = await host.getByLabel('Invito monouso').inputValue();
       await button(host,'Nascondi invito');
+      await host.getByRole('link',{name:'Partite',exact:true}).click();
     } else await register(host);
     await host.getByLabel('Nome della partita').fill('Sabato tra amici');
     await button(host,'Crea partita');
@@ -162,6 +170,7 @@ async function smoke() {
     await button(tv,'Mostra codice TV');
     const pair = await tv.locator('.tv-code').innerText();
     await host.getByText('Dispositivi e regole',{exact:true}).click();
+    await button(host,'Pulsanti');
     await host.getByLabel('Nome del nuovo pulsante').fill('Rosso');
     await button(host,'Registra pulsante');
     await host.getByLabel('Token mostrato una sola volta').waitFor();
@@ -170,6 +179,7 @@ async function smoke() {
     await button(host,'Associa pulsante');
     await button(host,'Scollega pulsante');
     await host.getByText('Pulsante scollegato.',{exact:false}).waitFor();
+    await button(host,'TV');
     await host.getByLabel('Codice visualizzato sulla TV').fill(pair);
     await button(host,'Associa TV');
     await tv.locator('.tv-game .invite-qr').waitFor();

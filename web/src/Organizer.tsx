@@ -389,6 +389,9 @@ const ruleChoices = {
 };
 
 export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { refresh: () => Promise<void> }) {
+  const [savedTV, setSavedTV] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [panel, setPanel] = useState('TV');
   const [pairCode, setPairCode] = useState('');
   const [teamId, setTeamId] = useState('');
   const [controllerId, setControllerId] = useState('');
@@ -400,6 +403,9 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
   const [game, setGame] = useState<Game>('quiz');
   const [rules, setRules] = useState<VisibilityRule[]>([]);
   const [rule, setRule] = useState<VisibilityRule>({ content: 'forbidden', phase: 'playing', audience: 'opponents' });
+  useEffect(() => {
+    if (panel === 'Visibilità' && !room.actions.includes('visibility')) setPanel('TV');
+  }, [room.actions, panel]);
   const blocked = disabled || busy;
   const profile = room.visibilityProfiles?.find(item => item.game === game);
   useEffect(() => { setRules(profile?.rules ?? []); }, [game, profile?.version]);
@@ -460,53 +466,75 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
   };
 
   return (
-    <details className="sheet organizer-panel" onToggle={event => { if (!event.currentTarget.open) setToken(''); }}>
+    <details className="sheet organizer-panel" onToggle={event => setPanelOpen(event.currentTarget.open)}>
       <summary><Settings2 size={20} aria-hidden="true" />Dispositivi e regole</summary>
       <div className="stack organizer-controls">
+        <nav className="room-tools" aria-label="Impostazioni della partita">
+          {['TV','Pulsanti','Echo','Volti',...(room.actions.includes('visibility') ? ['Visibilità'] : [])].map(name =>
+            <button type="button" key={name} aria-pressed={name === panel} onClick={() => {
+              setPanel(name); setMessageText(''); setError('');
+            }}>{name}</button>)}
+        </nav>
         {error && <Notice error>{error}</Notice>}
         {messageText && <Notice>{messageText}</Notice>}
-        <Screens roomId={room.id} />
-        <PortraitArchive roomId={room.id} />
-        <h3>Associazione TV temporanea</h3>
-        <form className="compact-form" onSubmit={submitPair}>
-          <label>Codice visualizzato sulla TV<input value={pairCode} onChange={event => setPairCode(getCode(event.target.value))}
-            required minLength={4} maxLength={12} autoComplete="off" autoCapitalize="characters" /></label>
-          <button className="button button-outline" disabled={blocked}><Monitor size={17} aria-hidden="true" />Associa TV</button>
-        </form>
-        <h3>Pulsanti ESP32</h3>
-        <p className="hint">Registra ogni scheda una volta. A fine partita torna disponibile. Se la scolleghi, la squadra può prenotare dal telefono ufficiale.</p>
-        <form className="compact-form" onSubmit={registerController}>
-          <label>Nome del nuovo pulsante<input maxLength={32} required value={controllerName}
-            placeholder="Es. Pulsante rosso" onChange={event => setControllerName(event.target.value)} /></label>
-          <button className="button button-outline" disabled={blocked || !!token || !controllerName.trim()}>
-            <KeyRound size={17} aria-hidden="true" />Registra pulsante</button>
-        </form>
-        {token && <div className="stack">
-          <label>Token mostrato una sola volta<input value={token} readOnly autoComplete="off" onFocus={event => event.currentTarget.select()} /></label>
-          <p className="hint">Salvalo sulla scheda prima di chiudere. Resta valido fino alla revoca.</p>
-          <button className="button button-outline button-small" onClick={() => setToken('')}>Ho salvato il token</button>
-        </div>}
-        {controllers.length > 0 && <div className="compact-form">
-          <label>Pulsante registrato<select value={controllerId} onChange={event => setControllerId(event.target.value)} disabled={blocked || !!token}>
-            <option value="">Scegli un pulsante</option>
-            {controllers.map(item => <option key={item.id} value={item.id}>
-              {item.name} · {item.online ? 'Online' : 'Offline'} · {item.roomId ? item.roomName : 'Libero'}
-            </option>)}
-          </select></label>
-          <button className="button button-outline button-small" disabled={blocked} onClick={() => void run(refresh)}>Aggiorna stato</button>
-          <button className="button button-plain button-small" disabled={blocked || !selected || !!token} onClick={forget}>Revoca credenziale</button>
-        </div>}
-        {room.teams.length > 0 && <form className="compact-form" onSubmit={setDevice}>
-          <label>Squadra per il pulsante ESP32<select required value={teamId} disabled={blocked} onChange={event => setTeamId(event.target.value)}>
-            <option value="">Scegli una squadra</option>
-            {room.teams.map(team => <option key={team.id} value={team.id}>{team.name}{room.deviceTeams.includes(team.id) ? ' · associato' : ''}</option>)}
-          </select></label>
-          <button className="button button-outline" disabled={blocked || !teamId || (!paired && (!selected || !!selected.roomId))}>
-            {paired ? 'Scollega pulsante' : 'Associa pulsante'}</button>
-        </form>}
-        {paired && <p className="hint">{assigned ? 'Pulsante assegnato alla squadra · ' + assigned.name : 'Associazione temporanea della versione precedente, valida 12 ore dalla creazione.'}</p>}
-        {!paired && selected && !selected.roomId && !selected.online && <p className="hint">Nessun segnale recente. Controlla la scheda prima di sostituire il telefono.</p>}
-        {room.actions.includes('visibility') && <div className="stack">
+        <div className="stack" hidden={panel !== 'TV'}>
+          <div className="button-row">
+            <button type="button" className="button button-small button-outline" aria-pressed={!savedTV} onClick={()=>setSavedTV(false)}>Solo questa partita</button>
+            <button type="button" className="button button-small button-outline" aria-pressed={savedTV} onClick={()=>setSavedTV(true)}>TV salvate</button>
+          </div>
+          <div className="stack" hidden={savedTV}>
+            <h3>Associazione TV temporanea</h3>
+            <p className="hint">Per questa partita, scegli Mostra codice TV sul televisore e inserisci qui il codice.</p>
+            <form className="compact-form" onSubmit={submitPair}>
+              <label>Codice visualizzato sulla TV<input value={pairCode} onChange={event => setPairCode(getCode(event.target.value))}
+                required minLength={4} maxLength={12} autoComplete="off" autoCapitalize="characters" /></label>
+              <button className="button button-outline" disabled={blocked || !pairCode.trim()}><Monitor size={17} aria-hidden="true" />Associa TV</button>
+            </form>
+          </div>
+          <div hidden={!savedTV}><Screens roomId={room.id} active={panelOpen && panel === 'TV' && savedTV} /></div>
+        </div>
+        <div hidden={panel !== 'Volti'}><PortraitArchive roomId={room.id} /></div>
+        <div className="stack" hidden={panel !== 'Echo'}>
+          <h3>Amazon Echo</h3>
+          <p className="hint">Apri Amazon Echo nella regia, assegna il dispositivo a «{room.name}» e salva i brani. Il telecomando apparirà in questa partita.</p>
+          <a className="button button-outline button-small" href="/regia?sezione=risorse" target="_blank" rel="noopener noreferrer">Gestisci Echo in regia ↗</a>
+        </div>
+        <div className="stack" hidden={panel !== 'Pulsanti'}>
+          <h3>Pulsanti ESP32</h3>
+          <p className="hint">Registra ogni scheda una volta. A fine partita torna disponibile. Se la scolleghi, la squadra può prenotare dal telefono ufficiale.</p>
+          <form className="compact-form" onSubmit={registerController}>
+            <label>Nome del nuovo pulsante<input maxLength={32} required value={controllerName}
+              placeholder="Es. Pulsante rosso" onChange={event => setControllerName(event.target.value)} /></label>
+            <button className="button button-outline" disabled={blocked || !!token || !controllerName.trim()}>
+              <KeyRound size={17} aria-hidden="true" />Registra pulsante</button>
+          </form>
+          {token && <div className="stack">
+            <label>Token mostrato una sola volta<input value={token} readOnly autoComplete="off" onFocus={event => event.currentTarget.select()} /></label>
+            <p className="hint">Salvalo sulla scheda prima di chiudere. Resta valido fino alla revoca.</p>
+            <button className="button button-outline button-small" onClick={() => setToken('')}>Ho salvato il token</button>
+          </div>}
+          {controllers.length > 0 && <div className="compact-form">
+            <label>Pulsante registrato<select value={controllerId} onChange={event => setControllerId(event.target.value)} disabled={blocked || !!token}>
+              <option value="">Scegli un pulsante</option>
+              {controllers.map(item => <option key={item.id} value={item.id}>
+                {item.name} · {item.online ? 'Online' : 'Offline'} · {item.roomId ? item.roomName : 'Libero'}
+              </option>)}
+            </select></label>
+            <button className="button button-outline button-small" disabled={blocked} onClick={() => void run(refresh)}>Aggiorna stato</button>
+            <button className="button button-plain button-small" disabled={blocked || !selected || !!token} onClick={forget}>Revoca credenziale</button>
+          </div>}
+          {room.teams.length > 0 && <form className="compact-form" onSubmit={setDevice}>
+            <label>Squadra per il pulsante ESP32<select required value={teamId} disabled={blocked} onChange={event => setTeamId(event.target.value)}>
+              <option value="">Scegli una squadra</option>
+              {room.teams.map(team => <option key={team.id} value={team.id}>{team.name}{room.deviceTeams.includes(team.id) ? ' · associato' : ''}</option>)}
+            </select></label>
+            <button className="button button-outline" disabled={blocked || !!token || !teamId || (!paired && (!selected || !!selected.roomId))}>
+              {paired ? 'Scollega pulsante' : 'Associa pulsante'}</button>
+          </form>}
+          {paired && <p className="hint">{assigned ? 'Pulsante assegnato alla squadra · ' + assigned.name : 'Associazione temporanea della versione precedente, valida 12 ore dalla creazione.'}</p>}
+          {!paired && selected && !selected.roomId && !selected.online && <p className="hint">Nessun segnale recente. Controlla la scheda prima di sostituire il telefono.</p>}
+        </div>
+        {room.actions.includes('visibility') && <div className="stack" hidden={panel !== 'Visibilità'}>
           <h3>Visibilità dalla prossima prova</h3>
           <p className="hint">Profilo v{profile?.version ?? 1}. Se togli tutte le regole di un contenuto, tornano quelle predefinite. Per le prove pubbliche la soluzione resta segreta fino alla chiusura.</p>
           <label>Gioco<select value={game} onChange={event => { setGame(event.target.value as Game); setRules([]); }}><GameOptions /></select></label>

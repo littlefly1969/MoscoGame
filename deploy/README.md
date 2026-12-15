@@ -93,7 +93,9 @@ Il gioco monta solo il volume del socket. Il servizio AI mantiene il file cifrat
 
 ### Echo facoltativo
 
-La [guida al servizio Echo](../tools/alexa/SERVER.md) descrive il primo collegamento dal PC via SSH e l’avvio sul server. Dopo ogni aggiornamento rieseguire `bash deploy/echo.sh start salotto` dalla radice per ciascun nome configurato. Il gioco e ChatGPT non richiedono il servizio Echo.
+Per il nuovo [telecomando .NET](../tools/alexa-dotnet/README.md), apri **Regia → Le mie risorse → Amazon Echo**. Scegli un nome e segui la procedura sul server. Dopo un aggiornamento riavvia ciascun profilo con `bash deploy/echo-native.sh start salotto`, sostituendo `salotto` con il nome del servizio. Prova prima un solo Echo. Non avviare entrambi i connettori per lo stesso dispositivo.
+
+Per i profili Node già configurati, la [guida al servizio Echo](../tools/alexa/SERVER.md) descrive il primo collegamento dal PC via SSH e l’avvio sul server. Dopo ogni aggiornamento rieseguire `bash deploy/echo.sh start salotto` dalla radice per ciascun nome configurato. Il gioco e ChatGPT non richiedono il servizio Echo.
 
 ## 6. Passare da Apache a Nginx diretto
 

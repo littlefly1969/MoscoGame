@@ -32,6 +32,9 @@ internal static class SelfTest
             try{storage.Read();throw new Exception("Expected authentication failure");}catch(CryptographicException){}
             storage.Erase();Check(!storage.Exists);
         }finally{if(Directory.Exists(tmp))Directory.Delete(tmp,true);}
+        Check(Program.LostPlayback(5000,true,"listen|a","listen"));
+        Check(!Program.LostPlayback(5000,true,"listen|a","stop"));
+        Check(!Program.LostPlayback(5000,true,"listen|a","idle"));
         await Protocol();
         Console.WriteLine("Self-test Alexa .NET: OK");
     }
@@ -49,6 +52,11 @@ internal static class SelfTest
             Assert(request.RequestUri!.Host=="api.amazon.com"&&request.RequestUri.AbsolutePath=="/auth/register");
             var payload=J.Parse(await request.Content!.ReadAsStringAsync());
             var auth=payload.Get("auth_data");
+            var device=payload.Get("registration_data");
+            var client=auth.Str("client_id");
+            Assert(Encoding.ASCII.GetString(Convert.FromHexString(client))==
+                device.Str("device_serial")+"#"+device.Str("device_type"));
+            Assert(flow.Url.Contains("openid.oa2.client_id=device%3A"+client+"&"));
             Assert(auth.Str("authorization_code")=="test-code");
             var hash=Convert.ToBase64String(SHA256.HashData(Encoding.ASCII.GetBytes(auth.Str("code_verifier"))))
                 .TrimEnd('=').Replace('+','-').Replace('/','_');
@@ -60,7 +68,7 @@ internal static class SelfTest
         var credentials=await flow.Register(http,redirect,ct);
         Assert(credentials.RefreshToken=="fake-token"&&credentials.Marketplace=="amazon.it");
         try{await flow.Register(http,redirect,ct);throw new Exception("Expected replay rejection");}catch(AlexaFailure){}
-        var sequenceCalls=0;var commands=0;var exchanges=0;
+        var sequenceCalls=0;var commands=0;var exchanges=0;var paused=false;
         using var amazon=new Amazon(credentials,_=>new HttpClient(new Fake(async request=>{
             var uri=request.RequestUri!;
             if(uri.AbsolutePath=="/ap/exchangetoken/cookies")
@@ -76,19 +84,32 @@ internal static class SelfTest
                 return Reply("""{"devices":[{"serialNumber":"echo","deviceType":"type","deviceOwnerCustomerId":"owner","accountName":"Salotto","online":true,"deviceFamily":"ECHO"}]}""");
             if(uri.AbsolutePath=="/api/behaviors/entities")
                 return Reply("""{"entities":[{"id":"music","displayName":"Amazon Music","availability":"AVAILABLE"}]}""");
+            if(uri.AbsolutePath=="/api/np/player")
+                return Reply(JsonSerializer.Serialize(new {playerInfo=new {state=paused?"PAUSED":"PLAYING",
+                    provider=new {providerName="Amazon Music"},progress=new {mediaLength=180,mediaProgress=1},
+                    infoText=new {title="Title",subText1="Artist"},mediaId="song",queueId="queue",volume=new {volume=20}}}));
             var body=J.Parse(await request.Content!.ReadAsStringAsync());
             if(uri.AbsolutePath=="/api/behaviors/operation/validate")
             {
                 Assert(J.Parse(body.Str("operationPayload")).Str("locale")=="it-IT");
                 return Reply("""{"result":"VALID","operationPayload":"{}"}""");
             }
-            if(uri.AbsolutePath=="/api/behaviors/preview"){sequenceCalls++;Assert(body.Str("behaviorId")=="PREVIEW");return Reply("{}");}
-            if(uri.AbsolutePath=="/api/np/command"){commands++;Assert(body.Str("type")=="PauseCommand");return Reply("{}");}
+            if(uri.AbsolutePath=="/api/behaviors/preview"){sequenceCalls++;paused=false;Assert(body.Str("behaviorId")=="PREVIEW");return Reply("{}");}
+            if(uri.AbsolutePath=="/api/np/command"){commands++;paused=true;Assert(body.Str("type")=="PauseCommand");return Reply("{}");}
             throw new Exception("Unexpected mock request");
         })));
         var device=(await amazon.Devices(ct)).Single();
         await amazon.Play(device,new Song("Title","Artist",5000),ct);
         await amazon.Command(device,"pause",ct);
         Assert(sequenceCalls==1&&commands==1&&exchanges==1);
+        var player=new Player(amazon,device);
+        var song=new Song("Title","Artist",5000);
+        Assert((await player.Apply("play","round",song,0,ct))?.state=="playing");
+        await player.ReleaseIdle(ct);
+        Assert(!player.Active && paused && commands==2);
+        await player.ReleaseIdle(ct);
+        Assert(commands==2);
+        Assert((await player.Apply("play","next",song,0,ct))?.state=="playing");
+        Assert((await player.Apply("stop","next",song,0,ct))?.state=="stopped" && !player.Active);
     }
 }

@@ -55,7 +55,7 @@ In **Dispositivi e regole**, registra ogni pulsante una volta e scrivi la creden
 | Morphing | Tutti | Una figura cambia ogni secondo. Una prenotazione ferma fotogramma e timer totale. Resta attivo il solo tempo di risposta |
 | Lettura delle labbra | Squadra di turno | L’esecutore articola in silenzio una frase. +3 per successo |
 | Scova la parola | Tutti | Un indizio e una sola frase nascosta. Ogni passo scopre tutte le occorrenze di una lettera. Punteggio come nelle domande |
-| [Indovina la canzone](docs/PROVA_MUSICALE.md) | Tutti | Un lettore separato riproduce brani locali autorizzati. Prenota e scrivi il titolo |
+| [Indovina la canzone](docs/PROVA_MUSICALE.md) | Tutti | Usa il [controllo remoto Echo](tools/alexa/README.md) sperimentale o i file locali autorizzati. Prenota e scrivi il titolo |
 
 Il telefono ufficiale scrive la soluzione. In Scova la parola servono anche accenti e punteggiatura. Nella prova musicale serve un titolo riconosciuto dal sistema e confermato dalle squadre. Negli altri giochi il confronto suggerisce un esito e tollera un piccolo refuso. [Regole e visibilità](docs/PROGETTO_MOSCOGAME.md#6-moduli-iniziali-e-matrici-di-visibilità).
 

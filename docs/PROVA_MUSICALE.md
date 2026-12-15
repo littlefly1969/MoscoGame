@@ -1,6 +1,10 @@
 # Indovina la canzone
 
-Il tabellone resta sulla TV. Un computer separato riproduce i file locali su una cassa o su un Echo già abbinato via Bluetooth. I telefoni e la TV non ricevono audio. Usa solo brani per cui hai i diritti necessari. Questa modalità non utilizza il catalogo di Amazon Music, né credenziali Amazon o comandi vocali. La [proposta Alexa](PROGETTO_INDOVINA_CANZONE_ALEXA.md) descrive un diverso adattatore, ancora disabilitato per i vincoli del programma.
+Per controllare un Echo tramite la rete usa il [connettore Alexa sperimentale](../tools/alexa/README.md). La regia gestisce i due tipi di lettore con lo stesso codice di abbinamento per ciascun apparato. Scegli un solo lettore per prova.
+
+## Alternativa con file locali
+
+Il tabellone resta sulla TV. Un computer separato riproduce i file locali su una cassa o su un Echo già abbinato via Bluetooth. I telefoni e la TV non ricevono audio. Usa solo brani per cui hai i diritti necessari. Questa modalità non utilizza il catalogo di Amazon Music, né credenziali Amazon o comandi vocali. La [proposta iniziale](PROGETTO_INDOVINA_CANZONE_ALEXA.md) descrive anche l’accesso al catalogo Amazon Music, che rimane disabilitato.
 
 ## Prova in salotto
 

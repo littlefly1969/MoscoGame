@@ -266,7 +266,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
             </select>
           </label>
           {status && <p className="hint" role="status">{status}</p>}
-          <p className="hint">Associa la TV e tieni il tabellone in primo piano. Apri /audio su un computer collegato alle casse. Puoi registrarlo in Regia → Le mie risorse → Lettori audio.</p>
+          <p className="hint">Associa la TV e tieni il tabellone in primo piano. Avvia il connettore Alexa oppure apri /audio per i file locali. Istruzioni in Regia → Le mie risorse → Lettori audio.</p>
         </>}
         {source === 'generate' && <div className="start-settings">
           <AiSource value={provider} onChange={setProvider} />

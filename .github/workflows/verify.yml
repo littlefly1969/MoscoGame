@@ -48,6 +48,13 @@ jobs:
       - run: dotnet run --no-build -c Release --project tests/MoscoGame.Core.Tests
       - run: dotnet run --no-build -c Release --project tests/MoscoGame.Cards.Tests
       - run: dotnet run --no-build -c Release --project tools/plus -- --self-test
+      - name: Test Echo remote with simulated device and real command serialization
+        working-directory: tools/alexa
+        run: |
+          npm ci --ignore-scripts
+          npm audit --omit=dev --audit-level=high
+          npm test
+          node index.mjs --help
       - run: sh firmware/test/run.sh
       - run: npm ci && npx playwright install --with-deps chromium
         working-directory: tests/browser

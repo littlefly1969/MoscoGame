@@ -41,6 +41,14 @@ sha256sum deploy/.env > "$tmp/credentials"
 sha256sum -c "$tmp/credentials"
 test ! -e deploy/certs
 bash deploy/run.sh "$archive"
+bash -n deploy/echo.sh
+docker run --rm --read-only --tmpfs /tmp -w /echo --entrypoint node "$image" --check server.mjs
+docker run --rm --read-only --tmpfs /tmp -w /echo --entrypoint node "$image" --input-type=module -e '
+import {storage} from "./transport.mjs";
+const vault=storage("/tmp","/tmp");
+vault.save({device:"test"});
+if(vault.read().device!=="test") process.exit(1);
+vault.erase();'
 (cd deploy && docker compose exec -T game sh -ec 'test -S "$MOSCO_PLAN_SOCKET"')
 # Kestrel must never treat an unmarked HTTP request as an HTTPS session.
 for scheme in '' http 'http, https'; do

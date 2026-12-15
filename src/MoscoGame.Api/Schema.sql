@@ -128,3 +128,10 @@ CREATE TABLE IF NOT EXISTS portrait_frames (
     frame_key text NOT NULL, pixels bytea NOT NULL,
     PRIMARY KEY (room_id,frame_key)
 );
+
+-- Standalone transport remote. No track metadata, Amazon account or Amazon session.
+CREATE TABLE IF NOT EXISTS echo_remotes (
+    id text PRIMARY KEY, owner_id text NOT NULL REFERENCES accounts ON DELETE CASCADE,
+    name text NOT NULL, digest text UNIQUE NOT NULL, expires timestamptz,
+    room_id text REFERENCES rooms ON DELETE SET NULL, UNIQUE(owner_id,name)
+);

@@ -1,3 +1,4 @@
+import { EchoRemote } from './EchoRemote';
 import { ArrowLeft, ArrowRight, Check, ChevronRight, CirclePause, Eye, EyeOff, Flag, LockKeyhole,
   PencilLine, Play, Plus, Radio, Smartphone, Trophy, Users, VolumeX, X, Zap } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
@@ -473,6 +474,7 @@ export function Room({ id, guest, onBack, onSignIn }: { id: string; guest?: bool
             {room.teams.filter(item => room.isOwner || item.id === room.teamId).map(item =>
               <div className="handoff-team" key={item.id}><h3>{item.name}</h3><OfficialPanel {...controls} team={item} /></div>)}
           </details>}
+          {room.isOwner && !ended && <EchoRemote roomId={room.id} />}
           {room.isOwner && !ended && <OrganizerPanel {...controls} refresh={refresh} />}
           {(room.actions.includes('suspend') || room.actions.includes('finish')) && <details className="sheet">
             <summary><CirclePause aria-hidden="true" size={20} />Gestisci partita</summary>

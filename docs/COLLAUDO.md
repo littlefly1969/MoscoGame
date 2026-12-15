@@ -35,6 +35,10 @@ ZAP 2.17.1 ha analizzato passivamente il percorso browser autenticato su localho
 
 Prima del rilascio pubblico restano da eseguire una valutazione ASVS con evidenze, un DAST attivo autorizzato in staging, una revisione indipendente di permessi e gestione segreti e un ripristino completo da backup. Il profilo di prova è per un gruppo privato.
 
+## Prova musicale
+
+I test in `tests/integration/song.py` simulano il lettore, la contesa tra partite, la conferma in ritardo, il ripristino dello stesso brano e la revoca. In Chromium `tests/browser/song.cjs` usa un WAV sintetico e quattro viste distinte. Controlla l'avanzamento effettivo del file e trattiene la conferma della pausa per verificare il blocco della risposta. Ricarica anche la pagina del lettore e controlla che il rilevamento della disconnessione non faccia saltare cinque secondi di brano. Le prove automatiche non misurano il silenzio udibile da una cassa Bluetooth. Per il collaudo fisico segui la [guida al lettore](PROVA_MUSICALE.md).
+
 ## Riproduzione
 
 Dopo la compilazione descritta nel README, preparare un database PostgreSQL **di collaudo** vuoto e dedicato. L'account di prova deve poter creare le tabelle nel proprio schema. Impostare `ConnectionStrings__Postgres` nell'ambiente. Lo script usa la porta 8443, genera un certificato temporaneo e lascia i dati di test nel database. Richiede Bash, OpenSSL, curl e Python 3.

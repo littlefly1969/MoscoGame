@@ -53,6 +53,12 @@ public sealed class Match
     public long ResponseTicks { get; set; }
     public int ResponseSeconds { get; set; }
     public DateTimeOffset? ClockStartedAt { get; set; }
+    // Private transport checkpoint, never part of RoomView.
+    public string MusicPlayer { get; set; } = "";
+    public string MusicActivity { get; set; } = "";
+    public int MusicPosition { get; set; }
+    public long MusicAnchorTicks { get; set; }
+    public DateTimeOffset? MusicPendingSince { get; set; }
     public string SuspendedPhase { get; set; } = "";
     public string PausedPhase { get; set; } = "";
     public Card? Card { get; set; }

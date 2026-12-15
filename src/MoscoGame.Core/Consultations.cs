@@ -19,7 +19,7 @@ public static partial class Engine
 
     private static void VoteOnConsultation(Match match, string actorId, string teamId, bool yes, DateTimeOffset now)
     {
-        if (match.PauseVote is { } pause)
+        if (match.Phase != "suspended" && match.PauseVote is { } pause)
         {
             (yes ? pause.YesTeamIds : pause.NoTeamIds).Add(teamId);
             ResolvePauseVote(match, pause, actorId, now);

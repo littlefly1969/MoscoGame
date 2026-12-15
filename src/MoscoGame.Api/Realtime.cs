@@ -70,7 +70,7 @@ public sealed class ClockWorker(NpgsqlDataSource pool, Rooms rooms, Recovery rec
                                 """,retention);
                         history = DateTimeOffset.UtcNow.AddHours(6);
                     }
-                    ids = await db.Rows("SELECT id FROM rooms WHERE due<=now() ORDER BY due LIMIT 100",
+                    ids = await db.Rows("SELECT id FROM rooms WHERE due<=now() ORDER BY due LIMIT 500",
                         r=>r.GetString(0));
                 }
                 foreach (var id in ids) await rooms.Tick(id);

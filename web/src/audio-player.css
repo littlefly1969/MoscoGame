@@ -1,0 +1,39 @@
+.audio-page .site-header > span + span {
+  color: var(--mint); display: inline-flex; gap: .45rem; align-items: center;
+  font-size: .9rem; font-weight: 720;
+}
+.audio-console {
+  max-width: 62rem; display: grid; align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(2rem, 6vw, 5rem); padding-block: clamp(2rem, 7vw, 6rem);
+}
+.audio-console h1 { margin-block: .6rem 1rem; line-height: 1; }
+.audio-label { color: var(--lemon); font-weight: 800; }
+.audio-console section > p { color: var(--muted); font-size: 1.1rem; }
+.audio-console .button, .audio-console progress { width: 100%; }
+.audio-console progress { accent-color: var(--lemon); }
+.audio-console .sheet h2 { margin: 0; }
+.audio-instructions { font-size: .92rem; color: var(--muted); }
+.audio-instructions strong { color: var(--mint); }
+.audio-instructions p { margin-top: .5rem; }
+.audio-disc {
+  display: flex; align-items: center; gap: .4rem; margin-top: 2rem;
+  color: var(--lilac);
+}
+.audio-disc svg { margin-right: 1rem; }
+.audio-disc span { width: .56rem; height: 2rem; background: var(--lemon); border-radius: 2rem; }
+.audio-disc span:nth-child(odd) { height: 4.5rem; animation-delay: -.35s; }
+.audio-disc span:nth-child(3n) { height: 3rem; animation-delay: -.75s; }
+.audio-disc span:nth-child(5) { height: 6rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .audio-spin svg { animation: rotate 3s linear infinite; }
+  .audio-spin span { animation-name: audio-level; animation-duration: .85s; animation-iteration-count: infinite; }
+}
+@keyframes audio-level { 50% { transform: scaleY(.4); } }
+@media (max-width: 760px) {
+  .audio-console { grid-template-columns: minmax(0, 1fr); max-width: 29rem; gap: 1.25rem; }
+  .audio-disc { display: none; }
+  .audio-console section > p { font-size: 1rem; }
+  .audio-page .site-header { flex-wrap: wrap; }
+}
+

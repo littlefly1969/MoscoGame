@@ -86,7 +86,7 @@ public sealed partial class Rooms
     private static DeviceStatus Status(Match m, Team team, DateTimeOffset now, string binding)
     {
         var v = Engine.View(m,team.OfficialId,now);
-        var won = v.AnswerTeamId == team.Id && v.Phase is "answering" or "verdict";
+        var won = v.AnswerTeamId == team.Id && v.Phase is "musicPause" or "answering" or "verdict";
         var mode = v.Actions.Contains("buzz") ? "buzz" : v.Actions.Contains("submit")
             ? v.Phase=="answering" ? "response" : "timer" : "idle";
         var remaining = v.Phase=="answering" ? v.ResponseRemainingMs : v.RemainingMs;
@@ -138,7 +138,7 @@ public sealed partial class Rooms
             SELECT result::text FROM commands WHERE room_id=$1 AND actor=$2 AND request_id=$3
             """,room,actor,press.RequestId);
         if (cached != null) return JsonSerializer.Deserialize<DeviceStatus>(cached,Db.Json)!;
-        if (Engine.Tick(m,now))
+        if (await Advance(db,m,now))
         {
             await Commit(db,tx,m,"system","tick",Identity.Id());
             throw Fault.Stale();

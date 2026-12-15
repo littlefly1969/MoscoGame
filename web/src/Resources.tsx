@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Cable, CircuitBoard, Sparkles } from 'lucide-react';
 import { api, message, type RoomView } from './api';
 import { Notice } from './ui';
+import { Players } from './Players';
 import { Screens } from './Screens';
 
 type Provider = 'chatgpt' | 'api';
@@ -127,6 +128,7 @@ export function Resources() {
     <summary><Cable size={21} aria-hidden="true" />Le mie risorse</summary>
     {open && <div className="resource-grid">
       <div className="stack"><Screens /></div>
+      <Players />
       <Controllers />
       <PersonalChat />
     </div>}

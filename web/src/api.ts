@@ -1,9 +1,9 @@
 import { HubConnectionBuilder } from '@microsoft/signalr';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-export type Game = 'quiz' | 'words' | 'draw' | 'morph' | 'lips' | 'discover';
+export type Game = 'quiz' | 'words' | 'draw' | 'morph' | 'lips' | 'discover' | 'music';
 export type Phase = 'lobby' | 'playing' | 'answering' | 'verdict' | 'ready' | 'paused'
-  | 'pauseVote' | 'finished' | 'suspended' | 'roundEnd';
+  | 'pauseVote' | 'finished' | 'suspended' | 'roundEnd' | 'musicStart' | 'musicResume' | 'musicPause';
 export type Point = number[];
 export type Stroke = Point[];
 export type Action = 'team' | 'join' | 'official' | 'start' | 'buzz' | 'submit' | 'propose'
@@ -42,6 +42,7 @@ export type Move = {
   topic?: string;
   difficulty?: number;
   cardId?: string;
+  playerId?: string;
   rules?: VisibilityRule[];
   passes?: number;
 };
@@ -104,7 +105,7 @@ function requestId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('');
 }
 
-export function useRoom(id: string) {
+export function useRoom(id: string, television = false) {
   const [room, setRoom] = useState<RoomView | null>(null);
   const [syncedAt, setSyncedAt] = useState(0);
   const [link, setLink] = useState<'loading' | 'connected' | 'offline' | 'denied'>('loading');
@@ -154,6 +155,8 @@ export function useRoom(id: string) {
     const poll = async () => {
       if (scope.signal.aborted) return;
       window.clearTimeout(timer);
+      // TV reads are the heartbeat. Background tabs must not keep an audio round alive.
+      if (television && document.hidden) return;
       if (fetching) {
         refreshRequested = true;
         return;
@@ -164,7 +167,8 @@ export function useRoom(id: string) {
       if (scope.signal.aborted) return;
       const view = current.current;
       const progressive = (view?.game === 'morph' || view?.game === 'discover') && view.phase === 'playing';
-      const interval = progressive ? Math.max(100, (view.remainingMs % 1000 || 1000) + 35) : 5000;
+      const interval = progressive ? Math.max(100, (view.remainingMs % 1000 || 1000) + 35)
+        : view?.phase.startsWith('music') ? 1000 : television ? 2000 : 5000;
       timer = window.setTimeout(poll, refreshRequested ? 0 : interval);
       refreshRequested = false;
     };
@@ -191,7 +195,7 @@ export function useRoom(id: string) {
       window.removeEventListener('pageshow', poll);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [id, refresh]);
+  }, [id, refresh, television]);
 
   const send = async (move: Move) => {
     const view = current.current;
@@ -207,7 +211,7 @@ export function useRoom(id: string) {
       return true;
     } catch (issue) {
       if (signal?.aborted) return false;
-      setError(issue instanceof ApiError && issue.status === 409
+      setError(issue instanceof ApiError && issue.status === 409 && move.game !== 'music' && view.game !== 'music'
         ? 'Lo stato della partita è cambiato. Controlla la schermata aggiornata.'
         : message(issue));
       await refresh(signal);

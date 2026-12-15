@@ -1,5 +1,7 @@
 # MoscoGame
 
+[GNU General Public License v3.0](LICENSE) · La licenza si applica al gioco e al connettore locale. I brani scelti dai giocatori restano soggetti ai diritti dei rispettivi titolari.
+
 Una serata di giochi a squadre con regia, telefoni e schermo condiviso. L'organizzatore sceglie una prova per turno. Il server conserva la partita, assegna le prenotazioni e mostra a ciascun giocatore soltanto i contenuti consentiti.
 
 **Versione di prova per gruppi privati.** Il repository comprende i sorgenti, il profilo di avvio locale, la verifica automatica e i progetti per Android TV, Fire OS ed ESP32. Per giocare sullo stesso computer bastano due sessioni browser separate. Il primo avvio funziona con il catalogo incluso, senza account AI o chiavi a pagamento.
@@ -53,8 +55,9 @@ In **Dispositivi e regole**, registra ogni pulsante una volta e scrivi la creden
 | Morphing | Tutti | Una figura cambia ogni secondo. Una prenotazione ferma fotogramma e timer totale. Resta attivo il solo tempo di risposta |
 | Lettura delle labbra | Squadra di turno | L’esecutore articola in silenzio una frase. +3 per successo |
 | Scova la parola | Tutti | Un indizio e una sola frase nascosta. Ogni passo scopre tutte le occorrenze di una lettera. Punteggio come nelle domande |
+| [Indovina la canzone](docs/PROVA_MUSICALE.md) | Tutti | Un lettore separato riproduce brani locali autorizzati. Prenota e scrivi il titolo |
 
-Il telefono ufficiale scrive la soluzione. In Scova la parola servono anche accenti e punteggiatura. Negli altri giochi il confronto suggerisce un esito e tollera un piccolo refuso. [Regole e visibilità](docs/PROGETTO_MOSCOGAME.md#6-moduli-iniziali-e-matrici-di-visibilità).
+Il telefono ufficiale scrive la soluzione. In Scova la parola servono anche accenti e punteggiatura. Nella prova musicale serve un titolo riconosciuto dal sistema e confermato dalle squadre. Negli altri giochi il confronto suggerisce un esito e tollera un piccolo refuso. [Regole e visibilità](docs/PROGETTO_MOSCOGAME.md#6-moduli-iniziali-e-matrici-di-visibilità).
 
 Il gioco alterna le squadre. Un successo fuori turno non sposta la rotazione. Dopo un errore pubblico tutte le squadre confermano **Riprendi**. L'opzione di esclusione vale solo per la prima finestra successiva. Una richiesta di pausa congela subito i tempi, richiede più della metà delle squadre e costa un punto alla proponente se respinta. L'annullamento richiede il consenso di tutti. La regia può modificare i profili di visibilità per la prova successiva.
 

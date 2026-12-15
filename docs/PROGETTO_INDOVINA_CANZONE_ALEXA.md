@@ -5,6 +5,8 @@
 **Riferimento:** [progetto generale v0.5](PROGETTO_MOSCOGAME.md), in particolare §§ 5, 6.4, 6.6 (estensioni), 7 e 9; [TV](../tv/README.md), [esercizio](ESERCIZIO.md).  
 **Perimetro confermato dal committente:** due apparati distinti: Fire TV Stick con MoscoGame per il video e un dispositivo Echo/Alexa per il suono. L'eventuale convergenza audio/video sullo stesso apparato è rinviata. Nessun Home Assistant, nessun comando vocale dei giocatori, nessuna implementazione in questa PR.
 
+> Per il modulo disponibile consulta la [guida al lettore locale](PROVA_MUSICALE.md). Il controllo diretto di Alexa descritto qui resta una proposta. Amazon Music è disattivato.
+
 ## 1. Obiettivi e decisioni
 
 - Il gioco è una prova pubblica progressiva, come Morphing: tutte le squadre ascoltano lo stesso brano, prenotano, rispondono e concordano l'esito.

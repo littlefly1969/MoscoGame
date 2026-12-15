@@ -9,7 +9,7 @@ using System.Text.Json.Nodes;
 namespace MoscoGame.Api;
 
 public record RoomName(string Name);
-public record RequestInfo(string RequestId, long? Revision, bool Generate, string? CardId, string? Topic, int? Difficulty, string? Provider = null);
+public record RequestInfo(string RequestId, long? Revision, bool Generate, string? CardId, string? Topic, int? Difficulty, string? Provider = null, string? PlayerId = null);
 public record DeviceTeam(string TeamId, string? ControllerId = null);
 public record ControllerName(string Name);
 public record Press(string RequestId, string Window);
@@ -25,12 +25,26 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         return JsonSerializer.Deserialize<Match>(raw,Db.Json)!;
     }
 
+    // Share the indexed due queue between game clocks and player liveness.
+    private static DateTimeOffset? NextCheck(Match m)
+    {
+        var ticks = m.Phase == "answering" ? m.ResponseTicks : m.TotalTicks;
+        var due = m.ClockStartedAt?.AddTicks(ticks);
+        if (!Monitoring(m)) return due;
+        var check = DateTimeOffset.UtcNow.AddSeconds(1);
+        if (m.MusicPendingSince is {} pending)
+        {
+            var deadline = pending.AddSeconds(m.Phase=="musicPause" ? 2 : 8);
+            if (deadline<check) check=deadline;
+        }
+        return due<check ? due : check;
+    }
+
     private async Task Commit(NpgsqlConnection db, NpgsqlTransaction tx, Match m, string actor,
         string kind, string requestId, DeviceStatus? result=null)
     {
         m.Revision++;
-        var ticks = m.Phase == "answering" ? m.ResponseTicks : m.TotalTicks;
-        var due = m.ClockStartedAt?.AddTicks(ticks);
+        var due = NextCheck(m);
         await db.Exec("""
             UPDATE rooms SET state=$2::jsonb, updated=now(), due=$3::timestamptz WHERE id=$1
             """,m.Id,JsonSerializer.Serialize(m,Db.Json),(object?)due ?? DBNull.Value);
@@ -50,14 +64,21 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         await using var db = await pool.OpenConnectionAsync();
         await using var tx = await db.BeginTransactionAsync();
         var m = await Load(db,id,true);
-        if (Engine.Tick(m,DateTimeOffset.UtcNow))
+        if (await Advance(db,m,DateTimeOffset.UtcNow))
             await Commit(db,tx,m,"system","tick",Identity.Id());
+        else if (Monitoring(m))
+        {
+            await db.Exec("UPDATE rooms SET due=$2 WHERE id=$1",id,NextCheck(m)!.Value);
+            await tx.CommitAsync();
+        }
     }
 
     internal async Task<JsonObject> View(string id, Actor actor)
     {
         await using var db = await pool.OpenConnectionAsync();
         await Identity.Access(db,actor,id);
+        if (actor.Role == "tv")
+            await db.Exec("UPDATE rooms SET tv_seen=clock_timestamp() WHERE id=$1 AND (tv_seen IS NULL OR tv_seen<now()-interval '1 second')",id);
         var m = await Load(db,id,false);
         if (Engine.Tick(m,DateTimeOffset.UtcNow))
         {
@@ -168,6 +189,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         // Never hold the room lock during inference. Recheck revision and permissions at commit.
         if (move.Type=="start" && info.Generate)
         {
+            if (move.Game=="music") throw Fault.Invalid("Seleziona un lettore audio.");
             await using (var read = await pool.OpenConnectionAsync(ct))
             {
                 await Identity.RequireOwner(read,id,actor);
@@ -192,7 +214,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             """,actor.Id,id) is null) throw Fault.Unauthorized();
         if (await IsDuplicate(db,id,actor.Id,info.RequestId)) return;
         var now = DateTimeOffset.UtcNow;
-        if (Engine.Tick(m,now))
+        if (await Advance(db,m,now))
         {
             await Commit(db,tx,m,"system","tick",Identity.Id());
             throw Fault.Stale();
@@ -205,13 +227,25 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             throw Fault.Denied();
         if (move.Type=="start")
         {
-            if (info.CardId is {Length: > 0})
+            await RequireReleased(db,m.Id);
+            if (move.Game=="music")
+            {
+                if (info.Generate || !string.IsNullOrEmpty(info.CardId))
+                    throw Fault.Invalid("Seleziona unicamente il lettore audio.");
+                card = await Acquire(db,m,info.PlayerId ?? "",move.Seconds,false);
+            }
+            else if (info.CardId is {Length: > 0})
             {
                 var raw = await db.Scalar("SELECT data::text FROM cards WHERE id=$1 AND owner_id=$2",
                     info.CardId,actor.Id) ?? throw Fault.Denied();
                 card = JsonSerializer.Deserialize<Card>(raw,Db.Json);
             }
             card ??= Pick(m,move.Game) ?? throw Fault.Invalid("Mazzo esaurito. Scegli un altro gioco o importa una carta.");
+        }
+        else if (move.Type=="restore" && m.Game=="music" && m.SuspendedPhase!="roundEnd")
+        {
+            await RequireReleased(db,m.Id);
+            await Acquire(db,m,m.MusicPlayer,0,true);
         }
         else if (m.Game=="words" && move.Type is "pass" or "accept") card = Pick(m,"words");
         try { Engine.Apply(m,actor.Id,actor.Name,move,now,card); }

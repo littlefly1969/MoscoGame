@@ -1,4 +1,4 @@
-import { CircleHelp, PencilLine, ScanFace, Speech, TextSearch, VolumeX } from 'lucide-react';
+import { CircleHelp, Music2, PencilLine, ScanFace, Speech, TextSearch, VolumeX } from 'lucide-react';
 
 export const games = {
   quiz: {
@@ -48,6 +48,14 @@ export const games = {
     public: true, seconds: 60, response: 20,
     color: 'sky',
     Icon: TextSearch,
+  },
+  music: {
+    title: 'Indovina la canzone',
+    description: 'Ascolta il brano in sala e prenota per primo.',
+    direction: 'Prenota e scrivi il titolo',
+    public: true, seconds: 30, response: 12,
+    color: 'apricot',
+    Icon: Music2,
   },
 };
 

@@ -1,7 +1,44 @@
 .tile-rose { background: #ffa9d7; }
 .tile-sky { background: #92dbff; }
+.tile-apricot { background: #ffc274; }
 .stage-rose { --stage-accent: #ffa9d7; }
 .stage-sky { --stage-accent: #92dbff; }
+.stage-apricot { --stage-accent: #ffc274; }
+.game-tile.tile-apricot, .game-option.tile-apricot { grid-column: 1 / -1; }
+.game-tile.tile-apricot { display: grid; align-items: center; grid-template-columns: auto 1fr; column-gap: 1rem; }
+.game-tile.tile-apricot svg { grid-row: span 2; width: 3rem; height: 3rem; }
+.game-tile.tile-apricot h3 { margin-top: 0; }
+.game-option.tile-apricot { display: flex; align-items: center; padding-right: 2rem; min-height: 3.5rem; }
+.music-stage {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: .75rem;
+  min-height: clamp(8rem, 19vw, 17rem);
+  border-radius: .85rem;
+  background: radial-gradient(ellipse at 50% 30%, #4f3146, #191528 80%);
+  padding: .8rem;
+  text-align: center;
+  font: 760 clamp(1.3rem, 3vw, 3.5rem)/1.08 var(--display);
+}
+.music-bars {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: min(94%, 28rem);
+  gap: 2%;
+  height: clamp(3rem, 7vw, 6rem);
+}
+.music-bars span { width: 3%; height: 100%; background: var(--stage-accent); border-radius: 2rem; transform: scaleY(.18); }
+.listening .music-bars span { animation: pulse-bar 1s ease-in-out infinite alternate; }
+.listening .music-bars span:nth-child(2n) { animation-delay: -.6s; background: var(--coral); }
+.listening .music-bars span:nth-child(3n) { animation-delay: -.2s; animation-duration: .65s; }
+.listening .music-bars span:nth-child(5n) { animation-delay: -.9s; animation-duration: 1.15s; }
+@keyframes pulse-bar { from { transform: scaleY(.18); } to { transform: scaleY(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .listening .music-bars span { animation: none; transform: scaleY(.45); }
+  .listening .music-bars span:nth-child(2n) { transform: scaleY(.85); }
+}
 .game-select { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .game-option, .winner-stage span { min-width: 0; overflow-wrap: anywhere; }
 .silent-stage { min-height: 12rem; font: 680 clamp(1.2rem, 2.3vw, 2.25rem)/1.2 var(--display); }

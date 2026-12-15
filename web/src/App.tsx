@@ -2,6 +2,7 @@ import { ArrowDownRight, ArrowLeft, ArrowRight, Gamepad2, LogOut, Monitor, Plus,
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { api, ApiError, message, type Identity, type RoomSummary, type RoomView } from './api';
 import { CardLibrary } from './Organizer';
+import { AudioPlayer } from './AudioPlayer';
 import { Resources } from './Resources';
 import { Room } from './Room';
 import { Television } from './Television';
@@ -78,7 +79,7 @@ function Landing({ enter, busy, navigate, error }: {
         <HeroArt />
       </section>
       <section className="home-games" aria-labelledby="game-title">
-        <h2 id="game-title">Sei modi di giocare</h2>
+        <h2 id="game-title">Sette modi di giocare</h2>
         <div className="game-gallery">
           {Object.values(games).map(({ title, description, color, Icon }) =>
             <article key={title} className={`game-tile tile-${color}`}>
@@ -294,6 +295,10 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError }: {
 }
 
 export default function App() {
+  return location.pathname === '/audio' ? <AudioPlayer /> : <GameApp />;
+}
+
+function GameApp() {
   const [address, setAddress] = useState(() => location.pathname + location.search);
   const [user, setUser] = useState<Identity | null>(null);
   const [checking, setChecking] = useState(true);

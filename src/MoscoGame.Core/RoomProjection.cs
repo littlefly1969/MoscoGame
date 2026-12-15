@@ -7,7 +7,8 @@ public static partial class Engine
         var teamId = match.Members.Find(member => member.Id == actorId)?.TeamId ?? "";
         var phase = VisiblePhase(match);
         var remainingTotal = CurrentTotal(match, now);
-        var showSubmission = Allows(match, "submission", phase, actorId, teamId);
+        var showSubmission = Allows(match, "submission", phase, actorId, teamId)
+            && (match.Game != "music" || (phase is "verdict" or "ready" or "closed" && match.RoundOutcome != "cancelled"));
         var actions = Actions(match, actorId);
         var resumeVotes = phase == "ready" ? match.ResumeTeamIds : new List<string>();
         if (UnderlyingPhase(match) == "paused")
@@ -38,7 +39,8 @@ public static partial class Engine
             Submission = showSubmission ? match.Submission : "", AnswerMatches = showSubmission ? match.AnswerMatches : null,
             TimedOut = match.TimedOut,
             Proposal = match.Proposal is { } proposal ? CopyProposal(proposal) : null,
-            PauseVote = CopyVote(match.PauseVote), CancelVote = CopyVote(match.CancelVote), ResumeTeamIds = [.. resumeVotes],
+            PauseVote = match.Game == "music" && match.Phase != "pauseVote" ? null : CopyVote(match.PauseVote),
+            CancelVote = CopyVote(match.CancelVote), ResumeTeamIds = [.. resumeVotes],
             VisibilityVersion = match.Turn > 0 ? match.ActivityVisibility.Version : 0,
             VisibilityProfiles = actorId == match.OwnerId ? Games.Select(module => ConfiguredVisibility(match, module)).ToList() : [],
         };
@@ -63,7 +65,14 @@ public static partial class Engine
         if (match.Phase == "finished") return [];
         if (match.Phase == "suspended")
         {
-            return owner ? ["restore"] : [];
+            // Teams can abandon a broken audio activity unanimously without a
+            // working provider. Preserve any interrupted pause vote for restore.
+            if (match.Game != "music" || IsClosed(match.SuspendedPhase)) return owner ? ["restore"] : [];
+            if (match.CancelVote is { } cancellation)
+                return official && !cancellation.YesTeamIds.Contains(teamId) ? ["yes", "no"] : [];
+            List<string> suspended = owner ? ["restore"] : [];
+            if (official && teamId != SubjectTeamId(match)) suspended.Add("cancel");
+            return suspended;
         }
 
         List<string> actions = [];
@@ -137,6 +146,8 @@ public static partial class Engine
 
     private static void AddTeamActions(Match match, string teamId, List<string> actions)
     {
+        // A pause cannot be rejected or scored while silence is unconfirmed.
+        if (match.Phase == "musicPause" && match.PauseVote is not null) return;
         var subject = teamId == SubjectTeamId(match);
         if (match.Phase == "playing" && IsPublic(match) && CanBuzz(match, teamId))
         {
@@ -232,7 +243,7 @@ public static partial class Engine
             frame = card.Frames[frameIndex];
         }
 
-        var answerVisible = Show("answer");
+        var answerVisible = Show("answer") && !(card.Game == "music" && match.RoundOutcome == "cancelled");
         var promptVisible = Show("prompt") && (IsPublic(match) || answerVisible);
         return new CardView
         {

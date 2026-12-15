@@ -91,3 +91,12 @@ CREATE TABLE IF NOT EXISTS screens (
 );
 CREATE INDEX IF NOT EXISTS screens_room ON screens(room_id);
 ALTER TABLE pairing ADD COLUMN IF NOT EXISTS screen_id text UNIQUE REFERENCES screens ON DELETE CASCADE;
+
+-- Audio stays on the dedicated computer. Lease the output to exactly one room.
+CREATE TABLE IF NOT EXISTS music_players (
+    id text PRIMARY KEY, owner_id text NOT NULL REFERENCES accounts ON DELETE CASCADE,
+    name text NOT NULL, digest text UNIQUE NOT NULL, client text, seen timestamptz,
+    tracks jsonb NOT NULL DEFAULT '[]', room_id text UNIQUE REFERENCES rooms ON DELETE SET NULL,
+    UNIQUE (owner_id,name)
+);
+ALTER TABLE rooms ADD COLUMN IF NOT EXISTS tv_seen timestamptz;

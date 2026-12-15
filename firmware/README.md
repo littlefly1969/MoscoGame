@@ -66,8 +66,8 @@ CSV e binario di configurazione contengono credenziali in chiaro e sono esclusi 
 | Stato indicato dal server | Azione alla pressione | Segnale |
 | --- | --- | --- |
 | `buzz` e armato | Richiede la prenotazione della finestra corrente | Impulso corto di invio, poi tre impulsi crescenti soltanto se la risposta HTTPS conferma la prenotazione per la squadra |
-| `response` e armato | Segnala che la squadra ha finito di rispondere | Impulso di invio, poi due impulsi di conferma |
-| `timer` e armato | Segnala fine prova e richiede la chiusura del timer | Impulso di invio, poi due impulsi di conferma |
+| `response` | Disarmato durante la risposta scritta | Tempo residuo fornito dal server |
+| `timer` | Disarmato durante la prova di squadra | Tempo residuo fornito dal server |
 | Rifiuto del server | La richiesta termina | Due impulsi discendenti |
 | Finestra assente, disarmata, scaduta, rete o conferma indisponibili | Il dispositivo segnala indisponibilità | Un impulso lungo |
 
@@ -81,7 +81,7 @@ Eseguire i test dalla radice del repository con un compilatore C.
 sh firmware/test/run.sh
 ```
 
-I test verificano rimbalzo, rilascio, pressione mantenuta, finestra e connessione, scadenze, identità di richiesta e limite dei ritentativi. Per il banco, montare due moduli con lo stesso profilo. Eseguire pressioni singole, rimbalzi, pulsante tenuto, Wi-Fi interrotto, riavvio, revoca e due pressioni nella stessa finestra. Verificare che soltanto il modulo vincitore emetta il segnale di assegnazione e che risposta e timer producano i rispettivi comandi.
+I test verificano rimbalzo, rilascio, pressione mantenuta, finestra e connessione, scadenze, identità di richiesta e limite dei ritentativi. Per il banco, montare due moduli con lo stesso profilo. Eseguire pressioni singole, rimbalzi, pulsante tenuto, Wi-Fi interrotto, riavvio, revoca e due pressioni nella stessa finestra. Verificare che soltanto il modulo vincitore emetta il segnale di assegnazione e che una seconda pressione non invii una soluzione al posto del telefono ufficiale.
 
 Raccogliere il log seriale di ogni scheda. Le righe di misura contengono `MOSCO_TIMING,trasporto,modulo,request_id,fronte_us,primo_invio_us,fine_http_us,tentativi,esito`. Il timestamp di invio è preso prima della chiamata HTTPS. La fine include l’ultimo tentativo e il tempo trascorso fra i tentativi. I campioni senza invio usano `-1` per entrambi i timestamp HTTP. Il parser accetta righe nel medesimo formato anche da una futura implementazione con coordinatore.
 

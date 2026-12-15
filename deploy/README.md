@@ -83,7 +83,7 @@ bash deploy/invite.sh
 
 Il codice di 32 caratteri vale 30 minuti e crea un account autorizzato a emettere inviti. Usarlo personalmente in **Regia → Prima volta? Registrati**. Una nuova esecuzione invalida ogni codice amministrativo ancora in attesa. Proteggere l'accesso a Docker e al terminale. Lo script consente di creare altri gestori in caso di necessità.
 
-Nella regia usare **Genera invito** per ciascun partecipante. Gli inviti normali valgono 24 ore e si usano una sola volta. È possibile revocare tutti quelli emessi dal proprio account e ancora in attesa. Ogni invitato può creare partite e amministrare le proprie. Solo i gestori possono invitare nuovi account. Per unirsi a una stanza serve separatamente il suo codice o QR. La TV si abbina con il codice della schermata `/tv`. Per l'APK usare l'origine pubblica HTTPS senza percorso. Gli ESP32 usano lo stesso indirizzo come `base_url`.
+Chi gioca può entrare da ospite con QR o codice della partita e soprannome. Conservare il codice all’interno del gruppo. Nella regia usare **Genera invito** per chi vuole creare un account. Gli inviti normali valgono 24 ore e si usano una sola volta. È possibile revocare tutti quelli emessi dal proprio account e ancora in attesa. Ogni invitato può creare partite e amministrare le proprie. Solo i gestori possono invitare nuovi account. Per unirsi a una stanza serve separatamente il suo codice o QR. La TV si abbina con il codice della schermata `/tv`. Per l'APK usare l'origine pubblica HTTPS senza percorso. Gli ESP32 usano lo stesso indirizzo come `base_url`.
 
 ## 6. Passare da Apache a Nginx diretto
 

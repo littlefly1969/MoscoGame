@@ -10,7 +10,7 @@ Una serata di giochi a squadre con regia, telefoni e schermo condiviso. L'organi
 
 ## Installazione su Ubuntu con Docker
 
-Per il server AMD64 seguire la [guida al rilascio dietro Apache e Nginx](deploy/README.md). GitHub Actions prepara l'immagine della piattaforma e la prova con entrambi i proxy. Il profilo server richiede HTTPS pubblico e registrazione su invito. Si può terminare TLS sul proxy di ingresso e successivamente passare da Apache a Nginx diretto mantenendo i container. Il profilo con TLS interno rimane disponibile. Il primo gestore genera sul server il proprio codice di attivazione. I successivi inviti ai giocatori si creano dalla regia.
+Per il server AMD64 seguire la [guida al rilascio dietro Apache e Nginx](deploy/README.md). GitHub Actions prepara l'immagine della piattaforma e la prova con entrambi i proxy. Il profilo server richiede HTTPS pubblico e registrazione su invito. Si può terminare TLS sul proxy di ingresso e successivamente passare da Apache a Nginx diretto mantenendo i container. Il profilo con TLS interno rimane disponibile. Il primo gestore genera sul server il proprio codice di attivazione. Solo chi vuole un account ha bisogno di un invito. Per giocare come ospite basta il codice della partita.
 
 ## Prima partita sul computer
 
@@ -28,7 +28,7 @@ Per rinnovare il certificato di **localhost** eseguire `bash scripts/prepare-loc
 
 1. Aprire [MoscoGame](https://localhost:8443), scegliere **Organizza una partita** e registrarsi con nome e password di almeno 12 caratteri.
 2. Creare una partita, aggiungere due squadre e unirsi alla prima. L'organizzatore può anche restare fuori dalle squadre.
-3. In un altro profilo browser, entrare con il codice, registrare il secondo giocatore e unirsi alla seconda squadra. Il primo componente diventa il telefono ufficiale. Un nuovo accesso allo stesso account sostituisce la sessione precedente.
+3. In un altro profilo browser, entrare con il codice, scegliere un soprannome come ospite e unirsi alla seconda squadra. Il primo componente diventa il telefono ufficiale. Un nuovo accesso allo stesso account sostituisce la sessione precedente.
 4. Facoltativamente, in una terza sessione aprire [Modalità TV](https://localhost:8443/tv). Scegliere **Mostra codice TV**, poi nella regia aprire **Dispositivi e regole** e confermare quel codice.
 5. Selezionare **Domande**, impostare i secondi di risposta e premere **Avvia la partita**. Prenotarsi da un telefono ufficiale e confermare la risposta. Una squadra avversaria propone l'esito. La squadra interessata accetta o contesta.
 6. In **Gestisci partita** scegliere **Salva e sospendi**. Dalla regia si può rientrare nella stanza e riprendere la stessa prova.
@@ -37,11 +37,13 @@ Per fermare e riavviare i contenitori usare `docker compose stop` e `docker comp
 
 **Per TV e pulsanti ESP32** usare un nome DNS con certificato pubblico riconosciuto da entrambi. L'APK standard usa le CA di sistema e l'ESP32 il bundle ESP-IDF. Installare una CA sul telefono non estende la fiducia agli altri dispositivi. Per reti private sono disponibili le procedure di compilazione [TV](tv/README.md) e [ESP32](firmware/README.md) con una CA dedicata.
 
+**Regia → Le mie risorse** raccoglie TV, ESP32 e collegamento ChatGPT dell’organizzatore. Apri **Le mie TV** per registrare lo schermo col primo codice, poi assegnalo alle tue partite in **Dispositivi e regole**. Puoi scollegare e riutilizzare i dispositivi oppure revocarli. Per una TV di passaggio usa l’associazione temporanea da browser.
+
 In **Dispositivi e regole**, registra ogni pulsante una volta e scrivi la credenziale sulla scheda. Selezionalo per assegnarlo alla squadra. Durante l'associazione la prenotazione dal telefono ufficiale è disabilitata. Scollega il pulsante se è scarico o per spostarlo. La chiusura della partita libera automaticamente le schede. La sospensione mantiene le assegnazioni.
 
 **Per giocare con più telefoni** serve un indirizzo HTTPS raggiungibile da tutti, con certificato attendibile anche sui dispositivi. Il QR usa l'indirizzo aperto dalla regia. Su ciascun telefono, `localhost` indica quel telefono. Leggere la [configurazione di rete](docs/ESERCIZIO.md) prima di aprire il servizio in LAN o in cloud.
 
-## I quattro giochi
+## I sei giochi
 
 | Prova | Chi gioca | Regola adottata nel prototipo |
 | --- | --- | --- |
@@ -49,6 +51,10 @@ In **Dispositivi e regole**, registra ogni pulsante una volta e scrivi la creden
 | Parole vietate | Squadra di turno | Un componente descrive, gli avversari vedono le parole vietate. +1 per successo, −1 per violazione concordata |
 | Disegno | Squadra di turno | Solo l'esecutore riceve il soggetto. Il disegno appare sugli altri schermi. +3 per successo |
 | Morphing | Tutti | Una figura cambia ogni secondo. Una prenotazione ferma fotogramma e timer totale. Resta attivo il solo tempo di risposta |
+| Lettura delle labbra | Squadra di turno | L’esecutore articola in silenzio una frase. +3 per successo |
+| Scova la parola | Tutti | Un indizio e una sola frase nascosta. Ogni passo scopre tutte le occorrenze di una lettera. Punteggio come nelle domande |
+
+Il telefono ufficiale scrive la soluzione. In Scova la parola servono anche accenti e punteggiatura. Negli altri giochi il confronto suggerisce un esito e tollera un piccolo refuso. [Regole e visibilità](docs/PROGETTO_MOSCOGAME.md#6-moduli-iniziali-e-matrici-di-visibilità).
 
 Il gioco alterna le squadre. Un successo fuori turno non sposta la rotazione. Dopo un errore pubblico tutte le squadre confermano **Riprendi**. L'opzione di esclusione vale solo per la prima finestra successiva. Una richiesta di pausa congela subito i tempi, richiede più della metà delle squadre e costa un punto alla proponente se respinta. L'annullamento richiede il consenso di tutti. La regia può modificare i profili di visibilità per la prova successiva.
 
@@ -56,10 +62,10 @@ Il gioco alterna le squadre. Un successo fuori turno non sposta la rotazione. Do
 
 ## Carte e AI
 
-Il catalogo comprende **158 carte originali**. Le otto sequenze di morphing dimostrative usano figure illustrate. Si possono importare sequenze PNG proprie già preparate. Il prototipo non sintetizza transizioni da due fotografie.
+Il catalogo comprende **258 carte originali**. Le otto sequenze di morphing dimostrative usano figure illustrate. Si possono importare sequenze PNG proprie già preparate. Il prototipo non sintetizza transizioni da due fotografie.
 
 - **Catalogo personale** — In regia aprire **Catalogo carte → Importa JSON**. Esempio di carta giocabile nel formato indicato sotto.
-- **ChatGPT Plus** — Il [programma locale](tools/plus/README.md) usa un flusso di consenso nel browser e produce un file da controllare e importare. L'accesso reale dipende dall'account. Il server di gioco non riceve le credenziali ChatGPT.
+- **ChatGPT Plus** — Il [programma locale](tools/plus/README.md) può collegarsi alla regia per generare carte su richiesta, oppure produrre un file da importare. Scegli **ChatGPT personale** solo se hai avviato il connettore sul tuo computer. L'accesso reale dipende dall'account. Il server di gioco non riceve le credenziali ChatGPT.
 - **API del gestore** — La generazione diretta si abilita esplicitamente per gli account ammessi. Tema e difficoltà sono selezionabili. Una seconda richiesta valuta la proposta. Per le carte da riutilizzare è disponibile un'anteprima da approvare. Le partite restano utilizzabili con il catalogo se il servizio AI è assente.
 
 ```json

@@ -113,7 +113,9 @@ async function smoke() {
     await host.getByText('Pulsante scollegato.',{exact:false}).waitFor();
     await host.getByLabel('Codice visualizzato sulla TV').fill(pair);
     await button(host,'Associa TV');
-    await tv.locator('.tv-game').waitFor();
+    await tv.locator('.tv-game .invite-qr').waitFor();
+    assert.equal(await tv.locator('.invite-code').innerText(),code);
+    await check(tv,'lobby-tv');
     await button(host,'Avvia la partita');
     await phone.locator('.buzzer').waitFor();
     await tv.getByText(/In gioco/).first().waitFor();
@@ -129,6 +131,17 @@ async function smoke() {
       assert.equal(live.size,3,'Expected SignalR over WSS for all three clients');
       console.log('OK: Three SignalR WebSockets across the configured proxy chain.');
     }
+    await host.locator('.game-option').filter({hasText:'Scova la parola'}).click();
+    await host.getByLabel('Durata (s)').fill('24');
+    await button(host,'Avvia la prova');
+    await tv.locator('.word-board .letter').first().waitFor();
+    await check(tv,'discover-tv');
+    await check(phone,'discover-phone');
+    await button(phone,'Prenota');
+    await phone.getByLabel('Soluzione').fill('Tentativo sbagliato');
+    await button(phone,'Conferma risposta');
+    await host.getByRole('button',{name:'Proponi errore',exact:true}).waitFor();
+    assert.equal(await host.getByRole('button',{name:'Proponi successo',exact:true}).count(),0);
     assert.deepEqual(errors,[]);
     console.log('OK: browser registration, mobile team, TV pairing, public quiz, buzz, consent and +2.');
   } catch(e) {

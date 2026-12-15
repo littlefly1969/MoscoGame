@@ -20,7 +20,7 @@ internal sealed record PlanJob(string Id, string Game, string Topic, int Difficu
             !s.Contains("data:", StringComparison.OrdinalIgnoreCase) && !s.Contains('<') && !s.Contains('>');
 
         if (!Guid.TryParseExact(Id, "N", out _) ||
-            Game is not ("quiz" or "words" or "draw" or "lips" or "discover" or "morph" or "music" or "portrait") ||
+            Game is not ("quiz" or "words" or "draw" or "lips" or "discover" or "morph" or "music" or "portrait" or "guillotine" or "zoom" or "mime" or "person" or "order") ||
             Topic is not { Length: <= 300 } || Topic.Any(char.IsControl) ||
             Difficulty is < 1 or > 3 || !Text(Audience, 100) || (ExplicitContent && !AdultsOnly) ||
             Instructions is not { Length: <= 1200 } ||

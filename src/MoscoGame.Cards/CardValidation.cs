@@ -48,8 +48,9 @@ internal static class CardValidation
         var forbidden = CleanList(input.Forbidden, 5, 64, "parole vietate");
         var variants = CleanList(input.Variants, 12, 160, "varianti");
         var frames = input.Frames?.ToList() ?? [];
+        var items = CleanList(input.Items, 5, 100, "elementi");
 
-        if (game is "words" or "draw")
+        if (game is "words" or "draw" or "mime")
         {
             if (answer.Length == 0)
                 answer = Clean(prompt, 160, "soggetto");
@@ -59,6 +60,10 @@ internal static class CardValidation
                 throw new InvalidOperationException("Per questa prova testo e risposta devono indicare lo stesso soggetto.");
         }
 
+        if (game == "guillotine") prompt = PartyGameRules.GuillotinePrompt;
+        if (game == "person") prompt = PartyGameRules.PersonPrompt;
+        if (game == "zoom") prompt = PartyGameRules.ZoomPrompt;
+        if (game == "order" && answer.Length == 0) answer = PartyGameRules.OrderAnswer(items);
         if (game == "morph" && prompt.Length == 0)
             prompt = "Che cosa sta apparendo?";
 
@@ -114,13 +119,13 @@ internal static class CardValidation
             throw new InvalidOperationException("Le parole vietate appartengono solo alla prova Parole vietate.");
         }
 
-        if (game == "morph")
+        if (game is "morph" or "zoom")
         {
             if (frames.Count is < 4 or > 12)
                 throw new InvalidOperationException("Una trasformazione deve contenere da 4 a 12 fotogrammi.");
             foreach (var frame in frames)
             {
-                if (trustedSvg && frame?.StartsWith(TrustedSvgPrefix, StringComparison.Ordinal) == true)
+                if (game == "morph" && trustedSvg && frame?.StartsWith(TrustedSvgPrefix, StringComparison.Ordinal) == true)
                     continue;
                 ValidatePngFrame(frame);
             }
@@ -132,7 +137,7 @@ internal static class CardValidation
             throw new InvalidOperationException("I fotogrammi appartengono solo alla prova Trasformazione.");
         }
 
-        return new Card
+        var result = new Card
         {
             Id = input.Id ?? "",
             Game = game,
@@ -141,8 +146,10 @@ internal static class CardValidation
             Explanation = explanation,
             Forbidden = forbidden,
             Variants = variants.Where(variant => Normalize(variant) != Normalize(answer)).ToList(),
-            Frames = frames
+            Frames = frames, Items = items
         };
+        PartyGameRules.Validate(result);
+        return result;
     }
 
     internal static string Game(string? game) => game?.Trim().ToLowerInvariant() switch
@@ -153,6 +160,11 @@ internal static class CardValidation
         "morph" => "morph",
         "lips" => "lips",
         "discover" => "discover",
+        "guillotine" => "guillotine",
+        "zoom" => "zoom",
+        "mime" => "mime",
+        "person" => "person",
+        "order" => "order",
         _ => throw new InvalidOperationException("Tipo di prova sconosciuto.")
     };
 
@@ -165,12 +177,13 @@ internal static class CardValidation
         Explanation = card.Explanation,
         Forbidden = [.. card.Forbidden],
         Variants = [.. card.Variants],
-        Frames = [.. card.Frames]
+        Frames = [.. card.Frames],
+        Items = [.. card.Items]
     };
 
     internal static string Fingerprint(Card card)
     {
-        var content = card.Game == "quiz" ? card.Prompt : card.Answer;
+        var content = card.Game == "quiz" ? card.Prompt : card.Game == "order" ? PartyGameRules.OrderKey(card) : card.Answer;
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{card.Game}:{Normalize(content)}")));
     }
 

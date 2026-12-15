@@ -28,7 +28,8 @@ Use stop/forget and the legacy connector to roll back. Profiles are intentionall
 dotnet run --project tools/alexa-dotnet -- self-test
 ```
 The self-test is offline: redirect validation, origin validation, player parsing,
-normalization and authenticated profile encryption. Amazon enrollment and actual
+normalization, authenticated profile encryption and mock HTTP enrollment, cookie exchange,
+CSRF, device discovery, Italian music validation and pause serialization. Amazon enrollment and actual
 device playback must be tested separately with the owner's account and Echo.
 No external packages are required. The old local-PC catalog connector is unchanged.
 Speech and push notifications are intentionally not exposed by this server worker:

@@ -117,18 +117,20 @@ internal sealed class Amazon : IDisposable
 {
     private readonly Credentials credentials;
     private readonly HttpClient auth;
+    private readonly Func<CookieContainer?,HttpClient> factory;
     private HttpClient? runtime;
     private CookieContainer? jar;
     private DateTimeOffset refreshed;
     private string csrf = "";
     private readonly SemaphoreSlim mutex = new(1,1);
     private string Host => "https://alexa." + credentials.Marketplace;
-    internal Amazon(Credentials credentials)
+    internal Amazon(Credentials credentials, Func<CookieContainer?,HttpClient>? factory = null)
     {
         if (credentials.AuthDomain is not ("amazon.com" or "amazon.it") || credentials.Marketplace != "amazon.it"
             || string.IsNullOrEmpty(credentials.RefreshToken)) throw new AlexaFailure("profilo Amazon non valido");
         this.credentials = credentials;
-        auth = NewHttp();
+        this.factory = factory ?? NewHttp;
+        auth = this.factory(null);
     }
     internal static HttpClient NewHttp(CookieContainer? cookies = null)
     {
@@ -173,7 +175,7 @@ internal sealed class Amazon : IDisposable
                 try { freshJar.Add(new Cookie(name,value,"/",domain){Secure=true}); } catch (CookieException) { }
         }
         if (freshJar.Count == 0) throw new AlexaFailure("cookie Amazon mancanti");
-        using var provisional = NewHttp(freshJar);
+        using var provisional = factory(freshJar);
         var root = new Uri(Host);
         var freshCsrf = freshJar.GetCookies(root)["csrf"]?.Value ?? "";
         foreach (var path in new[]{"/api/language","/spa/index.html","/api/devices-v2/device?cached=false","/api/strings"})
@@ -184,7 +186,7 @@ internal sealed class Amazon : IDisposable
         }
         if (freshCsrf.Length == 0) throw new AlexaFailure("CSRF Amazon mancante");
         runtime?.Dispose();
-        jar = freshJar; csrf = freshCsrf; runtime = NewHttp(jar); refreshed = DateTimeOffset.UtcNow;
+        jar = freshJar; csrf = freshCsrf; runtime = factory(jar); refreshed = DateTimeOffset.UtcNow;
         Console.WriteLine("Sessione Amazon: cookie e CSRF disponibili.");
     }
     internal async Task<JsonElement> Request(string path, CancellationToken ct, object? body = null, bool providers = false)

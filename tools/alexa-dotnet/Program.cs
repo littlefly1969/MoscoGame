@@ -36,7 +36,7 @@ internal sealed class Regia : IDisposable
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(player?1800:operation=="listen"?23000:7000);
         using var response=await http.SendAsync(request,timeout.Token);
-        if(response.StatusCode==System.Net.HttpStatusCode.Unauthorized)throw new Revoked();
+        if(!player&&response.StatusCode==System.Net.HttpStatusCode.Unauthorized)throw new Revoked();
         if(player&&operation=="ack"&&(int)response.StatusCode==409)return J.Parse("false");
         if(!response.IsSuccessStatusCode)throw new AlexaFailure("regia: "+operation,(int)response.StatusCode);
         return J.Parse(await response.Content.ReadAsStringAsync(timeout.Token));
@@ -135,14 +135,21 @@ internal static class Program
                         {
                             var activity=cmd.Str("activity");var window=cmd.Str("window");var trackId=cmd.Str("trackId");
                             var pos=cmd.Int("positionMs");
-                            if(activity.Length==0||window.Length==0||pos<0||pos>3600000)throw new AlexaFailure("comando regia non valido");
+                            if(activity.Length==0||window.Length==0||trackId.Length==0||pos<0||pos>3600000)throw new AlexaFailure("comando regia non valido");
                             var song=Song.From(cmd.Get("song"),command=="stop");
                             var key=string.Join("|",command,activity,window,trackId);
                             var repeated=key==previous;
                             var watch=command is "listen" or "paused";
                             if(!(watch&&repeated&&observed.ElapsedMilliseconds<(command=="listen"?1700:3000)))
                             {
-                                try{if(!repeated||outcome==null)outcome=await player.Apply(command,activity,song,pos,signal);}
+                                try
+                                {
+                                    if(!repeated||outcome==null)
+                                    {
+                                        previous=key;outcome=null;
+                                        outcome=await player.Apply(command,activity,song,pos,signal);
+                                    }
+                                }
                                 catch(Exception e) when(e is not Revoked&&!signal.IsCancellationRequested)
                                 {
                                     Report(e);
@@ -154,7 +161,11 @@ internal static class Program
                                 if(outcome!=null)
                                 {
                                     var ack=await regia.Post(true,"ack",signal,new{activity,window,trackId,outcome.state,outcome.positionMs});
-                                    if(ack.ValueKind==JsonValueKind.False)await SafeSilence();
+                                    if(ack.ValueKind==JsonValueKind.False)
+                                    {
+                                        await SafeSilence();
+                                        outcome=new("failed",0);
+                                    }
                                 }
                             }
                         }
@@ -167,7 +178,14 @@ internal static class Program
                 {
                     Report(e);
                     await gate.WaitAsync(signal);
-                    try{await SafeSilence();}finally{gate.Release();}
+                    try
+                    {
+                        if(player.Active)
+                        {
+                            await SafeSilence();
+                            outcome=new("failed",0);
+                        }
+                    }finally{gate.Release();}
                     // Do not reissue an uncertain command after losing the bridge.
                     await Task.Delay(1800,signal);
                 }
@@ -228,7 +246,7 @@ internal static class Program
             System.Runtime.InteropServices.PosixSignal.SIGTERM,c=>{c.Cancel=true;cts.Cancel();}):null;
         try
         {
-            if(args is ["self-test"]){SelfTest.Run();return 0;}
+            if(args is ["self-test"]){await SelfTest.Run();return 0;}
             var storage=new Storage("/var/lib/echo-profile","/var/lib/echo-key");
             if(args is ["has-profile"])return storage.Exists?0:1;
             if(args is not [var action,var url])throw new AlexaFailure("uso: pair|serve https://regia");

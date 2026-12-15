@@ -1,8 +1,11 @@
 using System.Security.Cryptography;
+using System.Net;
+using System.Text;
+using System.Text.Json;
 namespace MoscoGame.Alexa;
 internal static class SelfTest
 {
-    internal static void Run()
+    internal static async Task Run()
     {
         static void Check(bool value){if(!value)throw new Exception("Test failed");}
         static void Reject(Action action){try{action();}catch(AlexaFailure){return;}throw new Exception("Expected rejection");}
@@ -29,6 +32,63 @@ internal static class SelfTest
             try{storage.Read();throw new Exception("Expected authentication failure");}catch(CryptographicException){}
             storage.Erase();Check(!storage.Exists);
         }finally{if(Directory.Exists(tmp))Directory.Delete(tmp,true);}
+        await Protocol();
         Console.WriteLine("Self-test Alexa .NET: OK");
+    }
+    private sealed class Fake(Func<HttpRequestMessage,Task<HttpResponseMessage>> send):HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)=>send(request);
+    }
+    private static HttpResponseMessage Reply(string json,HttpStatusCode status=HttpStatusCode.OK)=>
+        new(status){Content=new StringContent(json,Encoding.UTF8,"application/json")};
+    private static void Assert(bool value){if(!value)throw new Exception("Protocol test failed");}
+    private static async Task Protocol()
+    {
+        var flow=new Enrollment();
+        using var http=new HttpClient(new Fake(async request=>{
+            Assert(request.RequestUri!.Host=="api.amazon.com"&&request.RequestUri.AbsolutePath=="/auth/register");
+            var payload=J.Parse(await request.Content!.ReadAsStringAsync());
+            var auth=payload.Get("auth_data");
+            Assert(auth.Str("authorization_code")=="test-code");
+            var hash=Convert.ToBase64String(SHA256.HashData(Encoding.ASCII.GetBytes(auth.Str("code_verifier"))))
+                .TrimEnd('=').Replace('+','-').Replace('/','_');
+            Assert(flow.Url.Contains("code_challenge="+hash));
+            return Reply("""{"response":{"success":{"tokens":{"bearer":{"refresh_token":"fake-token"}}}}}""");
+        }));
+        var ct=CancellationToken.None;
+        const string redirect="https://www.amazon.com/ap/maplanding?openid.oa2.authorization_code=test-code";
+        var credentials=await flow.Register(http,redirect,ct);
+        Assert(credentials.RefreshToken=="fake-token"&&credentials.Marketplace=="amazon.it");
+        try{await flow.Register(http,redirect,ct);throw new Exception("Expected replay rejection");}catch(AlexaFailure){}
+        var sequenceCalls=0;var commands=0;var exchanges=0;
+        using var amazon=new Amazon(credentials,_=>new HttpClient(new Fake(async request=>{
+            var uri=request.RequestUri!;
+            if(uri.AbsolutePath=="/ap/exchangetoken/cookies")
+            {
+                exchanges++;
+                Assert(uri.Host=="www.amazon.it"&&request.Method==HttpMethod.Post);
+                var form=await request.Content!.ReadAsStringAsync();
+                Assert(form.Contains("domain=.amazon.it")&&form.Contains("source_token=fake-token"));
+                return Reply("""{"response":{"tokens":{"cookies":{".amazon.it":[{"Name":"csrf","Value":"test-csrf"},{"Name":"session-id","Value":"test-session"}]}}}}""");
+            }
+            Assert(uri.Host=="alexa.amazon.it"&&request.Headers.GetValues("csrf").Single()=="test-csrf");
+            if(uri.AbsolutePath=="/api/devices-v2/device")
+                return Reply("""{"devices":[{"serialNumber":"echo","deviceType":"type","deviceOwnerCustomerId":"owner","accountName":"Salotto","online":true,"deviceFamily":"ECHO"}]}""");
+            if(uri.AbsolutePath=="/api/behaviors/entities")
+                return Reply("""{"entities":[{"id":"music","displayName":"Amazon Music","availability":"AVAILABLE"}]}""");
+            var body=J.Parse(await request.Content!.ReadAsStringAsync());
+            if(uri.AbsolutePath=="/api/behaviors/operation/validate")
+            {
+                Assert(J.Parse(body.Str("operationPayload")).Str("locale")=="it-IT");
+                return Reply("""{"result":"VALID","operationPayload":"{}"}""");
+            }
+            if(uri.AbsolutePath=="/api/behaviors/preview"){sequenceCalls++;Assert(body.Str("behaviorId")=="PREVIEW");return Reply("{}");}
+            if(uri.AbsolutePath=="/api/np/command"){commands++;Assert(body.Str("type")=="PauseCommand");return Reply("{}");}
+            throw new Exception("Unexpected mock request");
+        })));
+        var device=(await amazon.Devices(ct)).Single();
+        await amazon.Play(device,new Song("Title","Artist",5000),ct);
+        await amazon.Command(device,"pause",ct);
+        Assert(sequenceCalls==1&&commands==1&&exchanges==1);
     }
 }

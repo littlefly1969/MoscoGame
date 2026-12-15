@@ -56,7 +56,18 @@ internal sealed class Player(Amazon amazon,Device device)
     private string? activity;
     internal bool Active=>activity!=null;
     private Task<Snapshot> Read(CancellationToken ct)=>ReadCore(ct);
-    private async Task<Snapshot> ReadCore(CancellationToken ct)=>Snapshot.From(await amazon.Player(device,ct));
+    private async Task<Snapshot> ReadCore(CancellationToken ct)
+    {
+        using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(1300);
+        return Snapshot.From(await amazon.Player(device,limit.Token));
+    }
+    private async Task Command(string command,CancellationToken ct)
+    {
+        using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(2500);
+        await amazon.Command(device,command,limit.Token);
+    }
     private async Task<int> Verify(Snapshot expected,string state,int target,int wait,CancellationToken ct)
     {
         var clock=Stopwatch.StartNew();
@@ -80,7 +91,7 @@ internal sealed class Player(Amazon amazon,Device device)
                 if(current.State=="PLAYING")
                 {
                     if(!requested.Matches(current))throw new AlexaFailure("controlla Echo manualmente");
-                    await amazon.Command(device,"pause",ct);
+                    await Command("pause",ct);
                     if((await Read(ct)).State!="PAUSED")throw new AlexaFailure("pausa non confermata");
                 }
             }
@@ -92,11 +103,15 @@ internal sealed class Player(Amazon amazon,Device device)
         {
             if(Active||position!=0)throw new AlexaFailure("Echo già occupato");
             song=requested;activity=id;
-            await amazon.Play(device,requested,ct);
+            using(var limit=CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                limit.CancelAfter(5000);
+                await amazon.Play(device,requested,limit.Token);
+            }
             var clock=Stopwatch.StartNew();
             do{
                 Snapshot? current=null;
-                try{current=await Read(ct);}catch(AlexaFailure){}
+                try{current=await Read(ct);}catch(AlexaFailure){}catch(OperationCanceledException)when(!ct.IsCancellationRequested){}
                 if(current is {State:"PLAYING"} && requested.Matches(current))
                 {
                     if(current.Muted||current.Position>2000||current.Duration-current.Position<requested.DurationMs)
@@ -120,10 +135,10 @@ internal sealed class Player(Amazon amazon,Device device)
                 var paused=await Read(ct);
                 if(!track.Same(paused)||paused.State!="PAUSED"||paused.Muted||Math.Abs(paused.Position-position)>1000)
                     throw new AlexaFailure("posizione iniziale non confermata");
-                await amazon.Command(device,"play",ct);
+                await Command("play",ct);
                 return new("playing",await Verify(track,"PLAYING",position,1750,ct));
             case "pause":
-                if((await Read(ct)).State!="PAUSED")await amazon.Command(device,"pause",ct);
+                if((await Read(ct)).State!="PAUSED")await Command("pause",ct);
                 return new("paused",await Verify(track,"PAUSED",position,810,ct));
             case "paused": await Verify(track,"PAUSED",position,0,ct);return null;
             case "listen": await Verify(track,"PLAYING",position,0,ct);return null;
@@ -135,13 +150,13 @@ internal sealed class Player(Amazon amazon,Device device)
     {
         if(!Active)return;
         // A timeout does not imply the previous playback command failed. Fail closed.
-        await amazon.Command(device,"pause",ct);
+        await Command("pause",ct);
         await Task.Delay(500,ct);
         if((await Read(ct)).State!="PAUSED")
         {
-            await amazon.Command(device,"pause",ct);
+            await Command("pause",ct);
             if((await Read(ct)).State!="PAUSED")throw new AlexaFailure("ferma Echo manualmente");
         }
-        Clear();
+        // Keep the reservation until an explicit, confirmed stop. Manual controls stay blocked.
     }
 }

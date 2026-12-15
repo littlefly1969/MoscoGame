@@ -1,6 +1,11 @@
 # MoscoGame TV
 
-L'APK usa il contenitore Kotlin per mostrare la vista React `/tv` a schermo intero. La TV genera un codice temporaneo. La regia autenticata lo approva dalla partita e il server assegna alla TV una sessione di sola lettura per quella stanza. La vista recupera stato, timer, prenotazione e punteggi dal server.
+L'APK apre a schermo intero la stessa pagina React `/tv` disponibile nel browser. In entrambi i casi, scegli **Mostra codice TV** e conferma dalla regia entro tre minuti.
+
+- **Le mie risorse → Le mie TV → Salva TV** registra lo schermo per l'organizzatore. Apri **Dispositivi e regole → Le mie TV** nella partita e scegli **Assegna TV**. Se salvi la TV da qui, viene già assegnata. **Rimuovi dalla partita** libera lo schermo senza revocare la registrazione. A partita conclusa resta visibile la classifica fino alla rimozione o alla successiva assegnazione. **Revoca TV** richiede una nuova registrazione.
+- **Dispositivi e regole → Associazione TV temporanea** offre una sessione di 12 ore per una sola stanza, utile su uno schermo preso in prestito.
+
+Le TV hanno accesso in sola lettura. Il codice iniziale è monouso. La credenziale permanente rimane valida sul server fino alla revoca. Il cookie sul dispositivo si rinnova durante l'uso per 365 giorni. Dopo un lungo periodo di inattività o la cancellazione dei dati locali, revoca la vecchia risorsa e ripeti il collegamento.
 
 L'SDK minimo è Android API 26. I modelli Android TV e Fire TV con Fire OS 7 o successivo sono candidati al collaudo, previa verifica del modello, della versione del sistema operativo e del WebView. Fire OS 5 e 6 hanno un livello SDK inferiore. Vega OS usa un formato applicativo diverso. L'APK non richiede Google Play Services.
 

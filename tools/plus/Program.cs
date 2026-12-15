@@ -9,15 +9,19 @@ if (args.Length == 0 || args.Contains("--help"))
 {
     Console.WriteLine("""
         MoscoGame · prepara una carta con il tuo piano ChatGPT
-        Uso: MoscoGame.Plus <quiz|words|draw> "<tema>" <uscita.json> [profilo] [modello] [--consent]
+        Uso: MoscoGame.Plus <quiz|words|draw|lips|discover> "<tema>" <uscita.json> [profilo] [modello] [--consent]
+        Collega una regia: MoscoGame.Plus connect https://dominio [profilo] [modello] [--consent]
         Verifica locale: MoscoGame.Plus --self-test
         Rivedi il file e importalo da Catalogo carte → Importa JSON in MoscoGame.
         """);
     return args.Length > 0 ? 0 : 2;
 }
 
+if (args is ["connect", ..])
+    return await PlanConnector.RunAsync(args[1..]);
+
 var values = args.Where(arg => arg != "--consent").ToArray();
-if (values.Length is < 3 or > 5 || values[0] is not ("quiz" or "words" or "draw") ||
+if (values.Length is < 3 or > 5 || values[0] is not ("quiz" or "words" or "draw" or "lips" or "discover") ||
     values[1].Trim().Length is < 1 or > 100 || !values[2].EndsWith(".json", StringComparison.OrdinalIgnoreCase))
 {
     Console.Error.WriteLine("Indica prova, tema di 1–100 caratteri e percorso JSON. Usa --help.");

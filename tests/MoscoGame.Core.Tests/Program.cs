@@ -12,6 +12,9 @@ var tests = new (string Name, Action Run)[]
     ("Annullamento unanime e compensazione dei punti", UnanimousCancellation),
     ("Parole vietate, passaggio e profilo versionato", WordVisibility),
     ("Disegno, autorizzazioni e salvataggio", Drawing),
+    ("Lettura delle labbra e telefono ufficiale", LipReading),
+    ("Scova la parola, tabellone e soluzione esatta", Discovery),
+    ("Tolleranza di un solo refuso, varianti e numeri", TypoTolerance),
     ("Morphing, fotogrammi e orologi indipendenti", Morphing),
     ("Contenuto non ripetuto e chiusura prima dell'avvio", CatalogAndEmptyMatch),
 };
@@ -81,7 +84,7 @@ static void ProgressiveWindows()
     Equal(room.Team(0), room.View("tv", 5).EligibleTeamIds.Single());
     room.Illegal("p1", "buzz", 5);
     room.Send("p0", "buzz", 6);
-    room.Send("p0", "submit", 7);
+    room.Send("p0", "submit", 7, value: "Sette");
     room.Send("p1", "propose", 7, value: "wrong");
     room.Send("p0", "accept", 7);
     room.Send("p1", "resume", 8);
@@ -120,6 +123,7 @@ static void RejectedPauseAndSuspension()
     True(Engine.Tick(room.Match, room.At(105.125)));
     Equal("verdict", room.Match.Phase);
     True(room.View("tv", 105.125).TimedOut);
+    room.Illegal("p0", "propose", 106, value: "correct");
     Equal(6_750, room.View("tv", 120).RemainingMs);
 }
 
@@ -152,7 +156,7 @@ static void UnanimousCancellation()
     room.Send("p1", "no", 2);
     room.Send("p2", "no", 3);
     room.Send("p1", "buzz", 4);
-    room.Send("p1", "submit", 5);
+    room.Send("p1", "submit", 5, value: "Sei");
     room.Send("p2", "propose", 5, value: "correct");
     room.Send("p1", "accept", 6);
     Equal(2, room.Score(1));
@@ -227,6 +231,9 @@ static void WordVisibility()
     room.Apply("owner", edit, 1);
     Equal("", room.View("p0", 1).Card!.Answer);
     Equal(1, room.View("p0", 1).VisibilityVersion);
+    room.Illegal("p1", "propose", 2, value: "correct");
+    room.Send("p0", "submit", 2, value: "Sofitta");
+    Equal(true, room.View("p1", 2).AnswerMatches);
     room.Send("p1", "propose", 2, value: "correct");
     room.Send("p0", "accept", 2);
     Equal(1, room.Score(0));
@@ -261,10 +268,132 @@ static void Drawing()
     Equal(1, room.View("tv", 100).Strokes.Count);
     Equal(0.7, room.View("tv", 100).Strokes.Single()[1][1]);
     room.Send("owner", "restore", 101);
+    room.Illegal("p1", "propose", 102, value: "correct");
+    room.Send("p0", "submit", 102, value: "Un annaffiatoio che dà acqua a un cactus");
+    Equal(true, room.View("p1", 102).AnswerMatches);
     room.Send("p1", "propose", 102, value: "correct");
     room.Send("p0", "accept", 102);
     Equal(3, room.Score(0));
     True(room.View("tv", 102).Card!.Answer.Contains("cactus", StringComparison.OrdinalIgnoreCase));
+}
+
+static void LipReading()
+{
+    var room = new TestRoom();
+    room.Join("reader", 0);
+    room.Join("friend", 0);
+    room.Start("lips", at: 0);
+    var phrase = room.View("reader", 1).Card!.Answer;
+    True(phrase.Length > 0);
+    Equal("reader", room.Match.ExecutorId);
+    foreach (var actor in new[] { "owner", "tv", "p0", "friend", "p1" })
+    {
+        Equal("", room.View(actor, 1).Card!.Answer);
+        Equal("", room.View(actor, 1).Card!.Prompt);
+    }
+    room.Illegal("reader", "stroke", 1, "[[0,0]]");
+    room.Illegal("reader", "submit", 1, phrase);
+    room.Illegal("friend", "submit", 1, phrase);
+    room.Illegal("p1", "buzz", 1);
+    room.Illegal("p1", "propose", 1, "correct");
+    room.Illegal("p0", "submit", 1, "   ");
+    room.Illegal("p0", "submit", 1, "...");
+    room.Illegal("owner", "official", 1, member: "reader");
+    room.Send("p0", "official", 2, member: "friend");
+    room.Illegal("p0", "submit", 2, phrase);
+    room.Send("friend", "submit", 3, phrase);
+    True(room.View("p1", 3).CanProposeCorrect);
+    room.Send("p1", "propose", 3, "correct");
+    room.Send("friend", "accept", 4);
+    Equal(3, room.Score(0));
+    Equal(phrase, room.View("tv", 4).Card!.Answer);
+}
+
+static void Discovery()
+{
+    var room = new TestRoom();
+    room.Join("mate", 0);
+    const string answer = "Dov’è la mia bici?";
+    var card = new Card { Game = "discover", Id = "board", Prompt = "Una ricerca su due ruote", Answer = answer };
+    room.Start("discover", at: 0, seconds: 60, card: card);
+
+    string Board(double when) => string.Join(' ', room.View("tv", when).Card!.MaskedWords);
+    Equal("___’_ __ ___ ____?", Board(0));
+    Equal(card.Prompt, room.View("tv", 0).Card!.Prompt);
+    var partial = Board(30);
+    True(partial != Board(0) && partial.Contains('_'));
+    var full = answer.ToUpperInvariant();
+    for (var i = 0; i < full.Length; i++)
+    {
+        True(partial[i] == '_' || partial[i] == full[i]);
+        if (partial[i] == '_') True(!partial.Contains(full[i]));
+    }
+    True(Board(59.99).Contains('_'));
+    foreach (var actor in new[] { "owner", "tv", "p0", "p1", "mate" })
+    {
+        var view = room.View(actor, 30);
+        Equal("", view.Card!.Answer);
+        Equal(partial, string.Join(' ', view.Card.MaskedWords));
+        True(!JsonSerializer.Serialize(room.View(actor, 0)).Contains("bici", StringComparison.OrdinalIgnoreCase));
+    }
+    room.Illegal("mate", "buzz", 30);
+    room.Send("p0", "buzz", 30);
+    room.Illegal("p1", "buzz", 30);
+    room.Illegal("mate", "submit", 31, answer);
+    room.Send("owner", "suspend", 32);
+    room.SaveAndLoad();
+    Equal(partial, Board(90));
+    Equal(30_000, room.View("tv", 90).RemainingMs);
+    Equal(18_000, room.View("tv", 90).ResponseRemainingMs);
+    room.Send("owner", "restore", 91);
+    room.Send("p0", "submit", 92, "Dov'e la mia bici?");
+    Equal(false, room.View("p1", 92).AnswerMatches);
+    True(!room.View("p1", 92).CanProposeCorrect);
+    room.Illegal("p1", "propose", 92, "correct");
+    room.Send("p1", "propose", 93, "wrong");
+    room.Send("p0", "accept", 93);
+    room.Send("p1", "resume", 94);
+    Equal(partial, Board(120));
+    room.Send("p0", "resume", 120);
+    Equal(partial, Board(120));
+    True(partial != Board(130));
+    room.Send("p1", "buzz", 130);
+    room.Send("p1", "submit", 131, " DOV'è  la  mia BICI? ");
+    Equal(true, room.View("p0", 131).AnswerMatches);
+    True(room.View("p0", 131).CanProposeCorrect);
+    room.Send("p0", "propose", 132, "correct");
+    room.Send("p1", "accept", 133);
+    Equal(full, Board(133));
+    Equal(answer, room.View("tv", 133).Card!.Answer);
+    Equal(-1, room.Score(0));
+    Equal(2, room.Score(1));
+}
+
+static void TypoTolerance()
+{
+    static bool? Match(string expected, string actual, params string[] aliases)
+    {
+        var room = new TestRoom();
+        room.Start("quiz", at: 0, card: new Card
+        {
+            Game = "quiz", Id = "test", Prompt = "Indovina", Answer = expected, Variants = [.. aliases],
+        });
+        room.Send("p1", "buzz", 1);
+        room.Send("p1", "submit", 2, actual);
+        return room.View("tv", 2).AnswerMatches;
+    }
+    Equal(true, Match("Roma", "ROMA!"));
+    Equal(false, Match("Roma", "Rosa"));
+    Equal(true, Match("Milano", "Milno"));
+    Equal(true, Match("Milano", "Milnao"));
+    Equal(true, Match("Milano", "Milanno"));
+    Equal(true, Match("Lisbona", "Lisoba", "Lisboa"));
+    Equal(false, Match("Milano", "Milama"));
+    Equal(false, Match("La mia città", "Le mia città"));
+    Equal(false, Match("Milano Torino", "Milamo Torimo"));
+    Equal(false, Match("12345", "12346"));
+    Equal(false, Match("6", "-6"));
+    Equal(false, Match("7,5", "7 5"));
 }
 
 static void Morphing()
@@ -372,12 +501,12 @@ sealed class TestRoom
 
     public void Apply(string actor, Move move, double at, Card? card = null) => Engine.Apply(Match, actor, actor, move, At(at), card);
 
-    public void Illegal(string actor, string operation, double at, string value = "")
+    public void Illegal(string actor, string operation, double at, string value = "", string member = "")
     {
         try
         {
             var candidate = JsonSerializer.Deserialize<Match>(JsonSerializer.Serialize(Match))!;
-            Engine.Apply(candidate, actor, actor, new Move { Type = operation, Value = value }, At(at));
+            Engine.Apply(candidate, actor, actor, new Move { Type = operation, Value = value, MemberId = member }, At(at));
         }
         catch (InvalidOperationException)
         {

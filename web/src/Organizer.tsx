@@ -3,10 +3,10 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, message, type Card, type Game, type Move, type RoomView, type Team, type VisibilityRule } from './api';
 import { getCode, makeQr, Notice } from './ui';
 import { games } from './visuals';
+import { Screens } from './Screens';
+import { AiSource } from './Resources';
 
 const gameIds = Object.keys(games) as Game[];
-const durations = { quiz: 30, words: 60, draw: 90, morph: 14 };
-const responseDefaults = { quiz: 12, words: 10, draw: 10, morph: 8 };
 
 type Controls = {
   room: RoomView;
@@ -25,6 +25,7 @@ function Difficulty() {
 }
 
 export function CardLibrary() {
+  const [provider, setProvider] = useState<'api' | 'chatgpt'>('chatgpt');
   const [cards, setCards] = useState<Card[]>([]);
   const [preview, setPreview] = useState<Card | null>(null);
   const [game, setGame] = useState<Game>('quiz');
@@ -109,8 +110,9 @@ export function CardLibrary() {
           const topic = String(fields.get('topic') ?? '').trim();
           const difficulty = Number(fields.get('difficulty'));
           setPreview(null);
-          void run(async () => setPreview(await api<Card>('/api/generate', { game, topic, difficulty })));
+          void run(async () => setPreview(await api<Card>('/api/generate', { game, topic, difficulty, provider })));
         }}>
+          <AiSource value={provider} onChange={setProvider} />
           <label>Gioco<select value={game} onChange={event => setGame(event.target.value as Game)}>{gameIds.filter(id => id !== 'morph').map(id => <option key={id} value={id}>{games[id].title}</option>)}</select></label>
           <label>Tema<input name="topic" required maxLength={100} /></label>
           <Difficulty />
@@ -129,20 +131,23 @@ export function CardLibrary() {
 }
 
 export function StartPanel({ room, send, disabled }: Controls) {
+  const [provider, setProvider] = useState<'api' | 'chatgpt'>('chatgpt');
   const [game, setGame] = useState<Game>('quiz');
   const [executor, setExecutor] = useState('');
-  const [seconds, setSeconds] = useState(durations.quiz);
-  const [responseSeconds, setResponseSeconds] = useState(responseDefaults.quiz);
+  const [seconds, setSeconds] = useState(games.quiz.seconds);
+  const [responseSeconds, setResponseSeconds] = useState(games.quiz.response);
   const [rounds, setRounds] = useState(3);
   const [passes, setPasses] = useState(2);
   const [skip, setSkip] = useState(true);
   const [source, setSource] = useState('');
   const [cards, setCards] = useState<Card[]>([]);
   const initial = room.phase === 'lobby';
-  const publicGame = game === 'quiz' || game === 'morph';
+  const publicGame = games[game].public;
   const currentIndex = room.teams.findIndex(team => team.id === room.currentTeamId);
   const nextTeam = room.teams[(initial ? 0 : currentIndex + 1) % room.teams.length];
   const nextMembers = room.members.filter(member => member.teamId === nextTeam?.id);
+  const executors = nextMembers.filter(member => nextMembers.length === 1 || member.id !== nextTeam.officialId);
+  const selectedExecutor = executors.some(member => member.id === executor) ? executor : '';
   const ready = room.teams.length >= 2 && room.teams.every(team => team.officialId);
 
   useEffect(() => {
@@ -161,9 +166,10 @@ export function StartPanel({ room, send, disabled }: Controls) {
         event.preventDefault();
         const fields = new FormData(event.currentTarget);
         void send({
+          provider: source === 'generate' ? provider : undefined,
           topic: source === 'generate' ? String(fields.get('topic') ?? '').trim() : undefined,
           difficulty: source === 'generate' ? Number(fields.get('difficulty')) : undefined,
-          type: 'start', game, memberId: publicGame ? undefined : executor || undefined, seconds, passes: game === 'words' ? passes : undefined,
+          type: 'start', game, memberId: publicGame ? undefined : selectedExecutor || undefined, seconds, passes: game === 'words' ? passes : undefined,
           responseSeconds: publicGame ? responseSeconds : undefined, rounds: initial ? rounds : undefined,
           skip: publicGame && skip, generate: source === 'generate', cardId: source && source !== 'generate' ? source : undefined,
         });
@@ -174,29 +180,35 @@ export function StartPanel({ room, send, disabled }: Controls) {
             const { title, color, Icon } = games[id];
             return <label key={id} className={`game-option tile-${color}`}>
               <input type="radio" name="game" value={id} checked={id === game}
-                onChange={() => { setGame(id); setSeconds(durations[id]); setResponseSeconds(responseDefaults[id]); setSource(''); }} />
+                onChange={() => { setGame(id); setSeconds(games[id].seconds); setResponseSeconds(games[id].response); setSource(''); }} />
               <Icon size={22} aria-hidden="true" /><span>{title}</span>
             </label>;
           })}
         </fieldset>
+        <p className="hint">{publicGame
+          ? 'Tutte le squadre possono prenotarsi. La più veloce risponde dal telefono ufficiale.'
+          : nextMembers.length < 2
+            ? 'Per una prova di squadra aggiungi un compagno. In solitaria lo stesso telefono vede la soluzione e risponde.'
+            : 'Chi esegue la prova vede la carta. Un compagno scrive la soluzione dal telefono ufficiale.'}</p>
         <div className="start-settings">
           <label>Durata (s)<input type="number" min={1} max={600} value={seconds} onChange={event => setSeconds(event.target.valueAsNumber)} required /></label>
           {publicGame && <label>Risposta (s)<input type="number" min={1} max={180} value={responseSeconds} onChange={event => setResponseSeconds(event.target.valueAsNumber)} required /></label>}
           {game === 'words' && <label>Passaggi<input type="number" min={0} max={10} value={passes} onChange={event => setPasses(event.target.valueAsNumber)} required /></label>}
           {initial && <label>Giri<input type="number" min={1} max={20} value={rounds} onChange={event => setRounds(event.target.valueAsNumber)} required /></label>}
-          {!publicGame && <label>Esecutore<select value={executor} onChange={event => setExecutor(event.target.value)}>
+          {!publicGame && <label>Esecutore<select value={selectedExecutor} onChange={event => setExecutor(event.target.value)}>
             <option value="">Automatico</option>
-            {nextMembers.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
+            {executors.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
           </select></label>}
           <label>Carta<select value={source} onChange={event => setSource(event.target.value)}>
             <option value="">Catalogo di base</option>
-            {game !== 'morph' && <option value="generate">Genera con API AI</option>}
+            {game !== 'morph' && <option value="generate">Genera con AI</option>}
             {cards.filter(card => card.game === game).map(card => <option key={card.id} value={card.id}>{card.prompt || card.answer}</option>)}
           </select></label>
         </div>
         {source === 'generate' && <div className="start-settings">
+          <AiSource value={provider} onChange={setProvider} />
           <label>Tema (facoltativo)<input name="topic" maxLength={100} /></label><Difficulty />
-          <p className="hint">Usa la quota API configurata dal gestore. La prova inizia solo dopo la verifica della carta.</p>
+          <p className="hint">La prova inizia solo dopo la verifica della carta.</p>
         </div>}
         {publicGame && <label className="check-label"><input type="checkbox" checked={skip} onChange={event => setSkip(event.target.checked)} />Salta una prenotazione dopo un errore</label>}
         {!ready && <p className="hint">Aggiungi almeno due squadre e attendi che in ciascuna entri almeno una persona.</p>}
@@ -208,30 +220,30 @@ export function StartPanel({ room, send, disabled }: Controls) {
   );
 }
 
-export function InvitePanel({ code }: { code: string }) {
+export function InvitePanel({ code, tv = false }: { code: string; tv?: boolean }) {
   const [qr, setQr] = useState('');
   const [notice, setNotice] = useState('');
   const url = new URL(`/join?code=${encodeURIComponent(code)}`, location.origin).href;
   useEffect(() => {
     let active = true;
-    void makeQr(url).then(source => { if (active) setQr(source); }).catch(() => undefined);
+    void makeQr(url, tv ? 512 : 144).then(source => { if (active) setQr(source); }).catch(() => undefined);
     return () => { active = false; };
-  }, [url]);
+  }, [url, tv]);
 
   return (
     <section className="invite-panel" aria-label="Invito partita">
       <div className="invite-details">
-        <h2>Invita le squadre</h2>
-        <p>Scansiona il QR o condividi il codice.</p>
+        <h2>{tv ? 'Entra in partita' : 'Invita le squadre'}</h2>
+        <p>{tv ? 'Inquadra il QR e scegli un nome. Puoi anche inserire il codice su ' + location.host : 'Scansiona il QR o condividi il codice.'}</p>
         <strong className="invite-code">{code}</strong>
-        <button className="button button-plain button-small" onClick={async () => {
+        {!tv && <button className="button button-plain button-small" onClick={async () => {
           try {
             await navigator.clipboard.writeText(url);
             setNotice('Link copiato.');
           } catch {
             setNotice('Puoi condividere il codice mostrato qui.');
           }
-        }}><Clipboard size={16} aria-hidden="true" />Copia il link</button>
+        }}><Clipboard size={16} aria-hidden="true" />Copia il link</button>}
         {notice && <small role="status">{notice}</small>}
       </div>
       {qr && <img className="invite-qr" width={144} height={144} src={qr} alt="Codice QR dell’invito" />}
@@ -241,7 +253,8 @@ export function InvitePanel({ code }: { code: string }) {
 
 export function OfficialPanel({ team, room, send, disabled }: Controls & { team: Team }) {
   const [target, setTarget] = useState('');
-  const members = room.members.filter(member => member.teamId === team.id && member.id !== team.officialId);
+  const members = room.members.filter(member => member.teamId === team.id && member.id !== team.officialId
+    && (room.phase === 'roundEnd' || member.id !== room.executorId));
   if (!members.length) return null;
   return (
     <form className="compact-form official-form" onSubmit={async event => {
@@ -340,6 +353,8 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
       <div className="stack organizer-controls">
         {error && <Notice error>{error}</Notice>}
         {messageText && <Notice>{messageText}</Notice>}
+        <Screens roomId={room.id} />
+        <h3>Associazione TV temporanea</h3>
         <form className="compact-form" onSubmit={submitPair}>
           <label>Codice visualizzato sulla TV<input value={pairCode} onChange={event => setPairCode(getCode(event.target.value))}
             required minLength={4} maxLength={12} autoComplete="off" autoCapitalize="characters" /></label>

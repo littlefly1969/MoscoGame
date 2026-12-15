@@ -34,6 +34,9 @@ check_proxy() {
 export MOSCO_KNOWN_PROXIES=''
 start_api
 suite
+for check in guests screens chatlink; do
+  python3 -B "tests/integration/$check.py" --ca-file "$tmp/localhost.pem"
+done
 suite --prepare-checkpoint "$tmp/checkpoint.json"
 check_proxy direct
 kill -TERM "$pid"

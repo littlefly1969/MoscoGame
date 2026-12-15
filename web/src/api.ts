@@ -1,7 +1,7 @@
 import { HubConnectionBuilder } from '@microsoft/signalr';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-export type Game = 'quiz' | 'words' | 'draw' | 'morph';
+export type Game = 'quiz' | 'words' | 'draw' | 'morph' | 'lips' | 'discover';
 export type Phase = 'lobby' | 'playing' | 'answering' | 'verdict' | 'ready' | 'paused'
   | 'pauseVote' | 'finished' | 'suspended' | 'roundEnd';
 export type Point = number[];
@@ -10,11 +10,11 @@ export type Action = 'team' | 'join' | 'official' | 'start' | 'buzz' | 'submit' 
   | 'accept' | 'reject' | 'cancel' | 'yes' | 'no' | 'pause' | 'resume' | 'suspend' | 'restore'
   | 'finish' | 'stroke' | 'clear' | 'undo' | 'pass' | 'visibility';
 export type RoomSummary = { id: string; name: string; phase: Phase; revision: number; ownerId: string };
-export type Identity = { id: string; name: string; role: 'user' | 'tv'; canInvite?: boolean; roomId?: string };
+export type Identity = { id: string; name: string; role: 'user' | 'tv' | 'guest'; canInvite?: boolean; persistent?: boolean; roomId?: string };
 export type Team = { id: string; name: string; officialId: string; score: number };
 export type Member = { id: string; name: string; teamId: string };
 export type Card = { id: string; game: Game; prompt: string; answer: string; forbidden: string[]; frames: string[]; variants?: string[]; explanation?: string };
-export type CardView = { prompt: string; answer: string; forbidden: string[]; frame: string; frameIndex: number; explanation?: string };
+export type CardView = { maskedWords: string[]; prompt: string; answer: string; forbidden: string[]; frame: string; frameIndex: number; explanation?: string };
 export type Verdict = { version: number; teamId: string; subjectTeamId: string; value: 'correct' | 'wrong'; contested: boolean };
 export type Vote = { teamId: string; reason: string; yesTeamIds: string[]; noTeamIds: string[] };
 export type ScoreMove = {
@@ -38,7 +38,7 @@ export type Move = {
   responseSeconds?: number;
   rounds?: number;
   skip?: boolean;
-  generate?: boolean;
+  generate?: boolean; provider?: 'api' | 'chatgpt';
   topic?: string;
   difficulty?: number;
   cardId?: string;
@@ -53,7 +53,7 @@ export type RoomView = RoomSummary & {
   remainingPasses: number; turn: number; round: number; rounds: number; moves: ScoreMove[];
   roundOutcome?: 'correct' | 'wrong' | 'timeout' | 'cancelled' | ''; winners: string[]; actions: Action[]; card: CardView | null; lastCard: CardView | null;
   strokes: Stroke[]; submission: string; timedOut: boolean; answerMatches: boolean | null;
-  proposal: Verdict | null; pauseVote: Vote | null; cancelVote: Vote | null; resumeTeamIds: string[];
+  canProposeCorrect: boolean; proposal: Verdict | null; pauseVote: Vote | null; cancelVote: Vote | null; resumeTeamIds: string[];
   visibilityVersion?: number; visibilityProfiles?: { game: Game; version: number; rules: VisibilityRule[] }[];
   isOwner: boolean; code: string; serverNow: string; deviceTeams: string[];
   controllers?: { id: string; name: string; roomId: string; roomName: string; teamId: string; online: boolean }[];
@@ -163,8 +163,8 @@ export function useRoom(id: string) {
       fetching = false;
       if (scope.signal.aborted) return;
       const view = current.current;
-      const morph = view?.game === 'morph' && view.phase === 'playing';
-      const interval = morph ? Math.max(100, (view.remainingMs % 1000 || 1000) + 35) : 5000;
+      const progressive = (view?.game === 'morph' || view?.game === 'discover') && view.phase === 'playing';
+      const interval = progressive ? Math.max(100, (view.remainingMs % 1000 || 1000) + 35) : 5000;
       timer = window.setTimeout(poll, refreshRequested ? 0 : interval);
       refreshRequested = false;
     };

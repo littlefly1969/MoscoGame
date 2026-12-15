@@ -1,4 +1,4 @@
--- Schema v3 (room JSON v1). The admission lock makes simultaneous cold starts safe.
+-- Schema v4 (room JSON v1). The admission lock makes simultaneous cold starts safe.
 SELECT pg_advisory_xact_lock(46732491);
 CREATE TABLE IF NOT EXISTS accounts (
     id text PRIMARY KEY, name text NOT NULL, normalized text UNIQUE NOT NULL, hash text NOT NULL,
@@ -27,6 +27,15 @@ CREATE TABLE IF NOT EXISTS sessions (
     digest text PRIMARY KEY, user_id text REFERENCES accounts, room_id text REFERENCES rooms ON DELETE CASCADE,
     expires timestamptz NOT NULL, CHECK (num_nonnulls(user_id, room_id) = 1)
 );
+-- Room-scoped guest identities live only as long as their session. Existing room
+-- sessions with no guest_id continue to represent read-only televisions.
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS guest_id text;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS guest_name text CHECK (
+    (guest_id IS NULL AND guest_name IS NULL) OR
+    (guest_id IS NOT NULL AND guest_name IS NOT NULL AND room_id IS NOT NULL)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS guest_identity ON sessions(guest_id) WHERE guest_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS guest_roster ON sessions(room_id) WHERE guest_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS expiry ON sessions(expires);
 CREATE TABLE IF NOT EXISTS pairing (
     digest text PRIMARY KEY, code text UNIQUE NOT NULL, room_id text REFERENCES rooms ON DELETE CASCADE,
@@ -68,3 +77,17 @@ CREATE TABLE IF NOT EXISTS generation_usage (
     status text NOT NULL DEFAULT 'reserved', tokens int
 );
 CREATE INDEX IF NOT EXISTS generation_by_day ON generation_usage(day);
+CREATE TABLE IF NOT EXISTS chat_links (
+    owner_id text PRIMARY KEY REFERENCES accounts ON DELETE CASCADE,
+    digest text UNIQUE NOT NULL
+);
+
+-- A screen has a permanent identity and at most one read-only room assignment.
+-- The short pairing challenge is separate from the long-lived device credential.
+CREATE TABLE IF NOT EXISTS screens (
+    id text PRIMARY KEY, owner_id text NOT NULL REFERENCES accounts ON DELETE CASCADE,
+    name text NOT NULL, digest text UNIQUE, last_seen timestamptz,
+    room_id text REFERENCES rooms ON DELETE SET NULL, UNIQUE(owner_id,name)
+);
+CREATE INDEX IF NOT EXISTS screens_room ON screens(room_id);
+ALTER TABLE pairing ADD COLUMN IF NOT EXISTS screen_id text UNIQUE REFERENCES screens ON DELETE CASCADE;

@@ -8,12 +8,12 @@ using System.Text.RegularExpressions;
 
 namespace MoscoGame.Api;
 
-public record Actor(string Id, string Name, string Role, string RoomId, bool CanInvite = false);
+public record Actor(string Id, string Name, string Role, string RoomId, bool CanInvite = false, bool Persistent = false);
 public record Login(string Name, string Password, string? Invite = null);
 public record PairCode(string Code);
 public record PairSecret(string Secret);
 
-public sealed class Identity(NpgsqlDataSource pool, IConfiguration config)
+public sealed partial class Identity(NpgsqlDataSource pool, IConfiguration config)
 {
     private readonly bool inviteOnly = config.GetValue("MOSCO_INVITE_ONLY",false);
     internal const string Cookie = "__Host-mosco";
@@ -26,25 +26,31 @@ public sealed class Identity(NpgsqlDataSource pool, IConfiguration config)
     internal static string Id() => Guid.NewGuid().ToString("N");
     internal static string Clean(string? code) => code?.Trim().ToUpperInvariant() ?? "";
 
-    public async Task<Actor> Authenticate(HttpContext ctx, bool allowTv = false)
+    private async Task<Actor?> ReadSession(NpgsqlConnection db, string digest) =>
+        (await db.Rows("""
+            SELECT a.id, a.name, s.room_id, a.can_invite, s.guest_id, s.guest_name
+            FROM sessions s LEFT JOIN accounts a ON a.id=s.user_id
+            WHERE s.digest=$1 AND s.expires>now()
+            """, r => !r.IsDBNull(0) ? new Actor(r.GetString(0),r.GetString(1),"user","",inviteOnly && r.GetBoolean(3))
+                : !r.IsDBNull(4) ? new Actor(r.GetString(4),r.GetString(5),"guest",r.GetString(2))
+                : new Actor("tv","TV","tv",r.GetString(2)),digest)).SingleOrDefault() ?? await ReadScreen(db,digest);
+
+    public async Task<Actor> Authenticate(HttpContext ctx, bool allowTv = false, bool allowGuest = false)
     {
         if (!ctx.Request.Cookies.TryGetValue(Cookie, out var token)) throw Fault.Unauthorized();
         await using var db = await pool.OpenConnectionAsync();
         var digest = Hash(token);
-        var user = (await db.Rows("""
-            SELECT a.id, a.name, s.room_id, a.can_invite FROM sessions s LEFT JOIN accounts a ON a.id=s.user_id
-            WHERE s.digest=$1 AND s.expires>now()
-            """, r => r.IsDBNull(0) ? new Actor("tv","TV","tv",r.GetString(2)) :
-                new Actor(r.GetString(0),r.GetString(1),"user","",inviteOnly && r.GetBoolean(3)), digest)).SingleOrDefault()
-            ?? throw Fault.Unauthorized();
+        var user = await ReadSession(db,digest) ?? throw Fault.Unauthorized();
         RequestLimits.Session(ctx,digest);
-        if (user.Role == "tv" && !allowTv) throw Fault.Denied();
+        if (user.Role == "tv" && !allowTv || user.Role == "guest" && !allowGuest) throw Fault.Denied();
+        if (user.Persistent && ctx.Request.Path == "/api/me" && !ctx.Response.HasStarted)
+            await RefreshScreen(ctx,db,token,digest);
         return user;
     }
 
     internal static async Task Access(NpgsqlConnection db, Actor actor, string room)
     {
-        if (actor.Role == "tv" ? actor.RoomId != room :
+        if (actor.Role is "tv" or "guest" ? actor.RoomId != room :
             await db.Scalar("SELECT room_id FROM participants WHERE user_id=$1 AND room_id=$2",
                 actor.Id,room) is null) throw Fault.Denied();
     }
@@ -54,7 +60,12 @@ public sealed class Identity(NpgsqlDataSource pool, IConfiguration config)
         var token = Secret();
         var tv = user.Role == "tv";
         var life = TimeSpan.FromHours(tv ? 12 : 24);
-        if (tv)
+        if (user.Role == "guest")
+            await db.Exec("""
+                INSERT INTO sessions(digest,room_id,guest_id,guest_name,expires)
+                VALUES($1,$2,$3,$4,now()+$5)
+                """,Hash(token),user.RoomId,user.Id,user.Name,life);
+        else if (tv)
             await db.Exec("INSERT INTO sessions(digest,room_id,expires) VALUES($1,$2,now()+$3)",
                 Hash(token),user.RoomId,life);
         else
@@ -118,6 +129,7 @@ public sealed class Identity(NpgsqlDataSource pool, IConfiguration config)
 
     public static void Map(WebApplication app)
     {
+        MapScreens(app);
         app.MapGet("/api/registration", (Identity auth) => new { auth.inviteOnly });
         app.MapPost("/api/invites", async (HttpContext c, Identity auth, NpgsqlDataSource pool) =>
         {
@@ -144,12 +156,17 @@ public sealed class Identity(NpgsqlDataSource pool, IConfiguration config)
         });
         app.MapPost("/api/register", (HttpContext c, Login body, Identity auth) => auth.SignIn(c,body,true));
         app.MapPost("/api/login", (HttpContext c, Login body, Identity auth) => auth.SignIn(c,body,false));
-        app.MapGet("/api/me", (HttpContext c, Identity auth) => auth.Authenticate(c,true));
-        app.MapPost("/api/logout", async (HttpContext c, NpgsqlDataSource pool) =>
+        app.MapPost("/api/guest", (HttpContext c, GuestLogin body, Identity auth) => auth.JoinGuest(c,body));
+        app.MapGet("/api/me", (HttpContext c, Identity auth) => auth.Authenticate(c,allowTv:true,allowGuest:true));
+        app.MapPost("/api/logout", async (HttpContext c, NpgsqlDataSource pool, Rooms rooms) =>
         {
             await using var db = await pool.OpenConnectionAsync();
             if (c.Request.Cookies.TryGetValue(Cookie,out var raw))
-                await db.Exec("DELETE FROM sessions WHERE digest=$1", Hash(raw));
+            {
+                var digest = Hash(raw);
+                if (await db.Exec("DELETE FROM screens WHERE digest=$1",digest) == 0)
+                    await rooms.SignOut(db,digest);
+            }
             c.Response.Cookies.Delete(Cookie,new CookieOptions { Path="/", Secure=true, HttpOnly=true });
             return Results.Ok(new { });
         });
@@ -168,7 +185,7 @@ public sealed class Identity(NpgsqlDataSource pool, IConfiguration config)
             await using var db = await pool.OpenConnectionAsync();
             await RequireOwner(db,id,actor);
             if (await db.Exec("""
-                UPDATE pairing SET room_id=$1 WHERE code=$2 AND room_id IS NULL AND expires>now()
+                UPDATE pairing SET room_id=$1 WHERE code=$2 AND room_id IS NULL AND screen_id IS NULL AND expires>now()
                 """,id,Clean(input.Code)) != 1) throw Fault.Invalid("Codice TV scaduto o inesistente.");
             return Results.Ok(new { });
         });
@@ -177,6 +194,8 @@ public sealed class Identity(NpgsqlDataSource pool, IConfiguration config)
             await using var db = await pool.OpenConnectionAsync();
             await using var tx = await db.BeginTransactionAsync();
             var digest = Hash(input.Secret ?? "");
+            var screen = await ClaimScreen(c,db,tx,digest);
+            if (screen != null) return Results.Ok(screen);
             var id = await db.Scalar("""
                 DELETE FROM pairing WHERE digest=$1 AND room_id IS NOT NULL AND expires>now()
                 RETURNING room_id

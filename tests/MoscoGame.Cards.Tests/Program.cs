@@ -16,6 +16,8 @@ var corpus = cards.Catalog;
 Assert(corpus.Count(card => card.Game == "words") >= 50, "catalogo parole");
 Assert(corpus.Count(card => card.Game == "draw") >= 50, "catalogo disegno");
 Assert(corpus.Count(card => card.Game == "quiz") >= 50, "catalogo domande");
+Assert(corpus.Count(card => card.Game == "lips") >= 50, "catalogo lettura delle labbra");
+Assert(corpus.Count(card => card.Game == "discover") >= 50, "catalogo scova la parola");
 Assert(corpus.Count(card => card.Game == "morph") >= 8, "catalogo trasformazioni");
 Assert(corpus.All(card => Guid.TryParse(card.Id, out _)), "identificativi stabili");
 Assert(corpus.Select(CardService.Fingerprint).Distinct().Count() == corpus.Count, "impronte distinte");
@@ -50,6 +52,28 @@ foreach (var card in corpus.Where(card => card.Game == "morph"))
     await ExpectFailure(() => ParseAsync(JsonSerializer.Serialize(card, jsonOptions)), "PNG");
 }
 
+var lips = CardService.ParseImport("""{"game":"lips","answer":"La mamma balla"}""");
+Assert(lips.Prompt == "" && lips.Answer == "La mamma balla", "la frase rimane nel campo riservato");
+await ExpectFailure(() => ParseAsync("""
+    {"game":"lips","prompt":"Non rivelare","answer":"Non rivelare"}
+    """), "prompt vuoto");
+await ExpectFailure(() => ParseAsync("""
+    {"game":"lips","answer":"Una frase di oltre sei parole diverse"}
+    """), "1–6 parole");
+var board = CardService.ParseImport("""
+    {"game":"discover","prompt":"Un temporale","answer":"Dov’è  finito l’ombrello?"}
+    """);
+Assert(board.Answer == "Dov’è finito l’ombrello?" && board.Variants.Count == 0, "testo fedele della frase");
+await ExpectFailure(() => ParseAsync("""
+    {"game":"discover","prompt":"In cucina","answer":"Il pane è in forno","variants":["Cuocio il pane"]}
+    """), "senza varianti");
+await ExpectFailure(() => ParseAsync("""
+    {"game":"discover","prompt":"Soluzione: DOVE E LA MAMMA?","answer":"Dove è la mamma?"}
+    """), "indizio");
+foreach (var invalid in new[] { "Solo due", "Parola lunghissimissima qui", "Non usare _", "123 prova prova",
+    "e e e", "uno due tre quattro cinque sei sette otto nove dieci", "Testo <b> falso", "Mai e\u200bpoi mai" })
+    await ExpectFailure(() => ParseAsync(JsonSerializer.Serialize(new { game = "discover", prompt = "Prova", answer = invalid })), "indizio");
+
 var words = CardService.ParseImport("""
     {"id":"fornito","game":"words","prompt":"Ambulanza","forbidden":["sirena","ospedale","barella","soccorso","lampeggiante"]}
     """);
@@ -76,7 +100,7 @@ Assert(CardService.ParseImport(JsonSerializer.Serialize(custom, jsonOptions)).Fr
 custom.Frames[0] = Pixel(10)[..^8] + "abcdefgh";
 await ExpectFailure(() => ParseAsync(JsonSerializer.Serialize(custom, jsonOptions)), "Fotogramma PNG");
 
-var packageCards = corpus.Where(card => card.Game is "quiz" or "morph").Select(card =>
+var packageCards = corpus.Where(card => card.Game is "quiz" or "morph" or "lips" or "discover").Select(card =>
 {
     var item = cards.CatalogMetadata.Single(info => info.Id == card.Id);
     return new PackageCard(card, item.Theme, item.Difficulty, item.Language, item.Audience, item.Origin, item.License);
@@ -110,6 +134,20 @@ Assert(generated.Card.Answer == "Tre" && goodReplies.Count == 2 && generated.Inf
 Assert(goodReplies.LastRequest.Contains("test-model") && !goodReplies.LastRequest.Contains("test-key"), "configurazione provider");
 await ExpectFailure(() => ai.NextAsync("quiz", true, default), "quota");
 Assert(goodReplies.Count == 2, "quota condivisa");
+
+foreach (var game in new[] { "discover", "lips" })
+{
+    var sample = corpus.First(card => card.Game == game);
+    var candidate = JsonSerializer.Serialize(new { language = "it", game, sample.Prompt, sample.Answer }, jsonOptions);
+    var replies = new Replies(candidate, """{"valid":true}""");
+    using var client = new HttpClient(replies);
+    var generatedCard = await new CardService(client).GenerateAsync(game, "", default);
+    Assert(generatedCard.Answer == sample.Answer && generatedCard.Game == game && replies.Count == 2, $"generazione e revisione {game}");
+}
+var invalidBoard = new Replies("""{"language":"it","game":"discover","prompt":"A cena","answer":"Buon appetito"}""");
+using var invalidBoardClient = new HttpClient(invalidBoard);
+await ExpectFailure(() => new CardService(invalidBoardClient).GenerateAsync("discover", "", default), "indizio");
+Assert(invalidBoard.Count == 1, "nessun costo di revisione per una frase non valida");
 
 var badReplies = new Replies(generation, """{"valid":false}""");
 using var badClient = new HttpClient(badReplies);

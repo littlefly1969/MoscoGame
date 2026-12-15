@@ -10,7 +10,7 @@ public sealed class GameHub(Identity identity, NpgsqlDataSource pool) : Hub
     {
         try
         {
-            var actor = await identity.Authenticate(Context.GetHttpContext()!,true);
+            var actor = await identity.Authenticate(Context.GetHttpContext()!,allowTv:true,allowGuest:true);
             await using var db = await pool.OpenConnectionAsync();
             await Identity.Access(db,actor,id);
             if (Context.Items["room"] is string old && old != id)
@@ -42,9 +42,14 @@ public sealed class ClockWorker(NpgsqlDataSource pool, Rooms rooms, Recovery rec
                 {
                     if (cleanup < DateTimeOffset.UtcNow)
                     {
+                        var expired = await db.Rows("""
+                            SELECT digest FROM sessions WHERE guest_id IS NOT NULL AND expires<=now() LIMIT 200
+                            """,r=>r.GetString(0));
+                        foreach (var digest in expired)
+                            await rooms.SignOut(db,digest);
                         await db.Exec("""
                             DELETE FROM registration_invites WHERE expires<=now();
-                            DELETE FROM sessions WHERE expires<=now();
+                            DELETE FROM sessions WHERE guest_id IS NULL AND expires<=now();
                             DELETE FROM pairing WHERE expires<=now();
                             DELETE FROM devices WHERE expires<=now();
                             """);

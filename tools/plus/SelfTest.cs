@@ -84,6 +84,9 @@ internal static class SelfTest
             ProfileStore.WriteProtected(output, JsonSerializer.Serialize(card, json));
             Check(CardService.ParseImport(File.ReadAllText(output)).Answer == "cinque", "Importazione della carta");
             await RejectAsync(() => openAi.CompleteAsync(session, model, "Prova", "Prova", ct), "prima della conferma");
+            Check(await openAi.RenewIfDueAsync(session,ct) == session, "Rispetto della durata della sessione");
+            session = await openAi.RenewIfDueAsync(session with { Expires = DateTimeOffset.UtcNow },ct);
+            Check(session.Refresh == "rotated" && session.Access == "updated", "Rinnovo OAuth e rotazione");
             await openAi.RevokeAsync(session);
 
             provider.AllowPlan = false;
@@ -155,6 +158,13 @@ internal static class SelfTest
                         n = OpenAiPlan.Encode(publicKey.Modulus!), e = OpenAiPlan.Encode(publicKey.Exponent!) } } });
                 case "POST " + Issuer + "/api/accounts/oauth/token":
                     var tokenForm = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(ct));
+                    if (tokenForm["grant_type"] == "refresh_token")
+                    {
+                        Check(tokenForm["client_id"] == ClientId && tokenForm["refresh_token"] == Refresh &&
+                            tokenForm["resource"] == Resource && !tokenForm.ContainsKey("scope"), "Rinnovo del profilo");
+                        return Json(new { access_token = "updated", refresh_token = "rotated", expires_in = 3600,
+                            token_type = "Bearer", scope = Scope });
+                    }
                     ExchangeAttempts++;
                     Check(tokenForm["client_id"] == ClientId && tokenForm["grant_type"] == "authorization_code" &&
                         tokenForm["code"] == $"simulated-code-{ExchangeAttempts}" && tokenForm["redirect_uri"] == redirect &&
@@ -187,7 +197,7 @@ internal static class SelfTest
                     };
                 case "POST " + Issuer + "/api/accounts/oauth/revoke":
                     var revokeForm = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(ct));
-                    Check(revokeForm["client_id"] == ClientId && revokeForm["token"] == Refresh &&
+                    Check(revokeForm["client_id"] == ClientId && revokeForm["token"] == (AllowPlan ? "rotated" : Refresh) &&
                         revokeForm["token_type_hint"] == "refresh_token", "Revoca della sessione");
                     Revocations++;
                     return new HttpResponseMessage(HttpStatusCode.OK);

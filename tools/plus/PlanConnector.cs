@@ -1,0 +1,160 @@
+using MoscoGame.Core;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace MoscoGame.Plus;
+
+// Separate HTTP clients prevent a game server from receiving OpenAI credentials
+// and vice versa. The only server-provided inputs are bounded card parameters.
+internal static class PlanConnector
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { MaxDepth = 12 };
+    private sealed record Owner(string Name);
+    private sealed record Work(string Id, string Game, string Topic, int Difficulty);
+    private sealed record Claim(Work? Job);
+
+    internal static async Task<int> RunAsync(string[] args)
+    {
+        var values = args.Where(x => x != "--consent").ToArray();
+        var profile = values.Length > 1 ? values[1] : "personale";
+        if (values.Length is < 1 or > 3 || !Uri.TryCreate(values[0], UriKind.Absolute, out var origin) ||
+            origin.Scheme != "https" || origin.UserInfo != "" || origin.PathAndQuery != "/" || origin.Fragment != "" ||
+            !Regex.IsMatch(profile, @"\A[a-zA-Z0-9_-]{1,32}\z"))
+        {
+            Console.Error.WriteLine("Uso: connect https://dominio [profilo] [modello] [--consent]");
+            return 2;
+        }
+        using var stop = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
+        var ct = stop.Token;
+        try
+        {
+            using var server = Client();
+            server.BaseAddress = origin;
+            Console.Write($"Codice personale MoscoGame per {origin.Authority} (input nascosto): ");
+            server.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ReadSecret(ct));
+            server.DefaultRequestHeaders.Add("X-Mosco","1");
+
+            using var response = await server.GetAsync("/api/chat/owner", ct);
+            RequireSuccess(response);
+            var owner = await response.Content.ReadFromJsonAsync<Owner>(Json, ct);
+            if (owner?.Name is not { Length: > 0 and <= 32 } || owner.Name.Any(char.IsControl))
+                throw new InvalidOperationException("Nome dell'organizzatore non valido.");
+            Console.WriteLine($"Regia {origin.Authority} · utente {owner.Name} · profilo locale {profile}.");
+            Console.WriteLine("La regia potrà richiedere carte con il tuo piano ChatGPT fino a Ctrl+C o alla revoca.");
+            Console.WriteLine("Per ogni carta sono previste una richiesta di generazione e una di revisione.");
+            Console.WriteLine("Controlla i limiti su https://chatgpt.com/settings/usage");
+            Console.Write("È la tua regia e vuoi collegarla? Scrivi SI per continuare: ");
+            if (!string.Equals(Console.ReadLine()?.Trim(), "SI", StringComparison.OrdinalIgnoreCase)) return 0;
+
+            using var provider = Client();
+            var plan = new OpenAiPlan(provider);
+            var settings = ProfileStore.Open(profile, Json);
+            using var login = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            login.CancelAfter(TimeSpan.FromMinutes(8));
+            var session = await plan.SignInAsync(settings,args.Contains("--consent"),login.Token);
+            try
+            {
+                var model = await plan.SelectModelAsync(session, values.Length == 3 ? values[2] : null, ct);
+                Console.WriteLine("Connettore pronto. Lascia aperta la finestra e genera dalla regia.");
+                while (true)
+                {
+                    session = await plan.RenewIfDueAsync(session,ct);
+                    using var poll = await server.PostAsJsonAsync("/api/chat/poll", new { }, ct);
+                    RequireSuccess(poll);
+                    var claim = await poll.Content.ReadFromJsonAsync<Claim>(Json,ct);
+                    if (claim?.Job is { } job)
+                        await PerformAsync(server,plan,session,model,job,ct);
+                    else
+                        await Task.Delay(TimeSpan.FromSeconds(2),ct);
+                }
+            }
+            finally { await plan.RevokeAsync(session); }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return 0; }
+        catch (InvalidOperationException failure) { Console.Error.WriteLine(failure.Message); }
+        catch (Exception failure) when (failure is HttpRequestException or JsonException or OperationCanceledException
+            or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Console.Error.WriteLine("Connettore interrotto. Verifica rete, origine HTTPS e profilo locale.");
+        }
+        return 1;
+    }
+
+    private static HttpClient Client() => new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    {
+        Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 256 * 1024
+    };
+
+    private static string ReadSecret(CancellationToken ct)
+    {
+        var buffer = new StringBuilder();
+        if (Console.IsInputRedirected) buffer.Append(Console.ReadLine());
+        else
+        {
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                var key = Console.ReadKey(intercept: true);
+                if (key.Key == ConsoleKey.Enter) break;
+                if (key.Key == ConsoleKey.Backspace && buffer.Length > 0) buffer.Length--;
+                else if (!char.IsControl(key.KeyChar) && buffer.Length < 44) buffer.Append(key.KeyChar);
+            }
+        }
+        Console.WriteLine();
+        if (buffer.Length != 43 || !buffer.ToString().All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_'))
+            throw new InvalidOperationException("Il codice MoscoGame deve avere 43 caratteri.");
+        return buffer.ToString();
+    }
+
+    private static void RequireSuccess(HttpResponseMessage response)
+    {
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+            throw new InvalidOperationException("Codice personale non valido o revocato. Controlla la regia.");
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException($"La regia ha restituito HTTP {(int)response.StatusCode}.");
+    }
+
+    private static async Task PerformAsync(HttpClient server, OpenAiPlan plan, OpenAiPlan.Session session,
+        string model, Work job, CancellationToken ct)
+    {
+        if (job.Game is not ("quiz" or "words" or "draw" or "lips" or "discover") ||
+            job.Topic is not { Length: <= 100 } || job.Topic.Any(char.IsControl) ||
+            job.Difficulty is < 1 or > 3 || !Guid.TryParseExact(job.Id,"N",out _))
+            throw new InvalidOperationException("La richiesta della regia non è valida.");
+
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        stop.CancelAfter(TimeSpan.FromSeconds(45));
+        var operation = CardDraft.GenerateAsync(plan,session,model,job.Game,
+            job.Topic + $" (difficoltà {job.Difficulty} su 3)",Json,stop.Token);
+        Card? card = null;
+        try
+        {
+            while (!operation.IsCompleted)
+            {
+                if (await Task.WhenAny(operation,Task.Delay(2000,ct)) == operation) break;
+                using var check = await server.PostAsJsonAsync("/api/chat/poll",new { job.Id },ct);
+                if (check.StatusCode == HttpStatusCode.Conflict) return;
+                RequireSuccess(check);
+            }
+            try { card = await operation; }
+            catch (Exception e) when (!ct.IsCancellationRequested && e is InvalidOperationException or
+                OperationCanceledException or JsonException or HttpRequestException)
+            {
+                Console.Error.WriteLine(e is InvalidOperationException ? e.Message : "Generazione interrotta.");
+            }
+        }
+        finally
+        {
+            stop.Cancel();
+            // Always observe cancelled inference before disposing its session.
+            if (card == null) await ((Task)operation).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+        using var result = await server.PostAsJsonAsync("/api/chat/result", new { job.Id, card },Json,ct);
+        if (result.StatusCode != HttpStatusCode.Conflict) RequireSuccess(result);
+    }
+}

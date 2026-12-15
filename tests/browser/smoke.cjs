@@ -87,7 +87,8 @@ async function smoke() {
     await check(phone,'mobile');
     await phone.getByLabel('Codice della partita').fill(code);
     await button(phone,'Entra');
-    await register(phone);
+    await phone.getByLabel('Soprannome').fill('Luna');
+    await button(phone,'Entra come ospite');
     await button(phone,'Unisciti alla squadra Gufi');
     if (behindProxy) {
       const denied = await phone.evaluate(async () => (await fetch('/api/invites', {
@@ -96,6 +97,8 @@ async function smoke() {
       assert.equal(denied,403);
       console.log('OK: mandatory one-use invitations, revocation and issuer authorization.');
     }
+    await phone.reload();
+    await phone.getByLabel('Esci come ospite').waitFor();
     await tv.goto(base+'/tv');
     await button(tv,'Mostra codice TV');
     const pair = await tv.locator('.tv-code').innerText();
@@ -117,6 +120,7 @@ async function smoke() {
     await check(phone,'quiz-phone');
     await check(tv,'quiz-tv');
     await button(phone,'Prenota');
+    await phone.getByLabel('Soluzione').fill('Tentativo');
     await button(phone,'Conferma risposta');
     await button(host,'Proponi successo');
     await button(phone,'Accetta');

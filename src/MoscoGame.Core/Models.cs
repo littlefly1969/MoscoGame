@@ -182,6 +182,7 @@ public sealed class RoomView
     public string Submission { get; set; } = "";
     public bool TimedOut { get; set; }
     public bool? AnswerMatches { get; set; }
+    public bool CanProposeCorrect { get; set; }
     public Proposal? Proposal { get; set; }
     public Vote? PauseVote { get; set; }
     public Vote? CancelVote { get; set; }
@@ -192,6 +193,7 @@ public sealed class RoomView
 
 public sealed class CardView
 {
+    public string[] MaskedWords { get; set; } = [];
     public string Prompt { get; set; } = "";
     public string Answer { get; set; } = "";
     public List<string> Variants { get; set; } = [];

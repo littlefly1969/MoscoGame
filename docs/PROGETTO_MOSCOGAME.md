@@ -1,7 +1,7 @@
 # MoscoGame — progetto del gioco e architettura della piattaforma
 
-**Versione:** 0.5  
-**Data:** 14 dicembre 2026  
+**Versione:** 0.6  
+**Data:** 15 dicembre 2026  
 **Stato:** SVILUPPO AVVIATO · VERSIONE DI PROVA  
 **Repository:** [littlefly1969/MoscoGame](https://github.com/littlefly1969/MoscoGame)  
 L'utente ha autorizzato lo sviluppo e la pubblicazione nel repository. La prima versione giocabile è nella [PR #2](https://github.com/littlefly1969/MoscoGame/pull/2). Per avviarla consultare il [README](../README.md). Le funzionalità realizzate, le prove eseguite e le verifiche pendenti sono distinte nel [rapporto di collaudo](COLLAUDO.md). L'architettura descritta di seguito comprende anche obiettivi successivi alla versione di prova.
@@ -89,7 +89,7 @@ Identità permanente, squadra, ruolo nella prova e dispositivo sono distinti. Un
 
 **Valutazione confermata:** il gioco ordinario usa un accordo tra squadre, descritto nella sezione 5. Non richiede un arbitro individuale dedicato. I poteri amministrativi non sostituiscono il consenso richiesto dalle regole.
 
-**Identità confermata:** chi crea o avvia una partita deve avere un account autenticato. Per i componenti si mantiene la proposta di account oppure identità ospite con sessione autenticata limitata alla stanza; un ospite non è una connessione anonima autorizzata a fare qualunque cosa. Il profilo persistente di squadra e gli eventuali account squadra restano distinti dall'identità dell'organizzatore.
+**Identità confermata:** chi crea o avvia una partita deve avere un account autenticato. Ogni partecipante può entrare con un account oppure da ospite con QR o codice della partita, soprannome e sessione limitata alla stanza per 24 ore. Il rientro è possibile dallo stesso browser finché resta attiva la sessione. Dopo l’avvio non si accettano nuovi ingressi. Uscire esplicitamente fa perdere il posto come ospite. Il profilo persistente di squadra e gli eventuali account squadra restano distinti dall'identità dell'organizzatore.
 
 ### 3.2 Telefono ufficiale e autorizzazioni
 
@@ -124,6 +124,14 @@ L'organizzatore può essere un partecipante: la sua vista di gioco segue il mede
 Le credenziali MoscoGame non sono le credenziali ChatGPT. L'accesso a OpenAI avviene sulla pagina ufficiale del provider mediante il flusso autorizzato; MoscoGame non raccoglie né conserva la password OpenAI.
 
 Ogni stanza ha un proprietario e una lista di ruoli. Ogni telefono, TV, ESP32 o gateway riceve soltanto le capacità necessarie alla partita assegnata. Inviti e codici di abbinamento sono limitati nel tempo, revocabili e soggetti a limiti sui tentativi. Alla TV si assegna una sessione di sola visualizzazione, non l'account dell'organizzatore.
+
+### 3.6 Risorse personali dell’organizzatore
+
+In **Regia → Le mie risorse** l’organizzatore registra le proprie TV e i pulsanti ESP32. L’assegnazione riguarda una sola partita alla volta. Scollegare libera il dispositivo mantenendo la registrazione. Revocare invalida la credenziale e richiede una nuova registrazione. Il codice TV a schermo dura tre minuti e serve solo all’abbinamento iniziale. La credenziale permanente non scade sul server. Il browser o la WebView conserva un cookie rinnovato con l’uso, da riassociare se cancellato o dopo un anno di inattività. Una TV può continuare a mostrare il risultato finale finché viene riassegnata. Un browser occasionale può abbinarsi per una sola partita.
+
+Il pulsante fisico sostituisce la prenotazione dal telefono finché è assegnato alla squadra. La regia lo può scollegare in caso di guasto. Il telefono ufficiale resta necessario per le soluzioni scritte.
+
+Il [connettore ChatGPT personale](../tools/plus/README.md) è facoltativo e revocabile. Le credenziali OpenAI restano sul computer dell’organizzatore. Il catalogo è la scelta iniziale. La sorgente AI viene scelta esplicitamente per una singola richiesta, senza passaggio automatico alle API a pagamento.
 
 ## 4. Struttura della partita e flusso generale
 
@@ -321,6 +329,8 @@ Le matrici seguenti descrivono profili iniziali configurabili. “Dopo chiusura�
 | --- | --- | --- | --- |
 | Parole vietate, stile Taboo | Di squadra | Parola obiettivo, 5 vietate, tema e difficoltà | 60 s, più carte |
 | Disegno, stile Pictionary | Di squadra | Soggetto e criteri di accettazione | 90 s, una carta |
+| Lettura delle labbra | Di squadra | Una frase da articolare senza voce | 60 s |
+| Scova la parola | Pubblica | Indizio e frase nascosta | 60 s, risposta 20 s |
 | Domande | Pubblica | Domanda, soluzione, varianti, spiegazione e fonti necessarie | 30 s |
 | Morphing | Pubblica | Volto iniziale standard, sequenza di immagini, volto finale e soluzione | Da tarare sul numero di immagini |
 
@@ -394,7 +404,28 @@ Il profilo di visibilità può essere modificato per le prove. La prima impostaz
 
 Numero di immagini, tempo totale, scelta dei volti e formato degli asset restano da definire. Il precedente prototipo potrà essere riutilizzato quando il relativo materiale sarà disponibile nel progetto. Preparazione della sequenza e generazione AI sono attività separate dalla riproduzione della prova.
 
-### 6.5 Moduli successivi
+### 6.5 Lettura delle labbra
+
+L’esecutore legge una frase sul suo schermo e la articola senza voce. Il gruppo osserva il compagno dal vivo. Il telefono ufficiale inserisce la frase. Il successo concordato vale tre punti. Come in Disegno, il ruolo di esecutore spetta a un compagno diverso dal titolare del telefono ufficiale. Quando in squadra c’è un solo partecipante il prototipo consente una prova sullo stesso telefono, che vede anche la soluzione.
+
+### 6.6 Scova la parola
+
+Un breve indizio accompagna un’unica frase di 3–9 parole. La TV presenta le caselle, gli spazi e la punteggiatura. Il server distribuisce gli svelamenti lungo il tempo di gioco. Ogni passo scopre tutte le occorrenze di una stessa lettera. L’ultima lettera distinta resta nascosta fino alla chiusura. Alla prenotazione si congelano tabellone e tempo totale. Parte il tempo di risposta della squadra prenotata. Dopo un errore si applicano la penalità e l’eventuale esclusione per una finestra. Tutte le squadre confermano la ripresa.
+
+| Contenuto | Esecutore | Compagni | Avversari | TV |
+| --- | --- | --- | --- | --- |
+| Frase da articolare | Sì | Alla chiusura | Alla chiusura | Alla chiusura |
+| Indizio e caselle di Scova la parola | Nessun esecutore | Sì | Sì | Sì |
+| Soluzione di Scova la parola | Nessun esecutore | Alla chiusura | Alla chiusura | Alla chiusura |
+| Risposta inviata | Se presente | Sì | Sì | Sì |
+
+### 6.7 Verifica delle risposte
+
+Il telefono ufficiale scrive la soluzione. La risposta di Scova la parola deve coincidere con l’intera frase, inclusi accenti e punteggiatura. Maiuscole, spazi superflui, composizione Unicode e apostrofi tipografici sono equivalenti. Un errore impedisce la proposta di successo anche sul server.
+
+Negli altri giochi la verifica suggerisce un esito. Tra le varianti ammesse si tollera una sola modifica in una parola di almeno cinque lettere. In presenza di cifre il controllo è esatto. Le squadre mantengono l’accordo sull’esito. Non è possibile proporre un successo senza risposta scritta.
+
+### 6.8 Moduli successivi
 
 Mimo riutilizza esecutore, segreto e timer. Indovina la canzone riutilizza media pubblici, prenotazione e consensi, con una propria matrice e tempi. Disponibilità dei brani, diritti e futuro uso offline vanno definiti prima del rilascio.
 
@@ -967,6 +998,9 @@ La [nota di sviluppo](SVILUPPO.md) raccoglie le indicazioni su delega, coordinam
 | C21 | Target ESP32 generico Wi-Fi/Bluetooth; pin, collegamenti e compilazione specifica successivi |
 | C22 | Modalità del modulo: risposta, buzz e timer; precisione temporale da studiare e misurare |
 | C23 | Preferenza per .NET 10 LTS e React, con APK TV per Android TV e Fire OS supportati |
+| C24 | Accesso ospiti con soprannome, senza account per le squadre |
+| C25 | Risorse personali riutilizzabili e revocabili, con telefono e browser TV disponibili |
+| C26 | Soluzioni scritte dal telefono ufficiale, frase unica esatta in Scova la parola |
 
 Lo sviluppo è stato autorizzato dopo la raccolta delle conferme. Le decisioni ancora aperte vanno verificate durante le prove.
 
@@ -1093,5 +1127,6 @@ Fonti iniziali consultate il **16 novembre 2026**; verifiche aggiuntive per .NET
 | 0.3 | 13 dicembre 2026 | N partite, identità e HTTPS/WSS, checkpoint/sospensione, piano Plus e API distinti, sicurezza verificabile, ESP32 ESP-IDF generico e modalità radio, APK Android TV/Fire OS e distinzione Vega, proposta di sviluppo con agenti |
 | 0.4 | 13 dicembre 2026 | Avvio dello sviluppo autorizzato, collegamenti a sorgenti, istruzioni, collaudo e limiti del prototipo |
 | 0.5 | 14 dicembre 2026 | Registro dei pulsanti riutilizzabili, configurazione TLS e proxy, conservazione e separazione della nota di sviluppo |
+| 0.6 | 15 dicembre 2026 | Ospiti, prove, risposte scritte, tabellone e risorse personali |
 
 Il documento viene aggiornato a seguito della revisione dell'utente. Le decisioni architetturali significative verranno registrate in ADR collegati, mantenendo questa pagina come quadro generale del prodotto. La prossima validazione riguarda la versione corrente e i punti ancora aperti della sezione 20.

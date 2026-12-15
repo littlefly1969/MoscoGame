@@ -63,7 +63,24 @@ internal static class CardValidation
             prompt = "Che cosa sta apparendo?";
 
         RequireText(answer, "Inserisci una risposta.");
-        RequireText(prompt, "Inserisci il testo della carta.");
+        if (game == "lips")
+        {
+            answer = answer.Normalize();
+            if (!PuzzleFormat.IsValidLips(answer) || prompt.Length != 0)
+                throw new InvalidOperationException("Per Lettura delle labbra inserisci solo la frase in answer (1–6 parole, massimo 48 caratteri) e lascia prompt vuoto.");
+        }
+        else
+            RequireText(prompt, "Inserisci il testo della carta.");
+
+        if (game == "discover")
+        {
+            answer = answer.Normalize();
+            if (variants.Count != 0)
+                throw new InvalidOperationException("Scova la parola richiede una soluzione esatta, senza varianti.");
+            if (!PuzzleFormat.IsValidDiscover(prompt, answer))
+                throw new InvalidOperationException("Per Scova la parola usa un indizio di massimo 60 caratteri e una frase di 3–9 parole, fino a 12 caratteri ciascuna e 55 in tutto, senza anticiparla nell’indizio.");
+        }
+
         if (game is "quiz" or "morph")
         {
             var publicText = Normalize(prompt);
@@ -134,6 +151,8 @@ internal static class CardValidation
         "words" => "words",
         "draw" => "draw",
         "morph" => "morph",
+        "lips" => "lips",
+        "discover" => "discover",
         _ => throw new InvalidOperationException("Tipo di prova sconosciuto.")
     };
 

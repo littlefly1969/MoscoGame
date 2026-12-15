@@ -2,6 +2,7 @@ import { ArrowDownRight, ArrowLeft, ArrowRight, Gamepad2, LogOut, Monitor, Plus,
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { api, ApiError, message, type Identity, type RoomSummary, type RoomView } from './api';
 import { CardLibrary } from './Organizer';
+import { Resources } from './Resources';
 import { Room } from './Room';
 import { Television } from './Television';
 import { getCode, Loading, Notice, phaseLabel } from './ui';
@@ -28,11 +29,15 @@ function Header({ user, navigate, logout }: {
     <header className="site-header">
       <Link to="/" navigate={navigate} className="brand-link"><Wordmark /></Link>
       <nav aria-label="Navigazione principale" className="main-nav">
+        {user?.role === 'guest' ? <Link to={`/stanza/${user.roomId}`} navigate={navigate} className="button button-outline button-small">
+          <Gamepad2 size={18} aria-hidden="true" />Partita
+        </Link> : <>
         <Link to="/tv" navigate={navigate} className="nav-link"><Monitor size={18} aria-hidden="true" /><span>Modalità TV</span></Link>
         <Link to="/regia" navigate={navigate} className="button button-outline button-small">
           <Settings2 size={17} aria-hidden="true" /><span>Regia</span>
         </Link>
-        {user && <button className="button button-icon button-small" aria-label="Esci dall’account" onClick={logout}><LogOut size={18} aria-hidden="true" /></button>}
+        </>}
+        {user && <button className="button button-icon button-small" aria-label={user.role === 'guest' ? 'Esci come ospite' : 'Esci dall’account'} onClick={logout}><LogOut size={18} aria-hidden="true" /></button>}
       </nav>
     </header>
   );
@@ -47,7 +52,7 @@ function CodeForm({ onEnter, busy, initialCode = '' }: {
       <label htmlFor="room-code">Codice della partita</label>
       <div className="code-field">
         <input id="room-code" value={code} onChange={event => setCode(getCode(event.target.value))}
-          placeholder="Es. A7K9QF" required minLength={4} maxLength={12}
+          placeholder="Es. A7K9QF3P" required minLength={4} maxLength={12}
           autoCapitalize="characters" autoCorrect="off" autoComplete="off" spellCheck={false} />
         <button className="button button-primary" disabled={busy} type="submit">
           {busy ? 'Ingresso…' : 'Entra'}<ArrowRight size={20} aria-hidden="true" />
@@ -73,7 +78,7 @@ function Landing({ enter, busy, navigate, error }: {
         <HeroArt />
       </section>
       <section className="home-games" aria-labelledby="game-title">
-        <h2 id="game-title">Quattro modi di giocare</h2>
+        <h2 id="game-title">Sei modi di giocare</h2>
         <div className="game-gallery">
           {Object.values(games).map(({ title, description, color, Icon }) =>
             <article key={title} className={`game-tile tile-${color}`}>
@@ -86,6 +91,40 @@ function Landing({ enter, busy, navigate, error }: {
       <footer className="site-footer"><Wordmark /><Link to="/tv" navigate={navigate}><Monitor size={17} aria-hidden="true" /> Apri la modalità TV</Link></footer>
     </main>
   );
+}
+
+function GuestEntry({ code, navigate, joined }: {
+  code: string; navigate: Navigate; joined: (identity: Identity) => void;
+}) {
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      joined(await api<Identity>('/api/guest', { code, name: name.trim() }));
+    } catch (issue) { setError(message(issue)); }
+    finally { setBusy(false); }
+  };
+  return <main className="container auth-shell">
+    <section className="sheet auth-sheet" aria-labelledby="guest-title">
+      <Gamepad2 size={36} className="auth-icon" aria-hidden="true" />
+      <h1 id="guest-title">Entra in partita</h1>
+      <p>Partita <strong>{code}</strong> · Scegli un nome, poi la tua squadra. Puoi giocare senza registrarti.</p>
+      <form className="stack" onSubmit={submit}>
+        <label>Soprannome<input autoComplete="nickname" autoCorrect="off" spellCheck={false} required minLength={2}
+          maxLength={32} placeholder="Es. Ste" value={name} onChange={event => setName(event.target.value)} /></label>
+        {error && <Notice error>{error}</Notice>}
+        <button type="submit" className="button button-primary" disabled={busy || name.trim().length < 2}>
+          {busy ? 'Ingresso…' : 'Entra come ospite'}<ArrowRight size={18} aria-hidden="true" />
+        </button>
+        <small className="hint">Per rientrare usa lo stesso browser. La sessione dura 24 ore.</small>
+      </form>
+      <Link to={`/accesso?code=${code}`} navigate={navigate} className="button button-plain">Usa un account</Link>
+    </section>
+  </main>;
 }
 
 function Auth({ register, setRegister, submit, pendingCode, busy, error }: {
@@ -157,7 +196,7 @@ function Invitations() {
   };
   return <section className="sheet stack">
     <h2>Invita una persona</h2>
-    <p className="hint">Ogni invito crea un solo account e scade dopo 24 ore. Condividilo in privato.</p>
+    <p className="hint">Per giocare basta il QR della partita. Questo invito crea un account permanente e scade dopo 24 ore. Condividilo in privato.</p>
     {token ? <>
       <label>Invito monouso<input readOnly value={token} onFocus={event => event.currentTarget.select()} /></label>
       <button className="button button-outline" onClick={async () => {
@@ -216,6 +255,7 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError }: {
           <Gamepad2 size={18} aria-hidden="true" />Catalogo carte
         </button>
       </div>
+      <Resources />
       {libraryOpen && <CardLibrary />}
       <div className="dashboard-grid">
         <section className="sheet rooms-sheet" aria-labelledby="rooms-title">
@@ -310,7 +350,7 @@ export default function App() {
 
   const enter = async (code: string, identity = user) => {
     if (!identity || identity.role !== 'user') {
-      navigate(`/accesso?code=${code}`);
+      navigate(`/join?code=${code}`);
       return;
     }
     setEntryBusy(true);
@@ -321,7 +361,7 @@ export default function App() {
     } catch (issue) {
       if (issue instanceof ApiError && issue.status === 401) {
         setUser(null);
-        navigate(`/accesso?code=${code}`);
+        navigate(`/join?code=${code}`);
       } else {
         setEntryError(message(issue));
       }
@@ -350,10 +390,11 @@ export default function App() {
   };
 
   const logout = async () => {
+    if (user?.role === 'guest' && !window.confirm('Uscire come ospite? Se la partita è già iniziata non potrai rientrare.')) return;
     try {
       await api('/api/logout', {});
       setUser(null);
-      if (!tv) navigate('/');
+      if (!tv) navigate(joining && pendingCode ? `/join?code=${pendingCode}` : '/');
     } catch (issue) {
       setSessionError(message(issue));
     }
@@ -366,21 +407,34 @@ export default function App() {
 
   const signedIn = user?.role === 'user';
   let content = <Landing enter={enter} busy={entryBusy} navigate={navigate} error={entryError} />;
-  if (dashboard || joining || authRoute || match) {
+  const guest = user?.role === 'guest';
+  if (dashboard || joining || authRoute || match || guest) {
     if (checking) {
       content = <main className="container"><Loading /></main>;
-    } else if (joining && signedIn) {
+    } else if (guest && match?.[1] !== user.roomId) {
+      content = <main className="container auth-shell"><section className="sheet auth-sheet">
+        <h1>Ciao {user.name}!</h1>
+        <p>Hai una partita aperta come ospite. Per cambiare partita o accedere alla regia, esci prima dalla sessione.</p>
+        <Link to={`/stanza/${user.roomId}`} navigate={navigate} className="button button-primary">Rientra in partita</Link>
+        <button className="button button-plain" onClick={logout}>Esci dalla sessione</button>
+      </section></main>;
+    } else if (joining && pendingCode && !user) {
+      content = <GuestEntry key={pendingCode} code={pendingCode} navigate={navigate} joined={identity => {
+        setUser(identity);
+        navigate(`/stanza/${identity.roomId}`);
+      }} />;
+    } else if (joining && (signedIn || !pendingCode)) {
       content = <main className="container auth-shell"><section className="sheet auth-sheet">
         <h1>Entra in partita</h1>
         <CodeForm key={pendingCode} onEnter={enter} busy={entryBusy} initialCode={pendingCode} />
         {entryError && <Notice error>{entryError}</Notice>}
       </section></main>;
-    } else if (!signedIn) {
+    } else if (!signedIn && !guest) {
       content = <Auth register={register} setRegister={value => { setRegister(value); setAuthError(''); }}
         submit={authenticate} pendingCode={pendingCode} error={authError} busy={authBusy} />;
     } else if (match) {
-      content = <Room key={match[1]} id={match[1]} onBack={() => navigate('/regia')}
-        onSignIn={() => { setUser(null); navigate(`/accesso?room=${match[1]}`); }} />;
+      content = <Room guest={guest} key={match[1]} id={match[1]} onBack={() => navigate(guest ? '/' : '/regia')}
+        onSignIn={() => { setUser(null); navigate(guest ? '/' : `/accesso?room=${match[1]}`); }} />;
     } else {
       content = <Dashboard user={user} navigate={navigate} enter={enter} entryBusy={entryBusy} entryError={entryError} />;
     }
@@ -389,7 +443,7 @@ export default function App() {
   return (
     <>
       <a className="skip-link" href="#page-content">Salta al contenuto</a>
-      <Header user={signedIn ? user : null} navigate={navigate} logout={logout} />
+      <Header user={signedIn || guest ? user : null} navigate={navigate} logout={logout} />
       {sessionError && <div className="container"><Notice error>{sessionError}</Notice></div>}
       <div id="page-content" tabIndex={-1} ref={mainRef}>{content}</div>
       {joining && <div className="container"><Link className="inline-link" navigate={navigate} to="/"><ArrowLeft size={17} aria-hidden="true" /> Torna alla home</Link></div>}

@@ -157,6 +157,12 @@ public sealed class CardService
             }
         }
 
+        foreach (var (theme, difficulty, answer) in StarterPuzzles.LipCards)
+            entries.Add(StarterItem(new Card { Game = "lips", Answer = answer }, theme, difficulty));
+
+        foreach (var (theme, difficulty, prompt, answer) in StarterPuzzles.DiscoverCards)
+            entries.Add(StarterItem(new Card { Game = "discover", Prompt = prompt, Answer = answer }, theme, difficulty));
+
         foreach (var (theme, difficulty, rows) in StarterDeck.Questions)
         {
             foreach (var row in ReadRows(rows))
@@ -194,7 +200,7 @@ public sealed class CardService
         }
         catch (InvalidOperationException failure)
         {
-            throw new InvalidOperationException($"Carta iniziale «{input.Prompt}»: {failure.Message}", failure);
+            throw new InvalidOperationException($"Carta iniziale «{(input.Prompt.Length == 0 ? input.Answer : input.Prompt)}»: {failure.Message}", failure);
         }
         var fingerprint = CardValidation.Fingerprint(card);
         card.Id = new Guid(Convert.FromHexString(fingerprint[..32])).ToString();

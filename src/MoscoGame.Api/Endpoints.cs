@@ -5,16 +5,18 @@ using System.Text.Json;
 
 namespace MoscoGame.Api;
 
-public record Generation(string Game, string Topic, int? Difficulty);
+public record Generation(string Game, string Topic, int? Difficulty, string? Provider = null);
 
 public sealed partial class Rooms
 {
-    private async Task<Card> Generate(Actor actor, string game, string topic, int? difficulty, CancellationToken ct)
+    private async Task<Card> Generate(Actor actor, string game, string topic, int? difficulty, string? provider, CancellationToken ct)
     {
+        if (game is not ("words" or "draw" or "quiz" or "lips" or "discover") || topic.Length > 100 || difficulty is < 1 or > 3)
+            throw Fault.Invalid("Gioco o argomento non valido per la generazione.");
+        if (provider == "chatgpt") return await chat.Generate(actor,game,topic,difficulty,ct);
+        if (provider is not (null or "api")) throw Fault.Invalid("Sorgente AI non riconosciuta.");
         var allowed = (config["MOSCO_AI_ALLOWED_IDS"] ?? "").Split(',',StringSplitOptions.TrimEntries);
         if (!allowed.Contains(actor.Id)) throw new Fault(403,"Generazione AI non abilitata per questo account.");
-        if (game is not ("words" or "draw" or "quiz") || topic.Length > 100 || difficulty is < 1 or > 3)
-            throw Fault.Invalid("Gioco o argomento non valido per la generazione.");
         if (!config.GetValue("MOSCO_AI_ENABLED",false))
             throw new Fault(503,"Generazione disattivata. Scegli una carta dal catalogo.");
         // Each candidate entails at most two API calls, including a separate review.
@@ -57,13 +59,19 @@ public sealed partial class Rooms
         app.MapPost("/api/enter", async (PairCode body, HttpContext c, Identity auth, Rooms rooms) =>
             await rooms.Enter(body,await auth.Authenticate(c)));
         app.MapGet("/api/rooms/{id}", async (string id, HttpContext c, Identity auth, Rooms rooms) =>
-            await rooms.View(id,await auth.Authenticate(c,true)));
+            await rooms.View(id,await auth.Authenticate(c,allowTv:true,allowGuest:true)));
         app.MapPost("/api/rooms/{id}/moves", async (string id, JsonElement body, HttpContext c,
             Identity auth, Rooms rooms) =>
         {
-            var actor = await auth.Authenticate(c);
+            var actor = await auth.Authenticate(c,allowGuest:true);
             await rooms.Move(id,actor,body,c.RequestAborted);
             return await rooms.View(id,actor);
+        });
+        app.MapGet("/api/controllers", async (HttpContext c, Identity auth, NpgsqlDataSource pool) =>
+        {
+            var owner = await auth.Authenticate(c);
+            await using var db = await pool.OpenConnectionAsync();
+            return await Inventory(db,owner.Id);
         });
         app.MapPost("/api/controllers", async (ControllerName body, HttpContext c, Identity auth, Rooms rooms) =>
             await rooms.RegisterController(await auth.Authenticate(c),body));
@@ -78,7 +86,7 @@ public sealed partial class Rooms
         app.MapPost("/api/generate", async (Generation input, HttpContext c, Identity auth, Rooms rooms) =>
         {
             var actor = await auth.Authenticate(c);
-            return await rooms.Generate(actor,input.Game ?? "",input.Topic ?? "",input.Difficulty,c.RequestAborted);
+            return await rooms.Generate(actor,input.Game ?? "",input.Topic ?? "",input.Difficulty,input.Provider,c.RequestAborted);
         });
         app.MapGet("/api/cards", async (HttpContext c, Identity auth, NpgsqlDataSource pool) =>
         {

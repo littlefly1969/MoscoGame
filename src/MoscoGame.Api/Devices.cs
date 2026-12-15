@@ -91,7 +91,7 @@ public sealed partial class Rooms
             ? v.Phase=="answering" ? "response" : "timer" : "idle";
         var remaining = v.Phase=="answering" ? v.ResponseRemainingMs : v.RemainingMs;
         var window = binding == "" ? m.Window : Identity.Hash(binding + ":" + m.Window)[..32];
-        return new DeviceStatus(window,mode,remaining,mode!="idle",won);
+        return new DeviceStatus(window,mode,remaining,mode=="buzz",won);
     }
 
     internal async Task<DeviceStatus> Device(HttpContext ctx, Press? press)
@@ -145,7 +145,8 @@ public sealed partial class Rooms
         }
         var state = Status(m,team,now,binding);
         if (!state.Armed || state.Window != press.Window) throw Fault.Stale();
-        var move = new Move {Type=state.Mode=="buzz" ? "buzz" : "submit"};
+        // Only the official phone can submit text. Timer modes are read-only.
+        var move = new Move {Type="buzz"};
         try { Engine.Apply(m,team.OfficialId,team.Name,move,now); }
         catch (InvalidOperationException) { throw Fault.Stale(); }
         var result = Status(m,team,now,binding);

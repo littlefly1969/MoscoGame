@@ -24,7 +24,7 @@ export function getCode(raw: string) {
   return raw.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 12);
 }
 
-export async function makeQr(url: string) {
+export async function makeQr(url: string, width = 144) {
   const { toDataURL } = await import('qrcode');
-  return toDataURL(url, { width: 144, margin: 3, errorCorrectionLevel: 'M' });
+  return toDataURL(url, { width, margin: 4, errorCorrectionLevel: 'M' });
 }

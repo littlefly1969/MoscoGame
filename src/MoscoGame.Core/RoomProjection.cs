@@ -8,6 +8,7 @@ public static partial class Engine
         var phase = VisiblePhase(match);
         var remainingTotal = CurrentTotal(match, now);
         var showSubmission = Allows(match, "submission", phase, actorId, teamId);
+        var actions = Actions(match, actorId);
         var resumeVotes = phase == "ready" ? match.ResumeTeamIds : new List<string>();
         if (UnderlyingPhase(match) == "paused")
         {
@@ -28,7 +29,8 @@ public static partial class Engine
             RemainingPasses = match.RemainingPasses, Turn = match.Turn, Rounds = match.Rounds,
             Round = match.Turn > 0 ? (match.Turn - 1) / match.Teams.Count + 1 : 0,
             Moves = match.Moves.Select(CopyScoreMove).ToList(),
-            Winners = Winners(match), RoundOutcome = match.RoundOutcome, Actions = Actions(match, actorId),
+            Winners = Winners(match), RoundOutcome = match.RoundOutcome, Actions = actions,
+            CanProposeCorrect = actions.Contains("propose") && Module(match.Game).CanCredit(match),
             Card = ProjectCard(match, match.Card, phase, actorId, teamId, remainingTotal),
             LastCard = ProjectCard(match, match.LastCard, "closed", actorId, teamId, remainingTotal),
             Strokes = Allows(match, "drawing", phase, actorId, teamId)
@@ -231,10 +233,13 @@ public static partial class Engine
         }
 
         var answerVisible = Show("answer");
+        var promptVisible = Show("prompt") && (IsPublic(match) || answerVisible);
         return new CardView
         {
             // A drawing or word prompt can itself be the secret.
-            Prompt = Show("prompt") && (IsPublic(match) || answerVisible) ? card.Prompt : "",
+            Prompt = promptVisible ? card.Prompt : "",
+            MaskedWords = card.Game == "discover" && promptVisible
+                ? DiscoverModule.Board(card.Answer, match.Turn, match.InitialTotalTicks, totalTicks, answerVisible) : [],
             Answer = answerVisible ? card.Answer : "",
             Variants = answerVisible ? [.. card.Variants] : [],
             Explanation = answerVisible ? card.Explanation : "",

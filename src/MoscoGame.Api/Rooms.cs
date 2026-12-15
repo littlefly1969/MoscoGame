@@ -9,14 +9,14 @@ using System.Text.Json.Nodes;
 namespace MoscoGame.Api;
 
 public record RoomName(string Name);
-public record RequestInfo(string RequestId, long? Revision, bool Generate, string? CardId, string? Topic, int? Difficulty);
+public record RequestInfo(string RequestId, long? Revision, bool Generate, string? CardId, string? Topic, int? Difficulty, string? Provider = null);
 public record DeviceTeam(string TeamId, string? ControllerId = null);
 public record ControllerName(string Name);
 public record Press(string RequestId, string Window);
 public record DeviceStatus(string Window, string Mode, int RemainingMs, bool Armed, bool Won);
 
 public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hub, CardService cards,
-    ILogger<Rooms> logger, IConfiguration config)
+    ILogger<Rooms> logger, IConfiguration config, ChatLink chat)
 {
     internal static async Task<Match> Load(NpgsqlConnection db, string id, bool locked)
     {
@@ -71,12 +71,20 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         if (deviceTeams.Contains(v.TeamId)) v.Actions.Remove("buzz");
         var json = JsonSerializer.SerializeToNode(v,Db.Json)!.AsObject();
         json["isOwner"] = m.OwnerId == actor.Id;
-        json["code"] = actor.Id == m.OwnerId ?
+        json["code"] = actor.Id == m.OwnerId || (actor.Role == "tv" && m.Phase == "lobby") ?
             await db.Scalar("SELECT code FROM rooms WHERE id=$1",id) : "";
         json["deviceTeams"] = JsonSerializer.SerializeToNode(deviceTeams);
         if (actor.Id == m.OwnerId)
         {
-            var inventory = await db.Rows("""
+            var inventory = await Inventory(db,actor.Id);
+            json["controllers"] = JsonSerializer.SerializeToNode(inventory);
+        }
+        json["serverNow"] = now;
+        return json;
+    }
+
+    private static async Task<object> Inventory(NpgsqlConnection db, string ownerId) =>
+        await db.Rows("""
                 SELECT c.id,c.name,d.room_id,d.team_id,coalesce(c.last_seen > now()-interval '30 seconds',false),
                        r.state->>'name'
                 FROM controllers c LEFT JOIN devices d ON d.controller_id=c.id
@@ -84,12 +92,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 WHERE c.owner_id=$1 ORDER BY c.name
                 """,r=>new {id=r.GetString(0),name=r.GetString(1),roomId=r.IsDBNull(2)?"":r.GetString(2),
                     teamId=r.IsDBNull(3)?"":r.GetString(3),online=r.GetBoolean(4),
-                    roomName=r.IsDBNull(5)?"":r.GetString(5)},actor.Id);
-            json["controllers"] = JsonSerializer.SerializeToNode(inventory);
-        }
-        json["serverNow"] = now;
-        return json;
-    }
+                    roomName=r.IsDBNull(5)?"":r.GetString(5)},ownerId);
 
     internal async Task<JsonObject> Create(RoomName body, Actor actor)
     {
@@ -119,10 +122,10 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         string id;
         await using (var db = await pool.OpenConnectionAsync())
         {
-            id = await db.Scalar("""
-                SELECT id FROM rooms WHERE code=$1 AND state->>'phase'='lobby'
-                """,Identity.Clean(body.Code)) ?? throw new Fault(404,"Codice non valido o partita già iniziata.");
+            await using var tx = await db.BeginTransactionAsync();
+            id = await Identity.Admit(db,body.Code,actor.Name,actor.Id);
             await db.Exec("INSERT INTO participants VALUES($1,$2) ON CONFLICT DO NOTHING",id,actor.Id);
+            await tx.CommitAsync();
         }
         return await View(id,actor);
     }
@@ -177,12 +180,16 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 if (!Engine.View(before,actor.Id,DateTimeOffset.UtcNow).Actions.Contains("start"))
                     throw Fault.Denied();
             }
-            card = await Generate(actor,move.Game,info.Topic ?? "",info.Difficulty,ct);
+            card = await Generate(actor,move.Game,info.Topic ?? "",info.Difficulty,info.Provider,ct);
         }
         await using var db = await pool.OpenConnectionAsync(ct);
         await Identity.Access(db,actor,id);
         await using var tx = await db.BeginTransactionAsync(ct);
         var m = await Load(db,id,true);
+        // A logout may have removed the guest while this command waited for the room lock.
+        if (actor.Role == "guest" && await db.Scalar("""
+            SELECT guest_id FROM sessions WHERE guest_id=$1 AND room_id=$2 AND expires>clock_timestamp()
+            """,actor.Id,id) is null) throw Fault.Unauthorized();
         if (await IsDuplicate(db,id,actor.Id,info.RequestId)) return;
         var now = DateTimeOffset.UtcNow;
         if (Engine.Tick(m,now))

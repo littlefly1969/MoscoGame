@@ -1,10 +1,11 @@
-import { CircleHelp, PencilLine, ScanFace, Speech } from 'lucide-react';
+import { CircleHelp, PencilLine, ScanFace, Speech, TextSearch, VolumeX } from 'lucide-react';
 
 export const games = {
   quiz: {
     title: 'Domande',
     description: 'Una domanda, una corsa al pulsante.',
-    direction: 'Prenota e rispondi a voce',
+    direction: 'Prenota e scrivi la risposta',
+    public: true, seconds: 30, response: 12,
     color: 'lemon',
     Icon: CircleHelp,
   },
@@ -12,13 +13,15 @@ export const games = {
     title: 'Parole vietate',
     description: 'Fatti capire senza dire troppo.',
     direction: 'Descrivi la parola senza usare le vietate',
+    public: false, seconds: 60, response: 10,
     color: 'coral',
     Icon: Speech,
   },
   draw: {
     title: 'Disegno',
-    description: 'Un tratto alla volta, fino alla risposta.',
+    description: 'Disegna sul telefono, la TV fa da lavagna.',
     direction: 'Indovina il soggetto del disegno',
+    public: false, seconds: 90, response: 10,
     color: 'mint',
     Icon: PencilLine,
   },
@@ -26,8 +29,25 @@ export const games = {
     title: 'Morphing',
     description: 'Riconosci la figura che si trasforma.',
     direction: 'Riconosci il volto prima delle altre squadre',
+    public: true, seconds: 14, response: 8,
     color: 'lilac',
     Icon: ScanFace,
+  },
+  lips: {
+    title: 'Lettura delle labbra',
+    description: 'Una frase da capire senza sentire la voce.',
+    direction: 'Leggi le labbra di chi mima la frase',
+    public: false, seconds: 60, response: 10,
+    color: 'rose',
+    Icon: VolumeX,
+  },
+  discover: {
+    title: 'Scova la parola',
+    description: 'Lettera dopo lettera, scopri la frase nascosta.',
+    direction: 'Prenota e scrivi la frase esatta',
+    public: true, seconds: 60, response: 20,
+    color: 'sky',
+    Icon: TextSearch,
   },
 };
 

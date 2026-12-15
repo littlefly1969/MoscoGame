@@ -47,6 +47,7 @@ if (proxies.Length > 0)
     });
 }
 builder.Services.AddSingleton<RequestLimits>();
+builder.Services.AddSingleton<ChatLink>();
 builder.Services.AddSingleton<Identity>();
 builder.Services.AddSingleton<Rooms>();
 builder.Services.AddSingleton(_=>new HttpClient(new SocketsHttpHandler
@@ -66,6 +67,7 @@ builder.Services.AddRateLimiter(options =>
         var (group, permits) = path switch
         {
             "/api/login" or "/api/register" or "/api/tv/pair" => ("auth",60),
+            "/api/guest" => ("guest",120),
             "/api/enter" => ("enter",180),
             "/api/generate" => ("generate",120),
             "/api/device" => ("device",36000),
@@ -157,13 +159,14 @@ app.UseStatusCodePages(async ctx =>
     await ctx.HttpContext.Response.WriteAsJsonAsync(new {error="Richiesta non valida o risorsa non trovata."}));
 app.UseWhen(c=>c.Request.Path.StartsWithSegments("/hub"),branch=>branch.Use(async (c,next)=>
 {
-    await c.RequestServices.GetRequiredService<Identity>().Authenticate(c,true);
+    await c.RequestServices.GetRequiredService<Identity>().Authenticate(c,allowTv:true,allowGuest:true);
     await next();
 }));
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.MapGet("/health",()=>Results.Ok(new {status="ok"}));
 app.MapHub<GameHub>("/hub");
+ChatLink.Map(app);
 Identity.Map(app);
 Rooms.Map(app);
 app.MapFallback("/api/{**path}",()=>Results.NotFound());

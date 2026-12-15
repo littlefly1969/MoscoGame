@@ -1,0 +1,75 @@
+.tile-rose { background: #ffa9d7; }
+.tile-sky { background: #92dbff; }
+.stage-rose { --stage-accent: #ffa9d7; }
+.stage-sky { --stage-accent: #92dbff; }
+.game-select { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.game-option, .winner-stage span { min-width: 0; overflow-wrap: anywhere; }
+.silent-stage { min-height: 12rem; font: 680 clamp(1.2rem, 2.3vw, 2.25rem)/1.2 var(--display); }
+.silent-stage strong { color: var(--stage-accent); }
+
+.word-board {
+  background: #171328;
+  background-image: radial-gradient(circle at 1px 1px, #44395e 1px, transparent 0);
+  background-size: 15px 15px;
+  border-radius: .85rem;
+  padding: clamp(.5rem, 1.4vw, 1rem);
+  min-width: 0;
+  display: grid;
+  justify-items: center;
+  gap: clamp(.5rem, 1.4vw, 1rem);
+}
+.word-board figcaption {
+  max-width: 100%;
+  color: var(--ink);
+  background: var(--stage-accent);
+  font: 800 clamp(1.2rem, 2.35vw, 2.3rem)/1.08 var(--display);
+  text-align: center;
+  padding: .3em .65em;
+  border-radius: .45em;
+  overflow-wrap: anywhere;
+}
+.word-board svg { display: block; width: 100%; max-height: 20rem; }
+.word-board .blank { fill: #372c51; stroke: #8f7fb2; stroke-width: 1.4; }
+.word-board .letter { fill: var(--cream); animation: tile-reveal .48s ease-out; }
+.word-board text { fill: var(--ink); font: 825 29px var(--display); }
+@keyframes tile-reveal { from { fill: var(--lemon); } }
+
+.tv-game .invite-panel { padding: clamp(1.25rem, 3vw, 4rem); gap: 2vw; min-height: 49vh; }
+.tv-game .invite-panel h2 { font-size: clamp(1.9rem, 4.25vw, 5rem); line-height: .96; }
+.tv-game .invite-panel p { margin-block: 1rem; font-size: clamp(1rem, 1.65vw, 2rem); }
+.tv-game .invite-code { font-size: clamp(1.65rem, 3.35vw, 4rem); }
+.tv-game .invite-qr { width: min(23vw, 42vh); }
+.tv-game .word-board svg { max-height: 26vh; }
+.tv-game .word-board { gap: 1.25vh; padding: 1.3vh; }
+.tv-game .word-board figcaption { font-size: clamp(1.15rem, 2vw, 2.6rem); }
+.tv-game .booked-strip { font-size: clamp(1rem, 1.5vw, 1.8rem); padding-block: 1.25vh; }
+
+@media (max-width: 750px) {
+  .tv-game .invite-panel { flex-wrap: wrap; justify-content: center; }
+  .tv-game .invite-qr { width: 55%; }
+  .room-shell { padding-top: .75rem; }
+  .room-heading { margin-bottom: .85rem; gap: .45rem; }
+  .room-heading h1 { font-size: 1.45rem; }
+  .room-status { flex: none; }
+  .viewer-role { margin-top: .35rem; }
+  .viewer-role > span { font-size: .79rem; padding: .2rem .4rem; }
+  .console .console-prompt { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+  .console .console-prompt + * { margin-top: 0; }
+  .console .stack { gap: .5rem; }
+  .console .hint { font-size: .85rem; }
+  .mode-info { min-width: 0; }
+  .mode-info h2 { overflow-wrap: anywhere; }
+  .mode-info p { line-height: 1.25; }
+  .content-discover { padding-inline: .5rem; }
+  .word-board { padding: .4rem; }
+  .word-board svg { max-height: 15rem; }
+  .silent-stage { min-height: 8rem; }
+}
+@media (max-width: 420px) {
+  .stage-head { padding-inline: .8rem; }
+  .mode-icon { display: none; }
+}
+@media (max-width: 375px) {
+  .game-select { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+

@@ -200,7 +200,7 @@ fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
 .code-field input::placeholder { font-size: .92em; letter-spacing: .045em; text-transform: none; }
 .code-field .button { min-height: 2.8rem; }
 .home-games h2 { margin-bottom: 1rem; font-size: 1.55rem; }
-.game-gallery { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; }
+.game-gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
 .game-tile {
   min-width: 0;
   color: var(--ink);
@@ -709,3 +709,9 @@ details > summary::marker { color: var(--lilac); }
   .tv-scoreboard > ol { gap: .75vh; }
   .tv-game .stage-content img, .tv-game .drawing-board { max-height: 41vh; }
 }
+
+.resources { margin-bottom: 1.2rem; }
+.resource-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1.1rem; }
+.resource-grid > * { min-width: 0; border-top: 1px solid var(--line); padding-top: 1rem; overflow-wrap: anywhere; }
+.resource-grid code { padding: .7rem; font-size: .88rem; background: var(--ink); border-radius: .6rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.resource-grid h3 > svg { color: var(--lilac); }

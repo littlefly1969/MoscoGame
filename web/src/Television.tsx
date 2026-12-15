@@ -2,6 +2,7 @@ import { ArrowRight, Link2Off, Maximize, Monitor, Radio, RotateCw, Trophy, Zap }
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, message, useRoom, type Identity } from './api';
 import { ConsultationPanel, RoundStage, Scoreboard, Winners } from './Room';
+import { InvitePanel } from './Organizer';
 import { Loading, Notice, phaseLabel } from './ui';
 import { HeroArt, Wordmark } from './visuals';
 
@@ -69,7 +70,7 @@ function PairScreen({ onPair, user, sessionError, onRetry }: {
       try {
         const accepted = await api<Partial<Identity>>('/api/tv/check', { secret: pairing.secret }, scope.signal);
         if (scope.signal.aborted) return;
-        if (accepted.role === 'tv' && accepted.roomId) {
+        if (accepted.role === 'tv' && (accepted.roomId || accepted.persistent)) {
           onPair(accepted as Identity);
           return;
         }
@@ -106,11 +107,14 @@ function PairScreen({ onPair, user, sessionError, onRetry }: {
       <section className="tv-pair-content">
         <Monitor className="tv-pair-icon" aria-hidden="true" size={43} />
         <h1>La partita<br />sul grande schermo.</h1>
-        {user?.role === 'user' ? <>
+        {user?.role === 'guest' ? <>
+          <p>Questo telefono partecipa come ospite. Apri la modalità TV su un altro dispositivo.</p>
+          <a className="button button-primary" href={`/stanza/${user.roomId}`}>Torna alla partita <ArrowRight size={22} aria-hidden="true" /></a>
+        </> : user?.role === 'user' ? <>
           <p>Apri Modalità TV sul televisore. Usa questo dispositivo per confermare il codice nella regia della partita.</p>
           <a className="button button-primary" href="/regia">Torna alla regia <ArrowRight size={22} aria-hidden="true" /></a>
         </> : pairing ? <>
-          <p>In regia, apri <strong>Dispositivi e regole</strong> e inserisci questo codice per associare la TV.</p>
+          <p>In regia apri <strong>Le mie risorse → Le mie TV</strong> per salvare lo schermo. Per una sola partita scegli Associazione TV temporanea. Codice valido 3 minuti.</p>
           <output className="tv-code" aria-label="Codice di associazione TV">{pairing.code}</output>
           <div className="tv-pair-status"><Loading label="In attesa della conferma dalla regia…" /></div>
           <button ref={button} className="button button-outline" disabled={busy} onClick={() => void pair()}>
@@ -131,7 +135,7 @@ function PairScreen({ onPair, user, sessionError, onRetry }: {
   );
 }
 
-function TvRoom({ roomId, unlink }: { roomId: string; unlink: () => void }) {
+function TvRoom({ roomId, unlink, persistent }: { roomId: string; unlink: () => void; persistent?: boolean }) {
   const { room, syncedAt, link, error, refresh } = useRoom(roomId);
   const [confirm, setConfirm] = useState(false);
   const firstFocus = useRef<HTMLButtonElement>(null);
@@ -143,7 +147,7 @@ function TvRoom({ roomId, unlink }: { roomId: string; unlink: () => void }) {
         <Notice error>{error || 'Connessione interrotta. Riconnessione in corso…'}</Notice>
         <div className="button-row">
           {link === 'offline' && <button className="button button-outline" onClick={() => void refresh()}>Riprova</button>}
-          <button className="button button-primary" onClick={unlink}>Torna all’associazione</button>
+          {!persistent && <button className="button button-primary" onClick={unlink}>Torna all’associazione</button>}
         </div>
       </>}
     </main>;
@@ -162,7 +166,7 @@ function TvRoom({ roomId, unlink }: { roomId: string; unlink: () => void }) {
               void action.catch(() => undefined);
             }}><Maximize size={21} aria-hidden="true" /></button>}
           <button ref={firstFocus} className="button button-outline button-small" aria-expanded={confirm} onClick={() => setConfirm(!confirm)}>
-            <Link2Off size={20} aria-hidden="true" />Scollega TV
+            <Link2Off size={20} aria-hidden="true" />{persistent ? 'Revoca TV' : 'Scollega TV'}
           </button>
           {confirm && <button className="button button-danger button-small" onClick={unlink}>Conferma</button>}
         </div>
@@ -170,12 +174,13 @@ function TvRoom({ roomId, unlink }: { roomId: string; unlink: () => void }) {
       {link === 'offline' && <Notice error>Connessione interrotta. Riconnessione in corso…</Notice>}
       <div className="tv-grid">
         <div className="stack">
-          {room.phase === 'lobby' ? <section className="tv-lobby">
+          {room.phase === 'lobby' ? room.code ? <InvitePanel code={room.code} tv /> : <section className="tv-lobby">
             <Trophy aria-hidden="true" size={52} /><h2>In attesa<br />delle squadre.</h2><p>La regia darà il via alla prima prova.</p>
           </section> : room.phase === 'finished' ? <Winners room={room} />
             : room.phase === 'suspended' ? <section className="tv-lobby"><h2>Partita sospesa</h2><p>In attesa della ripresa dalla regia.</p></section>
               : <>
                 <RoundStage room={room} syncedAt={syncedAt} live={link === 'connected'} />
+                {room.phase === 'verdict' && room.submission && <div className="tv-status"><p>Risposta di squadra <strong>«{room.submission}»</strong></p></div>}
                 {room.proposal && <div className="tv-status"><Zap aria-hidden="true" size={22} />
                   {room.proposal.contested ? 'Esito contestato' : room.proposal.value === 'correct' ? 'Successo proposto' : 'Errore proposto'}</div>}
               </>}
@@ -189,16 +194,54 @@ function TvRoom({ roomId, unlink }: { roomId: string; unlink: () => void }) {
   );
 }
 
+function ReadyScreen({ name, unlink }: { name: string; unlink: () => void }) {
+  const [confirm, setConfirm] = useState(false);
+  return <main className="tv-empty">
+    <Monitor size={48} aria-hidden="true" />
+    <h1>{name}</h1>
+    <h2>TV registrata</h2>
+    <p>In regia, apri la partita e scegli Dispositivi e regole → Le mie TV → Assegna TV.</p>
+    <button className="button button-outline" aria-expanded={confirm} onClick={() => setConfirm(!confirm)}>Revoca TV</button>
+    {confirm && <button className="button button-danger" onClick={unlink}>Conferma revoca</button>}
+  </main>;
+}
+
 export function Television({ user, checking, sessionError, onPair, onLogout, onRetry }: {
   user: Identity | null; checking: boolean; sessionError: string;
-  onPair: (identity: Identity) => void; onLogout: () => void; onRetry: () => void;
+  onPair: (identity: Identity | null) => void; onLogout: () => void; onRetry: () => void;
 }) {
   useRemote();
+  // An owner can assign, release or revoke an idle screen without a session on the TV.
+  useEffect(() => {
+    if (user?.role !== 'tv' || !user.persistent) return;
+    const scope = new AbortController();
+    let timer: number;
+    const poll = async () => {
+      try {
+        const next = await api<Identity>('/api/me', undefined, scope.signal);
+        if (scope.signal.aborted) return;
+        if (!next.persistent || next.roomId !== user.roomId || next.name !== user.name) {
+          onPair(next);
+          return;
+        }
+      } catch (issue) {
+        if (scope.signal.aborted) return;
+        if (issue instanceof ApiError && issue.status === 401) {
+          onPair(null);
+          return;
+        }
+      }
+      timer = window.setTimeout(poll, 3000);
+    };
+    timer = window.setTimeout(poll, 3000);
+    return () => { scope.abort(); window.clearTimeout(timer); };
+  }, [user, onPair]);
   return (
     <div className="tv-shell">
       <header className="tv-header"><Wordmark /><span><Monitor aria-hidden="true" size={22} />Modalità TV</span></header>
       {checking ? <main className="tv-empty"><Loading /></main>
-        : user?.role === 'tv' && user.roomId ? <TvRoom key={user.roomId} roomId={user.roomId} unlink={onLogout} />
+        : user?.role === 'tv' && user.roomId ? <TvRoom key={user.roomId} roomId={user.roomId} unlink={onLogout} persistent={user.persistent} />
+          : user?.role === 'tv' && user.persistent ? <ReadyScreen name={user.name} unlink={onLogout} />
           : <PairScreen user={user} onPair={onPair} sessionError={sessionError} onRetry={onRetry} />}
       {user?.role === 'tv' && sessionError && <Notice error>{sessionError}</Notice>}
     </div>

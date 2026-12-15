@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 
 namespace MoscoGame.Plus;
 
-internal sealed class OpenAiPlan(HttpClient http)
+internal sealed partial class OpenAiPlan(HttpClient http)
 {
     private const string Issuer = "https://auth.openai.com";
     private const string Resource = "https://api.openai.com/v1";
@@ -38,7 +38,7 @@ internal sealed class OpenAiPlan(HttpClient http)
             openBrowser ?? OpenBrowserAsync, ct);
         using var token = tokenResponse;
         var session = new Session(clientId, String(token.RootElement, "access_token") ?? "",
-            String(token.RootElement, "refresh_token") ?? "", revocation);
+            String(token.RootElement, "refresh_token") ?? "", revocation, Expiration(token.RootElement));
 
         try
         {
@@ -442,5 +442,5 @@ internal sealed class OpenAiPlan(HttpClient http)
         internal string? Code { get; } = code;
     }
 
-    internal sealed record Session(string Client, string Access, string Refresh, string Revocation);
+    internal sealed record Session(string Client, string Access, string Refresh, string Revocation, DateTimeOffset Expires);
 }

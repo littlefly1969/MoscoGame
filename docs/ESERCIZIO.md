@@ -39,6 +39,10 @@ I POST usano JSON. Per le operazioni web che modificano lo stato inviare `X-Mosc
 | `POST /api/enter` | Entrare con `code` durante la formazione delle squadre |
 | `GET /api/rooms/{id}` | Vista per il ruolo corrente, azioni consentite, versione e orologi |
 | `POST /api/rooms/{id}/moves` | Comando con `type`, `revision`, `requestId` univoco e parametri indicati in [Move](../src/MoscoGame.Core/Models.cs) |
+| `POST /api/guest` | Codice di una partita in attesa e soprannome. Sessione di 24 ore limitata a quella partita, senza privilegi di regia |
+| `GET /api/controllers` | Elenco pulsanti del proprietario, senza credenziali |
+| `GET/POST /api/screens`, `POST /api/screens/{id}/{assign,release,revoke}` | Registro TV personale e gestione della partita assegnata |
+| `GET /api/chat`, `POST /api/chat/{link,revoke}` | Stato e gestione del connettore personale. Le richieste di generazione accettano `provider` uguale a `chatgpt` o `api` |
 | `POST /api/tv/pair`, `POST /api/tv/check`, `POST /api/rooms/{id}/pair` | Codice TV temporaneo, verifica con segreto monouso, approvazione da parte del proprietario |
 | `POST /api/controllers` e `POST /api/controllers/{id}/revoke` | Registrare una scheda con `name` univoco per organizzatore o invalidarne definitivamente il token. Massimo 32 schede per account |
 | `POST /api/rooms/{id}/device` e suffisso `/revoke` | Assegnare o liberare una scheda con `teamId` e `controllerId`. Il percorso precedente con solo `teamId` resta temporaneo per 12 ore |
@@ -61,7 +65,7 @@ Per TV ed ESP32 scegliere un certificato pubblico con catena riconosciuta sia da
 
 Senza `MOSCO_KNOWN_PROXIES` l'app usa l'indirizzo della connessione. Per un proxy amministrato impostare il suo IP esatto, ad esempio `MOSCO_KNOWN_PROXIES=10.10.0.5`. Per più ingressi alternativi usare IP separati da virgole. Il proxy deve sovrascrivere `X-Forwarded-For` con l'indirizzo del client e, nel profilo HTTP interno, impostare `X-Forwarded-Proto` a `https` esclusivamente per richieste provenienti dall'ingresso TLS. Viene considerato solo l'ultimo salto. Evitare configurazioni globali che abilitino l'inoltro da qualunque mittente. Limitare l'accesso diretto a Kestrel.
 
-I limiti per minuto hanno due livelli. Login, registrazione e avvio dell'abbinamento TV condividono 60 richieste per IP. Gli ingressi consentono 180 per IP e 60 per sessione, la generazione diretta 120 e 12. Il traffico ordinario consente 24.000 per IP e 6.000 per sessione verificata. I pulsanti hanno 36.000 per IP e 7.200 per credenziale verificata. La regia mostra solo i propri dispositivi e l'ultimo stato noto. Il polling ESP32 predefinito è ogni 500 ms. Un pulsante offline resta assegnato finché la regia lo scollega o termina la partita.
+I limiti per minuto hanno due livelli. Login, registrazione e avvio dell'abbinamento TV condividono 60 richieste per IP. Gli ospiti hanno un limite di 120 ingressi per IP. Gli ingressi con account consentono 180 per IP e 60 per sessione, la generazione diretta 120 e 12. Il traffico ordinario consente 24.000 per IP e 6.000 per sessione verificata. I pulsanti hanno 36.000 per IP e 7.200 per credenziale verificata. La regia mostra solo i propri dispositivi e l'ultimo stato noto. Il polling ESP32 predefinito è ogni 500 ms. Un pulsante offline resta assegnato finché la regia lo scollega o termina la partita.
 
 ## Continuità e conservazione
 

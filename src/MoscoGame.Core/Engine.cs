@@ -5,10 +5,11 @@ namespace MoscoGame.Core;
 public static partial class Engine
 {
     private const int MaxTeams = 12;
-    private const int MaxMembers = 100;
+    public const int MaxMembers = 100;
     private const int MaxStrokes = 300;
     private const int MaxStrokePoints = 180;
-    private static readonly GameModule[] Games = [new QuizModule(), new WordsModule(), new DrawModule(), new MorphModule()];
+    private static readonly GameModule[] Games =
+        [new QuizModule(), new WordsModule(), new DrawModule(), new MorphModule(), new LipsModule(), new DiscoverModule()];
 
     public static Match Create(string id, string name, string ownerId)
     {
@@ -124,6 +125,8 @@ public static partial class Engine
         var team = match.Teams.First(candidate => candidate.Id == recipient!.TeamId);
         Require(string.IsNullOrEmpty(move.TeamId) || team.Id == move.TeamId, "Il destinatario deve appartenere alla squadra selezionata.");
         Require(actorId == match.OwnerId || team.OfficialId == actorId, "Soltanto l'organizzatore o la console ufficiale possono effettuare questo trasferimento.");
+        Require(match.Phase == "lobby" || IsClosed(match.Phase) || match.ExecutorId != recipient!.Id || team.OfficialId == recipient.Id,
+            "L'esecutore conosce la soluzione e non può diventare il telefono ufficiale durante la prova.");
         team.OfficialId = recipient!.Id;
     }
 
@@ -176,12 +179,13 @@ public static partial class Engine
             return "";
         }
 
-        if (string.IsNullOrEmpty(memberId))
-        {
-            return match.Members.First(member => member.TeamId == team.Id).Id;
-        }
+        // A single handset can still run a practice round. When there are
+        // teammates, the handset entering answers cannot also see the secret.
+        var other = match.Members.Find(member => member.TeamId == team.Id && member.Id != team.OfficialId);
+        if (string.IsNullOrEmpty(memberId)) return other?.Id ?? team.OfficialId;
 
         Require(match.Members.Any(member => member.Id == memberId && member.TeamId == team.Id), "L'esecutore deve appartenere alla squadra di turno.");
+        Require(other is null || memberId != team.OfficialId, "Scegli un esecutore diverso dal telefono ufficiale.");
         return memberId;
     }
 
@@ -221,6 +225,15 @@ public static partial class Engine
         else if (module.Key == "quiz")
         {
             Require(!string.IsNullOrWhiteSpace(card.Prompt), "La carta deve contenere una domanda.");
+        }
+        else if (module.Key == "lips")
+        {
+            Require(PuzzleFormat.IsValidLips(card.Answer), "Inserisci una breve frase da leggere sulle labbra.");
+        }
+        else if (module.Key == "discover")
+        {
+            Require(PuzzleFormat.IsValidDiscover(card.Prompt, card.Answer) && card.Variants.Count == 0,
+                "Per Scova la parola servono un indizio e una frase senza varianti.");
         }
 
         Require(module.Key == "morph" || card.Frames.Count == 0, "I fotogrammi appartengono solo alla prova Trasformazione.");
@@ -277,18 +290,18 @@ public static partial class Engine
 
     private static void Submit(Match match, string value, DateTimeOffset now)
     {
-        match.Submission = BoundedText(value, 300, "Risposta", allowEmpty: true);
-        if (IsPublic(match) && match.Submission.Length > 0 && match.Card is not null)
-        {
-            match.AnswerMatches = AnswerMatching.Matches(match.Submission, match.Card.Variants.Prepend(match.Card.Answer));
-        }
-
+        var submission = BoundedText(value, 300, "Risposta", allowEmpty: true);
+        Require(submission.Any(char.IsLetterOrDigit), "Scrivi una risposta contenente almeno una lettera o una cifra.");
+        match.Submission = submission;
+        match.AnswerMatches = Module(match.Game).Matches(match.Card!, submission);
         SetPhase(match, "verdict", now);
     }
 
     private static void Propose(Match match, string teamId, string value, string reason, DateTimeOffset now)
     {
         Require(value is "correct" or "wrong", "Indica se la prova è riuscita oppure no.");
+        Require(value != "correct" || Module(match.Game).CanCredit(match),
+            match.Game == "discover" ? "La frase deve corrispondere esattamente." : "Serve una risposta scritta dal telefono ufficiale.");
         var text = BoundedText(reason, 300, "Motivo dell'esito", allowEmpty: true);
         match.Proposal = new Proposal
         {
@@ -307,6 +320,8 @@ public static partial class Engine
     private static void Accept(Match match, string actorId, DateTimeOffset now, Card? nextCard)
     {
         var proposal = match.Proposal!;
+        Require(proposal.Value != "correct" || Module(match.Game).CanCredit(match),
+            "Non si possono assegnare punti senza una risposta valida.");
         Module(match.Game).Accept(match, proposal, actorId, now, nextCard);
         proposal.AcceptedBy = actorId;
     }

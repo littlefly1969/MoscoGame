@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Check, ChevronRight, CirclePause, Eye, EyeOff, Flag, LockKeyhole,
-  PencilLine, Play, Plus, Radio, Smartphone, Trophy, Users, X, Zap } from 'lucide-react';
+  PencilLine, Play, Plus, Radio, Smartphone, Trophy, Users, VolumeX, X, Zap } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useCountdown, useRoom, type Move, type RoomView, type Team, type Vote } from './api';
 import { Drawing } from './Drawing';
@@ -50,6 +50,7 @@ export function Winners({ room }: { room: RoomView }) {
       <Trophy aria-hidden="true" size={54} />
       <h2>{winners.length > 1 ? 'Parità!' : winners.length === 1 ? 'Vince' : 'Partita conclusa'}</h2>
       {winners.length > 0 && <p>{winners.join(' · ')}</p>}
+      {room.card?.answer && <span>Ultima soluzione · <strong>{room.card.answer}</strong></span>}
     </section>
   );
 }
@@ -75,13 +76,39 @@ export function Timer({ room, syncedAt, live }: { room: RoomView; syncedAt: numb
   );
 }
 
-function HiddenWord({ word, draw }: { word: string; draw: boolean }) {
+function WordBoard({ clue, words }: { clue: string; words: string[] }) {
+  // Only projected characters arrive here. Keep line breaks stable between reveals.
+  const capacity = Math.max(12, Math.ceil(words.join(' ').length / 3));
+  const rows: string[] = [];
+  for (const word of words) {
+    const last = rows.length - 1;
+    if (last < 0 || rows[last].length + 1 + word.length > capacity) rows.push(word);
+    else rows[last] += ' ' + word;
+  }
+  const width = Math.max(8, ...rows.map(row => row.length)) * 40;
+  const spoken = words.map(word => [...word].map(char => char === '_' ? 'vuoto' : char).join(' ')).join(', ');
+  return (
+    <figure className="word-board">
+      <figcaption>{clue}</figcaption>
+      <svg viewBox={`0 0 ${width} ${rows.length * 52}`} role="img" aria-label={`Frase di ${words.length} parole. ${spoken}`}>
+        {rows.map((row, i) => <g key={i} transform={`translate(${(width - row.length * 40) / 2} ${i * 52})`}>
+          {[...row].map((char, j) => char !== ' ' && <g key={j} transform={`translate(${j * 40} 0)`}>
+            <rect x="2" y="4" width="36" height="44" rx="6" className={char === '_' ? 'blank' : 'letter'} />
+            {char !== '_' && <text x="20" y="36" textAnchor="middle">{char.toUpperCase()}</text>}
+          </g>)}
+        </g>)}
+      </svg>
+    </figure>
+  );
+}
+
+function HiddenWord({ word, label }: { word: string; label: string }) {
   const [shown, setShown] = useState(false);
   return (
     <div className="hidden-word">
       <button type="button" className="button button-outline" aria-expanded={shown} onClick={() => setShown(!shown)}>
         {shown ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
-        {shown ? 'Nascondi' : draw ? 'Mostra il soggetto' : 'Mostra la parola'}
+        {shown ? 'Nascondi' : label}
       </button>
       {shown && <strong>{word}</strong>}
     </div>
@@ -97,8 +124,8 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
   const closed = room.phase === 'roundEnd' || room.phase === 'finished';
   const executor = room.executorId === room.viewerId;
   const card = room.card;
-  const secret = card?.answer || card?.prompt;
-  const isSecretGame = room.game === 'words' || room.game === 'draw';
+  const secret = card?.answer || (!game.public && card?.prompt);
+  const performer = room.members.find(member => member.id === room.executorId);
   const mayDraw = room.actions.includes('stroke');
   const publicFrame = card?.frame && /^data:image\/(?:png|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(card.frame) ? card.frame : '';
   const mainTeam = room.teams.find(team => team.id === room.currentTeamId);
@@ -114,19 +141,31 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
       </div>
       {mainTeam && <p className="turn-byline"><TeamMark index={teamIndex(room, mainTeam.id)} />Turno di <strong>{mainTeam.name}</strong></p>}
       <div className={`stage-content content-${room.game}`}>
+        {room.game === 'discover' && (card?.maskedWords?.length
+          ? <WordBoard clue={card.prompt} words={card.maskedWords} />
+          : <p className="hint">Tabellone non disponibile per il tuo ruolo.</p>)}
         {room.game === 'quiz' && (card?.prompt
           ? <h3 className={`quiz-question ${card.prompt.length > 180 ? 'extended' : card.prompt.length > 70 ? 'long' : ''}`}>{card.prompt}</h3>
           : <p className="hint">Domanda non disponibile per il tuo ruolo.</p>)}
         {room.game === 'morph' && (publicFrame
           ? <figure className="morph-frame"><img src={publicFrame} alt={closed && card?.answer ? card.answer : 'Volto in trasformazione'} /></figure>
           : <p className="hint">Fotogramma non disponibile.</p>)}
-        {isSecretGame && !closed && secret && executor && <HiddenWord key={secret} word={secret} draw={room.game === 'draw'} />}
-        {isSecretGame && !closed && secret && !executor && <p className="revealed-word">{secret}</p>}
+        {!game.public && !closed && secret && executor && <HiddenWord key={secret} word={secret}
+          label={room.game === 'draw' ? 'Mostra il soggetto' : room.game === 'lips' ? 'Mostra la frase' : 'Mostra la parola'} />}
+        {!game.public && !closed && secret && !executor && <p className="revealed-word">{secret}</p>}
+        {room.game === 'lips' && !closed && <div className="empty-stage silent-stage">
+          <VolumeX size={48} aria-hidden="true" />
+          {executor ? <p>Guarda la squadra e articola la frase senza emettere suoni. Tieni nascosto lo schermo.</p>
+            : <p>Osserva le labbra di <strong>{performer?.name || 'chi esegue la prova'}</strong>.<br />Qual è la frase?</p>}
+        </div>}
         {room.game === 'words' && !closed && !secret && !card?.forbidden.length && <div className="empty-stage">
           <LockKeyhole size={32} aria-hidden="true" />
-          <p>Ascolta gli indizi e indovina a voce.</p>
+          <p>Ascolta gli indizi. Il telefono ufficiale invia la risposta.</p>
         </div>}
         {card?.forbidden.length ? <div className="forbidden"><h3>Parole vietate</h3><ul>{card.forbidden.map(word => <li key={word}>{word}</li>)}</ul></div> : null}
+        {room.game === 'draw' && !closed && <p className="hint">{executor
+          ? 'Disegna qui con il dito, senza usare lettere o numeri.'
+          : <><strong>{performer?.name}</strong> disegna. La squadra risponde dal telefono ufficiale.</>}</p>}
         {room.game === 'draw' && <Drawing key={room.turn} strokes={room.strokes} editable={mayDraw}
           disabled={disabled} send={send} undo={room.actions.includes('undo')} clear={room.actions.includes('clear')} />}
         {closed && secret && <div className="solution">
@@ -188,7 +227,7 @@ function Console({ room, send, disabled }: Controls) {
   const [answer, setAnswer] = useState('');
   const current = room.phase;
   const official = room.teams.some(team => team.officialId === room.viewerId);
-  const publicGame = room.game === 'quiz' || room.game === 'morph';
+  const publicGame = room.game && games[room.game].public;
   const buzzPhase = publicGame && current === 'playing';
   const responding = current === 'answering' && room.answerTeamId === room.teamId;
   const canBuzz = room.actions.includes('buzz');
@@ -204,14 +243,14 @@ function Console({ room, send, disabled }: Controls) {
   if (!buzzPhase && !responding && !canSubmit && !canPass && !canPropose && !proposal && !canAccept && !canReject && current !== 'verdict') {
     return null;
   }
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
-    void send({ type: 'submit', value: answer.trim() });
+    if (!disabled && answer.trim() && await send({ type: 'submit', value: answer.trim() })) setAnswer('');
   };
 
   return (
     <section className="sheet console" aria-labelledby="console-title">
-      <h2 id="console-title">{current === 'verdict' ? 'Accordo sull’esito' : responding ? 'È il tuo momento' : 'Console di gioco'}</h2>
+      <h2 id="console-title" className={canSubmit || buzzPhase ? 'console-prompt' : undefined}>{current === 'verdict' ? 'Accordo sull’esito' : responding ? 'È il tuo momento' : 'Console di gioco'}</h2>
       {buzzPhase && <>
         <button className="button buzzer" disabled={disabled || !canBuzz} onClick={() => void send({ type: 'buzz' })}>
           <Zap size={30} aria-hidden="true" />Prenota
@@ -222,14 +261,15 @@ function Console({ room, send, disabled }: Controls) {
             : excluded ? 'La tua squadra salta questa finestra di prenotazione.'
               : 'Prenotazione in attesa di riapertura.'}</p>}
       </>}
-      {responding && <p>Rispondi a voce. {canSubmit && 'Conferma quando hai risposto.'}</p>}
-      {responding && canSubmit && <form className="stack" onSubmit={submit}>
-        <label>Risposta scritta (facoltativa)<input value={answer} maxLength={300} onChange={event => setAnswer(event.target.value)} /></label>
-        <button className="button button-primary" disabled={disabled}>Conferma risposta<ArrowRight size={19} aria-hidden="true" /></button>
+      {responding && !canSubmit && <p>La tua squadra risponde dal telefono ufficiale.</p>}
+      {canSubmit && <form className="stack" onSubmit={submit}>
+        <label>Soluzione<input value={answer} maxLength={300} required autoComplete="off" autoCorrect="off" spellCheck={false}
+          enterKeyHint="send" autoFocus={responding} aria-describedby="answer-help" onChange={event => setAnswer(event.target.value)} /></label>
+        <p id="answer-help" className="hint">{room.game === 'discover'
+          ? 'Scrivi la frase esatta, inclusi accenti e punteggiatura.'
+          : 'È ammesso un piccolo refuso nelle parole di almeno cinque lettere.'}</p>
+        <button className="button button-primary" disabled={disabled || !answer.trim()}>Conferma risposta<ArrowRight size={19} aria-hidden="true" /></button>
       </form>}
-      {!responding && canSubmit && <button className="button button-primary" disabled={disabled} onClick={() => void send({ type: 'submit' })}>
-        <Check size={19} aria-hidden="true" />{room.game === 'words' ? 'Segnala parola indovinata' : 'Ho terminato'}
-      </button>}
       {canPass && <button className="button button-outline" disabled={disabled} onClick={() => void send({ type: 'pass' })}>
         Salta carta ({room.remainingPasses})
       </button>}
@@ -241,7 +281,7 @@ function Console({ room, send, disabled }: Controls) {
         <p><strong>{teamName(room, proposal.teamId)}</strong> aspetta l’accordo di <strong>{teamName(room, proposal.subjectTeamId)}</strong>.</p>
       </div>}
       {canPropose && <div className="button-row">
-        <button className="button button-primary" disabled={disabled} onClick={() => void send({ type: 'propose', value: 'correct' })}><Check size={19} aria-hidden="true" />Proponi successo</button>
+        {room.canProposeCorrect && <button className="button button-primary" disabled={disabled} onClick={() => void send({ type: 'propose', value: 'correct' })}><Check size={19} aria-hidden="true" />Proponi successo</button>}
         <button className="button button-outline" disabled={disabled} onClick={() => void send({ type: 'propose', value: 'wrong' })}>
           <X size={19} aria-hidden="true" />{room.game === 'words' ? 'Proponi violazione' : 'Proponi errore'}
         </button>
@@ -332,12 +372,12 @@ function ViewerRole({ room, team }: { room: RoomView; team?: Team }) {
   );
 }
 
-export function Room({ id, onBack, onSignIn }: { id: string; onBack: () => void; onSignIn: () => void }) {
+export function Room({ id, guest, onBack, onSignIn }: { id: string; guest?: boolean; onBack: () => void; onSignIn: () => void }) {
   const { room, syncedAt, link, busy, error, send, refresh } = useRoom(id);
   const [finishConfirm, setFinishConfirm] = useState(false);
   const connected = link === 'connected';
   const disabled = busy || !connected;
-  const back = <button className="button button-plain back-link" onClick={onBack}><ArrowLeft size={17} aria-hidden="true" />Le tue partite</button>;
+  const back = !guest && <button className="button button-plain back-link" onClick={onBack}><ArrowLeft size={17} aria-hidden="true" />Le tue partite</button>;
   if (!room) {
     return <main className="container room-shell">
       {back}
@@ -375,7 +415,7 @@ export function Room({ id, onBack, onSignIn }: { id: string; onBack: () => void;
             </section>
           ) : <>
             <RoundStage {...controls} live={connected} syncedAt={syncedAt} />
-            <Console key={`${room.turn}-${room.windowNumber}`} {...controls} />
+            <Console key={`${room.turn}-${room.windowNumber}-${room.remainingPasses}`} {...controls} />
             <ConsultationPanel {...controls} />
           </>}
           {room.actions.includes('start') && <StartPanel key={room.turn} {...controls} />}

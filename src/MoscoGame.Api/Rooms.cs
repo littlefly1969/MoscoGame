@@ -8,7 +8,8 @@ namespace MoscoGame.Api;
 
 public record RoomName(string Name);
 public record RequestInfo(string RequestId, long? Revision, bool Generate, string? CardId, string? Topic, int? Difficulty, string? Provider = null, string? PlayerId = null,
-    PartyProfile? Profile=null, bool MusicConsent=false);
+    PartyProfile? Profile=null, bool MusicConsent=false, bool Portraits=false, string MaskId="",
+    string PortraitScope="all", string Category="", bool PortraitConsent=false);
 public record DeviceTeam(string TeamId, string? ControllerId = null);
 public record ControllerName(string Name);
 public record Press(string RequestId, string Window);
@@ -28,6 +29,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
     private static DateTimeOffset? NextCheck(Match m)
     {
         var ticks = m.Phase == "answering" ? m.ResponseTicks : m.TotalTicks;
+        if (Engine.UntilFinalTicks(m) is long untilFinal) ticks=Math.Min(ticks,untilFinal);
         var due = m.ClockStartedAt?.AddTicks(ticks);
         if (!Monitoring(m)) return due;
         var check = DateTimeOffset.UtcNow.AddSeconds(1);
@@ -89,6 +91,8 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         var deviceTeams = await db.Rows("SELECT team_id FROM devices WHERE room_id=$1 AND expires>now()",
             r=>r.GetString(0),id);
         if (deviceTeams.Contains(v.TeamId)) v.Actions.Remove("buzz");
+        await ResolveFrame(db,id,v.Card);
+        await ResolveFrame(db,id,v.LastCard);
         var json = JsonSerializer.SerializeToNode(v,Db.Json)!.AsObject();
         json["isOwner"] = m.OwnerId == actor.Id;
         json["code"] = actor.Id == m.OwnerId || (actor.Role == "tv" && m.Phase == "lobby") ?
@@ -184,8 +188,10 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             throw Fault.Invalid("Seleziona una sola sorgente per la carta.");
         Card? card = null;
         Preparation? prepared = null;
+        Sequence? sequence=null;
+        Cast? cast=null;
         // Never hold the room lock during inference. Recheck revision and permissions at commit.
-        if (move.Type=="start" && info.Generate)
+        if (move.Type=="start" && (info.Generate || info.Portraits))
         {
             RequireSubscription(move.Game,info.Provider);
             PartyProfile profile;
@@ -208,15 +214,23 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 var settings = await ReadSettings(read,actor.Id);
                 profile = Resolve(info.Profile,info.Topic,info.Difficulty,(await ReadDeck(read,before)).Profile);
                 instructions = settings.For(move.Game);
-                if (move.Game=="music")
+                if (info.Portraits)
+                {
+                    cast=await Shortlist(read,actor,before,move,info,profile);
+                    if (!settings.Instructions.ContainsKey("morph")) instructions="";
+                }
+                else if (move.Game=="music")
                 {
                     if (!info.MusicConsent) throw Fault.Invalid("Autorizza l’invio dei metadati dei brani a ChatGPT.");
                     choices = await Choices(read,before,info.PlayerId ?? "",move.Seconds);
                 }
             }
-            prepared = await Prepare(actor,before,move.Game,profile,instructions,choices,ct);
+            if (cast!=null)
+                (prepared,sequence)=await PreparePortrait(actor,cast,info,profile,instructions,move.Seconds,ct);
+            else prepared = await Prepare(actor,before,move.Game,profile,instructions,choices,ct);
             card = prepared.Card;
         }
+        using var admission=sequence;
         await using var db = await pool.OpenConnectionAsync(ct);
         await Identity.Access(db,actor,id);
         await using var tx = await db.BeginTransactionAsync(ct);
@@ -227,7 +241,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             """,actor.Id,id) is null) throw Fault.Unauthorized();
         if (await IsDuplicate(db,id,actor.Id,info.RequestId)) return;
         var now = DateTimeOffset.UtcNow;
-        if (await Advance(db,m,now))
+        if (await Advance(db,m,now) && !(move.Type=="buzz" && m.Phase=="playing" && m.Revision==info.Revision))
         {
             await Commit(db,tx,m,"system","tick",Identity.Id());
             throw Fault.Stale();
@@ -260,6 +274,12 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 throw Fault.Invalid("Mazzo esaurito. Scegli un altro gioco o importa una carta.");
             m.ExternalWordDeck = move.Game=="words";
             await SaveDeck(db,m.Id,deck);
+            await db.Exec("DELETE FROM portrait_frames WHERE room_id=$1",id);
+            if (sequence!=null)
+            {
+                await StoreSequence(db,id,sequence,card,ct);
+                now=DateTimeOffset.UtcNow;
+            }
         }
         else if (move.Type=="restore" && m.Game=="music" && m.SuspendedPhase!="roundEnd")
         {

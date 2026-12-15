@@ -26,6 +26,7 @@ Il primo messaggio combina le regole del gioco con le preferenze dell’organizz
 - **Quiz, disegno, lettura delle labbra e Scova la parola** producono una carta con i vincoli specifici della prova.
 - **Parole vietate** può produrre più carte nello stesso ciclo di due richieste.
 - **Trasformazione** usa forme geometriche validate e disegnate dal gioco. L’accesso tramite piano non supporta lo strumento di generazione immagini.
+- **Ritratti** seleziona un nome dall’archivio dell’organizzatore. In entrambe le richieste OpenAI riceve l’elenco dei nomi proposti, le relative descrizioni (categoria, epoca o notorietà) e gli identificativi delle opzioni. La revisione può correggere la scelta solo entro questo elenco. La risposta finale contiene un solo identificativo. Il connettore non invia fotografie, non effettua riconoscimento facciale e non scarica immagini. Includi solo nomi e descrizioni che puoi condividere con OpenAI.
 - **Indovina la canzone** sceglie fra i brani disponibili sul lettore. A OpenAI vengono comunicati titoli, artisti e identificativi temporanei. L’audio resta sul lettore.
 
 La difficoltà, il tema, il pubblico e le istruzioni della regia sono trasmessi a OpenAI in entrambe le richieste. Abilita il linguaggio esplicito solo per una platea interamente adulta. Evita dati sensibili o segreti nelle descrizioni.
@@ -63,4 +64,4 @@ Dopo il nome del file puoi indicare un profilo locale (predefinito `personale`) 
 dotnet run --project tools/plus -- --self-test
 ```
 
-Il test usa una callback su `127.0.0.1`, un servizio OpenAI simulato e una cartella temporanea. Verifica registrazione, PKCE, rifiuto di uno `state` errato, recupero da `invalid_grant`, controllo del consenso, rinnovo, rotazione del token e revoca, completamento dello stream e validità del JSON per l’importazione. Verifica anche la selezione del modello, le sette prove, la correzione di una bozza malformata, il rifiuto di un titolo assente dal catalogo e la revoca fra le due chiamate. Usa soltanto credenziali simulate e lascia chiuso il browser.
+Il test usa una callback su `127.0.0.1`, un servizio OpenAI simulato e una cartella temporanea. Verifica registrazione, PKCE, rifiuto di uno `state` errato, recupero da `invalid_grant`, controllo del consenso, rinnovo, rotazione del token e revoca, completamento dello stream e validità del JSON per l’importazione. Verifica anche la selezione del modello, le otto modalità, la correzione di una bozza malformata, il rifiuto di brani o ritratti assenti dal catalogo e la revoca fra le due chiamate. Usa soltanto credenziali simulate e lascia chiuso il browser.

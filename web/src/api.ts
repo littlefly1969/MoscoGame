@@ -38,6 +38,12 @@ export type GenerationResult = {
   model: string; message: string; requestedAI?: boolean;
 };
 
+export type GamePolicy = {
+  penaltyPoints: number; skipWindows: number; finalSeconds: number; readmitFinal: boolean;
+};
+export type GamePolicies = { defaults: GamePolicy; overrides: Partial<Record<Game, GamePolicy>> };
+export type PortraitScope = 'all' | 'global' | 'private' | 'room';
+
 export type Move = {
   type: Action;
   teamId?: string;
@@ -48,6 +54,8 @@ export type Move = {
   responseSeconds?: number;
   rounds?: number;
   skip?: boolean;
+  policies?: GamePolicies;
+  portraits?: boolean; portraitScope?: PortraitScope; category?: string; maskId?: string; portraitConsent?: boolean;
   generate?: boolean; provider?: 'chatgpt'; profile?: GenerationProfile; musicConsent?: boolean;
   cardId?: string;
   playerId?: string;
@@ -56,6 +64,8 @@ export type Move = {
 };
 
 export type RoomView = RoomSummary & {
+  policies?: GamePolicies; skipRemaining?: Record<string, number>;
+  finalPhase?: boolean; finalSeconds?: number; frameCount?: number;
   generationProfile?: GenerationProfile; generationResult?: GenerationResult;
   viewerId: string; game: Game | ''; teams: Team[]; members: Member[]; teamId: string;
   currentTeamId: string; executorId: string; answerTeamId: string; window: string;
@@ -85,7 +95,8 @@ export async function api<T>(path: string, body?: unknown, signal?: AbortSignal)
   const close = () => request.abort();
   if (signal?.aborted) close();
   signal?.addEventListener('abort', close, { once: true });
-  const generating = path === '/api/generate' || (typeof body === 'object' && body !== null && 'generate' in body && body.generate === true);
+  const generating = path === '/api/generate' || (typeof body === 'object' && body !== null &&
+    (('generate' in body && body.generate === true) || ('portraits' in body && body.portraits === true)));
   const timeout = window.setTimeout(close, generating ? 110000 : 15000);
   try {
     const response = await fetch(path, {
@@ -178,7 +189,11 @@ export function useRoom(id: string, television = false) {
       const progressive = (view?.game === 'morph' || view?.game === 'discover') && view.phase === 'playing';
       const interval = progressive ? Math.max(100, (view.remainingMs % 1000 || 1000) + 35)
         : view?.phase.startsWith('music') ? 1000 : television ? 2000 : 5000;
-      timer = window.setTimeout(poll, refreshRequested ? 0 : interval);
+      // Reread eligibility and the booking token at the server's final phase boundary.
+      const untilFinal = view?.phase === 'playing' && !view.finalPhase && view.finalSeconds
+        ? view.remainingMs - view.finalSeconds * 1000 : 0;
+      const delay = untilFinal > 0 ? Math.min(interval, untilFinal + 35) : interval;
+      timer = window.setTimeout(poll, refreshRequested ? 0 : delay);
       refreshRequested = false;
     };
     void poll();
@@ -220,7 +235,7 @@ export function useRoom(id: string, television = false) {
       return true;
     } catch (issue) {
       if (signal?.aborted) return false;
-      setError(issue instanceof ApiError && issue.status === 409 && !move.generate && move.game !== 'music' && view.game !== 'music'
+      setError(issue instanceof ApiError && issue.status === 409 && !move.generate && !move.portraits && move.game !== 'music' && view.game !== 'music'
         ? 'Lo stato della partita è cambiato. Controlla la schermata aggiornata.'
         : message(issue));
       await refresh(signal);

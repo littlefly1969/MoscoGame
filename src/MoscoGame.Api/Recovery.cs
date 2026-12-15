@@ -62,7 +62,7 @@ public sealed partial class Rooms
             """,r=>r.GetFieldValue<DateTimeOffset>(0),id)).Single();
         if (m.Game == "music")
             Engine.HoldMusic(m,m.Window,stopped);
-        else if (!Engine.Tick(m,stopped))
+        else if (!Engine.Tick(m,stopped) || m.Phase=="playing")
             Engine.Apply(m,m.OwnerId,"Sistema",new Move { Type="suspend" },stopped);
         await Commit(db,tx,m,"system","technical-stop",Identity.Id());
     }

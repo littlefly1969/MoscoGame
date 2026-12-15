@@ -110,8 +110,7 @@ internal abstract class ProgressiveModule(string key, int seconds, int responseS
         }
 
         var reason = match.TimedOut ? "Tempo di risposta esaurito" : "Risposta errata concordata";
-        Engine.AddScore(match, proposal.SubjectTeamId, -1, reason, actorId, isResult: true);
-        match.SkippedTeamId = match.Skip ? proposal.SubjectTeamId : "";
+        Engine.Penalize(match, proposal.SubjectTeamId, reason, actorId);
         match.ResumeTeamIds.Clear();
         Engine.SetPhase(match, "ready", now);
     }
@@ -131,7 +130,7 @@ internal sealed class QuizModule() : ProgressiveModule("quiz", 30, 12)
     public override IReadOnlyList<Card> Catalog => Cards;
 }
 
-internal sealed class MorphModule() : ProgressiveModule("morph", 14, 8)
+internal sealed class MorphModule() : ProgressiveModule("morph", 30, 8)
 {
     public override IReadOnlyList<VisibilityRule> Visibility => [.. base.Visibility, Rule("frame", "all")];
 }

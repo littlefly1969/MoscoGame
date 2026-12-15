@@ -46,6 +46,7 @@ internal static class PlanConnector
             Console.WriteLine("La regia potrà richiedere carte con il tuo piano ChatGPT fino a Ctrl+C o alla revoca.");
             Console.WriteLine("Ogni carta usa due richieste sul tuo piano, per generare e poi correggere la bozza.");
             Console.WriteLine("OpenAI riceve le preferenze di gioco e, per la musica, titoli, artisti e identificativi temporanei.");
+            Console.WriteLine("Per i ritratti invii nomi, descrizioni e identificativi delle opzioni. Le foto restano fuori dalle richieste a OpenAI.");
             Console.WriteLine("La regia riceve il nome del modello e la carta rivista. Non includere dati sensibili nei temi.");
             Console.WriteLine("Controlla i limiti su https://chatgpt.com/settings/usage");
             Console.Write("È la tua regia e vuoi collegarla? Scrivi SI per continuare: ");

@@ -24,6 +24,8 @@ public static partial class Engine
             Members = match.Members.Select(CopyMember).ToList(),
             CurrentTeamId = match.CurrentTeamId, ExecutorId = match.ExecutorId, AnswerTeamId = match.AnswerTeamId,
             Window = match.Window, WindowNumber = match.WindowNumber,
+            Policies = CopyPolicies(match.Policies), FinalPhase = match.FinalPhase, FinalSeconds = match.FinalSeconds,
+            FrameCount = FrameCount(match), SkipRemaining = VisibleSkips(match),
             EligibleTeamIds = match.Phase == "playing" && IsPublic(match)
                 ? match.Teams.Where(team => CanBuzz(match, team.Id)).Select(team => team.Id).ToList() : [],
             RemainingMs = Milliseconds(remainingTotal), ResponseRemainingMs = Milliseconds(CurrentResponse(match, now)),
@@ -135,12 +137,12 @@ public static partial class Engine
 
             if (match.Teams.Count >= 2 && match.Teams.All(team => team.OfficialId.Length > 0))
             {
-                actions.Add("start");
+                actions.AddRange(["start", "policies"]);
             }
         }
         else if (match.Phase == "roundEnd" && match.CancelVote is null)
         {
-            actions.AddRange(["start", "finish"]);
+            actions.AddRange(["start", "policies", "finish"]);
         }
     }
 
@@ -200,7 +202,8 @@ public static partial class Engine
         }
     }
 
-    private static bool CanBuzz(Match match, string teamId) => teamId != match.SkippedTeamId || match.Teams.Count < 2;
+    private static bool CanBuzz(Match match, string teamId) =>
+        match.Teams.Count < 2 || (teamId != match.SkippedTeamId && !match.SkipRemaining.ContainsKey(teamId));
 
     private static string UnderlyingPhase(Match match) => match.Phase == "suspended" ? match.SuspendedPhase : match.Phase;
 
@@ -239,8 +242,12 @@ public static partial class Engine
         if (match.Game == "morph" && card.Frames.Count > 0 && Show("frame"))
         {
             var elapsedSeconds = Math.Max(0, match.InitialTotalTicks - totalTicks) / TimeSpan.TicksPerSecond;
-            frameIndex = (int)Math.Min(card.Frames.Count - 1, elapsedSeconds);
-            frame = card.Frames[frameIndex];
+            var count = FrameCount(match);
+            frameIndex = (int)Math.Min(count - 1, elapsedSeconds);
+            // Preserve both endpoints of older decks without duplicating private
+            // image data in the room snapshot. The final image stays on screen.
+            var source = count > 1 ? frameIndex * (card.Frames.Count - 1) / (count - 1) : 0;
+            frame = card.Frames[source];
         }
 
         var answerVisible = Show("answer") && !(card.Game == "music" && match.RoundOutcome == "cancelled");

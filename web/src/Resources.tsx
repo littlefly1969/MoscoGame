@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Cable, CircuitBoard, Sparkles } from 'lucide-react';
 import { api, message, type RoomView } from './api';
 import { Notice } from './ui';
+import { PortraitArchive } from './PortraitArchive';
 import { Players } from './Players';
 import { Screens } from './Screens';
 import { GenerationPreferences, linkLabel, type LinkStatus } from './Generation';
@@ -117,6 +118,7 @@ export function Resources() {
     {open && <div className="resource-grid">
       <div className="stack"><Screens /></div>
       <Players />
+      <PortraitArchive />
       <Controllers />
       <PersonalChat />
     </div>}

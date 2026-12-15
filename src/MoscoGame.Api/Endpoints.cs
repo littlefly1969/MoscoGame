@@ -11,6 +11,7 @@ public sealed partial class Rooms
 {
     public static void Map(WebApplication app)
     {
+        MapPortraits(app);
         app.MapGet("/api/chat/settings", async (HttpContext c, Identity auth, Rooms rooms) =>
             await rooms.Preferences(await auth.Authenticate(c),null));
         app.MapPost("/api/chat/settings", async (SettingsChange input, HttpContext c, Identity auth, Rooms rooms) =>

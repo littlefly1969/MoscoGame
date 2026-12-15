@@ -3,6 +3,9 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, message, type Card, type Game, type GenerationProfile, type GenerationResult, type Move, type RoomView, type Team, type VisibilityRule } from './api';
 import { getCode, makeQr, Notice } from './ui';
 import { games } from './visuals';
+import { PolicyEditor, initialPolicies } from './GamePolicies';
+import { PortraitArchive } from './PortraitArchive';
+import { PortraitSource, usePortraitSource } from './PortraitSource';
 import { Screens } from './Screens';
 import { family, GenerationBadge, GenerationPanel, useChatSettings } from './Generation';
 
@@ -202,9 +205,12 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const [responseSeconds, setResponseSeconds] = useState(games.quiz.response);
   const [rounds, setRounds] = useState(3);
   const [passes, setPasses] = useState(2);
-  const [skip, setSkip] = useState(true);
+  const [policies, setPolicies] = useState(room.policies ?? initialPolicies);
   const [source, setSource] = useState(room.generationResult?.requestedAI ? 'generate' : '');
-  const generate = source === 'generate';
+  const morph = game === 'morph';
+  const portraits = morph && room.isOwner && source === 'portraits';
+  const archive = usePortraitSource(room.id, portraits);
+  const generate = source === 'generate' || (portraits && archive.ai);
   const { settings } = useChatSettings(generate);
   const [cards, setCards] = useState<Card[]>([]);
   const initial = room.phase === 'lobby';
@@ -215,6 +221,8 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const executors = nextMembers.filter(member => nextMembers.length === 1 || member.id !== nextTeam.officialId);
   const selectedExecutor = executors.some(member => member.id === executor) ? executor : '';
   const ready = room.teams.length >= 2 && room.teams.every(team => team.officialId);
+  const blocked = disabled || starting || !ready || (generate && !profile.audience.trim())
+    || (music && (!playerReady || (generate && !musicConsent))) || (portraits && !archive.ready);
 
   useEffect(() => {
     const scope = new AbortController();
@@ -230,7 +238,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
       </div>
       <form className="stack" onSubmit={event => {
         event.preventDefault();
-        if (starting || (generate && !profile.audience.trim()) || (music && (!playerReady || (generate && !musicConsent)))) return;
+        if (blocked) return;
         setStarting(true);
         void send({
           playerId: music ? playerId : undefined,
@@ -238,7 +246,8 @@ export function StartPanel({ room, send, disabled }: Controls) {
           musicConsent: generate && music ? musicConsent : undefined,
           type: 'start', game, memberId: publicGame ? undefined : selectedExecutor || undefined, seconds, passes: game === 'words' ? passes : undefined,
           responseSeconds: publicGame ? responseSeconds : undefined, rounds: initial ? rounds : undefined,
-          skip: publicGame && skip, generate, cardId: source && !generate ? source : undefined,
+          policies, generate, cardId: source && !generate && !portraits ? source : undefined,
+          ...archive.move,
         }).finally(() => setStarting(false));
       }}>
         <fieldset className="stack" disabled={starting}>
@@ -248,7 +257,13 @@ export function StartPanel({ room, send, disabled }: Controls) {
               const { title, color, Icon } = games[id];
               return <label key={id} className={`game-option tile-${color}`}>
                 <input type="radio" name="game" value={id} checked={id === game}
-                  onChange={() => { setGame(id); setSeconds(games[id].seconds); setResponseSeconds(games[id].response); setMusicConsent(false); if (!generate) setSource(''); }} />
+                  onChange={() => {
+                    setGame(id);
+                    setSeconds(id === 'morph' ? 30 : games[id].seconds);
+                    setResponseSeconds(games[id].response);
+                    setMusicConsent(false);
+                    if (source !== 'generate') setSource('');
+                  }} />
                 <Icon size={22} aria-hidden="true" /><span>{title}</span>
               </label>;
             })}
@@ -259,7 +274,8 @@ export function StartPanel({ room, send, disabled }: Controls) {
               ? 'Per una prova di squadra aggiungi un compagno. In solitaria lo stesso telefono vede la soluzione e risponde.'
               : 'Chi esegue la prova vede la carta. Un compagno scrive la soluzione dal telefono ufficiale.'}</p>
           <div className="start-settings">
-            <label>Durata (s)<input type="number" min={1} max={600} value={seconds} onChange={event => setSeconds(event.target.valueAsNumber)} required /></label>
+            <label>{morph ? 'Fotogrammi (s)' : 'Durata (s)'}<input type="number" min={morph ? 4 : 1} max={morph ? 60 : 600}
+              value={Number.isFinite(seconds) ? seconds : ''} onChange={event => setSeconds(event.target.valueAsNumber)} required /></label>
             {publicGame && <label>Risposta (s)<input type="number" min={1} max={180} value={responseSeconds} onChange={event => setResponseSeconds(event.target.valueAsNumber)} required /></label>}
             {game === 'words' && <label>Passaggi<input type="number" min={0} max={10} value={passes} onChange={event => setPasses(event.target.valueAsNumber)} required /></label>}
             {initial && <label>Giri<input type="number" min={1} max={20} value={rounds} onChange={event => setRounds(event.target.valueAsNumber)} required /></label>}
@@ -268,14 +284,17 @@ export function StartPanel({ room, send, disabled }: Controls) {
               {executors.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
             </select></label>}
           </div>
+          <PolicyEditor game={game} seconds={seconds} value={policies} change={setPolicies} />
           <label>Fonte della prova
             <select value={source} onChange={event => { setSource(event.target.value); setMusicConsent(false); }}>
               <option value="">{music ? 'Catalogo del lettore' : 'Catalogo di base'}</option>
+              {morph && room.isOwner && <option value="portraits">Volti</option>}
               <option value="generate">ChatGPT personale</option>
               {!music && cards.filter(card => card.game === game).map(card =>
                 <option key={card.id} value={card.id}>{card.prompt || card.answer}</option>)}
             </select>
           </label>
+          {portraits && <PortraitSource source={archive} profile={profile} change={setProfile} />}
           {music && <>
             <label>Lettore audio
               <select value={playerReady ? playerId : ''} onChange={event => { setPlayerId(event.target.value); setMusicConsent(false); }} required>
@@ -299,11 +318,10 @@ export function StartPanel({ room, send, disabled }: Controls) {
               Autorizzo l’invio a ChatGPT dei titoli e degli artisti disponibili sul lettore.
             </label>}
           </>}
-          {publicGame && <label className="check-label"><input type="checkbox" checked={skip} onChange={event => setSkip(event.target.checked)} />Salta una prenotazione dopo un errore</label>}
           {!ready && <p className="hint">Aggiungi almeno due squadre e attendi che in ciascuna entri almeno una persona.</p>}
         </fieldset>
         <button type="submit" className="button button-primary"
-          disabled={disabled || starting || !ready || (generate && !profile.audience.trim()) || (music && (!playerReady || (generate && !musicConsent)))}>
+          disabled={blocked}>
           {starting && generate ? 'Preparazione della prova…' : initial ? 'Avvia la partita' : 'Avvia la prova'}
           <ArrowRight size={20} aria-hidden="true" />
         </button>
@@ -446,6 +464,7 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
         {error && <Notice error>{error}</Notice>}
         {messageText && <Notice>{messageText}</Notice>}
         <Screens roomId={room.id} />
+        <PortraitArchive roomId={room.id} />
         <h3>Associazione TV temporanea</h3>
         <form className="compact-form" onSubmit={submitPair}>
           <label>Codice visualizzato sulla TV<input value={pairCode} onChange={event => setPairCode(getCode(event.target.value))}

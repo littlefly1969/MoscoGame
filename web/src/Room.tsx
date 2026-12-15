@@ -19,6 +19,7 @@ function teamIndex(room: RoomView, id: string) {
 }
 
 export function Scoreboard({ room, tv = false }: { room: RoomView; tv?: boolean }) {
+  const skips = room.phase !== 'roundEnd' && room.phase !== 'finished' ? room.skipRemaining : undefined;
   const ranked = room.teams.slice().sort((first, second) => second.score - first.score);
   return (
     <section className={`scoreboard${tv ? ' tv-scoreboard' : ' sheet'}`} aria-label="Classifica">
@@ -27,7 +28,11 @@ export function Scoreboard({ room, tv = false }: { room: RoomView; tv?: boolean 
       <ol>
         {ranked.map(team => <li key={team.id} className={team.id === room.currentTeamId ? 'score-current' : undefined}>
           <TeamMark index={teamIndex(room, team.id)} />
-          <span><strong>{team.name}</strong>{team.id === room.currentTeamId && <small>Squadra di turno</small>}</span>
+          <span><strong>{team.name}</strong>{team.id === room.currentTeamId && <small>Squadra di turno</small>}
+            {skips && skips[team.id] > 0 && <small className="team-skip">
+              Salta {skips[team.id]} {skips[team.id] === 1 ? 'finestra' : 'finestre'}
+            </small>}
+          </span>
           <strong className="score-num" aria-label={`${team.score} punti`}>{team.score}</strong>
         </li>)}
       </ol>
@@ -71,7 +76,7 @@ export function Timer({ room, syncedAt, live }: { room: RoomView; syncedAt: numb
 
   return (
     <div className={`timer${!stalled && active <= 5000 ? ' timer-low' : ''}`} aria-label={showingResponse ? 'Tempo di risposta' : 'Tempo della prova'}>
-      <span>{showingResponse ? 'Risposta' : 'Tempo'}{stalled && ' · fermo'}</span>
+      <span>{showingResponse ? 'Risposta' : room.finalPhase ? 'Finale' : 'Tempo'}{stalled && ' · fermo'}</span>
       <strong role="timer">{clock(active)}</strong>
       {showingResponse && <small>Prova {clock(main)} · ferma</small>}
     </div>
@@ -157,7 +162,10 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
         </div>
         {!closed && <Timer room={room} syncedAt={syncedAt} live={live} />}
       </div>
-      {mainTeam && <p className="turn-byline"><TeamMark index={teamIndex(room, mainTeam.id)} />Turno di <strong>{mainTeam.name}</strong></p>}
+      <div className="turn-byline">
+        {mainTeam && <><TeamMark index={teamIndex(room, mainTeam.id)} />Turno di <strong>{mainTeam.name}</strong></>}
+        {!closed && room.finalPhase && <span className="last-chance" role="status">Ultima possibilità</span>}
+      </div>
       <div className={`stage-content content-${room.game}`}>
         {room.game === 'music' && !closed && <MusicStage room={room} live={live} />}
         {room.game === 'music' && closed && room.roundOutcome === 'cancelled' && <p>Ascolto annullato.</p>}
@@ -168,7 +176,13 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
           ? <h3 className={`quiz-question ${card.prompt.length > 180 ? 'extended' : card.prompt.length > 70 ? 'long' : ''}`}>{card.prompt}</h3>
           : <p className="hint">Domanda non disponibile per il tuo ruolo.</p>)}
         {room.game === 'morph' && (publicFrame
-          ? <figure className="morph-frame"><img src={publicFrame} alt={closed && card?.answer ? card.answer : 'Volto in trasformazione'} /></figure>
+          ? <figure className="morph-frame">
+              <img src={publicFrame} alt={closed && card?.answer ? card.answer : 'Volto in trasformazione'} />
+              {card && !!room.frameCount && <figcaption>
+                Fotogramma {card.frameIndex + 1} / {room.frameCount}
+                <progress aria-label="Avanzamento del morphing" value={card.frameIndex + 1} max={room.frameCount} />
+              </figcaption>}
+            </figure>
           : <p className="hint">Fotogramma non disponibile.</p>)}
         {!game.public && !closed && secret && executor && <HiddenWord key={secret} word={secret}
           label={room.game === 'draw' ? 'Mostra il soggetto' : room.game === 'lips' ? 'Mostra la frase' : 'Mostra la parola'} />}
@@ -275,10 +289,10 @@ function Console({ room, send, disabled }: Controls) {
         <button className="button buzzer" disabled={disabled || !canBuzz} onClick={() => void send({ type: 'buzz' })}>
           <Zap size={30} aria-hidden="true" />Prenota
         </button>
-        {!canBuzz && <p className="hint">{device
-          ? 'Usa il pulsante associato alla squadra.'
-          : !official ? 'Per prenotare serve il telefono ufficiale della squadra.'
-            : excluded ? 'La tua squadra salta questa finestra di prenotazione.'
+        {!canBuzz && <p className="hint">{excluded
+          ? 'La tua squadra salta questa finestra di prenotazione.'
+          : device ? 'Usa il pulsante associato alla squadra.'
+            : !official ? 'Per prenotare serve il telefono ufficiale della squadra.'
               : 'Prenotazione in attesa di riapertura.'}</p>}
       </>}
       {responding && !canSubmit && <p>La tua squadra risponde dal telefono ufficiale.</p>}

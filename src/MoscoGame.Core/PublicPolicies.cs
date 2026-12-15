@@ -22,7 +22,7 @@ public static partial class Engine
         Overrides = policies.Overrides.ToDictionary(p => p.Key, p => p.Value with { })
     };
 
-    private static PublicPolicies ValidatePolicies(PublicPolicies? policies)
+    public static PublicPolicies ValidatePolicies(PublicPolicies? policies)
     {
         static bool Valid(PublicPolicy? rule) => rule is
         {

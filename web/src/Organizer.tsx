@@ -289,7 +289,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
             <select value={source} onChange={event => { setSource(event.target.value); setMusicConsent(false); }}>
               <option value="">{music ? 'Catalogo del lettore' : 'Catalogo di base'}</option>
               {morph && room.isOwner && <option value="portraits">Volti</option>}
-              <option value="generate">ChatGPT personale</option>
+              <option value="generate">{morph ? 'ChatGPT personale · figure geometriche' : 'ChatGPT personale'}</option>
               {!music && cards.filter(card => card.game === game).map(card =>
                 <option key={card.id} value={card.id}>{card.prompt || card.answer}</option>)}
             </select>
@@ -311,7 +311,8 @@ export function StartPanel({ room, send, disabled }: Controls) {
             <p className="hint">Associa la TV e tieni il tabellone in primo piano. Avvia il connettore Alexa oppure apri /audio per i file locali. Istruzioni in Regia → Le mie risorse → Lettori audio.</p>
           </>}
           {generate && <>
-            <GenerationPanel game={game} profile={profile} change={setProfile} instructions={settings?.instructions[game]} />
+            <GenerationPanel game={game} profile={profile} change={setProfile} portraits={portraits}
+              instructions={portraits && settings?.instructions.morph === settings?.defaults.morph ? undefined : settings?.instructions[game]} />
             <p className="hint">Le scelte valgono da questa prova. Puoi cambiarle prima di ogni turno.</p>
             {music && <label className="check-label">
               <input type="checkbox" required checked={musicConsent} onChange={event => setMusicConsent(event.target.checked)} />

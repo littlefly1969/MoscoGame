@@ -243,7 +243,8 @@ public static partial class Engine
         {
             var elapsedSeconds = Math.Max(0, match.InitialTotalTicks - totalTicks) / TimeSpan.TicksPerSecond;
             var count = FrameCount(match);
-            frameIndex = (int)Math.Min(count - 1, elapsedSeconds);
+            frameIndex = phase=="closed" && match.RoundOutcome=="correct" ? count-1
+                : (int)Math.Min(count - 1, elapsedSeconds);
             // Preserve both endpoints of older decks without duplicating private
             // image data in the room snapshot. The final image stays on screen.
             var source = count > 1 ? frameIndex * (card.Frames.Count - 1) / (count - 1) : 0;

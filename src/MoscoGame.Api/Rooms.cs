@@ -49,6 +49,13 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         await db.Exec("""
             UPDATE rooms SET state=$2::jsonb, updated=now(), due=$3::timestamptz WHERE id=$1
             """,m.Id,JsonSerializer.Serialize(m,Db.Json),(object?)due ?? DBNull.Value);
+        if (m.Phase is "finished" or "roundEnd" && m.Game=="morph" &&
+            m.Card?.Frames.FirstOrDefault()?.StartsWith("portrait:",StringComparison.Ordinal)==true)
+        {
+            // Only the revealed endpoint survives the end of the round.
+            var keep=m.RoundOutcome=="cancelled" ? "" : m.Card.Frames[^1];
+            await db.Exec("DELETE FROM portrait_frames WHERE room_id=$1 AND frame_key<>$2",m.Id,keep);
+        }
         if (m.Phase == "finished")
             await db.Exec("DELETE FROM devices WHERE room_id=$1",m.Id);
         await db.Exec("""
@@ -210,6 +217,11 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 if (!Engine.View(before,actor.Id,DateTimeOffset.UtcNow).Actions.Contains("start"))
                     throw Fault.Denied();
                 if (await IsDuplicate(read,id,actor.Id,info.RequestId)) return;
+                if (move.Policies!=null)
+                {
+                    try { Engine.ValidatePolicies(move.Policies); }
+                    catch (InvalidOperationException ex) { throw Fault.Invalid(ex.Message); }
+                }
                 await RequireReleased(read,id);
                 var settings = await ReadSettings(read,actor.Id);
                 profile = Resolve(info.Profile,info.Topic,info.Difficulty,(await ReadDeck(read,before)).Profile);

@@ -33,6 +33,32 @@ async function profile() {
     await button(host, 'Registrati').click();
     await host.getByText('Le mie risorse', { exact: true }).click();
     const settings = host.locator('.resources');
+    // Real canvas upload, generated locally without reference images or external traffic.
+    await settings.getByText('Archivio volti e maschere', { exact: true }).click();
+    const images = await host.evaluate(() => [false, true].map(reversed => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 480;
+      const paint = canvas.getContext('2d');
+      const gradient = paint.createLinearGradient(0, 0, 480, 480);
+      gradient.addColorStop(0, reversed ? '#119977' : '#990055');
+      gradient.addColorStop(1, '#FFFF22');
+      paint.fillStyle = gradient;
+      paint.fillRect(0, 0, 480, 480);
+      return canvas.toDataURL('image/png').split(',')[1];
+    }));
+    const archive = settings.locator('.portrait-archive');
+    await archive.locator('input[type="file"]:enabled').waitFor({ state: 'attached' });
+    await archive.getByLabel('Foto e maschere').setInputFiles(images.map((encoded, index) => ({
+      name: (index ? 'Inedito' : 'Base') + '.png', mimeType: 'image/png', buffer: Buffer.from(encoded, 'base64'),
+    })));
+    for (const [type, name] of [['mask', 'Base'], ['portrait', 'Inedito']]) {
+      await archive.getByLabel('Tipo di immagine').selectOption(type);
+      await archive.getByLabel(type === 'mask' ? 'Nome della maschera' : 'Nome da indovinare').fill(name);
+      await archive.getByLabel(/Ho il consenso/).check();
+      await button(archive, 'Salva immagine').click();
+      await archive.getByText(name, { exact: true }).first().waitFor();
+    }
+    await settings.getByText('Archivio volti e maschere', { exact: true }).click();
     await settings.getByText('Preferenze e istruzioni', { exact: true }).click();
     await settings.getByLabel('Gioco da personalizzare').selectOption('quiz');
     await settings.getByLabel('Istruzioni del gioco').fill(guidance);
@@ -120,6 +146,29 @@ async function profile() {
     assert.equal(await topic(start).inputValue(), customTopic);
     assert.equal(await difficulty(start).inputValue(), '3');
     assert.equal(await audience(start).inputValue(), family);
+    await start.locator('label:has(input[name="game"][value="morph"])').click();
+    await selectSource(start).selectOption('portraits');
+    await start.getByText('Regole delle prove pubbliche', { exact: true }).click();
+    await start.getByLabel('Modifica regole').selectOption('morph');
+    await start.getByLabel(/Regole specifiche per/).check();
+    await start.getByLabel('Punti persi').selectOption('0');
+    await start.getByLabel('Finestre da saltare').selectOption('2');
+    await start.getByLabel('Finale (s)').selectOption('8');
+    assert.equal(await start.getByLabel('Fotogrammi (s)').inputValue(), '30');
+    const [morph] = await Promise.all([
+      host.waitForResponse(r => r.url().endsWith('/moves') && r.request().postDataJSON().type === 'start'),
+      button(host, 'Avvia la prova').click(),
+    ]);
+    assert.ok(morph.ok(), 'Morph returned HTTP ' + morph.status());
+    const round = await morph.json();
+    assert.equal(round.generationResult.source, 'archive');
+    assert.equal(round.frameCount, 30);
+    assert.equal(round.finalSeconds, 8);
+    assert.equal(round.policies.overrides.morph.skipWindows, 2);
+    assert.equal(round.policies.overrides.morph.penaltyPoints, 0);
+    await tv.locator('.morph-frame img').waitFor();
+    assert.ok(!(await tv.locator('body').innerText()).includes('Inedito'));
+    console.log('OK: browser import, policies and TV morph. Preparation in ms', Math.round(await morph.finished().then(() => morph.request().timing().responseEnd)));
     assert.deepEqual(errors, []);
     console.log('OK: owner guidance, audience, changed difficulty, offline fallback, guest/TV isolation and next turn.');
   } finally { await browser.close(); }

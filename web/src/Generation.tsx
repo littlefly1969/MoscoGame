@@ -150,7 +150,7 @@ export function GenerationPreferences() {
   </details>;
 }
 
-export function GenerationPanel({ game, profile, change, instructions }: Fields & { game: Game; instructions?: string }) {
+export function GenerationPanel({ game, profile, change, instructions, portraits }: Fields & { game: Game; instructions?: string; portraits?: boolean }) {
   const [status, setStatus] = useState<LinkStatus>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -171,7 +171,9 @@ export function GenerationPanel({ game, profile, change, instructions }: Fields 
       <h3><Sparkles size={18} aria-hidden="true" />ChatGPT personale</h3>
       <span>{failed ? 'Stato non disponibile' : status ? linkLabel(status) : 'Verifica collegamento…'}</span>
     </div>
-    <p className="hint">{game === 'music'
+    <p className="hint">{portraits
+      ? 'ChatGPT sceglie un nome tra quelli disponibili e verifica la scelta con una seconda richiesta. Il server prepara le immagini.'
+      : game === 'music'
       ? 'ChatGPT sceglie e verifica un brano del lettore. Controlla tu che la selezione musicale sia adatta al pubblico.'
       : 'Il tuo piano ChatGPT genera una carta. Una seconda richiesta la verifica e può correggerla.'}</p>
     {status && (!status.linked || !status.online || status.compatible === false) &&

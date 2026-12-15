@@ -34,7 +34,7 @@ export type GenerationProfile = {
 };
 
 export type GenerationResult = {
-  source: 'chatgpt' | 'fallback' | 'catalog' | 'manual';
+  source: 'chatgpt' | 'fallback' | 'catalog' | 'manual' | 'archive';
   model: string; message: string; requestedAI?: boolean;
 };
 

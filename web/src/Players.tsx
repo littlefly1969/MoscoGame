@@ -56,7 +56,7 @@ export function Players() {
 
   return <section className="stack">
     <h3><Speaker size={20} aria-hidden="true" /> Lettori audio</h3>
-    <p className="hint">Per Indovina la canzone usa un computer dedicato collegato alle casse o a un Echo via Bluetooth. Tieni lo schermo fuori dalla vista delle squadre.</p>
+    <p className="hint">Per Indovina la canzone registra un lettore per ogni Echo o computer. Tieni lo schermo fuori dalla vista delle squadre.</p>
     <form className="stack" onSubmit={add}>
       <label>Nome del lettore<input value={name} onChange={event => setName(event.target.value)}
         placeholder="Es. Casse in sala" required maxLength={32} /></label>
@@ -78,7 +78,15 @@ export function Players() {
     </div>}
     {error && <Notice error>{error}</Notice>}
     {notice && <Notice>{notice}</Notice>}
-    <p className="hint">Sul computer apri <a className="inline-link" href="/audio" target="_blank" rel="noopener noreferrer">{location.host}/audio</a> e inserisci il codice.
+    <details className="sheet stack">
+      <summary>Controllo remoto Alexa · sperimentale</summary>
+      <p>Usa un Echo dedicato e una sorgente personale autorizzata già in pausa. Amazon Music è escluso.</p>
+      <p>Sul computer di fiducia apri il terminale nella cartella <code>tools/alexa</code> del progetto ed esegui con Node.js 24</p>
+      <p><code>npm ci --ignore-scripts</code><br/><code>npm start -- {location.origin}</code></p>
+      <p>Accedi tramite il proxy locale della libreria, seleziona l’Echo e prepara le tracce. Il terminale ti chiederà il codice del lettore. Lascia aperto il connettore.</p>
+      <a className="inline-link" href="https://github.com/littlefly1969/MoscoGame/blob/main/tools/alexa/README.md" target="_blank" rel="noopener noreferrer">Guida e limiti del controllo remoto</a>
+    </details>
+    <p className="hint"><strong>Lettore alternativo con file locali</strong> · Sul computer apri <a className="inline-link" href="/audio" target="_blank" rel="noopener noreferrer">{location.host}/audio</a> e inserisci il codice.
       Scegli brani locali autorizzati con nomi come <strong>Titolo - Artista.mp3</strong>. Premi Attiva lettore e lascia aperta la pagina.</p>
     <ul className="stack">{players.map(player => <li key={player.id}>
       <p><strong>{player.name}</strong> · {player.online ? 'Online' : 'Offline'}</p>

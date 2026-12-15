@@ -22,6 +22,7 @@ services:
     restart: unless-stopped
   ai:
     image: ${MOSCO_IMAGE:?Usare bash run.sh}
+    working_dir: /worker
     entrypoint: ["dotnet", "/worker/MoscoGame.Plus.dll", "serve"]
     environment:
       ASPNETCORE_URLS: ""
@@ -50,7 +51,7 @@ services:
     image: ${MOSCO_IMAGE:?Usare bash run.sh}
     network_mode: service:database
     volumes:
-      - plan-socket:/run/mosco-ai
+      - plan-socket:/run/mosco-ai:ro
     depends_on:
       database:
         condition: service_healthy

@@ -28,7 +28,7 @@ public sealed class ServerPlans : IDisposable
                 catch { socket.Dispose(); throw; }
             }
         };
-        http=new HttpClient(handler){BaseAddress=new Uri("http://mosco-ai/"),
+        http=new HttpClient(handler){BaseAddress=new Uri("http://localhost/"),
             Timeout=TimeSpan.FromSeconds(90),MaxResponseContentBufferSize=256*1024};
     }
 

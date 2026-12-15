@@ -41,7 +41,7 @@ sha256sum deploy/.env > "$tmp/credentials"
 sha256sum -c "$tmp/credentials"
 test ! -e deploy/certs
 bash deploy/run.sh "$archive"
-(cd deploy && docker compose exec -T game sh -ec 'test -S "$MOSCO_PLAN_SOCKET" && test -w "$MOSCO_PLAN_SOCKET"')
+(cd deploy && docker compose exec -T game sh -ec 'test -S "$MOSCO_PLAN_SOCKET"')
 # Kestrel must never treat an unmarked HTTP request as an HTTPS session.
 for scheme in '' http 'http, https'; do
     code=$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' -H "X-Forwarded-Proto: $scheme" \

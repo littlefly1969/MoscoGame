@@ -41,7 +41,11 @@ public static partial class Engine
             case "finish": SetPhase(match, "finished", now); break;
             case "buzz": Buzz(match, teamId, now); break;
             case "submit":
-                if (Module(match.Game) is SimultaneousModule simultaneous) SubmitSimultaneous(match, simultaneous, teamId, move.Value, now);
+                if (Module(match.Game) is SimultaneousModule simultaneous)
+                {
+                    Require(match.Window.Length > 0 && move.Window == match.Window, "Finestra di risposta scaduta.");
+                    SubmitSimultaneous(match, simultaneous, teamId, move.Value, now);
+                }
                 else Submit(match, move.Value, now);
                 break;
             case "propose": Propose(match, teamId, move.Value, move.Reason, now); break;

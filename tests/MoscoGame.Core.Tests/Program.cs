@@ -876,6 +876,8 @@ static void SimultaneousOrder()
     }
     room.Illegal("mate", "submit", 1, value: answer);
     room.Illegal("p0", "submit", 1, value: "1,1,1,1");
+    MustReject(() => room.Apply("p0", new Move { Type = "submit", Value = answer, Window = "old-window" }, 1));
+    Equal(0, room.View("tv", 1).SubmittedCount);
     room.Send("p0", "submit", 2, value: answer);
     room.Illegal("p0", "submit", 3, value: wrong);
     True(room.View("p0", 3).HasSubmitted);
@@ -954,7 +956,7 @@ sealed class TestRoom
         }, at, card);
 
     public void Send(string actor, string operation, double at, string value = "", string member = "") =>
-        Apply(actor, new Move { Type = operation, Value = value, MemberId = member }, at);
+        Apply(actor, new Move { Type = operation, Value = value, MemberId = member, Window = Match.Window }, at);
 
     public void Apply(string actor, Move move, double at, Card? card = null) => Engine.Apply(Match, actor, actor, move, At(at), card);
 
@@ -963,7 +965,7 @@ sealed class TestRoom
         try
         {
             var candidate = JsonSerializer.Deserialize<Match>(JsonSerializer.Serialize(Match))!;
-            Engine.Apply(candidate, actor, actor, new Move { Type = operation, Value = value, MemberId = member }, At(at));
+            Engine.Apply(candidate, actor, actor, new Move { Type = operation, Value = value, MemberId = member, Window = Match.Window }, At(at));
         }
         catch (InvalidOperationException)
         {

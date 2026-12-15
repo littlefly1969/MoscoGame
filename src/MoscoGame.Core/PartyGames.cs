@@ -112,8 +112,15 @@ internal sealed class OrderModule() : SimultaneousModule("order", 45)
     public override void Prepare(Match match)
     {
         var items = match.Card!.Items.ToArray();
-        Random.Shared.Shuffle(items);
-        if (items.SequenceEqual(match.Card.Items)) Array.Reverse(items);
+        // Uniform random permutation among those that do not reveal the solution.
+        do
+        {
+            for (var i = items.Length - 1; i > 0; i--)
+            {
+                var j = System.Security.Cryptography.RandomNumberGenerator.GetInt32(i + 1);
+                (items[i], items[j]) = (items[j], items[i]);
+            }
+        } while (items.SequenceEqual(match.Card.Items));
         match.OrderOptions = [.. items];
     }
 

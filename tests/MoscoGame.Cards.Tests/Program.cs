@@ -102,6 +102,14 @@ Assert(CardService.ParseImport(JsonSerializer.Serialize(custom, jsonOptions)).Fr
 custom.Frames[0] = Pixel(10)[..^8] + "abcdefgh";
 await ExpectFailure(() => ParseAsync(JsonSerializer.Serialize(custom, jsonOptions)), "Fotogramma PNG");
 
+var zoomWithMetadata = new Card
+{
+    Game = "zoom", Answer = "Fiore", Frames = [Pixel(10, true), Pixel(20), Pixel(40), Pixel(80)]
+};
+await ExpectFailure(() => ParseAsync(JsonSerializer.Serialize(zoomWithMetadata, jsonOptions)), "Fotogramma PNG");
+zoomWithMetadata.Frames[0] = Pixel(10);
+Assert(CardService.ParseImport(JsonSerializer.Serialize(zoomWithMetadata, jsonOptions)).Frames.Count == 4, "zoom PNG senza metadati");
+
 var packageCards = corpus.Where(card => card.Game is "quiz" or "morph" or "lips" or "discover").Select(card =>
 {
     var item = cards.CatalogMetadata.Single(info => info.Id == card.Id);
@@ -275,11 +283,12 @@ static void Assert(bool condition, string message)
         throw new Exception(message);
 }
 
-static string Pixel(byte shade)
+static string Pixel(byte shade, bool metadata = false)
 {
     using var file = new MemoryStream();
     file.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
     WriteChunk(file, "IHDR"u8, [0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
+    if (metadata) WriteChunk(file, "tEXt"u8, "Answer\0Fiore"u8);
     using var data = new MemoryStream();
     using (var zlib = new ZLibStream(data, CompressionLevel.SmallestSize, true))
         zlib.Write(new byte[] { 0, 0, shade, 0 });

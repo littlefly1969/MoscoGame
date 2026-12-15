@@ -166,9 +166,11 @@ internal sealed class PersonalPlans(PlanVault vault, OpenAiPlan plan)
                     var model=await plan.SelectModelAsync(session,null,stop.Token);
                     if (model!=saved.Model) vault.Update(binding,saved=saved with { Model=model });
                 }
-                var card=await CardDraft.GenerateAsync(plan,session,saved.Model,job,Json,stop.Token);
+                var selected=job.People?.Model is {Length:>0} requested
+                    ? await plan.SelectModelAsync(session,requested,stop.Token) : saved.Model;
+                var card=await CardDraft.GenerateAsync(plan,session,selected,job,Json,stop.Token);
                 stop.Token.ThrowIfCancellationRequested();
-                return (card,saved.Model);
+                return (card,selected);
             }
             catch (OpenAiPlan.RenewalRejected)
             {

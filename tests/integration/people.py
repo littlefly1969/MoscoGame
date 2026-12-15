@@ -1,0 +1,83 @@
+"""Private batch lifecycle with a fake connector and no access to the Internet."""
+import argparse
+import time
+from chatlink import Connector
+from portraits import photo, POINTS
+from run import MoscoGameIntegration, loopback_origin
+
+
+def exercise(case):
+    owner, other = case.register(), case.register()
+    api = "/api/people"
+    def get(path="", user=owner, status=200):
+        return case.expect(user.request("GET", api+path), status)
+
+    def post(path, body, status=200, user=owner):
+        return case.expect(user.request("POST", api+path, body), status)
+
+    link = Connector(case, owner)
+    link.poll()
+    options = dict(scope="private", target=1, category="Teatro", nationality="Italia", era="Anni 90",
+                   model="", difficulty=3, instructions="Scegli un attore", topic="Teatro", audience="Adulti")
+    post("", {**options, "scope":"global"}, 403)
+    post("", {**options, "target":0}, 400)
+    batch = "/" + post("", options)["id"] + "/state/"
+    post("", options, 409)
+    post(batch+"pause", {}, 409, other)
+    post(batch+"pause", {})
+    case.assertEqual(get()["batches"][0]["state"], "paused")
+    post(batch+"resume", {})
+
+    def propose(name):
+        for _ in range(120):
+            job = link.poll()
+            if job:
+                break
+            time.sleep(.1)
+        case.assertEqual(job["game"], "people")
+        case.assertEqual(job["people"]["count"], 1)
+        sheet = dict(name=name, aliases=[], category="Teatro", nationality="Italia", era="Anni 90",
+                     profession="Attore", difficulty=3, biography="Attore di teatro", birthYear=1961,
+                     works=[], facts=["Ha diretto uno spettacolo."], clues=["Uno","Due","Tre","Quattro","Cinque"])
+        link.result(job, {"people":[sheet]})
+        for _ in range(100):
+            link.poll()
+            drafts = get()["drafts"]
+            if drafts and drafts[0]["state"] != "search":
+                break
+            time.sleep(.1)
+        row = drafts[0]
+        path = "/draft/"+row["id"]
+        get(path, other, 403)
+        case.assertEqual(get(path)["row"]["sheet"]["clues"], sheet["clues"])
+        return path, dict(sheet=sheet, revision=row["revision"])
+
+    path, item = propose("Luna Rossa")
+    post(path, {**item,"action":"reject"})
+    case.assertEqual(get()["batches"][0]["approved"], 0)
+    path, item = propose("Stella Verde")
+    case.assertFalse(case.expect(owner.request("GET","/api/portraits"))["items"])
+    portrait = photo("Nome ignorato", 12)
+    frames = post("/preview", dict(maskId="", points=POINTS, rgb=portrait["rgb"]))["frames"]
+    case.assertEqual(len(frames), 10)
+    approve = {**item,"action":"approve","photo":portrait}
+    post(path, {**approve,"sheet":{**item["sheet"],"clues":["Uno"]}}, 400)
+    post(path, {**approve,"photo":{**portrait,"consent":False}}, 400)
+    post(path, approve)
+    post(path, approve, 409)
+    summary = get()["batches"][0]
+    case.assertEqual((summary["state"],summary["approved"],summary["rejected"]), ("complete",1,1))
+    case.assertEqual(case.expect(owner.request("GET","/api/portraits"))["items"][0]["name"],"Stella Verde")
+    case.assertFalse(get(user=other)["batches"])
+    print("OK: personal connector, queue, replacements, preview, permission checks and atomic approval.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--ca-file", required=True)
+    parser.add_argument("--base-url", type=loopback_origin, default="https://localhost:8443")
+    args = parser.parse_args()
+    fixture = MoscoGameIntegration()
+    fixture.base_url = args.base_url
+    fixture.ca_file = args.ca_file
+    exercise(fixture)

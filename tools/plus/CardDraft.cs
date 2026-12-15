@@ -6,7 +6,7 @@ namespace MoscoGame.Plus;
 internal sealed record PlanChoice(string Id, string Title, string Artist);
 
 internal sealed record PlanJob(string Id, string Game, string Topic, int Difficulty, string Audience,
-    bool AdultsOnly, bool ExplicitContent, string Instructions, PlanChoice[] Choices)
+    bool AdultsOnly, bool ExplicitContent, string Instructions, PlanChoice[] Choices, PeopleRequest? People = null)
 {
     internal static PlanJob Local(string game, string topic) =>
         new(Guid.NewGuid().ToString("N"), game, topic, 2, "Famiglie", false, false, PlanCards.DefaultInstructions(game), []);
@@ -19,8 +19,10 @@ internal sealed record PlanJob(string Id, string Game, string Topic, int Difficu
         static bool Metadata(string s) => !s.Contains("://") &&
             !s.Contains("data:", StringComparison.OrdinalIgnoreCase) && !s.Contains('<') && !s.Contains('>');
 
+        People?.Validate();
+        if ((Game=="people")!=(People!=null)) throw new InvalidOperationException("Lotto non valido.");
         if (!Guid.TryParseExact(Id, "N", out _) ||
-            Game is not ("quiz" or "words" or "draw" or "lips" or "discover" or "morph" or "music" or "portrait") ||
+            Game is not ("quiz" or "words" or "draw" or "lips" or "discover" or "morph" or "music" or "portrait" or "people") ||
             Topic is not { Length: <= 300 } || Topic.Any(char.IsControl) ||
             Difficulty is < 1 or > 3 || !Text(Audience, 100) || (ExplicitContent && !AdultsOnly) ||
             Instructions is not { Length: <= 1200 } ||
@@ -44,7 +46,7 @@ internal static class CardDraft
         object Input(string? draft) => new
         {
             job.Game, job.Topic, job.Difficulty, job.Audience, job.AdultsOnly, job.ExplicitContent,
-            job.Instructions, job.Choices, draft
+            job.Instructions, job.Choices, count=job.People?.Count, exclude=job.People?.Exclude, draft
         };
         var candidate = await openAi.CompleteAsync(session, model, PlanCards.GenerationPrompt(job.Game),
             JsonSerializer.Serialize(Input(null), json), ct);
@@ -61,6 +63,11 @@ internal static class CardDraft
             card.ValueKind != JsonValueKind.Object || card.GetRawText().Length > 16384)
             throw new InvalidOperationException("La revisione automatica ha respinto la carta o non ha restituito una carta completa.");
 
+        if (job.People!=null)
+        {
+            PersonSheet.Read(card,job.People);
+            return card.Clone();
+        }
         var parsed = PlanCards.ParseDeck(job.Game, card.GetRawText());
         if ((job.Game is "music" or "portrait") && !job.Choices.Any(choice => choice.Id == parsed[0].Id))
             throw new InvalidOperationException("La scelta non appartiene all'elenco autorizzato.");

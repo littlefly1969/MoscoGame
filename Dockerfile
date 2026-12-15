@@ -19,7 +19,20 @@ RUN dotnet restore src/MoscoGame.Api --locked-mode && \
     dotnet publish src/MoscoGame.Api -c Release --no-restore -o /out && \
     dotnet publish tools/plus -c Release -o /worker
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble AS faces
+RUN apt-get update && apt-get install -y --no-install-recommends python3-venv curl && rm -rf /var/lib/apt/lists/* && \
+    python3 -m venv /opt/faces && /opt/faces/bin/pip install --only-binary=:all: --no-cache-dir numpy==2.2.6 opencv-python-headless==4.12.0.88
+ARG ZOO=48b10fa505aeb51fbd127fc60a5c660040e823b7
+RUN curl -fsSL --retry 3 "https://media.githubusercontent.com/media/opencv/opencv_zoo/$ZOO/models/face_detection_yunet/face_detection_yunet_2023mar.onnx" -o /opt/faces/yunet.onnx && \
+    echo "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4  /opt/faces/yunet.onnx" | sha256sum -c - && \
+    curl -fsSL --retry 3 "https://raw.githubusercontent.com/opencv/opencv_zoo/$ZOO/models/face_detection_yunet/LICENSE" -o /opt/faces/YUNET-LICENSE
+COPY src/MoscoGame.Api/search.py /opt/faces/
+RUN /opt/faces/bin/python -I /opt/faces/search.py --check
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble
+RUN apt-get update && apt-get install -y --no-install-recommends python3 libglib2.0-0t64 libgomp1 && rm -rf /var/lib/apt/lists/*
+COPY --from=faces /opt/faces /opt/faces
+RUN /opt/faces/bin/python -I /opt/faces/search.py --check
 LABEL org.opencontainers.image.source="https://github.com/littlefly1969/MoscoGame"
 WORKDIR /app
 COPY --from=publish /out/ ./

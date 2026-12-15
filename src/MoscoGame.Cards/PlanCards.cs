@@ -15,6 +15,7 @@ public static class PlanCards
         "lips" => "Scrivi una frase naturale che si possa articolare in silenzio. Combina vocali diverse con consonanti ben visibili, come p, b, m e f. Evita scioglilingua e ambiguità fonetiche.",
         "discover" => "Crea una breve frase con un'immagine mentale nitida e un indizio suggestivo. Alterna espressioni quotidiane e piccole scene inattese. L'indizio deve aiutare senza rendere la soluzione ovvia.",
         "morph" => "Disegna un oggetto o animale originale e riconoscibile dalla sagoma. Metti il corpo al centro e disegna i particolari distintivi per ultimi. Usa colori contrastanti e lascia un margine attorno al soggetto.",
+        "people" => "Scegli personalità pubbliche riconoscibili in Italia con fotografie reperibili. Alterna generi, periodi e ambiti in base alla richiesta.",
         "portrait" => "Scegli un nome dell'archivio in base alla platea e al tema. Per una prova facile privilegia un riferimento familiare al pubblico. Per una difficile preferisci un nome meno immediato ma pertinente.",
         "music" => "Scegli un brano riconoscibile per la generazione e i gusti indicati. Per una prova facile preferisci titoli noti e brevi. Per una difficile privilegia brani meno scontati, senza richiedere il nome dell'artista.",
         _ => throw Invalid()
@@ -51,6 +52,23 @@ public static class PlanCards
 
     private static string Format(string game)
     {
+        if (game == "people")
+            return """
+                Prepara esattamente count personaggi famosi reali distinti, ignora i nomi in exclude
+                (escludi anche pseudonimi e varianti delle stesse persone). Non scegliere privati.
+                Formato {"people":[{"name":"Nome Cognome","aliases":["Cognome"],"category":"Cinema",
+                "nationality":"Italiana","era":"Anni 90","difficulty":2,"profession":"Attore",
+                "birthYear":1960,"biography":"...","works":["..."],"facts":["..."],
+                "clues":["...","...","...","...","..."]}]}.
+                Campi brevi entro 80 caratteri. Da 0 a 8 alias non ambigui senza punto e virgola.
+                Usa la difficoltà del volto da 1 (facilissimo) a 5 (molto difficile) indicata in topic,
+                varia se mista. Anno intero o null se incerto. Biografia entro 600 caratteri, 0-5 opere
+                o risultati entro 160 ciascuno, 1-4 curiosità verificabili entro 240 ciascuna.
+                Per il futuro gioco degli indizi scrivi cinque frasi diverse, dalla più difficile alla
+                più facile, ciascuna entro 240 caratteri. Mai nome, cognome o alias negli indizi.
+                Verifica fatti e indizi in revisione. Evita dettagli incerti, sensibili e informazioni
+                che invecchiano rapidamente. Non cercare immagini. Rispetta tutti i limiti anche in revisione.
+                """;
         if (game == "portrait")
             return """
                 La carta ha esclusivamente il formato {"choiceId":"id"} con un id copiato esattamente da

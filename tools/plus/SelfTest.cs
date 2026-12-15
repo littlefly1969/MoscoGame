@@ -96,7 +96,7 @@ internal static partial class SelfTest
 
             provider.AllowPlan=true;
             await TestServerAsync(openAi,provider,temporary.Path,ct);
-            Console.WriteLine("Test locale superato. OAuth simulato, modello, otto modalità, correzione, rifiuto e revoca prima della revisione.");
+            Console.WriteLine("Test locale superato. OAuth simulato, modello, nove modalità, correzione, rifiuto e revoca prima della revisione.");
             return 0;
         }
         catch (Exception failure)
@@ -114,6 +114,11 @@ internal static partial class SelfTest
         const string portrait = "ritratto_uno";
         var samples = new Dictionary<string, string>
         {
+            ["people"] = """
+                {"people":[{"name":"Stella Verde","aliases":["Verde"],"category":"Teatro","nationality":"Italia",
+                "era":"Anni 90","difficulty":2,"profession":"Attrice","birthYear":1970,"biography":"Recita a teatro.",
+                "works":[],"facts":["Dirige una compagnia."],"clues":["Uno","Due","Tre","Quattro","Cinque"]}]}
+                """,
             ["quiz"] = Candidate,
             ["words"] = """
                 {"game":"words","cards":[
@@ -137,6 +142,7 @@ internal static partial class SelfTest
             {
                 Difficulty = 3, Audience = "Generazione X", AdultsOnly = true, ExplicitContent = true,
                 Instructions = "Contesto personalizzato\nPer questa partita",
+                People = game=="people"?new PeopleRequest(1,["Nome precedente"],""):null,
                 Choices = game switch
                 {
                     "music" => [new PlanChoice(track, "Sole", "Orchestra")],

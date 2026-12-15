@@ -9,10 +9,11 @@ namespace MoscoGame.Api;
 // live in the single game server process and are never replayed after a restart.
 public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
 {
-    private sealed class Job(string game, PartyProfile profile, string instructions, List<MusicChoice> choices)
+    private sealed class Job(string game, PartyProfile profile, string instructions, List<MusicChoice> choices, PeopleRequest? people)
     {
         internal readonly string Id = Identity.Id();
         internal readonly string Game = game;
+        internal readonly PeopleRequest? People = people;
         internal readonly PartyProfile Profile = profile;
         internal readonly string Instructions = instructions;
         internal readonly List<MusicChoice> Choices = choices;
@@ -74,10 +75,10 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
     // One active request per owner. Do not retain a database connection while
     // the local app runs inference, or silently retry a potentially paid request.
     internal async Task<ReviewedDeck> Generate(Actor actor, string game, PartyProfile profile,
-        string instructions, List<MusicChoice> choices, CancellationToken ct)
+        string instructions, List<MusicChoice> choices, CancellationToken ct, PeopleRequest? people=null)
     {
         var digest = await Digest(actor) ?? throw new Fault(403,"Profilo ChatGPT non collegato.");
-        var request = new Job(game,profile,instructions,choices);
+        var request = new Job(game,profile,instructions,choices,people);
         if (IsServer(digest)) return await ServerGenerate(actor,digest,request,ct);
         Slot slot;
         lock (gate)
@@ -86,6 +87,8 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
                 throw new Fault(503,"Avvia il connettore ChatGPT sul tuo computer o scegli il catalogo.");
             if (current.Model.Length==0) throw new Fault(503,"Aggiorna il connettore ChatGPT sul computer.");
             if (current.Pending != null) throw new Fault(409,"È già in corso una generazione sul tuo profilo ChatGPT.");
+            if (people?.Model is {Length:>0} model && model!=current.Model)
+                throw Fault.Invalid("Seleziona il modello attivo sul connettore locale.");
             slot = current;
             slot.Pending = request;
         }
@@ -163,7 +166,7 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
             job.ClaimedModel=input.Model;
             var p=job.Profile;
             return new { job=new { job.Id,job.Game,p.Topic,p.Difficulty,p.Audience,
-                p.AdultsOnly,p.ExplicitContent,job.Instructions,job.Choices } };
+                p.AdultsOnly,p.ExplicitContent,job.Instructions,job.Choices,job.People } };
         }
     }
 
@@ -184,7 +187,7 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
             try
             {
                 if (!input.Reviewed || input.Model!=pending.ClaimedModel) throw new InvalidOperationException();
-                deck=ValidateResult(pending.Game,pending.Choices,input.Card,pending.ClaimedModel!);
+                deck=ValidateResult(pending.Game,pending.Choices,input.Card,pending.ClaimedModel!,pending.People);
             }
             catch (Exception ex) when (ex is InvalidOperationException or JsonException or ArgumentException or FormatException)
             { invalid=true; }

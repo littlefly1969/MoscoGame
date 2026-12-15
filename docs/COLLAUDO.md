@@ -37,7 +37,7 @@ Prima del rilascio pubblico restano da eseguire una valutazione ASVS con evidenz
 
 ## Prova musicale
 
-I test in `tests/integration/song.py` simulano il lettore, la contesa tra partite, la conferma in ritardo, il ripristino dello stesso brano e la revoca. In Chromium `tests/browser/song.cjs` usa un WAV sintetico e quattro viste distinte. Controlla l'avanzamento effettivo del file e trattiene la conferma della pausa per verificare il blocco della risposta. Le prove automatiche non misurano il silenzio udibile da una cassa Bluetooth. Per il collaudo fisico segui la [guida al lettore](PROVA_MUSICALE.md).
+I test in `tests/integration/song.py` simulano il lettore, la contesa tra partite, la conferma in ritardo, il ripristino dello stesso brano e la revoca. In Chromium `tests/browser/song.cjs` usa un WAV sintetico e quattro viste distinte. Controlla l'avanzamento effettivo del file e trattiene la conferma della pausa per verificare il blocco della risposta. Ricarica anche la pagina del lettore e controlla che il rilevamento della disconnessione non faccia saltare cinque secondi di brano. Le prove automatiche non misurano il silenzio udibile da una cassa Bluetooth. Per il collaudo fisico segui la [guida al lettore](PROVA_MUSICALE.md).
 
 ## Riproduzione
 

@@ -113,6 +113,26 @@ async function song() {
     };
     await privateTrack('playing');
 
+    // Reloading loses the in-memory token and the file. The five seconds
+    // spent detecting the outage must not skip five seconds of the song.
+    const stopped = res => res.url().endsWith('/api/player/ack') && res.ok()
+      && res.request().postDataJSON().state === 'stopped';
+    const before = await audio.evaluate(() => window.lastMedia.currentTime);
+    await audio.reload();
+    await button(host, 'Riprendi partita').waitFor();
+    await privateTrack('suspended');
+    await audio.getByLabel('Codice del lettore').fill(token);
+    await audio.getByLabel('Brani locali').setInputFiles(wav());
+    await Promise.all([audio.waitForResponse(stopped), button(audio, 'Attiva lettore').click()]);
+    const [restart] = await Promise.all([
+      audio.waitForRequest(req => req.url().endsWith('/api/player/ack') && req.postDataJSON().state === 'playing'),
+      button(host, 'Riprendi partita').click(),
+    ]);
+    assert.ok(Math.abs(restart.postDataJSON().positionMs / 1000 - before) < 2);
+    await tv.locator('.music-stage.listening').waitFor();
+    await audio.waitForFunction(() => window.lastMedia.currentTime > 0.1 && !window.lastMedia.paused);
+    await privateTrack('playing');
+
     // Hold the real pause acknowledgement briefly, leaving enough time for the
     // browser's 2.2 s request deadline. No response is fabricated by the test.
     let release;
@@ -133,6 +153,11 @@ async function song() {
     await phone.getByLabel('Soluzione').waitFor();
     assert.equal(await button(host, 'Conferma risposta').count(), 0);
     await privateTrack('answering');
+    await Promise.all([audio.waitForResponse(stopped), button(host, 'Fermo tecnico').click()]);
+    await button(host, 'Riprendi partita').click();
+    await phone.getByLabel('Soluzione').waitFor();
+    await privateTrack('answering');
+    assert.equal(await audio.evaluate(() => window.lastMedia.paused), true);
     await phone.getByLabel('Soluzione').fill(title);
     await button(phone, 'Conferma risposta').click();
     await button(host, 'Proponi successo').click();

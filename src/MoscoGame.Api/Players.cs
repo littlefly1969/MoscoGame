@@ -164,13 +164,20 @@ public sealed partial class Rooms
 
     private static async Task<bool> Advance(NpgsqlConnection db,Match m,DateTimeOffset now)
     {
-        if (Monitoring(m) && ((m.MusicPendingSince is {} since &&
-            now>=since.AddSeconds(m.Phase=="musicPause" ? 2 : 8)) || await db.Scalar("""
-                SELECT p.id FROM music_players p JOIN rooms r ON r.id=p.room_id
-                WHERE p.id=$1 AND r.id=$2 AND p.seen>clock_timestamp()-interval '5 seconds'
-                AND r.tv_seen>clock_timestamp()-interval '7 seconds'
-                """,m.MusicPlayer,m.Id)==null))
-            return Engine.HoldMusic(m,m.Window,now);
+        if (Monitoring(m))
+        {
+            if (m.MusicPendingSince is {} since && now>=since.AddSeconds(m.Phase=="musicPause" ? 2 : 8))
+                return Engine.HoldMusic(m,m.Window,now);
+            var heartbeat = (await db.Rows("""
+                SELECT p.seen,coalesce(r.tv_seen>clock_timestamp()-interval '7 seconds',false)
+                FROM music_players p JOIN rooms r ON r.id=p.room_id WHERE p.id=$1 AND r.id=$2
+                """,r=>new { Seen=r.GetFieldValue<DateTimeOffset>(0), Display=r.GetBoolean(1) },
+                m.MusicPlayer,m.Id)).SingleOrDefault();
+            // The interval spent detecting an unplugged player is not listening time.
+            if (heartbeat != null && heartbeat.Seen.AddSeconds(5)<=now)
+                return Engine.HoldMusic(m,m.Window,heartbeat.Seen);
+            if (heartbeat == null || !heartbeat.Display) return Engine.HoldMusic(m,m.Window,now);
+        }
         return Engine.Tick(m,now);
     }
 

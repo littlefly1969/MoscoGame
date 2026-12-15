@@ -29,7 +29,7 @@ function ServerCode({ value, close }: { value: string; close: () => void }) {
     </a>
     <code>python3 chatgpt-pair.py {location.origin}</code>
     <label>Codice monouso
-      <input readOnly value={value} autoComplete="off" spellCheck={false} autoCapitalize="none"
+      <input aria-label="Codice monouso" readOnly value={value} autoComplete="off" spellCheck={false} autoCapitalize="none"
         onFocus={event => event.currentTarget.select()} />
     </label>
     <p className="hint">Viene mostrato una sola volta e scade dopo 10 minuti. Incollalo nel programma quando richiesto. Non condividerlo.</p>

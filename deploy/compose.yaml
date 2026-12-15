@@ -50,7 +50,7 @@ services:
     image: ${MOSCO_IMAGE:?Usare bash run.sh}
     network_mode: service:database
     volumes:
-      - plan-socket:/run/mosco-ai:ro
+      - plan-socket:/run/mosco-ai
     depends_on:
       database:
         condition: service_healthy

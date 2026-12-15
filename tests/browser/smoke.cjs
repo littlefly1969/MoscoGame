@@ -66,9 +66,14 @@ async function smoke() {
       // before OAuth, without opening a browser on any third-party origin.
       const resources = host.getByText('Le mie risorse', {exact:true});
       await resources.click();
-      await button(host,'Collega sul server');
-      await host.getByLabel('Codice monouso', {exact:true}).waitFor();
-      assert.equal((await host.getByLabel('Codice monouso', {exact:true}).inputValue()).length,43);
+      const [issue] = await Promise.all([
+        host.waitForResponse(r=>r.url().endsWith('/api/chat/server/link')),
+        button(host,'Collega sul server')
+      ]);
+      if (!issue.ok()) throw Error('Server pairing HTTP '+issue.status()+' '+(await issue.json()).error);
+      const field=host.getByRole('textbox',{name:'Codice monouso',exact:true});
+      await field.waitFor();
+      assert.equal((await field.inputValue()).length,43);
       const helper = await host.evaluate(async () => {
         const response = await fetch('/chatgpt-pair.py');
         return response.ok && response.headers.get('content-disposition')?.includes('attachment')

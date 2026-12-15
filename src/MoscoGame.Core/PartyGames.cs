@@ -1,0 +1,138 @@
+namespace MoscoGame.Core;
+
+public static class PartyGameRules
+{
+    public static int RevealCount(int count, long initial, long remaining)
+    {
+        if (count <= 0) return 0;
+        if (initial <= 0) return 1;
+        var elapsed = Math.Clamp(initial - remaining, 0, initial);
+        return (int)Math.Min(count, 1 + elapsed * count / initial);
+    }
+
+    public static string OrderAnswer(IEnumerable<string> items) => string.Join(" → ", items);
+    public static string OrderKey(Card card) => string.Join(" | ",
+        card.Items.Select(AnswerMatching.Normalize).OrderBy(s => s, StringComparer.Ordinal));
+
+    public static void Validate(Card card)
+    {
+        if (card.Items is null || card.Items.Count > 5 || card.Items.Any(s => string.IsNullOrWhiteSpace(s)
+            || s.Length > 100 || s.Any(char.IsControl))) throw Invalid();
+        var items = card.Items.Select(AnswerMatching.Normalize).ToArray();
+        if (items.Any(string.IsNullOrWhiteSpace) || items.Distinct(StringComparer.Ordinal).Count() != items.Length)
+            throw Invalid();
+        switch (card.Game)
+        {
+            case "guillotine":
+            case "person":
+                if (items.Length != 5 || string.IsNullOrWhiteSpace(card.Prompt) || string.IsNullOrWhiteSpace(card.Explanation)
+                    || (card.Game == "guillotine" && card.Items.Any(s => s.Length > 40 || s.Any(char.IsWhiteSpace))))
+                    throw Invalid();
+                var solutions = card.Variants.Prepend(card.Answer).Select(AnswerMatching.Normalize).Where(s => s.Length > 0);
+                foreach (var solution in solutions)
+                    if (items.Append(AnswerMatching.Normalize(card.Prompt)).Any(s => (" " + s + " ").Contains(" " + solution + " ", StringComparison.Ordinal)))
+                        throw new InvalidOperationException("Un indizio rivela la soluzione.");
+                break;
+            case "order":
+                if (items.Length != 4 || card.Items.Any(s => s.Length > 32) || card.Variants.Count != 0
+                    || card.Answer != OrderAnswer(card.Items) || string.IsNullOrWhiteSpace(card.Prompt)
+                    || string.IsNullOrWhiteSpace(card.Explanation)) throw Invalid();
+                break;
+            case "mime":
+                if (items.Length != 0 || AnswerMatching.Normalize(card.Prompt) != AnswerMatching.Normalize(card.Answer))
+                    throw Invalid();
+                break;
+            case "zoom":
+                if (items.Length != 0 || card.Frames.Count is < 4 or > 12
+                    || card.Frames.Distinct(StringComparer.Ordinal).Count() < 3
+                    || !card.Frames.All(f => f != null && f.StartsWith("data:image/png;base64,", StringComparison.Ordinal))
+                    || string.IsNullOrWhiteSpace(card.Prompt)) throw Invalid();
+                if ((" " + AnswerMatching.Normalize(card.Prompt) + " ").Contains(" " + AnswerMatching.Normalize(card.Answer) + " ", StringComparison.Ordinal))
+                    throw Invalid();
+                break;
+            default:
+                if (items.Length != 0) throw Invalid();
+                break;
+        }
+    }
+
+    private static InvalidOperationException Invalid() => new("Gli elementi della carta non rispettano le regole della prova.");
+}
+
+internal sealed class GuillotineModule() : ProgressiveModule("guillotine", 60, 15) { }
+internal sealed class ZoomModule() : ProgressiveModule("zoom", 30, 12)
+{
+    public override IReadOnlyList<VisibilityRule> Visibility => [.. base.Visibility, Rule("frame", "all")];
+}
+internal sealed class MimeModule() : TeamClueModule("mime", 60, "Mimo indovinato") { }
+internal sealed class PersonModule() : ProgressiveModule("person", 50, 12)
+{
+    protected override int Points(Match match, string teamId) =>
+        6 - PartyGameRules.RevealCount(5, match.InitialTotalTicks, match.TotalTicks);
+}
+
+// A reusable round type: every official submits once, independently, while the
+// shared clock runs. No grading or scores are observable until the round closes.
+internal abstract class SimultaneousModule(string key, int seconds) : GameModule(key, seconds, 10)
+{
+    public override bool Public => true;
+    public override IReadOnlyList<VisibilityRule> Visibility { get; } =
+        [Rule("prompt", "all"), Rule("answer", "all", "closed")];
+    public abstract void Prepare(Match match);
+    public abstract string ValidateSubmission(Match match, string value);
+    public abstract bool Correct(Match match, string value);
+    public override void Accept(Match match, Proposal proposal, string actorId, DateTimeOffset now, Card? nextCard) =>
+        throw new InvalidOperationException("La prova simultanea è valutata automaticamente.");
+}
+internal sealed class OrderModule() : SimultaneousModule("order", 45)
+{
+    public override void Prepare(Match match)
+    {
+        var items = match.Card!.Items.ToArray();
+        Random.Shared.Shuffle(items);
+        if (items.SequenceEqual(match.Card.Items)) Array.Reverse(items);
+        match.OrderOptions = [.. items];
+    }
+
+    public override string ValidateSubmission(Match match, string value)
+    {
+        var n = match.OrderOptions.Count;
+        if (n != 4 || value.Length != n * 2 - 1)
+            throw new InvalidOperationException("Seleziona tutti gli elementi, una sola volta.");
+        var ids = value.Split(',');
+        if (ids.Length != n || ids.Any(s => s.Length != 1 || s[0] < '1' || s[0] > '0' + n)
+            || ids.Distinct(StringComparer.Ordinal).Count() != n)
+            throw new InvalidOperationException("L'ordine non è una permutazione valida.");
+        return value;
+    }
+    public override bool Correct(Match match, string value) =>
+        value.Split(',').Select(s => match.OrderOptions[s[0] - '1']).SequenceEqual(match.Card!.Items);
+}
+
+public static partial class Engine
+{
+    private static void SubmitSimultaneous(Match match, SimultaneousModule module, string teamId, string value, DateTimeOffset now)
+    {
+        Require(match.Phase == "playing" && teamId.Length > 0 && !match.SimultaneousAnswers.ContainsKey(teamId),
+            "Risposta già inviata o prova chiusa.");
+        match.SimultaneousAnswers.Add(teamId, module.ValidateSubmission(match, value));
+        if (match.SimultaneousAnswers.Count == match.Teams.Count) FinishSimultaneous(match, module, now);
+    }
+
+    private static void FinishSimultaneous(Match match, SimultaneousModule module, DateTimeOffset now)
+    {
+        var anyCorrect = false;
+        foreach (var team in match.Teams)
+            if (match.SimultaneousAnswers.TryGetValue(team.Id, out var value) && module.Correct(match, value))
+            {
+                AddScore(match, team.Id, 3, "Ordine esatto", "system", isResult: true);
+                anyCorrect = true;
+            }
+        Close(match, anyCorrect ? "correct" : match.SimultaneousAnswers.Count == 0 ? "timeout" : "wrong", now);
+    }
+
+    private static List<SimultaneousResult> ProjectSimultaneous(Match match, SimultaneousModule module) =>
+        match.Teams.Select(team => match.SimultaneousAnswers.TryGetValue(team.Id, out var value)
+            ? new SimultaneousResult(team.Id, true, module.Correct(match, value))
+            : new SimultaneousResult(team.Id, false, false)).ToList();
+}

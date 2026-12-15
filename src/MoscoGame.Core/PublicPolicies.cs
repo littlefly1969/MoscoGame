@@ -32,7 +32,7 @@ public static partial class Engine
         };
 
         if (policies is null || !Valid(policies.Defaults) || policies.Overrides is null ||
-            policies.Overrides.Any(pair => !Valid(pair.Value) || !Games.Any(g => g.Public && g.Key == pair.Key)))
+            policies.Overrides.Any(pair => !Valid(pair.Value) || !Games.Any(g => g.Public && g is not SimultaneousModule && g.Key == pair.Key)))
             throw new InvalidOperationException("Regole non valide. Per le prove comuni scegli da 0 a 10 punti, da 0 a 10 riaperture e da 0 a 60 secondi finali.");
         return CopyPolicies(policies);
     }
@@ -53,7 +53,7 @@ public static partial class Engine
         match.FinalSeconds = 0;
         match.FrameCount = module.Key == "morph" ? seconds : 0;
         match.Skip = false;
-        if (!module.Public) return;
+        if (!module.Public || module is SimultaneousModule) return;
 
         if (!match.PoliciesConfigured)
         {
@@ -65,7 +65,7 @@ public static partial class Engine
         match.FinalSeconds = module.Key == "morph" ? rule.FinalSeconds : Math.Min(rule.FinalSeconds, seconds);
     }
 
-    private static int FrameCount(Match match) => match.Game != "morph" ? 0 :
+    private static int FrameCount(Match match) => match.Game == "zoom" ? match.Card?.Frames.Count ?? 0 : match.Game != "morph" ? 0 :
         match.FrameCount > 0 ? match.FrameCount : match.Card?.Frames.Count ?? 0;
 
     // Relative to ClockStartedAt, just like TotalTicks. During a pause no deadline is scheduled.

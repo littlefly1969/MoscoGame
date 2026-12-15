@@ -1,9 +1,11 @@
 """Loopback-only music round using a simulated audio player, no audio files."""
 import argparse
+import concurrent.futures
 import json
 import time
 import uuid
 
+from chatlink import Connector, PROFILE
 from client import loopback_origin
 from run import MoscoGameIntegration, team_by_id
 
@@ -207,9 +209,31 @@ def exercise(case):
     poll("idle")
     case.assertFalse(inventory()["roomId"])
     case.room_view(other_tv, other["id"])
-    second = case.move(owner, other, "start", game="music", seconds=30, playerId=player_id)
+    # Only the organizer can choose to share metadata. A model selects from authorized tracks.
+    connector = Connector(case, owner)
+    case.assertIsNone(connector.poll())
+    options = dict(game="music", seconds=30, playerId=player_id, generate=True, provider="chatgpt", profile=PROFILE)
+    case.move(owner, other, "start", status=400, **options)
+    case.assertIsNone(connector.poll())
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(case.move, owner, other, "start", musicConsent=True, **options)
+        job = connector.claim(future, "music")
+        choices = job["choices"]
+        case.assertEqual(len(choices), len(TRACKS))
+        case.assertTrue(all(c["id"] not in ids for c in choices))
+        case.assertEqual({(choice["title"], choice["artist"]) for choice in choices},
+                         {(track["title"], track["artist"]) for track in TRACKS})
+        case.assertNotIn(player["token"], json.dumps(job))
+        selected = next(choice for choice in choices if choice["title"] == TRACKS[1]["title"])
+        connector.result(job, {"choiceId": selected["id"]})
+        second = future.result()
+    case.assertEqual(second["generationResult"]["source"], "chatgpt")
+    private(second)
+    private(case.room_view(other_tv, other["id"]))
+    case.assertNotIn("generationResult", case.room_view(opponent, other["id"]))
     case.assertEqual(second["phase"], "musicStart")
     new_play = poll("play")
+    case.assertEqual(new_play["trackId"], ids[1])
     case.assertNotEqual(new_play["activity"], play["activity"])
     ack(stop, "stopped", 409)
     case.assertEqual(inventory()["roomId"], other["id"])

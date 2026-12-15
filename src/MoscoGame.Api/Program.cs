@@ -85,8 +85,7 @@ builder.Services.AddRateLimiter(options =>
 
 var app = builder.Build();
 // Fail at startup if a built-in card is invalid, before opening the first room.
-_ = app.Services.GetRequiredService<CardService>().CatalogMetadata;
-await Db.Initialize(app.Services.GetRequiredService<NpgsqlDataSource>());
+await Db.Initialize(app.Services.GetRequiredService<NpgsqlDataSource>(),app.Services.GetRequiredService<CardService>());
 if (externalTls)
 {
     // One hop only. Reject ambiguous/missing values before interpreting any scheme.

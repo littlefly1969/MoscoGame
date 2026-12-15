@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -239,6 +240,19 @@ internal sealed partial class OpenAiPlan(HttpClient http)
         }
     }
 
+    // The account catalog lists eligible models, not a quality score. Keep provider order for ties.
+    private static (int Tier, int Major, int Minor, int Pro) Rank(string slug)
+    {
+        var tags = slug.ToLowerInvariant().Split('-');
+        var general = Regex.Match(slug, @"\Agpt-(\d{1,3})(?:\.(\d{1,3}))?(?:o)?(?:-|\z)",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (!general.Success) return (0, 0, 0, 0);
+        var tier = tags.Any(tag => tag is "mini" or "nano" or "lite" or "instant" or "flash" or "fast")
+            ? 1 : tags.Contains("codex") ? 2 : 3;
+        return (tier, int.Parse(general.Groups[1].Value), int.TryParse(general.Groups[2].Value, out var minor) ? minor : 0,
+            tags.Contains("pro") ? 1 : 0);
+    }
+
     internal async Task<string> SelectModelAsync(Session session, string? requested, CancellationToken ct)
     {
         using var request = Authorized(HttpMethod.Get, Resource + "/models", session);
@@ -250,12 +264,17 @@ internal sealed partial class OpenAiPlan(HttpClient http)
             throw new InvalidOperationException("L'elenco dei modelli del piano ChatGPT non è disponibile.");
         var available = items.EnumerateArray().Where(item => String(item, "visibility") == "list")
             .Select(item => new { Slug = String(item, "slug"), Label = String(item, "display_name") })
-            .Where(item => !string.IsNullOrWhiteSpace(item.Slug)).ToArray();
-        var selected = requested is null ? available.FirstOrDefault() :
+            .Where(item => item.Slug is { Length: > 0 and <= 100 } slug &&
+                slug.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.') &&
+                !slug.ToLowerInvariant().Split('-').Any(tag => tag is
+                    "image" or "audio" or "tts" or "realtime" or "transcribe" or "embedding" or "moderation"))
+            .ToArray();
+        var selected = requested is null ? available.OrderByDescending(item => Rank(item.Slug!)).FirstOrDefault() :
             available.FirstOrDefault(item => item.Slug == requested);
         if (selected is null)
             throw new InvalidOperationException("Nessun modello corrispondente è disponibile per il piano autorizzato.");
-        Console.WriteLine($"Modello: {selected.Label ?? selected.Slug} ({selected.Slug}).");
+        var label = selected.Label is { Length: > 0 and <= 150 } title && !title.Any(char.IsControl) ? title : selected.Slug;
+        Console.WriteLine($"Modello selezionato {label} ({selected.Slug}).");
         return selected.Slug!;
     }
 

@@ -1,4 +1,3 @@
-using MoscoGame.Core;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -14,8 +13,7 @@ internal static class PlanConnector
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { MaxDepth = 12 };
     private sealed record Owner(string Name);
-    private sealed record Work(string Id, string Game, string Topic, int Difficulty);
-    private sealed record Claim(Work? Job);
+    private sealed record Claim(PlanJob? Job);
 
     internal static async Task<int> RunAsync(string[] args)
     {
@@ -46,12 +44,15 @@ internal static class PlanConnector
                 throw new InvalidOperationException("Nome dell'organizzatore non valido.");
             Console.WriteLine($"Regia {origin.Authority} · utente {owner.Name} · profilo locale {profile}.");
             Console.WriteLine("La regia potrà richiedere carte con il tuo piano ChatGPT fino a Ctrl+C o alla revoca.");
-            Console.WriteLine("Per ogni carta sono previste una richiesta di generazione e una di revisione.");
+            Console.WriteLine("Ogni carta usa due richieste sul tuo piano, per generare e poi correggere la bozza.");
+            Console.WriteLine("OpenAI riceve le preferenze di gioco e, per la musica, titoli, artisti e identificativi temporanei.");
+            Console.WriteLine("La regia riceve il nome del modello e la carta rivista. Non includere dati sensibili nei temi.");
             Console.WriteLine("Controlla i limiti su https://chatgpt.com/settings/usage");
             Console.Write("È la tua regia e vuoi collegarla? Scrivi SI per continuare: ");
             if (!string.Equals(Console.ReadLine()?.Trim(), "SI", StringComparison.OrdinalIgnoreCase)) return 0;
 
             using var provider = Client();
+            provider.Timeout = TimeSpan.FromSeconds(80);
             var plan = new OpenAiPlan(provider);
             var settings = ProfileStore.Open(profile, Json);
             using var login = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -64,7 +65,7 @@ internal static class PlanConnector
                 while (true)
                 {
                     session = await plan.RenewIfDueAsync(session,ct);
-                    using var poll = await server.PostAsJsonAsync("/api/chat/poll", new { }, ct);
+                    using var poll = await server.PostAsJsonAsync("/api/chat/poll", new { protocol = 2, model }, ct);
                     RequireSuccess(poll);
                     var claim = await poll.Content.ReadFromJsonAsync<Claim>(Json,ct);
                     if (claim?.Job is { } job)
@@ -119,34 +120,44 @@ internal static class PlanConnector
             throw new InvalidOperationException($"La regia ha restituito HTTP {(int)response.StatusCode}.");
     }
 
-    private static async Task PerformAsync(HttpClient server, OpenAiPlan plan, OpenAiPlan.Session session,
-        string model, Work job, CancellationToken ct)
+    internal static async Task PerformAsync(HttpClient server, OpenAiPlan plan, OpenAiPlan.Session session,
+        string model, PlanJob job, CancellationToken ct)
     {
-        if (job.Game is not ("quiz" or "words" or "draw" or "lips" or "discover") ||
-            job.Topic is not { Length: <= 100 } || job.Topic.Any(char.IsControl) ||
-            job.Difficulty is < 1 or > 3 || !Guid.TryParseExact(job.Id,"N",out _))
-            throw new InvalidOperationException("La richiesta della regia non è valida.");
+        if (!Guid.TryParseExact(job.Id, "N", out _))
+            throw new InvalidOperationException("Identificativo della richiesta non valido.");
 
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        stop.CancelAfter(TimeSpan.FromSeconds(45));
-        var operation = CardDraft.GenerateAsync(plan,session,model,job.Game,
-            job.Topic + $" (difficoltà {job.Difficulty} su 3)",Json,stop.Token);
-        Card? card = null;
+        stop.CancelAfter(TimeSpan.FromSeconds(85));
+        var expired = false;
+
+        async Task Heartbeat()
+        {
+            using var check = await server.PostAsJsonAsync("/api/chat/poll", new { job.Id, protocol = 2, model }, stop.Token);
+            if (check.StatusCode == HttpStatusCode.Conflict)
+            {
+                expired = true;
+                stop.Cancel();
+                throw new OperationCanceledException(stop.Token);
+            }
+            RequireSuccess(check);
+        }
+
+        // Check the lease immediately before the second call too, even for very fast drafts.
+        var operation = CardDraft.GenerateAsync(plan, session, model, job, Json, stop.Token, Heartbeat);
+        JsonElement? card = null;
         try
         {
             while (!operation.IsCompleted)
             {
-                if (await Task.WhenAny(operation,Task.Delay(2000,ct)) == operation) break;
-                using var check = await server.PostAsJsonAsync("/api/chat/poll",new { job.Id },ct);
-                if (check.StatusCode == HttpStatusCode.Conflict) return;
-                RequireSuccess(check);
+                if (await Task.WhenAny(operation, Task.Delay(2000, stop.Token)) == operation) break;
+                await Heartbeat();
             }
-            try { card = await operation; }
-            catch (Exception e) when (!ct.IsCancellationRequested && e is InvalidOperationException or
-                OperationCanceledException or JsonException or HttpRequestException)
-            {
-                Console.Error.WriteLine(e is InvalidOperationException ? e.Message : "Generazione interrotta.");
-            }
+            card = await operation;
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested && e is InvalidOperationException or
+            OperationCanceledException or JsonException or HttpRequestException or ArgumentException or FormatException or OverflowException)
+        {
+            Console.Error.WriteLine("Generazione interrotta o revisione non valida. Nessuna bozza inviata.");
         }
         finally
         {
@@ -154,7 +165,9 @@ internal static class PlanConnector
             // Always observe cancelled inference before disposing its session.
             if (card == null) await ((Task)operation).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
-        using var result = await server.PostAsJsonAsync("/api/chat/result", new { job.Id, card },Json,ct);
+        if (expired) return;
+        using var result = await server.PostAsJsonAsync("/api/chat/result",
+            new { job.Id, card, model, reviewed = card.HasValue }, Json, ct);
         if (result.StatusCode != HttpStatusCode.Conflict) RequireSuccess(result);
     }
 }

@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Check, ChevronRight, CirclePause, Eye, EyeOff, F
 import { useState, type FormEvent } from 'react';
 import { useCountdown, useRoom, type Move, type RoomView, type Team, type Vote } from './api';
 import { Drawing } from './Drawing';
+import { GenerationBadge } from './Generation';
 import { InvitePanel, OfficialPanel, OrganizerPanel, StartPanel } from './Organizer';
 import { Loading, Notice, phaseLabel } from './ui';
 import { games, TeamMark } from './visuals';
@@ -450,6 +451,7 @@ export function Room({ id, guest, onBack, onSignIn }: { id: string; guest?: bool
           {room.actions.includes('start') && <StartPanel key={room.turn} {...controls} />}
         </div>
         <aside className="stack">
+          {room.isOwner && <GenerationBadge result={room.generationResult} />}
           {lobby && room.code && <InvitePanel code={room.code} />}
           {(!lobby || !room.code) && <Scoreboard room={room} />}
           {!lobby && !ended && room.actions.includes('official') && <details className="sheet">

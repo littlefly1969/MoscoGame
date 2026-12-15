@@ -1,25 +1,64 @@
 using System.Text.Json;
 using MoscoGame.Cards;
-using MoscoGame.Core;
 
 namespace MoscoGame.Plus;
 
+internal sealed record PlanChoice(string Id, string Title, string Artist);
+
+internal sealed record PlanJob(string Id, string Game, string Topic, int Difficulty, string Audience,
+    bool AdultsOnly, bool ExplicitContent, string Instructions, PlanChoice[] Choices)
+{
+    internal static PlanJob Local(string game, string topic) =>
+        new(Guid.NewGuid().ToString("N"), game, topic, 2, "Famiglie", false, false, PlanCards.DefaultInstructions(game), []);
+
+    internal void Validate()
+    {
+        static bool Text(string? text, int limit) =>
+            !string.IsNullOrWhiteSpace(text) && text.Length <= limit && !text.Any(char.IsControl);
+
+        if (!Guid.TryParseExact(Id, "N", out _) ||
+            Game is not ("quiz" or "words" or "draw" or "lips" or "discover" or "morph" or "music") ||
+            Topic is not { Length: <= 300 } || Topic.Any(char.IsControl) ||
+            Difficulty is < 1 or > 3 || !Text(Audience, 100) || (ExplicitContent && !AdultsOnly) ||
+            Instructions is not { Length: <= 1200 } ||
+            Instructions.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')) ||
+            Choices is null || (Game == "music" ? Choices.Length is < 1 or > 100 : Choices.Length != 0) ||
+            Choices.Any(c => c is null || !Text(c.Id, 128) || !Text(c.Title, 100) || !Text(c.Artist, 100)) ||
+            Choices.Select(c => c.Id).Distinct(StringComparer.Ordinal).Count() != Choices.Length)
+            throw new InvalidOperationException("Parametri della prova non validi.");
+    }
+}
+
 internal static class CardDraft
 {
-    internal static async Task<Card> GenerateAsync(OpenAiPlan openAi, OpenAiPlan.Session session, string model,
-        string game, string topic, JsonSerializerOptions json, CancellationToken ct)
+    internal static async Task<JsonElement> GenerateAsync(OpenAiPlan openAi, OpenAiPlan.Session session, string model,
+        PlanJob job, JsonSerializerOptions json, CancellationToken ct, Func<Task>? beforeReview = null)
     {
-        var candidate = await openAi.CompleteAsync(session, model, CardPrompts.GenerationPrompt(game),
-            JsonSerializer.Serialize(new { game, topic }), ct);
-        var card = CardService.ParseImport(candidate);
-        if (card.Game != game || (game is "quiz" or "draw" && string.IsNullOrWhiteSpace(card.Explanation)))
-            throw new InvalidOperationException("La carta non corrisponde alla prova o manca la spiegazione.");
+        job.Validate();
+        // Keep account and job identifiers local. Never splice organiser text into developer instructions.
+        object Input(string? draft) => new
+        {
+            job.Game, job.Topic, job.Difficulty, job.Audience, job.AdultsOnly, job.ExplicitContent,
+            job.Instructions, job.Choices, draft
+        };
+        var candidate = await openAi.CompleteAsync(session, model, PlanCards.GenerationPrompt(job.Game),
+            JsonSerializer.Serialize(Input(null), json), ct);
 
-        var review = await openAi.CompleteAsync(session, model, CardPrompts.ReviewPrompt(game), JsonSerializer.Serialize(new { topic, card }, json), ct);
-        using var result = JsonDocument.Parse(review, new JsonDocumentOptions { MaxDepth = 8 });
-        if (result.RootElement.ValueKind != JsonValueKind.Object ||
-            !result.RootElement.TryGetProperty("valid", out var accepted) || accepted.ValueKind != JsonValueKind.True)
-            throw new InvalidOperationException("La revisione automatica ha respinto la carta.");
-        return card;
+        // A malformed draft can still be repaired. Only the complete second response can leave the connector.
+        ct.ThrowIfCancellationRequested();
+        if (beforeReview != null) await beforeReview();
+        var review = await openAi.CompleteAsync(session, model, PlanCards.ReviewPrompt(job.Game),
+            JsonSerializer.Serialize(Input(candidate), json), ct);
+        using var result = JsonDocument.Parse(review, new JsonDocumentOptions { MaxDepth = 12, AllowDuplicateProperties = false });
+        var root = result.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("valid", out var accepted) ||
+            accepted.ValueKind != JsonValueKind.True || !root.TryGetProperty("card", out var card) ||
+            card.ValueKind != JsonValueKind.Object || card.GetRawText().Length > 16384)
+            throw new InvalidOperationException("La revisione automatica ha respinto la carta o non ha restituito una carta completa.");
+
+        var parsed = PlanCards.ParseDeck(job.Game, card.GetRawText());
+        if (job.Game == "music" && !job.Choices.Any(choice => choice.Id == parsed[0].Id))
+            throw new InvalidOperationException("Il brano scelto non appartiene all'elenco autorizzato.");
+        return card.Clone();
     }
 }

@@ -63,6 +63,7 @@ public sealed class Match
     public string PausedPhase { get; set; } = "";
     public Card? Card { get; set; }
     public Card? LastCard { get; set; }
+    public bool ExternalWordDeck { get; set; }
     public List<string> UsedCardIds { get; set; } = [];
     public List<string> UsedCardKeys { get; set; } = [];
     public string Submission { get; set; } = "";

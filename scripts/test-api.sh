@@ -49,5 +49,6 @@ python3 -B tests/integration/concurrency.py --ca-file "$tmp/localhost.pem"
 if [[ "${MOSCO_BROWSER_TEST:-0}" == 1 ]]; then
   node tests/browser/smoke.cjs
   node tests/browser/song.cjs
+  node tests/browser/profile.cjs
 fi
 check_proxy trusted

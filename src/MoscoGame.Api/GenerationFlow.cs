@@ -1,0 +1,186 @@
+using MoscoGame.Cards;
+using MoscoGame.Core;
+using Npgsql;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace MoscoGame.Api;
+
+public sealed record PartyProfile(string Topic = "", int Difficulty = 2, string Audience = "Famiglie",
+    bool AdultsOnly = false, bool ExplicitContent = false, bool Fallback = true)
+{
+    internal PartyProfile Checked()
+    {
+        if (Topic is not { Length: <=300 } || Topic.Any(char.IsControl) ||
+            string.IsNullOrWhiteSpace(Audience) || Audience.Length>100 || Audience.Any(char.IsControl) ||
+            Difficulty is <1 or >3 || (ExplicitContent && !AdultsOnly))
+            throw Fault.Invalid("Controlla tema, pubblico e difficoltà. Il linguaggio esplicito richiede una platea di soli maggiorenni.");
+        return this with { Topic = Topic.Trim(), Audience = Audience.Trim() };
+    }
+}
+
+public sealed record SettingsChange(PartyProfile? Profile, Dictionary<string,string>? Instructions);
+internal sealed record MusicChoice(string Id,string Title,string Artist);
+internal sealed record ReviewedDeck(List<Card> Cards,string Model);
+
+public sealed partial class Rooms
+{
+    private static readonly string[] Games = ["words","quiz","draw","lips","discover","morph","music"];
+    private sealed record Settings(PartyProfile Profile,Dictionary<string,string> Instructions)
+    {
+        public string For(string game) => Instructions.GetValueOrDefault(game) ?? PlanCards.DefaultInstructions(game);
+    }
+    private sealed record Source(string SourceName,string Message,string Model,bool RequestedAI)
+    {
+        public object Public() => new { source=SourceName,Message,Model,RequestedAI };
+    }
+    private sealed record RoundDeck(PartyProfile Profile,Source? Result,List<Card> Remaining);
+    private sealed record Preparation(RoundDeck Deck,Card? Card);
+
+    private static async Task<Settings> ReadSettings(NpgsqlConnection db,string owner,bool locked=false)
+    {
+        var raw = await db.Scalar("SELECT generation_settings::text FROM accounts WHERE id=$1" +
+            (locked ? " FOR UPDATE" : ""),owner);
+        return raw == null ? new(new(),[]) : JsonSerializer.Deserialize<Settings>(raw,Db.Json)!;
+    }
+
+    private async Task<object> Preferences(Actor actor,SettingsChange? input)
+    {
+        if (actor.Role!="user") throw Fault.Denied();
+        await using var db = await pool.OpenConnectionAsync();
+        await using var tx = await db.BeginTransactionAsync();
+        var settings = await ReadSettings(db,actor.Id,input!=null);
+        if (input!=null)
+        {
+            if (input.Profile!=null) settings = settings with { Profile=input.Profile.Checked() };
+            if (input.Instructions!=null)
+            {
+                foreach (var (game,value) in input.Instructions)
+                {
+                    if (!Games.Contains(game) || value is not { Length: <=1200 } ||
+                        value.Any(c=>char.IsControl(c) && c is not ('\n' or '\r' or '\t')))
+                        throw Fault.Invalid("Istruzioni non valide. Sono consentiti fino a 1200 caratteri per gioco.");
+                    if (string.IsNullOrWhiteSpace(value) || value.Trim()==PlanCards.DefaultInstructions(game))
+                        settings.Instructions.Remove(game);
+                    else settings.Instructions[game]=value.Trim();
+                }
+            }
+            await db.Exec("UPDATE accounts SET generation_settings=$2::jsonb WHERE id=$1",
+                actor.Id,JsonSerializer.Serialize(settings,Db.Json));
+        }
+        await tx.CommitAsync();
+        return new { settings.Profile,defaults=Games.ToDictionary(g=>g,PlanCards.DefaultInstructions),
+            instructions=Games.ToDictionary(g=>g,settings.For) };
+    }
+
+    private static async Task<RoundDeck> ReadDeck(NpgsqlConnection db,Match m)
+    {
+        var raw = await db.Scalar("SELECT generation::text FROM rooms WHERE id=$1",m.Id);
+        if (raw!=null) return JsonSerializer.Deserialize<RoundDeck>(raw,Db.Json)!;
+        return new((await ReadSettings(db,m.OwnerId)).Profile,null,[]);
+    }
+
+    private static Task<int> SaveDeck(NpgsqlConnection db,string id,RoundDeck deck) =>
+        db.Exec("UPDATE rooms SET generation=$2::jsonb WHERE id=$1",id,JsonSerializer.Serialize(deck,Db.Json));
+
+    // The automatic reserve is the reviewed, family-friendly deck. Private imports
+    // have no audience classification and are only used by explicit selection.
+    private static async Task<Card?> Reserve(NpgsqlConnection db,Match? m,string game,PartyProfile profile)
+    {
+        var candidates = await db.Rows("""
+            SELECT data::text FROM starter_cards WHERE game=$1
+            ORDER BY abs(difficulty-$2), CASE WHEN $3<>'' AND
+                (position(lower(theme) in lower($3))>0 OR position(lower($3) in lower(theme))>0)
+                THEN 0 ELSE 1 END, random()
+            """,r=>r.GetString(0),game,profile.Difficulty,profile.Topic);
+        foreach (var json in candidates)
+        {
+            var card = JsonSerializer.Deserialize<Card>(json,Db.Json)!;
+            if (m==null || Engine.CardAvailable(m,card)) return card;
+        }
+        return null;
+    }
+
+    private static Source Backup(string reason,string game) => new("fallback",
+        reason+(game=="music" ? " Scelta dal catalogo del lettore." :
+            " Uso il catalogo per famiglie con la difficoltà disponibile più vicina."),"",true);
+
+    private static PartyProfile Resolve(PartyProfile? input,string? topic,int? difficulty,PartyProfile saved)
+    {
+        // Old clients had no consent to silently substitute a card on failure.
+        if (input!=null) return input.Checked();
+        return (saved with { Topic=topic ?? saved.Topic,Difficulty=difficulty ?? saved.Difficulty,Fallback=false }).Checked();
+    }
+
+    private static void RequireSubscription(string game,string? provider)
+    {
+        if (!Games.Contains(game) || provider is not (null or "chatgpt"))
+            throw Fault.Invalid("Seleziona un gioco supportato e il tuo abbonamento ChatGPT.");
+    }
+
+    private async Task<Preparation> Prepare(Actor actor,Match? match,string game,PartyProfile profile,
+        string instructions,List<MusicChoice> choices,CancellationToken ct)
+    {
+        Source source;
+        try
+        {
+            // The model only sees ephemeral positions in this request, never stable player keys.
+            var aliases = choices.Select((choice,i)=>choice with { Id=$"t{i+1}" }).ToList();
+            var result = await chat.Generate(actor,game,profile,instructions,aliases,ct);
+            if (game=="music")
+            {
+                var index = aliases.FindIndex(c=>c.Id==result.Cards[0].Id);
+                if (index<0) throw new Fault(503,"La selezione musicale non è valida.");
+                result.Cards[0].Id = choices[index].Id;
+            }
+            var usable = result.Cards.Where(c=>match==null || game=="music" || Engine.CardAvailable(match,c)).ToList();
+            if (usable.Count==0) throw new Fault(503,"La carta è già uscita in questa partita.");
+            source = new("chatgpt","Carta generata e revisionata con ChatGPT.",result.Model,true);
+            return new(new(profile,source,usable.Skip(1).ToList()),usable[0]);
+        }
+        catch (Fault error) when (profile.Fallback && error.Status is 403 or 503 or 504 && !ct.IsCancellationRequested)
+        {
+            source = Backup(error.Message,game);
+        }
+        // Never hold a PostgreSQL connection while waiting for the local connector.
+        return new(new(profile,source,[]),null);
+    }
+
+    private async Task<JsonObject> Preview(Actor actor,Generation input,CancellationToken ct)
+    {
+        RequireSubscription(input.Game,input.Provider);
+        if (input.Game=="music") throw Fault.Invalid("La prova musicale richiede il catalogo di un lettore in partita.");
+        Settings settings;
+        await using (var read = await pool.OpenConnectionAsync(ct)) settings = await ReadSettings(read,actor.Id);
+        var profile = Resolve(input.Profile,input.Topic,input.Difficulty,settings.Profile);
+        var prepared = await Prepare(actor,null,input.Game,profile,settings.For(input.Game),[],ct);
+        var card = prepared.Card;
+        if (card==null)
+        {
+            await using var db = await pool.OpenConnectionAsync(ct);
+            card = await Reserve(db,null,input.Game,profile) ?? throw Fault.Invalid("Nessuna carta di riserva.");
+        }
+        var json = JsonSerializer.SerializeToNode(card,Db.Json)!.AsObject();
+        json["generationResult"]=JsonSerializer.SerializeToNode(prepared.Deck.Result!.Public(),Db.Json);
+        return json;
+    }
+
+    private static async Task<Card?> NextWord(NpgsqlConnection db,Match m)
+    {
+        var deck = await ReadDeck(db,m);
+        while (deck.Remaining.Count>0)
+        {
+            var card = deck.Remaining[0];
+            deck.Remaining.RemoveAt(0);
+            if (!Engine.CardAvailable(m,card)) continue;
+            await SaveDeck(db,m.Id,deck);
+            return card;
+        }
+        if (deck.Result?.SourceName=="chatgpt")
+        {
+            if (!deck.Profile.Fallback) return null;
+            await SaveDeck(db,m.Id,deck with { Result=Backup("Carte ChatGPT del turno esaurite.","words") });
+        }
+        return await Reserve(db,m,"words",deck.Profile);
+    }
+}

@@ -12,6 +12,7 @@ if (args.Length == 0 || args.Contains("--help"))
         Uso: MoscoGame.Plus <quiz|words|draw|lips|discover> "<tema>" <uscita.json> [profilo] [modello] [--consent]
         Collega una regia: MoscoGame.Plus connect https://dominio [profilo] [modello] [--consent]
         Verifica locale: MoscoGame.Plus --self-test
+        Ogni carta richiede generazione e revisione con il piano ChatGPT. Usa la regia per musica e trasformazione.
         Rivedi il file e importalo da Catalogo carte → Importa JSON in MoscoGame.
         """);
     return args.Length > 0 ? 0 : 2;
@@ -22,9 +23,9 @@ if (args is ["connect", ..])
 
 var values = args.Where(arg => arg != "--consent").ToArray();
 if (values.Length is < 3 or > 5 || values[0] is not ("quiz" or "words" or "draw" or "lips" or "discover") ||
-    values[1].Trim().Length is < 1 or > 100 || !values[2].EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+    values[1].Trim().Length is < 1 or > 300 || !values[2].EndsWith(".json", StringComparison.OrdinalIgnoreCase))
 {
-    Console.Error.WriteLine("Indica prova, tema di 1–100 caratteri e percorso JSON. Usa --help.");
+    Console.Error.WriteLine("Indica prova, tema di 1–300 caratteri e percorso JSON. Usa --help.");
     return 2;
 }
 var profile = values.Length >= 4 ? values[3] : "personale";
@@ -44,7 +45,7 @@ using var http = new HttpClient(new HttpClientHandler
 {
     AllowAutoRedirect = false,
     UseCookies = false
-}) { Timeout = TimeSpan.FromSeconds(30) };
+}) { Timeout = TimeSpan.FromSeconds(80) };
 
 try
 {
@@ -64,9 +65,11 @@ try
         var game = values[0];
         var topic = values[1].Trim();
         var model = await openAi.SelectModelAsync(session, values.Length == 5 ? values[4] : null, cancellation.Token);
-        var card = await CardDraft.GenerateAsync(openAi, session, model, game, topic, json, cancellation.Token);
+        var card = await CardDraft.GenerateAsync(openAi, session, model, PlanJob.Local(game, topic), json, cancellation.Token);
         cancellation.Token.ThrowIfCancellationRequested();
 
+        // File import accepts one card. The connector sends the entire reviewed deck to the game.
+        if (game == "words" && card.TryGetProperty("cards", out var deck)) card = deck[0];
         var content = JsonSerializer.Serialize(card, new JsonSerializerOptions(json) { WriteIndented = true });
         ProfileStore.WriteProtected(output, content);
         Console.WriteLine($"Carta salvata in {output}. Rivedila e usa Catalogo carte → Importa JSON.");

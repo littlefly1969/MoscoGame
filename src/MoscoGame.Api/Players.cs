@@ -126,7 +126,29 @@ public sealed partial class Rooms
             throw new Fault(409,"Attendi lo stop del lettore. Se è scollegato, fermalo e revocalo in regia.");
     }
 
-    private static async Task<Card> Acquire(NpgsqlConnection db, Match m, string id, int seconds, bool restore)
+    private static List<Card> Playable(Match m,Track[] tracks,int seconds)
+    {
+        if (seconds==0) seconds=m.Timings.Find(t=>t.Game=="music")?.Seconds ?? 30;
+        var valid = tracks.Where(t=>t.DurationMs>=seconds*1000L)
+            .Select(t=>new Card{Id=t.Id,Game="music",Answer=t.Title,Explanation=t.Artist,Prompt="Ascolta il brano"})
+            .Where(c=>Engine.CardAvailable(m,c)).ToList();
+        if (valid.Count==0) throw Fault.Invalid("Nessun brano nuovo abbastanza lungo. Cambia durata o catalogo.");
+        return valid;
+    }
+
+    private static async Task<List<MusicChoice>> Choices(NpgsqlConnection db,Match m,string id,int seconds)
+    {
+        if (await db.Scalar("SELECT id FROM rooms WHERE id=$1 AND tv_seen>clock_timestamp()-interval '7 seconds'",m.Id)==null)
+            throw Fault.Invalid("Collega la TV prima della prova musicale.");
+        var catalog=await db.Scalar("""
+            SELECT tracks::text FROM music_players WHERE id=$1 AND owner_id=$2 AND room_id IS NULL
+              AND seen>clock_timestamp()-interval '5 seconds'
+            """,id,m.OwnerId) ?? throw new Fault(409,"Lettore occupato o scollegato.");
+        var tracks=JsonSerializer.Deserialize<Track[]>(catalog,Db.Json)!;
+        return Playable(m,tracks,seconds).Select(c=>new MusicChoice(c.Id,c.Answer,c.Explanation)).ToList();
+    }
+
+    private static async Task<Card> Acquire(NpgsqlConnection db, Match m, string id, int seconds, bool restore, string? choice=null)
     {
         if (await db.Scalar("SELECT id FROM rooms WHERE id=$1 AND tv_seen>clock_timestamp()-interval '7 seconds'",m.Id)==null)
             throw Fault.Invalid("Collega la TV alla partita e attendi che sia aggiornata.");
@@ -141,15 +163,13 @@ public sealed partial class Rooms
                 throw Fault.Invalid("Il brano originale non è più disponibile. Proponi l’annullamento.");
             return m.Card!;
         }
-        if (seconds==0) seconds=m.Timings.Find(t=>t.Game=="music")?.Seconds ?? 30;
-        var valid = tracks.Where(t=>t.DurationMs>=seconds*1000L)
-            .Select(t=>new Card{Id=t.Id,Game="music",Answer=t.Title,Explanation=t.Artist,Prompt="Ascolta il brano"})
-            .Where(c=>Engine.CardAvailable(m,c)).ToList();
-        if (valid.Count==0) throw Fault.Invalid("Nessun brano nuovo abbastanza lungo. Cambia durata o catalogo.");
+        var valid=Playable(m,tracks,seconds);
         m.MusicPlayer=id;
         m.MusicActivity=Identity.Id();
         m.MusicPosition=0;
-        m.MusicAnchorTicks=seconds*TimeSpan.TicksPerSecond;
+        m.MusicAnchorTicks=(seconds==0 ? m.Timings.Find(t=>t.Game=="music")?.Seconds ?? 30 : seconds)*TimeSpan.TicksPerSecond;
+        if (choice!=null) return valid.Find(c=>c.Id==choice) ??
+            throw new Fault(409,"Il catalogo del lettore è cambiato. Riprova con il catalogo aggiornato.");
         return valid[RandomNumberGenerator.GetInt32(valid.Count)];
     }
 

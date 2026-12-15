@@ -16,13 +16,31 @@ public sealed class Fault(int status, string message) : Exception(message)
 public static class Db
 {
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    public static async Task Initialize(NpgsqlDataSource pool)
+    public static async Task Initialize(NpgsqlDataSource pool, MoscoGame.Cards.CardService cards)
     {
         await using var schema = typeof(Db).Assembly.GetManifestResourceStream("MoscoGame.Api.Schema.sql")!;
         using var reader = new StreamReader(schema);
         await using var db = await pool.OpenConnectionAsync();
         await using var tx = await db.BeginTransactionAsync();
         await db.Exec(await reader.ReadToEndAsync());
+        // Only this table is managed by the application. No private decks are overwritten.
+        var metadata = cards.CatalogMetadata.ToDictionary(i=>i.Id);
+        var seed = cards.Catalog.Select(card=>new {
+            card.Id,card.Game,metadata[card.Id].Theme,metadata[card.Id].Difficulty,data=card
+        });
+        await db.Exec("""
+            WITH deck AS (
+                SELECT * FROM jsonb_to_recordset($1::jsonb)
+                    AS c(id text,game text,theme text,difficulty int,data jsonb)
+            ), obsolete AS (
+                DELETE FROM starter_cards s WHERE NOT EXISTS (SELECT 1 FROM deck d WHERE d.id=s.id)
+            )
+            INSERT INTO starter_cards SELECT * FROM deck
+            ON CONFLICT(id) DO UPDATE SET game=excluded.game,theme=excluded.theme,
+                difficulty=excluded.difficulty,data=excluded.data
+            WHERE (starter_cards.game,starter_cards.theme,starter_cards.difficulty,starter_cards.data)
+                IS DISTINCT FROM (excluded.game,excluded.theme,excluded.difficulty,excluded.data)
+            """,JsonSerializer.Serialize(seed,Json));
         await tx.CommitAsync();
     }
 

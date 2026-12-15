@@ -4,7 +4,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.WebUtilities;
-using MoscoGame.Cards;
 
 namespace MoscoGame.Plus;
 
@@ -82,7 +81,7 @@ internal static class SelfTest
             var card = await CardDraft.GenerateAsync(openAi, session, model, "quiz", "Calcolo", json, ct);
             var output = Path.Combine(temporary.Path, "carta.json");
             ProfileStore.WriteProtected(output, JsonSerializer.Serialize(card, json));
-            Check(CardService.ParseImport(File.ReadAllText(output)).Answer == "cinque", "Importazione della carta");
+            Check(CardDraft.ParseImport(File.ReadAllText(output)).Answer == "cinque", "Importazione della carta");
             await RejectAsync(() => openAi.CompleteAsync(session, model, "Prova", "Prova", ct), "prima della conferma");
             Check(await openAi.RenewIfDueAsync(session,ct) == session, "Rispetto della durata della sessione");
             session = await openAi.RenewIfDueAsync(session with { Expires = DateTimeOffset.UtcNow },ct);

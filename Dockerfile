@@ -14,6 +14,7 @@ RUN dotnet restore MoscoGame.Api --locked-mode && \
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 LABEL org.opencontainers.image.source="https://github.com/littlefly1969/MoscoGame"
 WORKDIR /app
+COPY LICENSE /app/LICENSE
 COPY --from=publish /out/ ./
 COPY --from=web /web/dist/ wwwroot/
 USER $APP_UID

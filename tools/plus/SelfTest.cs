@@ -79,10 +79,10 @@ internal static class SelfTest
             Check(profile.Read() == new ProfileStore.Registration(ClientId, "simulated-subject") &&
                 !File.ReadAllText(profilePath).Contains("simulated-refresh", StringComparison.Ordinal), "Registrazione senza token su disco");
             var model = await openAi.SelectModelAsync(session, requested: null, ct);
-            var card = await CardDraft.GenerateAsync(openAi, session, model, "quiz", "Calcolo", json, ct);
-            var output = Path.Combine(temporary.Path, "carta.json");
-            ProfileStore.WriteProtected(output, JsonSerializer.Serialize(card, json));
-            Check(CardService.ParseImport(File.ReadAllText(output)).Answer == "cinque", "Importazione della carta");
+            Check(model == "gpt-6.10-pro", "Modello generale più recente fra quelli visibili");
+            Check(await openAi.SelectModelAsync(session, "gpt-6.9", ct) == "gpt-6.9", "Modello esplicito");
+            await RejectAsync(() => openAi.SelectModelAsync(session, "gpt-7", ct), "Nessun modello");
+            await TestCardsAsync(openAi, session, model, provider, json, temporary.Path, ct);
             await RejectAsync(() => openAi.CompleteAsync(session, model, "Prova", "Prova", ct), "prima della conferma");
             Check(await openAi.RenewIfDueAsync(session,ct) == session, "Rispetto della durata della sessione");
             session = await openAi.RenewIfDueAsync(session with { Expires = DateTimeOffset.UtcNow },ct);
@@ -91,16 +91,115 @@ internal static class SelfTest
 
             provider.AllowPlan = false;
             await RejectAsync(() => openAi.SignInAsync(profile, consent: true, ct, CompleteInBrowser), "piano ChatGPT non è autorizzato");
-            Check(provider.ExchangeAttempts == 3 && provider.Responses == 3 && provider.Revocations == 2,
+            Check(provider.ExchangeAttempts == 3 && provider.Responses == 20 && provider.Revocations == 2,
                 "Richieste di scambio, inferenza e revoca delle sessioni");
 
-            Console.WriteLine("Test locale superato. OAuth simulato, streaming, validazione e importazione della carta.");
+            Console.WriteLine("Test locale superato. OAuth simulato, modello, sette prove, correzione, rifiuto e revoca prima della revisione.");
             return 0;
         }
         catch (Exception failure)
         {
             Console.Error.WriteLine($"Test locale fallito. {failure.Message}");
             return 1;
+        }
+    }
+
+    private static async Task TestCardsAsync(OpenAiPlan plan, OpenAiPlan.Session session, string model,
+        SimulatedOpenAi provider, JsonSerializerOptions json, string directory, CancellationToken ct)
+    {
+        const string draft = "bozza malformata da riparare";
+        const string track = "9ab1aaaf04114d7c92a3d9625063a3f1";
+        var samples = new Dictionary<string, string>
+        {
+            ["quiz"] = Candidate,
+            ["words"] = """
+                {"game":"words","cards":[
+                 {"game":"words","prompt":"Mela","answer":"Mela","forbidden":["frutto","rossa","albero","succo","buccia"]},
+                 {"game":"words","prompt":"Bicicletta","answer":"Bicicletta","forbidden":["ruote","pedali","casco","strada","sellino"]}]}
+                """,
+            ["draw"] = """{"game":"draw","prompt":"Ombrello","answer":"Ombrello","explanation":"Arco, manico e gocce di pioggia."}""",
+            ["lips"] = """{"game":"lips","prompt":"","answer":"Buona mattina"}""",
+            ["discover"] = """{"game":"discover","prompt":"In cucina","answer":"Aspetta che bolla"}""",
+            ["music"] = JsonSerializer.Serialize(new { choiceId = track }),
+            ["morph"] = """
+                {"game":"morph","answer":"Fiore","variants":["Margherita"],"shapes":[[1,4,160,181,9,98,0],
+                 [0,4,184,182,55,18,-30],[0,3,160,64,44,55,0],[0,3,125,94,55,45,0],[0,3,195,94,55,45,0],
+                 [0,3,160,126,44,55,0],[0,1,160,95,40,40,0]]}
+                """
+        };
+        foreach (var (game, final) in samples)
+        {
+            var job = PlanJob.Local(game, "Tema del turno") with
+            {
+                Difficulty = 3, Audience = "Generazione X", AdultsOnly = true, ExplicitContent = true,
+                Instructions = "Contesto personalizzato\nPer questa partita",
+                Choices = game == "music" ? [new PlanChoice(track, "Sole", "Orchestra")] : []
+            };
+            provider.Outputs.Enqueue(draft);
+            provider.Outputs.Enqueue("{\"valid\":true,\"card\":" + final + "}");
+            var initial = provider.Responses;
+            var card = await CardDraft.GenerateAsync(plan, session, model, job, json, ct);
+            Check(provider.Responses == initial + 2 && provider.Outputs.Count == 0, "Due chiamate per prova");
+            for (var index = initial; index < initial + 2; index++)
+            {
+                var (instructions, user) = provider.Inputs[index];
+                Check(instructions == (index == initial ? PlanCards.GenerationPrompt(game) : PlanCards.ReviewPrompt(game)),
+                    "Vincoli di generazione e revisione separati");
+                using var payload = JsonDocument.Parse(user);
+                var p = payload.RootElement;
+                Check(p.GetProperty("game").GetString() == game && p.GetProperty("topic").GetString() == job.Topic &&
+                    p.GetProperty("audience").GetString() == job.Audience && p.GetProperty("difficulty").GetInt32() == 3 &&
+                    p.GetProperty("explicitContent").GetBoolean() && p.GetProperty("adultsOnly").GetBoolean() &&
+                    p.GetProperty("instructions").GetString() == job.Instructions &&
+                    p.GetProperty("choices").GetArrayLength() == job.Choices.Length &&
+                    p.GetProperty("draft").GetString() == (index == initial ? null : draft) && !p.TryGetProperty("id", out _),
+                    "Parametri e bozza integrali, senza identificativi interni");
+            }
+            if (game == "words") Check(card.GetProperty("cards").GetArrayLength() == 2, "Mazzo completo dopo la revisione");
+            if (game == "quiz")
+            {
+                var output = Path.Combine(directory, "carta.json");
+                ProfileStore.WriteProtected(output, JsonSerializer.Serialize(card, json));
+                Check(CardService.ParseImport(File.ReadAllText(output)).Answer == "cinque", "Importazione della correzione");
+            }
+        }
+
+        var quiz = PlanJob.Local("quiz", "Calcolo");
+        await RejectAsync(() => CardDraft.GenerateAsync(plan, session, model,
+            quiz with { ExplicitContent = true }, json, ct), "Parametri");
+        provider.Outputs.Enqueue(Candidate);
+        provider.Outputs.Enqueue("""{"valid":true}""");
+        await RejectAsync(() => CardDraft.GenerateAsync(plan, session, model, quiz, json, ct), "revisione automatica");
+        provider.Outputs.Enqueue(Candidate);
+        provider.Outputs.Enqueue("""{"valid":true,"card":{"choiceId":"747ade1bd18a47d4afdd632c2881585e"}}""");
+        await RejectAsync(() => CardDraft.GenerateAsync(plan, session, model,
+            quiz with { Game = "music", Choices = [new PlanChoice(track, "Sole", "Orchestra")] }, json, ct),
+            "elenco autorizzato");
+        // Even a very fast model must not trigger the second charge if the owner revoked the job.
+        provider.Outputs.Enqueue(Candidate);
+        var revoked = new RevokedJob();
+        using var server = new HttpClient(revoked) { BaseAddress = new Uri("https://example.invalid") };
+        var before = provider.Responses;
+        await PlanConnector.PerformAsync(server, plan, session, model, quiz, ct);
+        Check(provider.Responses == before + 1 && revoked.Polls == 1 && revoked.Results == 0,
+            "Revoca rispettata fra generazione e revisione");
+    }
+
+    private sealed class RevokedJob : HttpMessageHandler
+    {
+        internal int Polls, Results;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.RequestUri!.AbsolutePath == "/api/chat/poll")
+            {
+                using var data = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+                if (data.RootElement.GetProperty("protocol").GetInt32() == 2 &&
+                    data.RootElement.GetProperty("model").GetString() == "gpt-6.10-pro")
+                    Polls++;
+            }
+            else Results++;
+            return new HttpResponseMessage(HttpStatusCode.Conflict);
         }
     }
 
@@ -135,7 +234,9 @@ internal static class SelfTest
         private string challenge = "";
         internal bool AllowPlan { get; set; } = true;
         internal int ExchangeAttempts { get; private set; }
-        internal int Responses { get; private set; }
+        internal int Responses => Inputs.Count;
+        internal List<(string Instructions, string Input)> Inputs { get; } = [];
+        internal Queue<string> Outputs { get; } = new();
         internal int Revocations { get; private set; }
 
         internal void SetAuthorization(string redirectUri, string nonceValue, string pkceChallenge)
@@ -178,23 +279,19 @@ internal static class SelfTest
                         token_type = "Bearer", scope = AllowPlan ? Scope : "openid profile email offline_access" });
                 case "GET " + Resource + "/models":
                     CheckBearer(request);
-                    return Json(new { models = new[] { new { visibility = "hidden", slug = "non-visibile", display_name = "Nascosto" },
-                        new { visibility = "list", slug = "test-model", display_name = "Modello di prova" } } });
+                    return Json(new { models = new[] { "gpt-7","gpt-8-mini","gpt-6.9","gpt-6.10","gpt-6.10-pro","gpt-8-image" }
+                        .Select(slug => new { visibility = slug == "gpt-7" ? "hidden" : "list", slug, display_name = slug }) });
                 case "POST " + Resource + "/responses":
                     CheckBearer(request);
                     using (var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct)))
                     {
                         var input = body.RootElement;
-                        Check(input.GetProperty("model").GetString() == "test-model" && !input.GetProperty("store").GetBoolean() &&
+                        Check(input.GetProperty("model").GetString() == "gpt-6.10-pro" && !input.GetProperty("store").GetBoolean() &&
                             input.GetProperty("stream").GetBoolean() && input.GetProperty("input")[0].GetProperty("role").GetString() == "user" &&
                             input.TryGetProperty("instructions", out _), "Contratto Responses");
+                        Inputs.Add((input.GetProperty("instructions").GetString()!, input.GetProperty("input")[0].GetProperty("content").GetString()!));
                     }
-                    return ++Responses switch
-                    {
-                        1 => Events(Candidate, completed: true),
-                        2 => Events("{\"valid\":true}", completed: true),
-                        _ => Events(Candidate, completed: false)
-                    };
+                    return Outputs.TryDequeue(out var output) ? Events(output, completed: true) : Events(Candidate, completed: false);
                 case "POST " + Issuer + "/api/accounts/oauth/revoke":
                     var revokeForm = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(ct));
                     Check(revokeForm["client_id"] == ClientId && revokeForm["token"] == (AllowPlan ? "rotated" : Refresh) &&

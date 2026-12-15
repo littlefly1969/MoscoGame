@@ -1,10 +1,10 @@
 import { ArrowRight, Clipboard, KeyRound, Monitor, Plus, Settings2, Sparkles } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, message, type Card, type Game, type Move, type RoomView, type Team, type VisibilityRule } from './api';
+import { api, message, type Card, type Game, type GenerationProfile, type GenerationResult, type Move, type RoomView, type Team, type VisibilityRule } from './api';
 import { getCode, makeQr, Notice } from './ui';
 import { games } from './visuals';
 import { Screens } from './Screens';
-import { AiSource } from './Resources';
+import { family, GenerationBadge, GenerationPanel, useChatSettings } from './Generation';
 
 const gameIds = Object.keys(games) as Game[];
 
@@ -19,19 +19,17 @@ function GameOptions({ cardsOnly = false }: { cardsOnly?: boolean }) {
     .map(game => <option key={game} value={game}>{games[game].title}</option>)}</>;
 }
 
-function Difficulty() {
-  return <label>Difficoltà<select name="difficulty" defaultValue="2">
-    <option value="1">Facile</option><option value="2">Media</option><option value="3">Difficile</option>
-  </select></label>;
-}
+type Preview = Card & { generationResult?: GenerationResult };
 
 export function CardLibrary() {
-  const [provider, setProvider] = useState<'api' | 'chatgpt'>('chatgpt');
   const [cards, setCards] = useState<Card[]>([]);
-  const [preview, setPreview] = useState<Card | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [draft, setDraft] = useState<GenerationProfile>();
   const [game, setGame] = useState<Game>('quiz');
   const [filter, setFilter] = useState<Game | ''>('');
   const [mode, setMode] = useState<'list' | 'import' | 'generate'>('list');
+  const { settings, error: settingsError, retry } = useChatSettings(mode === 'generate');
+  const profile = draft ?? settings?.profile;
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [busy, setBusy] = useState(false);
@@ -57,7 +55,7 @@ export function CardLibrary() {
     }
   };
 
-  const save = async (card: Card) => {
+  const save = async ({ generationResult: _result, ...card }: Preview) => {
     if (card?.game === 'music') {
       setError('Carica il catalogo dei brani sul lettore audio dedicato.');
       return;
@@ -109,26 +107,44 @@ export function CardLibrary() {
         <button className="button button-primary" disabled={busy}>Importa carta</button>
       </form>}
       {mode === 'generate' && <>
-        <form className="compact-form" onSubmit={event => {
+        {settingsError && <div className="button-row">
+          <Notice error>{settingsError}</Notice>
+          <button type="button" className="button button-outline" disabled={busy} onClick={retry}>Riprova</button>
+        </div>}
+        {profile ? <form className="stack" onSubmit={event => {
           event.preventDefault();
-          const fields = new FormData(event.currentTarget);
-          const topic = String(fields.get('topic') ?? '').trim();
-          const difficulty = Number(fields.get('difficulty'));
+          if (busy || !profile.audience.trim()) return;
           setPreview(null);
-          void run(async () => setPreview(await api<Card>('/api/generate', { game, topic, difficulty, provider })));
+          void run(async () => setPreview(await api<Preview>('/api/generate',
+            { game, profile, provider: 'chatgpt' })));
         }}>
-          <AiSource value={provider} onChange={setProvider} />
-          <label>Gioco<select value={game} onChange={event => setGame(event.target.value as Game)}>{gameIds.filter(id => id !== 'morph' && id !== 'music').map(id => <option key={id} value={id}>{games[id].title}</option>)}</select></label>
-          <label>Tema<input name="topic" required maxLength={100} /></label>
-          <Difficulty />
-          <button className="button button-primary" disabled={busy}>{busy ? 'Attendi…' : 'Genera anteprima'}</button>
-        </form>
+          <fieldset className="stack" disabled={busy}>
+            <label>Gioco<select value={game} onChange={event => {
+              setGame(event.target.value as Game);
+              setPreview(null);
+            }}><GameOptions cardsOnly /></select></label>
+            <p className="hint">Per Indovina la canzone scegli una partita e associa il lettore audio.</p>
+            <GenerationPanel profile={profile} game={game} instructions={settings?.instructions[game]}
+              change={next => { setDraft(next); setPreview(null); }} />
+            <button type="submit" className="button button-primary" disabled={!profile.audience.trim()}>
+              {busy ? 'Preparazione in corso…' : 'Genera anteprima'}
+            </button>
+          </fieldset>
+        </form> : !settingsError && <p className="hint" role="status">Recupero delle preferenze…</p>}
         {preview && <article className="card-preview">
+          <GenerationBadge result={preview.generationResult} />
           <h3>Anteprima da verificare</h3>
-          <p>{preview.prompt}</p>
-          <p><strong>Soluzione:</strong> {preview.answer}</p>
-          {preview.forbidden?.length > 0 && <p><strong>Parole vietate:</strong> {preview.forbidden.join(', ')}</p>}
-          <button className="button button-primary" disabled={busy} onClick={() => void run(() => save(preview))}>Approva e salva</button>
+          {preview.prompt && <p>{preview.prompt}</p>}
+          {preview.frames?.length > 0 && <div className="gen-frames">
+            {preview.frames.map((frame, index) => <img key={index} src={frame} alt={'Fotogramma ' + (index + 1)} />)}
+          </div>}
+          <p><strong>Soluzione</strong> · {preview.answer}</p>
+          {preview.variants?.length ? <p><strong>Altre risposte</strong> · {preview.variants.join(', ')}</p> : null}
+          {preview.forbidden?.length > 0 && <p><strong>Parole vietate</strong> · {preview.forbidden.join(', ')}</p>}
+          {preview.explanation && <p>{preview.explanation}</p>}
+          {preview.frames?.some(frame => frame.startsWith('data:image/svg+xml'))
+            ? <p className="hint">Questa sequenza è già presente nel catalogo di base.</p>
+            : <button className="button button-primary" disabled={busy} onClick={() => void run(() => save(preview))}>Approva e salva</button>}
         </article>}
       </>}
     </section>
@@ -173,7 +189,9 @@ function usePlayers(enabled: boolean) {
 }
 
 export function StartPanel({ room, send, disabled }: Controls) {
-  const [provider, setProvider] = useState<'api' | 'chatgpt'>('chatgpt');
+  const [profile, setProfile] = useState<GenerationProfile>(() => room.generationProfile ?? family);
+  const [musicConsent, setMusicConsent] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [game, setGame] = useState<Game>('quiz');
   const [executor, setExecutor] = useState('');
   const [playerId, setPlayerId] = useState('');
@@ -185,7 +203,9 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const [rounds, setRounds] = useState(3);
   const [passes, setPasses] = useState(2);
   const [skip, setSkip] = useState(true);
-  const [source, setSource] = useState('');
+  const [source, setSource] = useState(room.generationResult?.requestedAI ? 'generate' : '');
+  const generate = source === 'generate';
+  const { settings } = useChatSettings(generate);
   const [cards, setCards] = useState<Card[]>([]);
   const initial = room.phase === 'lobby';
   const publicGame = games[game].public;
@@ -210,73 +230,82 @@ export function StartPanel({ room, send, disabled }: Controls) {
       </div>
       <form className="stack" onSubmit={event => {
         event.preventDefault();
-        const fields = new FormData(event.currentTarget);
-        if (music && !playerReady) return;
+        if (starting || (generate && !profile.audience.trim()) || (music && (!playerReady || (generate && !musicConsent)))) return;
+        setStarting(true);
         void send({
           playerId: music ? playerId : undefined,
-          provider: source === 'generate' ? provider : undefined,
-          topic: source === 'generate' ? String(fields.get('topic') ?? '').trim() : undefined,
-          difficulty: source === 'generate' ? Number(fields.get('difficulty')) : undefined,
+          profile: profile.audience.trim() ? profile : room.generationProfile, provider: generate ? 'chatgpt' : undefined,
+          musicConsent: generate && music ? musicConsent : undefined,
           type: 'start', game, memberId: publicGame ? undefined : selectedExecutor || undefined, seconds, passes: game === 'words' ? passes : undefined,
           responseSeconds: publicGame ? responseSeconds : undefined, rounds: initial ? rounds : undefined,
-          skip: publicGame && skip, generate: source === 'generate', cardId: source && source !== 'generate' ? source : undefined,
-        });
+          skip: publicGame && skip, generate, cardId: source && !generate ? source : undefined,
+        }).finally(() => setStarting(false));
       }}>
-        <fieldset className="game-select">
-          <legend className="visually-hidden">Scegli il gioco</legend>
-          {gameIds.map(id => {
-            const { title, color, Icon } = games[id];
-            return <label key={id} className={`game-option tile-${color}`}>
-              <input type="radio" name="game" value={id} checked={id === game}
-                onChange={() => { setGame(id); setSeconds(games[id].seconds); setResponseSeconds(games[id].response); setSource(''); }} />
-              <Icon size={22} aria-hidden="true" /><span>{title}</span>
-            </label>;
-          })}
-        </fieldset>
-        <p className="hint">{publicGame
-          ? 'Tutte le squadre possono prenotarsi. La più veloce risponde dal telefono ufficiale.'
-          : nextMembers.length < 2
-            ? 'Per una prova di squadra aggiungi un compagno. In solitaria lo stesso telefono vede la soluzione e risponde.'
-            : 'Chi esegue la prova vede la carta. Un compagno scrive la soluzione dal telefono ufficiale.'}</p>
-        <div className="start-settings">
-          <label>Durata (s)<input type="number" min={1} max={600} value={seconds} onChange={event => setSeconds(event.target.valueAsNumber)} required /></label>
-          {publicGame && <label>Risposta (s)<input type="number" min={1} max={180} value={responseSeconds} onChange={event => setResponseSeconds(event.target.valueAsNumber)} required /></label>}
-          {game === 'words' && <label>Passaggi<input type="number" min={0} max={10} value={passes} onChange={event => setPasses(event.target.valueAsNumber)} required /></label>}
-          {initial && <label>Giri<input type="number" min={1} max={20} value={rounds} onChange={event => setRounds(event.target.valueAsNumber)} required /></label>}
-          {!publicGame && <label>Esecutore<select value={selectedExecutor} onChange={event => setExecutor(event.target.value)}>
-            <option value="">Automatico</option>
-            {executors.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
-          </select></label>}
-          {!music && <label>Carta<select value={source} onChange={event => setSource(event.target.value)}>
-            <option value="">Catalogo di base</option>
-            {game !== 'morph' && <option value="generate">Genera con AI</option>}
-            {cards.filter(card => card.game === game).map(card => <option key={card.id} value={card.id}>{card.prompt || card.answer}</option>)}
-          </select></label>}
-        </div>
-        {music && <>
-          <label>Lettore audio
-            <select value={playerReady ? playerId : ''} onChange={event => setPlayerId(event.target.value)} required>
-              <option value="">Scegli un lettore</option>
-              {players.map(player => {
-                const unavailable = playerStatus(player, room.id);
-                return <option key={player.id} value={player.id} disabled={!!unavailable}>
-                  {player.name} · {unavailable || (player.tracks === 1 ? '1 brano' : player.tracks + ' brani')}
-                </option>;
-              })}
+        <fieldset className="stack" disabled={starting}>
+          <fieldset className="game-select">
+            <legend className="visually-hidden">Scegli il gioco</legend>
+            {gameIds.map(id => {
+              const { title, color, Icon } = games[id];
+              return <label key={id} className={`game-option tile-${color}`}>
+                <input type="radio" name="game" value={id} checked={id === game}
+                  onChange={() => { setGame(id); setSeconds(games[id].seconds); setResponseSeconds(games[id].response); setMusicConsent(false); if (!generate) setSource(''); }} />
+                <Icon size={22} aria-hidden="true" /><span>{title}</span>
+              </label>;
+            })}
+          </fieldset>
+          <p className="hint">{publicGame
+            ? 'Tutte le squadre possono prenotarsi. La più veloce risponde dal telefono ufficiale.'
+            : nextMembers.length < 2
+              ? 'Per una prova di squadra aggiungi un compagno. In solitaria lo stesso telefono vede la soluzione e risponde.'
+              : 'Chi esegue la prova vede la carta. Un compagno scrive la soluzione dal telefono ufficiale.'}</p>
+          <div className="start-settings">
+            <label>Durata (s)<input type="number" min={1} max={600} value={seconds} onChange={event => setSeconds(event.target.valueAsNumber)} required /></label>
+            {publicGame && <label>Risposta (s)<input type="number" min={1} max={180} value={responseSeconds} onChange={event => setResponseSeconds(event.target.valueAsNumber)} required /></label>}
+            {game === 'words' && <label>Passaggi<input type="number" min={0} max={10} value={passes} onChange={event => setPasses(event.target.valueAsNumber)} required /></label>}
+            {initial && <label>Giri<input type="number" min={1} max={20} value={rounds} onChange={event => setRounds(event.target.valueAsNumber)} required /></label>}
+            {!publicGame && <label>Esecutore<select value={selectedExecutor} onChange={event => setExecutor(event.target.value)}>
+              <option value="">Automatico</option>
+              {executors.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
+            </select></label>}
+          </div>
+          <label>Fonte della prova
+            <select value={source} onChange={event => { setSource(event.target.value); setMusicConsent(false); }}>
+              <option value="">{music ? 'Catalogo del lettore' : 'Catalogo di base'}</option>
+              <option value="generate">ChatGPT personale</option>
+              {!music && cards.filter(card => card.game === game).map(card =>
+                <option key={card.id} value={card.id}>{card.prompt || card.answer}</option>)}
             </select>
           </label>
-          {status && <p className="hint" role="status">{status}</p>}
-          <p className="hint">Associa la TV e tieni il tabellone in primo piano. Avvia il connettore Alexa oppure apri /audio per i file locali. Istruzioni in Regia → Le mie risorse → Lettori audio.</p>
-        </>}
-        {source === 'generate' && <div className="start-settings">
-          <AiSource value={provider} onChange={setProvider} />
-          <label>Tema (facoltativo)<input name="topic" maxLength={100} /></label><Difficulty />
-          <p className="hint">La prova inizia solo dopo la verifica della carta.</p>
-        </div>}
-        {publicGame && <label className="check-label"><input type="checkbox" checked={skip} onChange={event => setSkip(event.target.checked)} />Salta una prenotazione dopo un errore</label>}
-        {!ready && <p className="hint">Aggiungi almeno due squadre e attendi che in ciascuna entri almeno una persona.</p>}
-        <button type="submit" className="button button-primary" disabled={disabled || !ready || (music && !playerReady)}>
-          {initial ? 'Avvia la partita' : 'Avvia la prova'}<ArrowRight size={20} aria-hidden="true" />
+          {music && <>
+            <label>Lettore audio
+              <select value={playerReady ? playerId : ''} onChange={event => { setPlayerId(event.target.value); setMusicConsent(false); }} required>
+                <option value="">Scegli un lettore</option>
+                {players.map(player => {
+                  const unavailable = playerStatus(player, room.id);
+                  return <option key={player.id} value={player.id} disabled={!!unavailable}>
+                    {player.name} · {unavailable || (player.tracks === 1 ? '1 brano' : player.tracks + ' brani')}
+                  </option>;
+                })}
+              </select>
+            </label>
+            {status && <p className="hint" role="status">{status}</p>}
+            <p className="hint">Associa la TV e tieni il tabellone in primo piano. Avvia il connettore Alexa oppure apri /audio per i file locali. Istruzioni in Regia → Le mie risorse → Lettori audio.</p>
+          </>}
+          {generate && <>
+            <GenerationPanel game={game} profile={profile} change={setProfile} instructions={settings?.instructions[game]} />
+            <p className="hint">Le scelte valgono da questa prova. Puoi cambiarle prima di ogni turno.</p>
+            {music && <label className="check-label">
+              <input type="checkbox" required checked={musicConsent} onChange={event => setMusicConsent(event.target.checked)} />
+              Autorizzo l’invio a ChatGPT dei titoli e degli artisti disponibili sul lettore.
+            </label>}
+          </>}
+          {publicGame && <label className="check-label"><input type="checkbox" checked={skip} onChange={event => setSkip(event.target.checked)} />Salta una prenotazione dopo un errore</label>}
+          {!ready && <p className="hint">Aggiungi almeno due squadre e attendi che in ciascuna entri almeno una persona.</p>}
+        </fieldset>
+        <button type="submit" className="button button-primary"
+          disabled={disabled || starting || !ready || (generate && !profile.audience.trim()) || (music && (!playerReady || (generate && !musicConsent)))}>
+          {starting && generate ? 'Preparazione della prova…' : initial ? 'Avvia la partita' : 'Avvia la prova'}
+          <ArrowRight size={20} aria-hidden="true" />
         </button>
       </form>
     </section>

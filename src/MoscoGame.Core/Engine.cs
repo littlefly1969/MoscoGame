@@ -272,7 +272,8 @@ public static partial class Engine
         NextWord(match, now, selected);
     }
 
-    internal static Card? SelectNextWord(Match match, Card? nextCard) => SelectCard(match, Module("words"), nextCard);
+    internal static Card? SelectNextWord(Match match, Card? nextCard) =>
+        match.ExternalWordDeck && nextCard is null ? null : SelectCard(match, Module("words"), nextCard);
 
     internal static void NextWord(Match match, DateTimeOffset now, Card? selected)
     {

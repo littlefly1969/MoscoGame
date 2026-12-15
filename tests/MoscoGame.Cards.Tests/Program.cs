@@ -112,6 +112,74 @@ var approved = CardPackages.Approve(preview, [1, preview.Rows.Count], "Valentina
 Assert(approved.Count == 2 && approved.All(item => item.Info.Reviewer == "Valentina"), "approvazione selettiva");
 await ExpectFailure(() => Task.FromResult(CardPackages.Preview(exported.Replace("Geometria", "Teatro"))), "checksum");
 
+// Personal subscription. Both passes carry immutable constraints in addition to
+// editable instructions. The public service and connector validate the same wire format.
+const string flower = """
+    {"game":"morph","answer":"Fiore","variants":["Margherita"],"shapes":[
+    [1,4,160,181,9,98,0],[0,4,184,182,55,18,-30],[0,3,160,64,44,55,0],[0,3,125,94,55,45,0],
+    [0,3,195,94,55,45,0],[0,3,160,126,44,55,0],[0,1,160,95,40,40,0]]}
+    """;
+const string objectOne = """
+    {"game":"words","answer":"Caffè","forbidden":["tazza","espresso","bar","zucchero","moka"]}
+    """;
+const string objectTwo = """
+    {"game":"words","answer":"Faro","forbidden":["luce","porto","navi","torre","costa"]}
+    """;
+string Batch(params string[] data) => "{\"game\":\"words\",\"cards\":[" + string.Join(',', data) + "]}";
+
+var fixtures = new Dictionary<string, string>
+{
+    ["quiz"] = """{"game":"quiz","prompt":"Quanto fa due più tre?","answer":"cinque","explanation":"2 + 3 = 5."}""",
+    ["draw"] = """{"game":"draw","answer":"Ruota","explanation":"Cerchio con mozzo e raggi."}""",
+    ["words"] = Batch(objectOne, objectTwo),
+    ["lips"] = """{"game":"lips","answer":"La mamma balla"}""",
+    ["discover"] = """{"game":"discover","prompt":"Spuntino","answer":"Il pane è in forno"}""",
+    ["music"] = """{"choiceId":"track_42"}""",
+    ["morph"] = flower
+};
+foreach (var (game, payload) in fixtures)
+{
+    Assert(PlanCards.DefaultInstructions(game).Length is > 30 and <= 1200, "istruzioni modificabili");
+    foreach (var prompt in new[] { PlanCards.GenerationPrompt(game), PlanCards.ReviewPrompt(game) })
+        Assert(new[] { "explicitContent", "adultsOnly", "audience", "topic", "difficulty", "instructions" }.All(s => prompt.Contains(s)),
+            "vincoli comuni in entrambi i passaggi");
+    Assert(PlanCards.ReviewPrompt(game).Contains("\"valid\":true,\"card\":"), "revisione con risultato corretto");
+    var planned = PlanCards.ParseDeck(game, payload);
+    Assert(planned.Count == (game == "words" ? 2 : 1) && planned.All(c => c.Game == game), "profilo " + game);
+    if (game == "music")
+    {
+        Assert(planned[0].Id == "track_42" && planned[0].Answer == "", "solo id opaco per la musica");
+        continue;
+    }
+    foreach (var playable in planned)
+    {
+        var imported = CardService.ParseImport(JsonSerializer.Serialize(playable, jsonOptions));
+        Assert(imported.Answer == playable.Answer, "carta direttamente importabile");
+        if (game == "morph")
+            Assert(imported.Frames.Distinct().Count() == 10 && imported.Frames.All(f => f.StartsWith("data:image/png;base64,")),
+                "trasformazione con dieci PNG verificati");
+    }
+}
+Assert(PlanCards.ParseDeck("words", objectOne).Count == 1, "singola carta parole");
+foreach (var (game, payload) in new (string, string)[]
+{
+    ("quiz", """{"game":"quiz","answer":"due","prompt":"Quanto fa uno più uno?"}"""),
+    ("draw", fixtures["lips"]),
+    ("lips", """{"game":"lips","answer":"Ciao","answer":"Salve"}"""),
+    ("music", """{"choiceId":"foo","answer":"Inventata"}"""),
+    ("music", """{"choiceId":"https://example.test/track"}"""),
+    ("words", Batch()),
+    ("words", Batch(objectOne, objectOne.Replace("Caffè", "CAFFE"))),
+    ("words", Batch(Enumerable.Repeat(objectTwo, 9).ToArray())),
+    ("words", Batch(objectOne, fixtures["draw"])),
+    ("morph", flower.Replace("1,4,160", "1,4,-1")),
+    ("morph", flower.Replace("-30", "1.5")),
+    ("morph", flower.Replace("\"shapes\"", "\"frames\":[\"data:image/svg+xml;base64,abc\"],\"shapes\"")),
+    ("morph", flower.Replace("[0,1,", "[0,3,")),
+    ("morph", flower.Replace("Fiore", "<script>"))
+})
+    await ExpectFailure(() => Task.FromResult(PlanCards.ParseDeck(game, payload)), "");
+
 // Exercise the real transport contract without consuming a provider quota.
 Environment.SetEnvironmentVariable("MOSCO_AI_ENABLED", "true");
 Environment.SetEnvironmentVariable("MOSCO_AI_ENDPOINT", "http://example.test/v1/chat/completions");

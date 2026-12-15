@@ -28,6 +28,16 @@ export type VisibilityRule = {
   audience: 'all' | 'tv' | 'executor' | 'turn' | 'opponents' | 'booked' | 'members';
 };
 
+export type GenerationProfile = {
+  topic: string; audience: string; difficulty: 1 | 2 | 3;
+  adultsOnly: boolean; explicitContent: boolean; fallback: boolean;
+};
+
+export type GenerationResult = {
+  source: 'chatgpt' | 'fallback' | 'catalog' | 'manual';
+  model: string; message: string; requestedAI?: boolean;
+};
+
 export type Move = {
   type: Action;
   teamId?: string;
@@ -38,9 +48,7 @@ export type Move = {
   responseSeconds?: number;
   rounds?: number;
   skip?: boolean;
-  generate?: boolean; provider?: 'api' | 'chatgpt';
-  topic?: string;
-  difficulty?: number;
+  generate?: boolean; provider?: 'chatgpt'; profile?: GenerationProfile; musicConsent?: boolean;
   cardId?: string;
   playerId?: string;
   rules?: VisibilityRule[];
@@ -48,6 +56,7 @@ export type Move = {
 };
 
 export type RoomView = RoomSummary & {
+  generationProfile?: GenerationProfile; generationResult?: GenerationResult;
   viewerId: string; game: Game | ''; teams: Team[]; members: Member[]; teamId: string;
   currentTeamId: string; executorId: string; answerTeamId: string; window: string;
   windowNumber: number; eligibleTeamIds: string[]; remainingMs: number; responseRemainingMs: number;
@@ -77,7 +86,7 @@ export async function api<T>(path: string, body?: unknown, signal?: AbortSignal)
   if (signal?.aborted) close();
   signal?.addEventListener('abort', close, { once: true });
   const generating = path === '/api/generate' || (typeof body === 'object' && body !== null && 'generate' in body && body.generate === true);
-  const timeout = window.setTimeout(close, generating ? 60000 : 15000);
+  const timeout = window.setTimeout(close, generating ? 110000 : 15000);
   try {
     const response = await fetch(path, {
       method: body === undefined ? 'GET' : 'POST',
@@ -211,7 +220,7 @@ export function useRoom(id: string, television = false) {
       return true;
     } catch (issue) {
       if (signal?.aborted) return false;
-      setError(issue instanceof ApiError && issue.status === 409 && move.game !== 'music' && view.game !== 'music'
+      setError(issue instanceof ApiError && issue.status === 409 && !move.generate && move.game !== 'music' && view.game !== 'music'
         ? 'Lo stato della partita è cambiato. Controlla la schermata aggiornata.'
         : message(issue));
       await refresh(signal);

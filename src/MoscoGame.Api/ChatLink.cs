@@ -9,20 +9,22 @@ namespace MoscoGame.Api;
 // live in the single game server process and are never replayed after a restart.
 public sealed class ChatLink(NpgsqlDataSource pool)
 {
-    private sealed class Job(string game, string topic, int difficulty)
+    private sealed class Job(string game, PartyProfile profile, string instructions, List<MusicChoice> choices)
     {
         internal readonly string Id = Identity.Id();
         internal readonly string Game = game;
-        internal readonly string Topic = topic;
-        internal readonly int Difficulty = difficulty;
-        internal bool Claimed;
-        internal readonly TaskCompletionSource<Card?> Completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly PartyProfile Profile = profile;
+        internal readonly string Instructions = instructions;
+        internal readonly List<MusicChoice> Choices = choices;
+        internal string? ClaimedModel;
+        internal readonly TaskCompletionSource<ReviewedDeck?> Completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     private sealed class Slot
     {
         internal long LastPoll;
         internal Job? Pending;
+        internal string Model = "";
         internal bool Online => Environment.TickCount64 - LastPoll < 12000;
     }
 
@@ -40,7 +42,11 @@ public sealed class ChatLink(NpgsqlDataSource pool)
     {
         var digest = await Digest(actor);
         lock (gate)
-            return new { linked = digest != null, online = digest != null && slots.TryGetValue(digest, out var slot) && slot.Online };
+        {
+            var slot = digest==null ? null : slots.GetValueOrDefault(digest);
+            var online = slot?.Online == true;
+            return new { linked=digest!=null,online,compatible=online && slot!.Model.Length>0,model=online ? slot!.Model : "" };
+        }
     }
 
     private async Task<object> Change(Actor actor, bool revoke)
@@ -61,25 +67,24 @@ public sealed class ChatLink(NpgsqlDataSource pool)
 
     // One active request per owner. Do not retain a database connection while
     // the local app runs inference, or silently retry a potentially paid request.
-    internal async Task<Card> Generate(Actor actor, string game, string topic, int? difficulty, CancellationToken ct)
+    internal async Task<ReviewedDeck> Generate(Actor actor, string game, PartyProfile profile,
+        string instructions, List<MusicChoice> choices, CancellationToken ct)
     {
-        if (game is not ("quiz" or "draw" or "words" or "lips" or "discover") ||
-            topic.Length > 100 || topic.Any(char.IsControl) || difficulty is < 1 or > 3)
-            throw Fault.Invalid("Gioco, tema o difficoltà non validi.");
-        var digest = await Digest(actor) ?? throw new Fault(403,"Collega prima il tuo profilo ChatGPT dalla regia.");
-        var request = new Job(game,topic.Trim(),difficulty ?? 2);
+        var digest = await Digest(actor) ?? throw new Fault(403,"Profilo ChatGPT non collegato.");
+        var request = new Job(game,profile,instructions,choices);
         Slot slot;
         lock (gate)
         {
             if (!slots.TryGetValue(digest, out var current) || !current.Online)
                 throw new Fault(503,"Avvia il connettore ChatGPT sul tuo computer o scegli il catalogo.");
+            if (current.Model.Length==0) throw new Fault(503,"Aggiorna il connettore ChatGPT sul computer.");
             if (current.Pending != null) throw new Fault(409,"È già in corso una generazione sul tuo profilo ChatGPT.");
             slot = current;
             slot.Pending = request;
         }
         try
         {
-            return await request.Completion.Task.WaitAsync(TimeSpan.FromSeconds(50),ct)
+            return await request.Completion.Task.WaitAsync(TimeSpan.FromSeconds(90),ct)
                 ?? throw new Fault(503,"Generazione interrotta o carta non valida. Controlla il connettore ChatGPT.");
         }
         catch (TimeoutException)
@@ -106,8 +111,8 @@ public sealed class ChatLink(NpgsqlDataSource pool)
         return (digest, owner);
     }
 
-    public record PollRequest(string? Id);
-    public record ResultRequest(string Id, JsonElement Card);
+    public record PollRequest(string? Id, int Protocol=0, string? Model=null);
+    public record ResultRequest(string Id, JsonElement Card, bool Reviewed=false, string? Model=null);
 
     private static Fault Expired() => new(409,"Richiesta ChatGPT scaduta o già completata.");
 
@@ -123,13 +128,23 @@ public sealed class ChatLink(NpgsqlDataSource pool)
                 if (slots.Count >= 128) throw new Fault(429,"Troppi connettori attivi.");
                 slots[digest] = slot = new Slot();
             }
-            slot.LastPoll = Environment.TickCount64;
             var job = slot.Pending;
-            if (input.Id != null && (job == null || !job.Claimed || input.Id != job.Id))
-                throw Expired();
-            if (job == null || job.Claimed) return new { job = (object?)null };
-            job.Claimed = true;
-            return new { job = new { job.Id, job.Game, job.Topic, job.Difficulty } };
+            if (input.Protocol!=2)
+            {
+                if (!slot.Online || slot.Model.Length==0) { slot.LastPoll=Environment.TickCount64; slot.Model=""; }
+                return new { job=(object?)null };
+            }
+            if (string.IsNullOrWhiteSpace(input.Model) || input.Model.Length>160 || input.Model.Any(char.IsControl))
+                throw Fault.Invalid("Modello mancante o non valido.");
+            if (input.Id!=null && (job==null || input.Id!=job.Id ||
+                job.ClaimedModel!=input.Model || job.Completion.Task.IsCompleted)) throw Expired();
+            slot.LastPoll=Environment.TickCount64;
+            slot.Model=input.Model;
+            if (job==null || job.ClaimedModel!=null) return new { job=(object?)null };
+            job.ClaimedModel=input.Model;
+            var p=job.Profile;
+            return new { job=new { job.Id,job.Game,p.Topic,p.Difficulty,p.Audience,
+                p.AdultsOnly,p.ExplicitContent,job.Instructions,job.Choices } };
         }
     }
 
@@ -139,28 +154,34 @@ public sealed class ChatLink(NpgsqlDataSource pool)
         Job pending;
         lock (gate)
         {
-            if (!slots.TryGetValue(digest,out var slot) || slot.Pending is not { Claimed: true } job ||
+            if (!slots.TryGetValue(digest,out var slot) || slot.Pending is not { ClaimedModel: not null } job ||
                 job.Id != input.Id || job.Completion.Task.IsCompleted) throw Expired();
             pending = job;
         }
-        Card? card = null;
+        ReviewedDeck? deck = null;
         var invalid = false;
         if (input.Card.ValueKind != JsonValueKind.Null)
         {
             try
             {
-                if (input.Card.ValueKind != JsonValueKind.Object || input.Card.GetRawText().Length > 16384)
+                if (!input.Reviewed || input.Model!=pending.ClaimedModel ||
+                    input.Card.ValueKind!=JsonValueKind.Object || input.Card.GetRawText().Length>16384)
                     throw new InvalidOperationException();
-                var parsed = CardService.ParseImport(input.Card.GetRawText());
-                if (parsed.Game != pending.Game) throw new InvalidOperationException();
-                parsed.Id = Identity.Id();
-                card = parsed;
+                var parsed=PlanCards.ParseDeck(pending.Game,input.Card.GetRawText());
+                if (pending.Game=="music")
+                {
+                    if (parsed.Count!=1 || !pending.Choices.Any(t=>t.Id==parsed[0].Id))
+                        throw new InvalidOperationException();
+                }
+                else foreach (var card in parsed) card.Id=Identity.Id();
+                deck=new(parsed,pending.ClaimedModel!);
             }
-            catch (InvalidOperationException) { invalid = true; }
+            catch (Exception ex) when (ex is InvalidOperationException or JsonException or ArgumentException or FormatException)
+            { invalid=true; }
         }
         lock (gate)
             if (!slots.TryGetValue(digest,out var slot) || slot.Pending != pending ||
-                !pending.Completion.TrySetResult(card)) throw Expired();
+                !pending.Completion.TrySetResult(deck)) throw Expired();
         if (invalid) throw Fault.Invalid("La carta ricevuta non corrisponde alla richiesta.");
         return new { received = true };
     }

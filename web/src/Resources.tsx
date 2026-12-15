@@ -4,22 +4,9 @@ import { api, message, type RoomView } from './api';
 import { Notice } from './ui';
 import { Players } from './Players';
 import { Screens } from './Screens';
+import { GenerationPreferences, linkLabel, type LinkStatus } from './Generation';
 
-type Provider = 'chatgpt' | 'api';
-type LinkStatus = { linked: boolean; online: boolean };
 type Controller = NonNullable<RoomView['controllers']>[number];
-
-export function AiSource({ value, onChange }: { value: Provider; onChange: (provider: Provider) => void }) {
-  return <label>Risorsa AI
-    <select value={value} onChange={event => onChange(event.target.value as Provider)}>
-      <option value="chatgpt">ChatGPT personale</option>
-      <option value="api">API del server</option>
-    </select>
-    <small className="hint">{value === 'chatgpt'
-      ? 'Avvia il connettore in Regia → Le mie risorse. Si usa il tuo piano ChatGPT.'
-      : 'Usa la quota API del server, se abilitata. Può comportare costi separati.'}</small>
-  </label>;
-}
 
 function Secret({ value, close }: { value: string; close: () => void }) {
   return <div className="stack">
@@ -56,8 +43,8 @@ function PersonalChat() {
   useEffect(() => { void update('status'); }, []);
   return <section className="stack">
     <h3><Sparkles size={20} aria-hidden="true" /> ChatGPT personale</h3>
-    <p role="status">{status?.linked ? status.online ? 'Connettore online' : 'Collegato · connettore offline' : status ? 'Da collegare' : 'Verifica collegamento…'}</p>
-    <p className="hint">Facoltativo. Per generare carte dal tuo piano avvia il connettore sul tuo computer, nella cartella del progetto con .NET 10.</p>
+    <p role="status">{status ? linkLabel(status) : 'Verifica collegamento…'}</p>
+    <p className="hint">Per usare il tuo abbonamento avvia il connettore aggiornato dal tuo computer, nella cartella del progetto con .NET 10.</p>
     <code>dotnet run --project tools/plus -- connect {location.origin}</code>
     <p className="hint">Inserisci il codice nel terminale, autorizza ChatGPT nel browser e lascia il programma aperto. Puoi scegliere il catalogo in qualsiasi momento.</p>
     {token && <Secret value={token} close={() => setToken('')} />}
@@ -68,6 +55,7 @@ function PersonalChat() {
       <button className="button button-outline button-small" disabled={busy} onClick={() => void update('status')}>Controlla stato</button>
       {status?.linked && <button className="button button-plain button-small" disabled={busy} onClick={() => void update('revoke')}>Revoca collegamento</button>}
     </div>
+    <GenerationPreferences />
   </section>;
 }
 

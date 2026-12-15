@@ -1,4 +1,4 @@
--- Schema v4 (room JSON v1). The admission lock makes simultaneous cold starts safe.
+-- Schema v5 (room JSON v1). The admission lock makes simultaneous cold starts safe.
 SELECT pg_advisory_xact_lock(46732491);
 CREATE TABLE IF NOT EXISTS accounts (
     id text PRIMARY KEY, name text NOT NULL, normalized text UNIQUE NOT NULL, hash text NOT NULL,
@@ -100,3 +100,12 @@ CREATE TABLE IF NOT EXISTS music_players (
     UNIQUE (owner_id,name)
 );
 ALTER TABLE rooms ADD COLUMN IF NOT EXISTS tv_seen timestamptz;
+
+-- Private configuration stays out of the public room state, commands and hub.
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS generation_settings jsonb;
+ALTER TABLE rooms ADD COLUMN IF NOT EXISTS generation jsonb;
+CREATE TABLE IF NOT EXISTS starter_cards (
+    id text PRIMARY KEY, game text NOT NULL, theme text NOT NULL,
+    difficulty int NOT NULL CHECK(difficulty BETWEEN 1 AND 3), data jsonb NOT NULL
+);
+CREATE INDEX IF NOT EXISTS starter_cards_game ON starter_cards(game,difficulty);

@@ -1,0 +1,128 @@
+// Real HTTPS, PostgreSQL and Chromium. Do not register an AI connector or use any API key.
+const { chromium } = require('playwright');
+const { randomUUID } = require('node:crypto');
+const assert = require('node:assert/strict');
+
+const origin = 'https://localhost:8443';
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+const selectSource = scope => scope.getByLabel('Fonte della prova');
+const audience = scope => scope.getByLabel('Pubblico e generazione');
+const difficulty = scope => scope.getByLabel('Difficoltà');
+const fallback = scope => scope.getByLabel('Usa il catalogo se ChatGPT non risponde');
+const topic = scope => scope.getByLabel('Tema e indicazioni');
+
+async function profile() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+  const errors = [];
+  const page = async (width, height) => {
+    const p = await browser.newPage({ viewport: { width, height }, ignoreHTTPSErrors: true });
+    p.setDefaultTimeout(15000);
+    p.on('pageerror', err => errors.push(err.message));
+    return p;
+  };
+  try {
+    const host = await page(1280, 800), phone = await page(390, 844), tv = await page(1280, 720);
+    const marker = randomUUID().slice(0, 8);
+    const guidance = 'Scegli domande su città italiane. Riferimento privato ' + marker;
+    const family = 'Famiglie con ragazzi ' + marker;
+    const customTopic = 'Geografia e viaggi ' + marker;
+    await host.goto(origin + '/regia');
+    await button(host, 'Prima volta? Registrati').click();
+    await host.getByLabel('Nome utente').fill('Carta-' + randomUUID().slice(0, 8));
+    await host.getByLabel('Password').fill(randomUUID());
+    await button(host, 'Registrati').click();
+    await host.getByText('Le mie risorse', { exact: true }).click();
+    const settings = host.locator('.resources');
+    await settings.getByText('Preferenze e istruzioni', { exact: true }).click();
+    await settings.getByLabel('Gioco da personalizzare').selectOption('quiz');
+    await settings.getByLabel('Istruzioni del gioco').fill(guidance);
+    const adults = settings.getByLabel('Solo maggiorenni');
+    const explicit = settings.getByLabel('Linguaggio esplicito');
+    assert.ok(await explicit.isDisabled());
+    await adults.check();
+    await explicit.check();
+    await adults.uncheck();
+    assert.ok(await explicit.isDisabled());
+    assert.ok(!(await explicit.isChecked()));
+    await audience(settings).fill(family);
+    await difficulty(settings).selectOption('1');
+    await fallback(settings).check();
+    await button(settings, 'Salva preferenze').click();
+    await settings.getByText(/Preferenze salvate/).waitFor();
+
+    // A real reload discards component state. Only the server should supply the new defaults.
+    await host.reload();
+    await host.getByLabel('Nome della partita').fill('Giro in Italia');
+    await button(host, 'Crea partita').click();
+    const code = await host.locator('.invite-code').innerText();
+    for (const team of ['Nord', 'Sud']) {
+      await host.getByLabel('Nome della squadra').fill(team);
+      await button(host, 'Aggiungi').click();
+      await button(host, 'Unisciti alla squadra ' + team).waitFor();
+    }
+    await button(host, 'Unisciti alla squadra Nord').click();
+    await phone.goto(origin + '/join?code=' + code);
+    await phone.getByLabel('Soprannome').fill('Marta');
+    await button(phone, 'Entra come ospite').click();
+    await button(phone, 'Unisciti alla squadra Sud').click();
+    await tv.goto(origin + '/tv');
+    await button(tv, 'Mostra codice TV').click();
+    await host.getByText('Dispositivi e regole', { exact: true }).click();
+    await host.getByLabel('Codice visualizzato sulla TV').fill(await tv.locator('.tv-code').innerText());
+    await button(host, 'Associa TV').click();
+    await tv.locator('.tv-game .invite-qr').waitFor();
+
+    const start = host.locator('.start-panel');
+    await selectSource(start).selectOption('generate');
+    assert.equal(await audience(start).inputValue(), family);
+    assert.equal(await difficulty(start).inputValue(), '1');
+    assert.ok(await fallback(start).isChecked());
+    await start.getByText('Istruzioni per Domande', { exact: true }).click();
+    await start.getByText(guidance, { exact: true }).waitFor();
+    await difficulty(start).selectOption('3');
+    await topic(start).fill(customTopic);
+    const [response] = await Promise.all([
+      host.waitForResponse(r => r.url().endsWith('/moves') && r.request().postDataJSON().type === 'start'),
+      button(host, 'Avvia la partita').click(),
+    ]);
+    assert.ok(response.ok(), 'Start failed with HTTP ' + response.status());
+    const owner = await response.json();
+    assert.equal(owner.generationResult.source, 'fallback');
+    assert.equal(owner.generationResult.requestedAI, true);
+    assert.equal(owner.generationProfile.topic, customTopic);
+    assert.equal(owner.generationProfile.difficulty, 3);
+    assert.equal(owner.generationProfile.adultsOnly, false);
+    assert.equal(owner.generationProfile.explicitContent, false);
+    assert.ok(owner.card.prompt);
+    await host.locator('.gen-result.gen-backup').getByText('Catalogo di riserva').waitFor();
+    await button(phone, 'Prenota').waitFor();
+    await tv.getByText(/In gioco/).first().waitFor();
+    for (const actor of [phone, tv]) {
+      const room = await actor.evaluate(async id => (await fetch('/api/rooms/' + id)).json(), owner.id);
+      assert.equal(room.phase, 'playing');
+      assert.equal(room.card.prompt, owner.card.prompt);
+      assert.ok(!('generationProfile' in room) && !('generationResult' in room));
+      assert.ok(!JSON.stringify(room).includes(marker));
+      assert.ok(!(await actor.locator('body').innerText()).includes(marker));
+      assert.equal(await actor.locator('.gen-result').count(), 0);
+    }
+
+    // Play through the result so the next start panel is created from a persisted room view.
+    await button(phone, 'Prenota').click();
+    await phone.getByLabel('Soluzione').fill('Tentativo');
+    await button(phone, 'Conferma risposta').click();
+    await button(host, 'Proponi successo').click();
+    await button(phone, 'Accetta').click();
+    await button(host, 'Avvia la prova').waitFor();
+    await host.reload();
+    await button(host, 'Avvia la prova').waitFor();
+    assert.equal(await selectSource(start).inputValue(), 'generate');
+    assert.equal(await topic(start).inputValue(), customTopic);
+    assert.equal(await difficulty(start).inputValue(), '3');
+    assert.equal(await audience(start).inputValue(), family);
+    assert.deepEqual(errors, []);
+    console.log('OK: owner guidance, audience, changed difficulty, offline fallback, guest/TV isolation and next turn.');
+  } finally { await browser.close(); }
+}
+
+profile().catch(error => { console.error(error); process.exitCode = 1; });

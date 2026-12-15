@@ -1,8 +1,53 @@
-"""Loopback-only test of the per-owner connector. No real OpenAI requests."""
+"""Loopback-only tests of the per-owner connector. No real OpenAI requests."""
 import argparse
 import concurrent.futures
+import json
 import time
+
 from run import MoscoGameIntegration, loopback_origin
+
+
+MODEL = "test-model"
+PROFILE = {
+    "topic": "Calcolo", "difficulty": 1, "audience": "Famiglie con ragazzi di dodici anni",
+    "adultsOnly": False, "explicitContent": False, "fallback": False,
+}
+GUIDANCE = "Usa solo numeri interi.\nProponi un esercizio su due operazioni."
+QUIZ = {"game": "quiz", "prompt": "Quanto fa due più tre?", "answer": "cinque",
+        "explanation": "Due più tre fa cinque."}
+
+
+class Connector:
+    """Emulate the authenticated protocol, without sharing the organizer's cookies."""
+
+    def __init__(self, case, owner):
+        self.case = case
+        self.browser = case.browser()
+        token = case.expect(owner.request("POST", "/api/chat/link", {}))["token"]
+        self.headers = {"Authorization": "Bearer " + token}
+
+    def call(self, path, body, code=200):
+        return self.case.expect(self.browser.request("POST", "/api/chat/" + path,
+                                                    body, headers=self.headers), code)
+
+    def poll(self, code=200, **extra):
+        return self.call("poll", {"protocol": 2, "model": MODEL, **extra}, code).get("job")
+
+    def claim(self, future, game):
+        for _ in range(120):
+            job = self.poll()
+            if job:
+                self.case.assertEqual(job["game"], game)
+                self.case.assertTrue(job["id"])
+                return job
+            if future.done():
+                future.result()  # Propagate any assertion from the background request.
+                raise AssertionError("Generation ended before claim")
+            time.sleep(.025)
+        raise AssertionError("Missing card request")
+
+    def result(self, job, card, code=200, reviewed=True):
+        return self.call("result", {"id": job["id"], "card": card, "model": MODEL, "reviewed": reviewed}, code)
 
 
 def run(case):
@@ -11,66 +56,162 @@ def run(case):
     worker = case.browser()
     payload = {"game": "quiz", "provider": "chatgpt", "topic": "Calcolo", "difficulty": 1}
 
-    def generate():
-        return owner.request("POST", "/api/generate", payload)
+    def generate(**extra):
+        return owner.request("POST", "/api/generate", {**payload, **extra})
 
-    def call(path, body, auth, code=200):
-        return expect(worker.request("POST", "/api/chat/" + path, body, headers=auth), code)
+    def settings(user):
+        return expect(user.request("GET", "/api/chat/settings"))
 
-    def link(user):
-        token = expect(user.request("POST", "/api/chat/link", {}))["token"]
-        return {"Authorization": "Bearer " + token}
+    def check_job(job, profile):
+        for key in ("topic", "difficulty", "audience", "adultsOnly", "explicitContent"):
+            case.assertEqual(job[key], profile[key])
+        case.assertEqual(job["instructions"], GUIDANCE)
+        case.assertEqual(job.get("choices") or [], [])
 
     expect(worker.request("POST", "/api/chat/link", {}), 401)
+    expect(worker.request("GET", "/api/chat/settings"), 401)
+    expect(generate(provider="api"), 400)
     expect(generate(), 403)
-    auth, foreign = link(owner), link(other)
+    connector, foreign = Connector(case, owner), Connector(case, other)
     expect(generate(), 503)
     expect(owner.request("POST", "/api/chat/poll", {}), 401)
-    case.assertEqual(expect(worker.request("GET", "/api/chat/owner", headers=auth))["name"], owner.identity["name"])
-    case.assertIsNone(call("poll", {}, auth)["job"])
-    case.assertEqual(expect(owner.request("GET", "/api/chat")), {"linked": True, "online": True})
-    case.assertEqual(expect(other.request("GET", "/api/chat")), {"linked": True, "online": False})
-    case.assertEqual(worker.request("GET", "/api/cards", headers=auth).status, 401)
+    case.assertEqual(expect(worker.request("GET", "/api/chat/owner", headers=connector.headers))["name"],
+                     owner.identity["name"])
+    case.assertIsNone(connector.poll())
+    status = expect(owner.request("GET", "/api/chat"))
+    case.assertTrue(status["linked"] and status["online"] and status["compatible"])
+    case.assertEqual(status["model"], MODEL)
+    case.assertNotIn(connector.headers["Authorization"][7:], json.dumps(status))
+    other_status = expect(other.request("GET", "/api/chat"))
+    case.assertTrue(other_status["linked"])
+    case.assertFalse(other_status["online"])
+    expect(worker.request("GET", "/api/cards", headers=connector.headers), 401)
+    expect(worker.request("GET", "/api/chat/settings", headers=connector.headers), 401)
 
-    def claim():
-        for _ in range(80):
-            job = call("poll", {}, auth)["job"]
-            if job:
-                case.assertEqual({"id": job["id"], "game": "quiz", "topic": "Calcolo", "difficulty": 1}, job)
-                return job["id"]
-            time.sleep(.025)
-        raise AssertionError("Missing card request")
+    # Per-organizer settings and explicit content opt-in, independent from room overrides.
+    original = settings(owner)
+    for game in ("quiz", "draw", "lips", "discover", "morph", "words", "music"):
+        case.assertTrue(original["defaults"][game].strip())
+    config = {"instructions": {**original["instructions"], "quiz": GUIDANCE}, "profile": PROFILE}
+    for invalid in ({"difficulty": 4}, {"explicitContent": True}, {"topic": "x" * 301}, {"audience": "y" * 101}):
+        expect(owner.request("POST", "/api/chat/settings", {**config, "profile": {**PROFILE, **invalid}}), 400)
+    expect(owner.request("POST", "/api/chat/settings", config))
+    case.assertEqual(settings(owner)["instructions"]["quiz"], GUIDANCE)
+    case.assertEqual(settings(owner)["profile"], PROFILE)
+    case.assertNotEqual(settings(other)["instructions"]["quiz"], GUIDANCE)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-        future = pool.submit(generate)
-        request_id = claim()
-        case.assertIsNone(call("poll", {}, foreign)["job"])
-        case.assertIsNone(call("poll", {}, auth)["job"])
-        case.assertIsNone(call("poll", {"id": request_id}, auth)["job"])
-        call("poll", {"id": "stale"}, auth, 409)
-        expect(generate(), 409)
-        result = {"id": request_id, "card": {"game": "quiz", "prompt": "Quanto fa due più tre?", "answer": "cinque",
-                                              "explanation": "Due più tre fa cinque."}}
-        call("result", result, foreign, 409)
-        call("result", result, auth)
-        case.assertEqual(expect(future.result())["answer"], "cinque")
-        call("result", result, auth, 409)
+        future = pool.submit(generate, profile=PROFILE)
+        job = connector.claim(future, "quiz")
+        check_job(job, PROFILE)
+        case.assertIsNone(foreign.poll())
+        case.assertIsNone(connector.poll())
+        case.assertIsNone(connector.poll(id=job["id"]))
+        connector.poll(409, id="stale")
+        expect(generate(profile=PROFILE), 409)
+        foreign.result(job, QUIZ, 409)
+        connector.result(job, QUIZ)
+        preview = expect(future.result())
+        case.assertEqual(preview["answer"], QUIZ["answer"])
+        case.assertEqual(preview["generationResult"]["source"], "chatgpt")
+        case.assertEqual(preview["generationResult"]["model"], MODEL)
+        connector.result(job, QUIZ, 409)
 
-        future = pool.submit(generate)
-        call("result", {"id": claim(), "card": {"game": "draw", "answer": "Casa"}}, auth, 400)
-        expect(future.result(), 503)
+        # A wrong game or a skipped review may never be used as a valid card.
+        for card, reviewed in (({"game": "draw", "answer": "Casa", "explanation": "Un edificio."}, True),
+                               (QUIZ, False)):
+            future = pool.submit(generate, profile=PROFILE)
+            connector.result(connector.claim(future, "quiz"), card, 400, reviewed=reviewed)
+            expect(future.result(), 503)
 
-        future = pool.submit(generate)
-        claim()
+        # A failed review can trigger the approved catalog, never the draft.
+        future = pool.submit(generate, profile={**PROFILE, "fallback": True})
+        failed_job = connector.claim(future, "quiz")
+        connector.result(failed_job, None, reviewed=False)
+        recovered = expect(future.result())
+        case.assertEqual(recovered["generationResult"]["source"], "fallback")
+        case.assertTrue(recovered["answer"])
+        connector.result(failed_job, QUIZ, 409)
+
+        # The connector supplies a recipe only. The server produces and validates the images.
+        future = pool.submit(generate, game="morph", profile=PROFILE)
+        connector.result(connector.claim(future, "morph"), {
+            "game": "morph", "answer": "Fiore", "variants": ["Margherita"],
+            "shapes": [[1, 4, 160, 181, 9, 98, 0], [0, 4, 184, 182, 55, 18, -30],
+                       [0, 3, 160, 64, 44, 55, 0], [0, 3, 125, 94, 55, 45, 0],
+                       [0, 3, 195, 94, 55, 45, 0], [0, 3, 160, 126, 44, 55, 0],
+                       [0, 1, 160, 95, 40, 40, 0]],
+        })
+        morph = expect(future.result())
+        case.assertEqual(morph["game"], "morph")
+        case.assertGreaterEqual(len(set(morph["frames"])), 3)
+        case.assertTrue(all(frame.startswith("data:image/png;base64,") for frame in morph["frames"]))
+
+        room, _ = case.teams(owner, [[owner], [other]])
+        tv = case.pair_tv(owner, room)
+        expect(tv.request("GET", "/api/chat/settings"), 403)
+        case.assertEqual(room["generationProfile"], PROFILE)
+        overrides = {**PROFILE, "topic": "Cifre romane", "difficulty": 3, "audience": "Generazione X",
+                     "adultsOnly": True, "explicitContent": True}
+        start = case.payload(room, "start", generate=True, provider="chatgpt", game="quiz", profile=overrides)
+        expect(case.move_request(other, room["id"], start), 403)
+        case.assertIsNone(connector.poll())
+        future = pool.submit(case.move_request, owner, room["id"], start)
+        job = connector.claim(future, "quiz")
+        check_job(job, overrides)
+        connector.result(job, QUIZ)
+        playing = expect(future.result())
+        case.assertEqual(playing["phase"], "playing")
+        case.assertEqual(playing["card"]["prompt"], QUIZ["prompt"])
+        case.assertEqual(playing["generationResult"]["source"], "chatgpt")
+        case.assertEqual(case.room_view(owner, room["id"])["generationProfile"], overrides)
+        case.assertEqual(settings(owner)["profile"], PROFILE)
+        duplicate = expect(case.move_request(owner, room["id"], start))
+        case.assertEqual(duplicate["revision"], playing["revision"])
+        case.assertIsNone(connector.poll())
+        for viewer in (other, tv):
+            view = case.room_view(viewer, room["id"])
+            case.assertNotIn("generationResult", view)
+            case.assertNotIn("generationProfile", view)
+            serialized = json.dumps(view, ensure_ascii=False)
+            for secret in (MODEL, overrides["topic"], overrides["audience"], "Usa solo numeri interi",
+                           connector.headers["Authorization"][7:]):
+                case.assertNotIn(secret, serialized)
+
+        booked = case.move(owner, playing, "buzz")
+        verdict = case.move(owner, booked, "submit", value=QUIZ["answer"])
+        proposed = case.move(other, verdict, "propose", value="correct")
+        closed = case.move(owner, proposed, "accept")
+        case.assertEqual(closed["phase"], "roundEnd")
+
+        future = pool.submit(generate, profile=PROFILE)
+        connector.claim(future, "quiz")
         expect(owner.request("POST", "/api/chat/revoke", {}))
         expect(future.result(), 503)
-        call("poll", {}, auth, 401)
-        case.assertEqual(expect(owner.request("GET", "/api/chat")), {"linked": False, "online": False})
-        old = link(other)
-        call("poll", {}, foreign, 401)
-        call("poll", {}, old)
+        connector.poll(401)
+        status = expect(owner.request("GET", "/api/chat"))
+        case.assertFalse(status["linked"])
+        case.assertFalse(status["online"])
+        replacement = Connector(case, other)
+        foreign.poll(401)
+        case.assertIsNone(replacement.poll())
 
-    print("OK: personal connector isolation, cancellation, card validation, rotation and revocation.")
+    # A disconnected owner can explicitly fall back. The previous adult profile must not persist.
+    safe = {**PROFILE, "fallback": True}
+    fallback = expect(generate(profile=safe))
+    case.assertEqual(fallback["game"], "quiz")
+    case.assertEqual(fallback["generationResult"]["source"], "fallback")
+    case.assertTrue(fallback["answer"])
+    restarted = case.start(owner, closed, "quiz", generate=True, provider="chatgpt", profile=safe)
+    case.assertEqual(restarted["generationResult"]["source"], "fallback")
+    case.assertEqual(restarted["generationProfile"], safe)
+    case.assertNotEqual(restarted["card"]["prompt"], QUIZ["prompt"])
+    case.assertNotIn("generationResult", case.room_view(other, room["id"]))
+    case.assertIsNone(replacement.poll())
+    reset = {**config, "instructions": {**config["instructions"], "quiz": ""}}
+    expect(owner.request("POST", "/api/chat/settings", reset))
+    case.assertEqual(settings(owner)["instructions"]["quiz"], original["defaults"]["quiz"])
+    print("OK: personal connector, review, privacy, settings, room overrides, morph, fallback and revocation.")
 
 
 if __name__ == "__main__":

@@ -1,21 +1,20 @@
 using MoscoGame.Core;
-using MoscoGame.Cards;
 using Microsoft.AspNetCore.SignalR;
 using Npgsql;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace MoscoGame.Api;
 
 public record RoomName(string Name);
-public record RequestInfo(string RequestId, long? Revision, bool Generate, string? CardId, string? Topic, int? Difficulty, string? Provider = null, string? PlayerId = null);
+public record RequestInfo(string RequestId, long? Revision, bool Generate, string? CardId, string? Topic, int? Difficulty, string? Provider = null, string? PlayerId = null,
+    PartyProfile? Profile=null, bool MusicConsent=false);
 public record DeviceTeam(string TeamId, string? ControllerId = null);
 public record ControllerName(string Name);
 public record Press(string RequestId, string Window);
 public record DeviceStatus(string Window, string Mode, int RemainingMs, bool Armed, bool Won);
 
-public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hub, CardService cards,
+public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hub,
     ILogger<Rooms> logger, IConfiguration config, ChatLink chat)
 {
     internal static async Task<Match> Load(NpgsqlConnection db, string id, bool locked)
@@ -97,6 +96,10 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         json["deviceTeams"] = JsonSerializer.SerializeToNode(deviceTeams);
         if (actor.Id == m.OwnerId)
         {
+            var deck = await ReadDeck(db,m);
+            json["generationProfile"]=JsonSerializer.SerializeToNode(deck.Profile,Db.Json);
+            if (deck.Result!=null)
+                json["generationResult"]=JsonSerializer.SerializeToNode(deck.Result.Public(),Db.Json);
             var inventory = await Inventory(db,actor.Id);
             json["controllers"] = JsonSerializer.SerializeToNode(inventory);
         }
@@ -161,12 +164,6 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 revision=r.GetInt64(3),ownerId=r.GetString(4)},actor.Id);
     }
 
-    private Card? Pick(Match m, string game)
-    {
-        var deck = cards.Catalog.Where(c=>c.Game == game && Engine.CardAvailable(m,c)).ToList();
-        return deck.Count == 0 ? null : deck[RandomNumberGenerator.GetInt32(deck.Count)];
-    }
-
     private static void CheckId(string? key)
     {
         if (key is not {Length: >= 8 and <= 80} ||
@@ -186,14 +183,19 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         if (info.Generate && !string.IsNullOrEmpty(info.CardId))
             throw Fault.Invalid("Seleziona una sola sorgente per la carta.");
         Card? card = null;
+        Preparation? prepared = null;
         // Never hold the room lock during inference. Recheck revision and permissions at commit.
         if (move.Type=="start" && info.Generate)
         {
-            if (move.Game=="music") throw Fault.Invalid("Seleziona un lettore audio.");
+            RequireSubscription(move.Game,info.Provider);
+            PartyProfile profile;
+            Match before;
+            string instructions;
+            List<MusicChoice> choices=[];
             await using (var read = await pool.OpenConnectionAsync(ct))
             {
                 await Identity.RequireOwner(read,id,actor);
-                var before = await Load(read,id,false);
+                before = await Load(read,id,false);
                 if (before.Revision != info.Revision)
                 {
                     if (await IsDuplicate(read,id,actor.Id,info.RequestId)) return;
@@ -201,8 +203,19 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 }
                 if (!Engine.View(before,actor.Id,DateTimeOffset.UtcNow).Actions.Contains("start"))
                     throw Fault.Denied();
+                if (await IsDuplicate(read,id,actor.Id,info.RequestId)) return;
+                await RequireReleased(read,id);
+                var settings = await ReadSettings(read,actor.Id);
+                profile = Resolve(info.Profile,info.Topic,info.Difficulty,(await ReadDeck(read,before)).Profile);
+                instructions = settings.For(move.Game);
+                if (move.Game=="music")
+                {
+                    if (!info.MusicConsent) throw Fault.Invalid("Autorizza l’invio dei metadati dei brani a ChatGPT.");
+                    choices = await Choices(read,before,info.PlayerId ?? "",move.Seconds);
+                }
             }
-            card = await Generate(actor,move.Game,info.Topic ?? "",info.Difficulty,info.Provider,ct);
+            prepared = await Prepare(actor,before,move.Game,profile,instructions,choices,ct);
+            card = prepared.Card;
         }
         await using var db = await pool.OpenConnectionAsync(ct);
         await Identity.Access(db,actor,id);
@@ -228,11 +241,14 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         if (move.Type=="start")
         {
             await RequireReleased(db,m.Id);
+            var deck = prepared?.Deck ?? new RoundDeck(info.Profile?.Checked() ?? (await ReadDeck(db,m)).Profile,
+                string.IsNullOrEmpty(info.CardId) ? new("catalog","Carta dal catalogo.","",false)
+                    : new("manual","Carta scelta dalla regia.","",false),[]);
             if (move.Game=="music")
             {
-                if (info.Generate || !string.IsNullOrEmpty(info.CardId))
+                if (!string.IsNullOrEmpty(info.CardId))
                     throw Fault.Invalid("Seleziona unicamente il lettore audio.");
-                card = await Acquire(db,m,info.PlayerId ?? "",move.Seconds,false);
+                card = await Acquire(db,m,info.PlayerId ?? "",move.Seconds,false,card?.Id);
             }
             else if (info.CardId is {Length: > 0})
             {
@@ -240,14 +256,17 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                     info.CardId,actor.Id) ?? throw Fault.Denied();
                 card = JsonSerializer.Deserialize<Card>(raw,Db.Json);
             }
-            card ??= Pick(m,move.Game) ?? throw Fault.Invalid("Mazzo esaurito. Scegli un altro gioco o importa una carta.");
+            card ??= await Reserve(db,m,move.Game,deck.Profile) ??
+                throw Fault.Invalid("Mazzo esaurito. Scegli un altro gioco o importa una carta.");
+            m.ExternalWordDeck = move.Game=="words";
+            await SaveDeck(db,m.Id,deck);
         }
         else if (move.Type=="restore" && m.Game=="music" && m.SuspendedPhase!="roundEnd")
         {
             await RequireReleased(db,m.Id);
             await Acquire(db,m,m.MusicPlayer,0,true);
         }
-        else if (m.Game=="words" && move.Type is "pass" or "accept") card = Pick(m,"words");
+        else if (m.Game=="words" && move.Type is "pass" or "accept") card = await NextWord(db,m);
         try { Engine.Apply(m,actor.Id,actor.Name,move,now,card); }
         catch (InvalidOperationException ex) { throw Fault.Invalid(ex.Message); }
         await Commit(db,tx,m,actor.Id,move.Type,info.RequestId);

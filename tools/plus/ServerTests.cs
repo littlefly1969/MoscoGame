@@ -30,6 +30,20 @@ internal static partial class SelfTest
         {
             host=vault.HostId;
             var api=new PersonalPlans(vault,plan);
+            Check(api.GetStatus(first) is {Pending:false,NeedsLogin:true,Online:false},"Nessun codice attivo");
+            var failed=api.Issue(first,"Ada");
+            api.Begin(failed,7070);
+            await ExpectError(()=>api.Finish(failed,"wrong-state","unused",ClientId,ct),502);
+            Check(api.GetStatus(first) is {Pending:false,NeedsLogin:true,Online:false},"Accesso interrotto");
+            var denied=api.Issue(first,"Ada");
+            var consent=QueryHelpers.ParseQuery(new Uri(api.Begin(denied,7070).Url).Query);
+            provider.SetAuthorization(consent["redirect_uri"].ToString(),consent["nonce"].ToString(),
+                consent["code_challenge"].ToString());
+            provider.AllowPlan=false;
+            await ExpectError(()=>api.Finish(denied,consent["state"].ToString(),
+                "simulated-code-"+(provider.ExchangeAttempts+1),ClientId,ct),422);
+            provider.AllowPlan=true;
+            Check(!api.GetStatus(first).Pending && vault.Find(first)==null,"Permessi del piano mancanti");
             var unused=api.Issue(first,"Ada");
             var ticket=api.Issue(first,"Ada");
             await ExpectError(()=>Task.FromResult(api.Begin(unused,7070)),401);
@@ -39,7 +53,9 @@ internal static partial class SelfTest
             provider.SetAuthorization(query["redirect_uri"].ToString(),query["nonce"].ToString(),
                 query["code_challenge"].ToString());
             var code="simulated-code-"+(provider.ExchangeAttempts+1);
+            provider.ModelMetadata=new string('x',300*1024);
             var model=await api.Finish(ticket,query["state"].ToString(),code,ClientId,ct);
+            provider.ModelMetadata="";
             Check(model=="gpt-6.10-pro" && api.GetStatus(first).Online,"Modello e identità del profilo server");
             await ExpectError(()=>api.Finish(ticket,query["state"].ToString(),code,ClientId,ct),401);
             await ExpectError(()=>api.Generate(second,job,ct),503);

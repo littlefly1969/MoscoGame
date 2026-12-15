@@ -264,6 +264,7 @@ internal static partial class SelfTest
         private string nonce = "";
         private string challenge = "";
         internal string ExpectedBearer { get; set; } = Access;
+        internal string ModelMetadata { get; set; } = "";
         internal bool AllowPlan { get; set; } = true;
         internal int ExchangeAttempts { get; private set; }
         internal int Responses => Inputs.Count;
@@ -311,7 +312,7 @@ internal static partial class SelfTest
                         token_type = "Bearer", scope = AllowPlan ? Scope : "openid profile email offline_access" });
                 case "GET " + Resource + "/models":
                     CheckBearer(request);
-                    return Json(new { models = new[] { "gpt-7","gpt-8-mini","gpt-6.9","gpt-6.10","gpt-6.10-pro","gpt-8-image" }
+                    return Json(new { metadata=ModelMetadata, models = new[] { "gpt-7","gpt-8-mini","gpt-6.9","gpt-6.10","gpt-6.10-pro","gpt-8-image" }
                         .Select(slug => new { visibility = slug == "gpt-7" ? "hidden" : "list", slug, display_name = slug }) });
                 case "POST " + Resource + "/responses":
                     CheckBearer(request);

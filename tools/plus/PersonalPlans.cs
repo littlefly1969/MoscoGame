@@ -38,9 +38,12 @@ internal sealed class PersonalPlans(PlanVault vault, OpenAiPlan plan)
         lock (gate)
         {
             var saved=vault.Find(binding);
-            var pending=saved==null || (saved.NeedsLogin && tickets.Values.Any(t=>
-                t.Binding==binding && t.Until>DateTimeOffset.UtcNow));
-            return new(pending,!pending && saved?.NeedsLogin==true,saved is { NeedsLogin:false },saved?.Model??"");
+            var online=saved is {NeedsLogin:false};
+            // Finish consumes the ticket before contacting OpenAI. Keep polling while it runs,
+            // but never leave a failed or expired first registration pending forever.
+            var pending=!online && ((owners.TryGetValue(binding,out var owner) && owner.Active!=null) ||
+                tickets.Values.Any(t=>t.Binding==binding && t.Until>DateTimeOffset.UtcNow));
+            return new(pending,!online && !pending,online,saved?.Model??"");
         }
     }
 
@@ -92,20 +95,29 @@ internal sealed class PersonalPlans(PlanVault vault, OpenAiPlan plan)
             if (!owner.Exclusive.Wait(0)) throw Busy();
             owner.Active=stop=CancellationTokenSource.CreateLinkedTokenSource(ct);
         }
+        var stage="Autorizzazione OpenAI non completata.";
         try
         {
             stop.CancelAfter(TimeSpan.FromSeconds(45));
             var (session,subject)=await plan.FinishServerLogin(ticket.Login!,state,code,clientId,stop.Token);
             try
             {
+                stage="Nessun modello ChatGPT disponibile o catalogo non raggiungibile.";
                 var model=await plan.SelectModelAsync(session,null,stop.Token);
                 stop.Token.ThrowIfCancellationRequested();
+                stage="Salvataggio del profilo ChatGPT non riuscito.";
                 vault.Update(ticket.Binding,new(subject,session,model));
                 return model;
             }
             catch (PlanError) { throw; } // Never revoke a registration already owned by another user.
             catch { await plan.RevokeAsync(session); throw; }
         }
+        catch (PlanError) { throw; }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new PlanError(504,"Tempo di collegamento ChatGPT esaurito.");
+        }
+        catch (Exception) when (!ct.IsCancellationRequested) { throw new PlanError(502,stage); }
         finally { Release(owner,stop); }
     }
 

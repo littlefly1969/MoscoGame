@@ -45,8 +45,9 @@ internal sealed partial class OpenAiPlan
         {
             var subject=await VerifyIdentityAsync(String(body,"id_token")??"",keys,login.Nonce,client,ct);
             var scopes=String(body,"scope")?.Split(' ')??[];
-            if (!scopes.Contains("chatgpt.tokens.use.direct") || !scopes.Contains("resource.invoke") ||
-                session.Access.Length==0 || session.Refresh.Length==0 ||
+            if (!scopes.Contains("chatgpt.tokens.use.direct") || !scopes.Contains("resource.invoke"))
+                throw new PlanError(422,"Il piano ChatGPT non ha concesso i permessi di generazione richiesti.");
+            if (session.Access.Length==0 || session.Refresh.Length==0 ||
                 !string.Equals(String(body,"token_type"),"Bearer",StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException();
             return (session,subject);

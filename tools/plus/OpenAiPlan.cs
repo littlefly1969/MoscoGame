@@ -265,7 +265,8 @@ internal sealed partial class OpenAiPlan(HttpClient http)
         using var request = Authorized(HttpMethod.Get, Resource + "/models", session);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         await RequireSuccessAsync(response, "Elenco modelli", ct);
-        using var models = await ReadContentAsync(response, ct);
+        // The catalog can include long per-model metadata. Keep OAuth documents bounded separately.
+        using var models = await ReadContentAsync(response, ct, 4 * 1024 * 1024);
         if (models.RootElement.ValueKind != JsonValueKind.Object ||
             !models.RootElement.TryGetProperty("models", out var items) || items.ValueKind != JsonValueKind.Array)
             throw new InvalidOperationException("L'elenco dei modelli del piano ChatGPT non è disponibile.");
@@ -380,13 +381,14 @@ internal sealed partial class OpenAiPlan(HttpClient http)
         return await ReadContentAsync(response, ct);
     }
 
-    private static async Task<JsonDocument> ReadContentAsync(HttpResponseMessage response, CancellationToken ct)
+    private static async Task<JsonDocument> ReadContentAsync(HttpResponseMessage response, CancellationToken ct,
+        int limit = JsonLimit)
     {
-        if (response.Content.Headers.ContentLength > JsonLimit)
+        if (response.Content.Headers.ContentLength > limit)
             throw new InvalidOperationException("La risposta OpenAI supera la dimensione prevista.");
 
         using var stream = await response.Content.ReadAsStreamAsync(ct);
-        var data = new byte[JsonLimit + 1];
+        var data = new byte[limit + 1];
         var length = 0;
         while (length < data.Length)
         {
@@ -395,7 +397,7 @@ internal sealed partial class OpenAiPlan(HttpClient http)
                 break;
             length += count;
         }
-        if (length > JsonLimit)
+        if (length > limit)
             throw new InvalidOperationException("La risposta OpenAI supera la dimensione prevista.");
         return JsonDocument.Parse(data.AsMemory(0, length), new JsonDocumentOptions { MaxDepth = 24 });
     }

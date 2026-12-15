@@ -2,6 +2,7 @@ import { ItalianRemote } from './italy.mjs';
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { Notice } from './echo.mjs';
 import { login } from './login.mjs';
 import { PersonalEcho } from './automatic.mjs';
 import { client, originOf, run } from './bridge.mjs';
@@ -33,10 +34,11 @@ async function pair(origin) {
     await login(remote,tmp,abort.signal,48231);
     const devices=Object.values(remote.serialNumbers).filter(d=>d.online && d.serialNumber &&
       ['ECHO','KNIGHT','ROOK','ALEXA_VOICE_ENABLED'].includes(d.deviceFamily));
-    if (!devices.length || !remote.cookieData?.localCookie) throw new Error();
+    if (!remote.cookieData?.localCookie) throw new Notice('Sessione Amazon non disponibile. Ripeti l’accesso.');
+    if (!devices.length) throw new Notice('Accesso Amazon riuscito. Nessun Echo compatibile online in questo account.');
     devices.forEach((d,i)=>console.log(i+1,clean(d.accountName)));
     const chosen=devices[Number(await ask('Numero del tuo Echo '))-1];
-    if (!chosen) throw new Error();
+    if (!chosen) throw new Notice('Numero Echo non valido.');
     const {token}=await post('activate');
     control(origin,token);
     saved.save({origin,token,serial:chosen.serialNumber,registration:remote.cookieData});
@@ -111,7 +113,9 @@ async function stop() {
 }
 process.on('SIGTERM',stop);
 process.on('SIGINT',stop);
-start().then(()=>exit(0),()=>{
-  console.error('Telecomando non avviato. Verifica dominio, codice, profilo, accesso Amazon ed Echo.');
+start().then(()=>exit(0),error=>{
+  if (error instanceof Notice) console.error(error.message);
+  else if (error instanceof Revoked) console.error('Codice Echo scaduto o revocato. Generane uno nuovo in regia.');
+  else console.error('Telecomando non avviato. Verifica dominio, codice, profilo, accesso Amazon ed Echo.');
   exit(1);
 });

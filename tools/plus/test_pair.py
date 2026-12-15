@@ -57,6 +57,26 @@ class PairTests(unittest.TestCase):
         self.assertEqual(api.request.call_args.args[3]["Authorization"], "Bearer " + TICKET)
         api.close.assert_called_once()
 
+    @patch("pair.http.client.HTTPSConnection")
+    def test_finish_waits_for_server_and_does_not_repeat_or_print_secrets(self, connection):
+        api = connection.return_value
+        response = api.getresponse.return_value
+        response.status = 502
+        response.read.return_value = b'{"error":"Salvataggio del profilo ChatGPT non riuscito."}'
+        with self.assertRaisesRegex(pair.PairError, "Salvataggio"):
+            pair.post(BASE, "finish", TICKET, {})
+        connection.assert_called_once_with("game.example.org", timeout=65)
+        response.read.return_value = b'{"error":"secret-value"}'
+        with self.assertRaisesRegex(pair.PairError, "HTTP 502") as failure:
+            pair.post(BASE, "finish", TICKET, {})
+        self.assertNotIn("secret-value", str(failure.exception))
+        api.getresponse.side_effect = TimeoutError("secret-value")
+        with self.assertRaisesRegex(pair.PairError, "Controlla lo stato") as failure:
+            pair.post(BASE, "finish", TICKET, {})
+        self.assertNotIn("secret-value", str(failure.exception))
+        self.assertEqual(api.request.call_count, 3)
+        self.assertEqual(api.close.call_count, 3)
+
     @patch("pair.LocalReceiver")
     @patch("pair.webbrowser.open")
     @patch("pair.post")

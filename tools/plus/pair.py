@@ -16,6 +16,15 @@ AUTHORIZE = "https://auth.openai.com/api/accounts/authorize"
 DYNAMIC = "dynamic_agent_client"
 REQUIRED = {"openid", "offline_access", "resource.invoke", "chatgpt.tokens.use.direct"}
 MAX_BODY = 32768
+FINISH_ERRORS = (
+    "Autorizzazione OpenAI non completata.",
+    "Il piano ChatGPT non ha concesso i permessi di generazione richiesti.",
+    "Nessun modello ChatGPT disponibile o catalogo non raggiungibile.",
+    "Salvataggio del profilo ChatGPT non riuscito.",
+    "Tempo di collegamento ChatGPT esaurito.",
+    "Profilo OpenAI non associabile. Verifica l’account o revoca prima il collegamento precedente.",
+    "Servizio ChatGPT del server non disponibile.",
+)
 
 
 class PairError(Exception):
@@ -34,13 +43,25 @@ def origin(value):
 
 def post(base, action, ticket, body):
     # HTTPSConnection never follows a redirect with the bearer header.
-    server = http.client.HTTPSConnection(urlsplit(base).netloc, timeout=30)
+    # The worker allows 45 seconds for the exchange and the API waits up to 50.
+    server = http.client.HTTPSConnection(urlsplit(base).netloc, timeout=65 if action == "finish" else 30)
     try:
         server.request("POST", "/api/chat/server/" + action, json.dumps(body).encode(), {
             "Content-Type": "application/json", "Authorization": "Bearer " + ticket, "X-Mosco": "1"})
         response = server.getresponse()
         if response.status in (401, 403, 410):
             raise PairError("Codice scaduto, revocato o non valido. Generane uno nuovo nella regia.")
+        if action == "finish" and response.status != 200:
+            # Never display arbitrary provider errors, HTML, callback URLs or tokens.
+            raw = response.read(MAX_BODY + 1)
+            try:
+                body = json.loads(raw) if len(raw) <= MAX_BODY else None
+            except (ValueError, RecursionError):
+                body = None
+            if isinstance(body, dict) and body.get("error") in FINISH_ERRORS:
+                raise PairError(body["error"] + " Controlla lo stato in regia prima di riprovare.")
+            if response.status != 409:
+                raise PairError(f"Conferma del server non ricevuta (HTTP {response.status}). Controlla lo stato in regia.")
         if response.status == 409:
             raise PairError("Collegamento già in uso o cambiato. Controlla l’account nella regia.")
         if response.status != 200:
@@ -52,6 +73,10 @@ def post(base, action, ticket, body):
         if not isinstance(result, dict):
             raise PairError("Risposta della regia non valida.")
         return result
+    except (OSError, http.client.HTTPException) as error:
+        if action == "finish":
+            raise PairError("Conferma del server non ricevuta. Controlla lo stato in regia prima di riprovare.") from error
+        raise PairError("Regia non raggiungibile. Verifica dominio e rete.") from error
     finally:
         server.close()
 
@@ -114,7 +139,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy", "default-src 'none'")
         self.end_headers()
-        self.wfile.write(b"Puoi chiudere questa scheda. Verifica il risultato nel terminale.")
+        message = ("Risposta ricevuta sul PC. Lascia aperto il terminale e attendi la conferma di MoscoGame."
+                   if self.server.result else "Autorizzazione interrotta. Torna al terminale.")
+        self.wfile.write(message.encode())
 
 
 class LocalReceiver(HTTPServer):
@@ -155,11 +182,12 @@ def run(base):
         while not hasattr(server, "result"):
             server.timeout = deadline - time.monotonic()
             if server.timeout <= 0:
-                raise PairError("Tempo esaurito. Richiedi un nuovo codice.")
+                raise PairError("Il PC non ha ricevuto una risposta valida dal browser. Usa lo stesso PC e un nuovo codice.")
             server.handle_request()
         if not server.result:
             raise PairError("Autorizzazione interrotta. Richiedi un nuovo codice per riprovare.")
         result = server.result
+    print("Risposta ricevuta sul PC. Attendo la conferma del server MoscoGame…")
     linked = post(base, "finish", ticket, result)
     model = linked.get("model")
     if linked.get("linked") is not True or not isinstance(model, str) or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}", model):

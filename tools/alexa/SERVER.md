@@ -34,6 +34,12 @@ Aggiorna prima la versione di MoscoGame su Ubuntu. Verifica che il dominio pubbl
 
 6. Dopo **Telecomando pronto**, premi **Aggiorna Echo** in regia. Puoi chiudere SSH e il PC. Se cambi Echo ripeti la procedura con un altro nome di servizio. Associa un solo servizio a ogni altoparlante.
 
+### Se compare un errore 404 dopo la conferma sul telefono
+
+Torna al terminale sul PC. Se appare **Numero del tuo Echo**, scegli il dispositivo e attendi **Echo associato**. Se il terminale segnala che l’accesso è fallito, chiudi le schede del tentativo precedente. Verifica di avere l’immagine aggiornata del gioco e ripeti l’associazione con un codice valido e il tunnel SSH attivo. Apri l’indirizzo indicato in una nuova finestra privata sullo stesso PC. L’accesso Amazon ha un limite di cinque minuti.
+
+Gli avvisi di deprecazione di Node non indicano da soli un fallimento. Il proxy richiede risposte non compresse e lascia che Node calcoli la dimensione dopo la riscrittura dei link. Se il problema persiste, annota il messaggio finale del terminale senza condividere indirizzi di ritorno, codici, cookie o dati personali. Non cancellare i volumi del telecomando per riprovare.
+
 ## 2. Prova di Indovina la canzone
 
 - In **Telecomando Echo** seleziona la partita e apri **Brani per la prova**. Scrivi fino a 100 righe, ciascuna nel formato `Titolo - Artista`. Premi **Salva brani**. Inizia con un solo brano di durata superiore alla prova e disponibile nella tua versione di Amazon Music.

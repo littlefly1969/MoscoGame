@@ -19,6 +19,14 @@ Il profilo Docker di rilascio include il servizio `ai`. Usalo solo su un server 
 
 Il programma Python intercetta il ritorno del browser su una porta temporanea di 127.0.0.1. Inoltra il codice OAuth alla regia via HTTPS. Solo il servizio sul server dispone del verificatore PKCE, scambia il codice e rinnova i token. Il programma sul PC termina dopo l’associazione. Proteggi anche i tratti di rete interni fra i proxy.
 
+### Se OpenAI conferma l’accesso ma la regia non vede il piano
+
+L’email di OpenAI conferma l’autorizzazione. Attendi **ChatGPT collegato sul server** e il nome del modello nel terminale. Il PC deve ricevere la risposta del browser e il server deve verificare identità e permessi, scegliere il modello e salvare il profilo cifrato.
+
+- Se manca **Risposta ricevuta sul PC**, verifica che browser e programma Python siano sullo stesso PC. Non eseguire il programma nella sessione SSH di Ubuntu.
+- Se manca la conferma finale, premi **Controlla stato**. Se il modello è già visibile, il collegamento è pronto. Se il tentativo è terminato e il piano è assente, scarica la versione aggiornata di **chatgpt-pair.py** e usa un nuovo codice. Controlla l’eventuale messaggio sui permessi del piano, sul catalogo dei modelli o sul salvataggio.
+- Per chiedere assistenza riporta soltanto il messaggio finale. Non condividere indirizzi del browser, codici o file delle credenziali.
+
 ## Alternativa sul PC con .NET 10
 
 Per eseguire le richieste dal PC usa **Usa il connettore sul PC** se disponibile. Servono il .NET SDK 10, un browser sullo stesso dispositivo e una connessione a OpenAI. I passaggi seguenti riguardano solo questa modalità.

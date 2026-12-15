@@ -9,7 +9,7 @@ export MOSCO_CHECKPOINT_NAME="restart-$(openssl rand -hex 7)"
 export MOSCO_CHECKPOINT_PASSWORD="$(openssl rand -hex 20)"
 export NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1
 tmp=$(mktemp -d)
-trap 'if [[ -n "${pid:-}" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" || true; fi; rm -rf "$tmp"' EXIT
+trap 'if [[ -n "${worker:-}" ]]; then kill "$worker" 2>/dev/null || true; wait "$worker" || true; fi; if [[ -n "${pid:-}" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" || true; fi; rm -rf "$tmp"' EXIT
 export ASPNETCORE_Kestrel__Certificates__Default__Path="$tmp/localhost.pem"
 export ASPNETCORE_Kestrel__Certificates__Default__KeyPath="$tmp/localhost.key"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' \
@@ -31,6 +31,13 @@ suite() { python3 -B tests/integration/run.py --ca-file "$tmp/localhost.pem" "$@
 check_proxy() {
   python3 -B tests/integration/proxy.py "$tmp/localhost.pem" "$1"
 }
+python3 -B tools/plus/test_pair.py
+export MOSCO_PLAN_SOCKET="$tmp/plan.sock" MOSCO_PLAN_DATA="$tmp/plans" MOSCO_PLAN_KEY_DIR="$tmp/key"
+mkdir -m 700 "$MOSCO_PLAN_DATA" "$MOSCO_PLAN_KEY_DIR"
+dotnet tools/plus/bin/Release/net10.0/MoscoGame.Plus.dll serve >"$tmp/worker.log" 2>&1 &
+worker=$!
+for _ in {1..100}; do if [[ -S "$MOSCO_PLAN_SOCKET" ]]; then break; fi; sleep .1; done
+[[ -S "$MOSCO_PLAN_SOCKET" ]] || { cat "$tmp/worker.log"; exit 1; }
 export MOSCO_KNOWN_PROXIES=''
 start_api
 suite

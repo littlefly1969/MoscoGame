@@ -7,7 +7,10 @@ import './generation.css';
 
 type Guidance = Record<Game, string>;
 type Settings = { profile: GenerationProfile; defaults: Guidance; instructions: Guidance };
-export type LinkStatus = { linked: boolean; online: boolean; compatible?: boolean; model?: string };
+export type LinkStatus = {
+  linked: boolean; online: boolean; compatible?: boolean; model?: string;
+  serverAvailable?: boolean; server?: boolean; pending?: boolean; needsLogin?: boolean; unavailable?: boolean;
+};
 const savedEvent = 'mosco-chat-settings-saved';
 const gamesList = Object.keys(games) as Game[];
 
@@ -34,6 +37,13 @@ export function useChatSettings(enabled = true) {
 }
 
 export function linkLabel(status: LinkStatus) {
+  if (status.server) {
+    if (status.unavailable) return 'Servizio AI del server non disponibile';
+    if (status.pending) return 'Server · autorizzazione in attesa';
+    if (status.needsLogin) return 'Server · rinnova l’accesso a ChatGPT';
+    if (!status.online) return 'Server · collegamento offline';
+    return status.model ? 'Server online · ' + status.model : 'Server online';
+  }
   if (!status.linked) return 'Da collegare';
   if (!status.online) return 'Collegato · connettore offline';
   if (status.compatible === false) return 'Aggiorna il connettore alla versione corrente';
@@ -177,7 +187,7 @@ export function GenerationPanel({ game, profile, change, instructions, portraits
       ? 'ChatGPT sceglie e verifica un brano del lettore. Controlla tu che la selezione musicale sia adatta al pubblico.'
       : 'Il tuo piano ChatGPT genera una carta. Una seconda richiesta la verifica e può correggerla.'}</p>
     {status && (!status.linked || !status.online || status.compatible === false) &&
-      <p className="gen-alert">Controlla il connettore in Regia → Le mie risorse → ChatGPT personale.</p>}
+      <p className="gen-alert">Verifica il collegamento in Regia → Le mie risorse → ChatGPT personale.</p>}
     <ProfileFields profile={profile} change={change} />
     {instructions && <details className="gen-instructions">
       <summary>Istruzioni per {games[game].title}</summary>

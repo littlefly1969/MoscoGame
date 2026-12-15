@@ -47,6 +47,7 @@ if (proxies.Length > 0)
     });
 }
 builder.Services.AddSingleton<RequestLimits>();
+builder.Services.AddSingleton<ServerPlans>();
 builder.Services.AddSingleton<ChatLink>();
 builder.Services.AddSingleton<Identity>();
 builder.Services.AddSingleton<Rooms>();
@@ -70,6 +71,7 @@ builder.Services.AddRateLimiter(options =>
             "/api/guest" => ("guest",120),
             "/api/enter" => ("enter",180),
             "/api/generate" => ("generate",120),
+            "/api/chat/server/link" or "/api/chat/server/start" or "/api/chat/server/finish" => ("pair",90),
             "/api/device" => ("device",36000),
             _ => ("general",24000)
         };

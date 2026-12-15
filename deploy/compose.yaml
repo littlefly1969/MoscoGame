@@ -20,18 +20,45 @@ services:
       timeout: 3s
       retries: 20
     restart: unless-stopped
+  ai:
+    image: ${MOSCO_IMAGE:?Usare bash run.sh}
+    entrypoint: ["dotnet", "/worker/MoscoGame.Plus.dll", "serve"]
+    environment:
+      ASPNETCORE_URLS: ""
+      ASPNETCORE_HTTP_PORTS: ""
+      DOTNET_EnableDiagnostics: "0"
+    volumes:
+      - plan-socket:/run/mosco-ai
+      - plan-data:/var/lib/mosco-ai
+      - plan-key:/var/lib/mosco-key
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,noexec,nosuid,nodev,size=16m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD-SHELL", "test -S /run/mosco-ai/plan.sock"]
+      interval: 3s
+      timeout: 2s
+      retries: 12
+    restart: unless-stopped
   game:
     extends:
       file: transport-${MOSCO_TRANSPORT:-tls}.yaml
       service: backend
     image: ${MOSCO_IMAGE:?Usare bash run.sh}
     network_mode: service:database
+    volumes:
+      - plan-socket:/run/mosco-ai:ro
     depends_on:
       database:
         condition: service_healthy
     # The containers share loopback. PostgreSQL has no externally bound listener.
     environment:
-      ConnectionStrings__Postgres: "Host=127.0.0.1;Database=mosco;Username=mosco;Password=${DB_PASSWORD};SSL Mode=Disable"
+      ASPNETCORE_HTTP_PORTS: ""
+      MOSCO_PLAN_SOCKET: /run/mosco-ai/plan.sock
+      ConnectionStrings__Postgres: "Host=127.0.0.1;Database=mosco;Username=mosco;Password=${DB_PASSWORD};SSL Mode=Disable;GSS Encryption Mode=Disable"
       AllowedHosts: "${GAME_HOST:?Missing host}"
       MOSCO_KNOWN_PROXIES: "${MOSCO_NET:-172.30.78}.1,127.0.0.1"
       MOSCO_INVITE_ONLY: "true"
@@ -53,4 +80,7 @@ networks:
         - subnet: "${MOSCO_NET:-172.30.78}.0/24"
           gateway: "${MOSCO_NET:-172.30.78}.1"
 volumes:
+  plan-socket:
+  plan-data:
+  plan-key:
   data:

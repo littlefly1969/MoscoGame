@@ -10,5 +10,6 @@
     <ProjectReference Include="../MoscoGame.Cards/MoscoGame.Cards.csproj" />
     <PackageReference Include="Npgsql" Version="10.0.4" />
     <EmbeddedResource Include="Schema.sql" />
+    <EmbeddedResource Include="../../tools/plus/pair.py" LogicalName="MoscoGame.ChatPair.py" />
   </ItemGroup>
 </Project>

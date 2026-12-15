@@ -147,6 +147,15 @@ internal sealed partial class OpenAiPlan(HttpClient http)
 
         await callback.StartAsync(ct);
         var address = callback.Urls.Single().TrimEnd('/') + "/auth/callback";
+        var url=AuthorizeUrl(host,savedClient,nonce,state,verifier,consent,address);
+        await openBrowser(new Uri(url));
+        var (code, clientId) = await result.Task.WaitAsync(ct);
+        return new Authorization(code, clientId, address);
+    }
+
+    private static string AuthorizeUrl(string host,string? savedClient,string nonce,string state,
+        string verifier,bool consent,string address)
+    {
         var fields = new Dictionary<string, string>
         {
             ["client_id"] = savedClient ?? DynamicClient,
@@ -167,9 +176,7 @@ internal sealed partial class OpenAiPlan(HttpClient http)
         var url = Issuer + "/api/accounts/authorize?" +
             string.Join('&', fields.Select(field => $"{field.Key}={Uri.EscapeDataString(field.Value)}"));
 
-        await openBrowser(new Uri(url));
-        var (code, clientId) = await result.Task.WaitAsync(ct);
-        return new Authorization(code, clientId, address);
+        return url;
     }
 
     private static Task OpenBrowserAsync(Uri url)
@@ -418,7 +425,7 @@ internal sealed partial class OpenAiPlan(HttpClient http)
             401 or 403 => " Controlla piano, account e autorizzazione ChatGPT.",
             _ => ""
         };
-        throw new OpenAiHttpException($"{activity}: OpenAI ha restituito HTTP {(int)response.StatusCode}.{suffix}{detail}", error);
+        throw new OpenAiHttpException($"{activity}: OpenAI ha restituito HTTP {(int)response.StatusCode}.{suffix}{detail}", error,response.StatusCode);
     }
 
     private static HttpRequestMessage Authorized(HttpMethod method, string uri, Session session)
@@ -456,9 +463,10 @@ internal sealed partial class OpenAiPlan(HttpClient http)
 
     private sealed record Authorization(string Code, string ClientId, string Address);
 
-    private sealed class OpenAiHttpException(string message, string? code) : InvalidOperationException(message)
+    internal sealed class OpenAiHttpException(string message, string? code, HttpStatusCode status) : InvalidOperationException(message)
     {
         internal string? Code { get; } = code;
+        internal HttpStatusCode Status { get; } = status;
     }
 
     internal sealed record Session(string Client, string Access, string Refresh, string Revocation, DateTimeOffset Expires);

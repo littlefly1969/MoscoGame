@@ -45,6 +45,14 @@ public sealed class Match
     public int WindowNumber { get; set; }
     public string Window { get; set; } = "";
     public long WindowSequence { get; set; }
+    public PublicPolicies Policies { get; set; } = new();
+    public bool PoliciesConfigured { get; set; }
+    public bool FinalPhase { get; set; }
+    public int FinalSeconds { get; set; }
+    public int FrameCount { get; set; }
+    public Dictionary<string, int> SkipRemaining { get; set; } = [];
+    // PostgreSQL JSONB does not preserve the insertion order of map keys.
+    public List<string> SkipOrder { get; set; } = [];
     public string SkippedTeamId { get; set; } = "";
     public bool Skip { get; set; }
     public int RemainingPasses { get; set; }
@@ -85,6 +93,7 @@ public sealed class Match
 
 public sealed class Move
 {
+    public PublicPolicies? Policies { get; set; }
     public string Type { get; set; } = "";
     public string TeamId { get; set; } = "";
     public string MemberId { get; set; } = "";
@@ -172,6 +181,11 @@ public sealed class RoomView
     public string AnswerTeamId { get; set; } = "";
     public string Window { get; set; } = "";
     public int WindowNumber { get; set; }
+    public PublicPolicies Policies { get; set; } = new();
+    public bool FinalPhase { get; set; }
+    public int FinalSeconds { get; set; }
+    public int FrameCount { get; set; }
+    public Dictionary<string, int> SkipRemaining { get; set; } = [];
     public List<string> EligibleTeamIds { get; set; } = [];
     public int RemainingMs { get; set; }
     public int ResponseRemainingMs { get; set; }

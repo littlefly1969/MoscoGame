@@ -1,4 +1,4 @@
--- Schema v5 (room JSON v1). The admission lock makes simultaneous cold starts safe.
+-- Schema v6 (room JSON v1). The admission lock makes simultaneous cold starts safe.
 SELECT pg_advisory_xact_lock(46732491);
 CREATE TABLE IF NOT EXISTS accounts (
     id text PRIMARY KEY, name text NOT NULL, normalized text UNIQUE NOT NULL, hash text NOT NULL,
@@ -109,3 +109,22 @@ CREATE TABLE IF NOT EXISTS starter_cards (
     difficulty int NOT NULL CHECK(difficulty BETWEEN 1 AND 3), data jsonb NOT NULL
 );
 CREATE INDEX IF NOT EXISTS starter_cards_game ON starter_cards(game,difficulty);
+
+-- Uploaded photos and the prepared sequence live in the backed-up PostgreSQL
+-- volume. Neither image data nor unplayed frames are embedded in room JSON.
+CREATE TABLE IF NOT EXISTS portraits (
+    id text PRIMARY KEY, owner_id text NOT NULL REFERENCES accounts ON DELETE CASCADE,
+    scope text NOT NULL CHECK(scope IN ('private','global','room')),
+    room_id text REFERENCES rooms ON DELETE CASCADE,
+    person_id text NOT NULL, mask boolean NOT NULL, active boolean NOT NULL,
+    metadata jsonb NOT NULL, fingerprint text NOT NULL, pixels bytea NOT NULL,
+    CHECK ((scope='room')=(room_id IS NOT NULL)), CHECK(octet_length(pixels)=691200)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS portrait_image ON portraits(owner_id,scope,coalesce(room_id,''),fingerprint);
+CREATE INDEX IF NOT EXISTS portrait_owner ON portraits(owner_id,room_id);
+CREATE INDEX IF NOT EXISTS shared_portraits ON portraits(scope) WHERE scope='global';
+CREATE TABLE IF NOT EXISTS portrait_frames (
+    room_id text NOT NULL REFERENCES rooms ON DELETE CASCADE,
+    frame_key text NOT NULL, pixels bytea NOT NULL,
+    PRIMARY KEY (room_id,frame_key)
+);

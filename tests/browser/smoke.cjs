@@ -63,6 +63,23 @@ async function smoke() {
       await denyRegistration('');
       await register(host);
       await button(host,'Genera invito');
+      // Exercise the real two-proxy body limit with a synthetic normalized RGB upload.
+      const published = await host.evaluate(async () => {
+        const points = [[145,170],[335,170],[240,250],[240,321],[240,413]];
+        const response = await fetch('/api/portraits', {
+          method: 'POST', headers: {'Content-Type':'application/json','X-Mosco':'1'},
+          body: JSON.stringify({name:'Test globale',mask:true,scope:'global',roomId:'',aliases:[],
+            active:true,consent:true,difficulty:2,category:'Test',nationality:'',era:'',
+            source:'Test sintetico',license:'CC0',points,rgb:btoa('abc'.repeat(480 * 480))})
+        });
+        if (!response.ok) return response.status;
+        const {id} = await response.json();
+        const listing = await (await fetch('/api/portraits')).json();
+        if (!listing.canPublish || !listing.items.some(x => x.id===id && x.scope==='global')) return false;
+        return (await fetch('/api/portraits/'+id,{method:'DELETE',headers:{'X-Mosco':'1'}})).ok;
+      });
+      assert.equal(published,true);
+      console.log('OK: manager publishes and removes a global mask through the configured proxy chain.');
       await denyRegistration(invite);
       invite = await host.getByLabel('Invito monouso').inputValue();
       await button(host,'Nascondi invito');

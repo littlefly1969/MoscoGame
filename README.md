@@ -59,13 +59,13 @@ In **Dispositivi e regole**, registra ogni pulsante una volta e scrivi la creden
 
 Il telefono ufficiale scrive la soluzione. In Scova la parola servono anche accenti e punteggiatura. Nella prova musicale serve un titolo riconosciuto dal sistema e confermato dalle squadre. Negli altri giochi il confronto suggerisce un esito e tollera un piccolo refuso. [Regole e visibilità](docs/PROGETTO_MOSCOGAME.md#6-moduli-iniziali-e-matrici-di-visibilità).
 
-Il gioco alterna le squadre. Un successo fuori turno non sposta la rotazione. Dopo un errore pubblico tutte le squadre confermano **Riprendi**. L'opzione di esclusione vale solo per la prima finestra successiva. Una richiesta di pausa congela subito i tempi, richiede più della metà delle squadre e costa un punto alla proponente se respinta. L'annullamento richiede il consenso di tutti. La regia può modificare i profili di visibilità per la prova successiva.
+Il gioco alterna le squadre. Un successo fuori turno non sposta la rotazione. Dopo un errore pubblico tutte le squadre confermano **Riprendi**. In **Regole delle prove pubbliche** puoi configurare punti da perdere, riaperture da saltare e fase finale. Le regole della partita si possono personalizzare per ciascuna prova. Una richiesta di pausa congela subito i tempi, richiede più della metà delle squadre e costa un punto alla proponente se respinta. L'annullamento richiede il consenso di tutti. La regia può modificare i profili di visibilità per la prova successiva.
 
 [Schermata del telefono](docs/anteprima/quiz-phone.png) · [Schermata della TV](docs/anteprima/quiz-tv.png)
 
 ## Carte e AI
 
-Il catalogo comprende **258 carte originali**. Le otto sequenze di morphing dimostrative usano figure illustrate. Si possono importare sequenze PNG proprie già preparate. Il prototipo non sintetizza transizioni da due fotografie.
+Il catalogo comprende **258 carte originali**. Le otto sequenze di morphing dimostrative usano figure illustrate. Si possono importare sequenze PNG proprie già preparate. Per la modalità fotografica carica una maschera e un ritratto autorizzati in **Regia → Le mie risorse → Archivio volti e maschere**. Scegli **Morphing → Volti**. Il server prepara tutta la sequenza prima di avviare il tempo. Consulta [Archivio, tempi e penalità](docs/MORPHING.md).
 
 - **Catalogo personale** — In regia aprire **Catalogo carte → Importa JSON**. Esempio di carta giocabile nel formato indicato sotto.
 - **ChatGPT personale** — Aggiorna il [connettore locale](tools/plus/README.md) insieme al server. In **Regia → Le mie risorse → ChatGPT personale** collega il tuo abbonamento e apri **Preferenze e istruzioni**. Per ogni gioco puoi personalizzare le indicazioni iniziali. Scegli difficoltà, pubblico, generazione, tema e tono. La modalità esplicita richiede una platea di soli maggiorenni.

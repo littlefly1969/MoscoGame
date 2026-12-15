@@ -180,7 +180,7 @@ public sealed class ChatLink(NpgsqlDataSource pool)
                     input.Card.ValueKind!=JsonValueKind.Object || input.Card.GetRawText().Length>16384)
                     throw new InvalidOperationException();
                 var parsed=PlanCards.ParseDeck(pending.Game,input.Card.GetRawText());
-                if (pending.Game=="music")
+                if (pending.Game is "music" or "portrait")
                 {
                     if (parsed.Count!=1 || !pending.Choices.Any(t=>t.Id==parsed[0].Id))
                         throw new InvalidOperationException();

@@ -1,0 +1,50 @@
+.game-policies,
+.portrait-source {
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: #1d182d;
+  border-radius: .85rem;
+  padding: .9rem;
+}
+
+.game-policies summary {
+  color: var(--lilac);
+  cursor: pointer;
+  font-weight: 750;
+}
+
+.game-policies details[open] > summary { margin-bottom: .85rem; }
+.game-policies fieldset:disabled { opacity: .7; }
+.policy-status { margin-top: .55rem; line-height: 1.55; }
+.policy-status strong { color: var(--cream); }
+.scoreboard small.team-skip { color: var(--coral); font-weight: 700; }
+
+.last-chance {
+  margin-left: auto;
+  border-radius: 2rem;
+  padding: .35rem .8rem;
+  background: var(--lemon);
+  color: var(--ink);
+  font: 800 1.1em/1.1 var(--display);
+}
+
+.tv-game .last-chance { font-size: clamp(1.15rem, 1.8vw, 2rem); }
+.morph-frame { position: relative; }
+.morph-frame figcaption {
+  position: absolute;
+  bottom: .4rem;
+  background: #171322e8;
+  color: var(--cream);
+  padding: .3rem .6rem;
+  border-radius: .5rem;
+  font-size: .9em;
+  font-variant-numeric: tabular-nums;
+}
+
+.morph-frame progress {
+  display: block;
+  width: 100%;
+  height: .4rem;
+  margin-top: .15rem;
+  accent-color: var(--lemon);
+}

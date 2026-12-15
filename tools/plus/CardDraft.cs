@@ -16,14 +16,19 @@ internal sealed record PlanJob(string Id, string Game, string Topic, int Difficu
         static bool Text(string? text, int limit) =>
             !string.IsNullOrWhiteSpace(text) && text.Length <= limit && !text.Any(char.IsControl);
 
+        static bool Metadata(string s) => !s.Contains("://") &&
+            !s.Contains("data:", StringComparison.OrdinalIgnoreCase) && !s.Contains('<') && !s.Contains('>');
+
         if (!Guid.TryParseExact(Id, "N", out _) ||
-            Game is not ("quiz" or "words" or "draw" or "lips" or "discover" or "morph" or "music") ||
+            Game is not ("quiz" or "words" or "draw" or "lips" or "discover" or "morph" or "music" or "portrait") ||
             Topic is not { Length: <= 300 } || Topic.Any(char.IsControl) ||
             Difficulty is < 1 or > 3 || !Text(Audience, 100) || (ExplicitContent && !AdultsOnly) ||
             Instructions is not { Length: <= 1200 } ||
             Instructions.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')) ||
-            Choices is null || (Game == "music" ? Choices.Length is < 1 or > 100 : Choices.Length != 0) ||
+            Choices is null || (Game is "music" or "portrait" ? Choices.Length is < 1 or > 100 : Choices.Length != 0) ||
             Choices.Any(c => c is null || !Text(c.Id, 128) || !Text(c.Title, 100) || !Text(c.Artist, 100)) ||
+            (Game == "portrait" && Choices.Any(c => !Metadata(c.Title) || !Metadata(c.Artist) ||
+                c.Id.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch is not '-' and not '_'))) ||
             Choices.Select(c => c.Id).Distinct(StringComparer.Ordinal).Count() != Choices.Length)
             throw new InvalidOperationException("Parametri della prova non validi.");
     }
@@ -57,8 +62,8 @@ internal static class CardDraft
             throw new InvalidOperationException("La revisione automatica ha respinto la carta o non ha restituito una carta completa.");
 
         var parsed = PlanCards.ParseDeck(job.Game, card.GetRawText());
-        if (job.Game == "music" && !job.Choices.Any(choice => choice.Id == parsed[0].Id))
-            throw new InvalidOperationException("Il brano scelto non appartiene all'elenco autorizzato.");
+        if ((job.Game is "music" or "portrait") && !job.Choices.Any(choice => choice.Id == parsed[0].Id))
+            throw new InvalidOperationException("La scelta non appartiene all'elenco autorizzato.");
         return card.Clone();
     }
 }

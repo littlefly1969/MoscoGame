@@ -14,7 +14,14 @@ public static partial class Engine
     public static Match Create(string id, string name, string ownerId)
     {
         Require(!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(ownerId) && ownerId != "tv", "Identità della partita non valida.");
-        return new Match { Id = id, Name = BoundedText(name, 60, "Nome della partita"), OwnerId = ownerId };
+        return new Match
+        {
+            Id = id, Name = BoundedText(name, 60, "Nome della partita"), OwnerId = ownerId,
+            Policies = new PublicPolicies
+            {
+                Defaults = new PublicPolicy { SkipWindows = 1, FinalSeconds = 10, ReadmitFinal = true }
+            }
+        };
     }
 
     public static void Apply(Match match, string actorId, string actorName, Move move, DateTimeOffset now, Card? card = null)
@@ -29,6 +36,7 @@ public static partial class Engine
             case "team": AddTeam(match, move.Value); break;
             case "join": Join(match, actorId, actorName, move.TeamId); break;
             case "official": TransferOfficial(match, actorId, move); break;
+            case "policies": ConfigurePolicies(match, ValidatePolicies(move.Policies)); break;
             case "start": Start(match, move, now, card); break;
             case "finish": SetPhase(match, "finished", now); break;
             case "buzz": Buzz(match, teamId, now); break;
@@ -56,6 +64,15 @@ public static partial class Engine
         if (match.Phase == "playing" && CurrentTotal(match, now) == 0)
         {
             Close(match, "timeout", now);
+            return true;
+        }
+
+        if (UntilFinalTicks(match) is { } threshold && now >= match.ClockStartedAt!.Value.AddTicks(threshold))
+        {
+            EnterFinal(match);
+            // Fence stale device requests without counting another failed attempt,
+            // restarting the music or moving the countdown's anchor.
+            RotateWindow(match);
             return true;
         }
 
@@ -139,6 +156,7 @@ public static partial class Engine
         var team = match.Teams[match.Turn % match.Teams.Count];
         var executor = ResolveExecutor(match, team, module, move.MemberId);
         var timing = ResolveTiming(match, move, module);
+        var policies = move.Policies == null ? null : ValidatePolicies(move.Policies);
         var card = SelectCard(match, module, suppliedCard);
         Require(card is not null, "Il mazzo di questo gioco è esaurito. Seleziona un altro gioco o carica una carta.");
 
@@ -153,13 +171,13 @@ public static partial class Engine
         match.Game = module.Key;
         match.CurrentTeamId = team.Id;
         match.ExecutorId = executor;
-        match.Skip = move.Skip;
+        if (policies != null) ConfigurePolicies(match, policies);
+        BeginPublicRound(match, module, move, timing.Seconds);
         match.RemainingPasses = module.Key == "words" ? timing.Passes : 0;
-        match.InitialTotalTicks = TimeSpan.FromSeconds(timing.Seconds).Ticks;
+        match.InitialTotalTicks = TimeSpan.FromSeconds(timing.Seconds + (module.Key == "morph" ? match.FinalSeconds : 0)).Ticks;
         match.TotalTicks = match.InitialTotalTicks;
         match.ResponseSeconds = timing.ResponseSeconds;
         match.WindowNumber = module.Public ? 1 : 0;
-        match.SkippedTeamId = "";
         match.RoundOutcome = "";
         match.PausedPhase = "";
         match.ResumeTeamIds.Clear();
@@ -193,6 +211,12 @@ public static partial class Engine
     {
         var previous = match.Timings.Find(timing => timing.Game == module.Key);
         var seconds = move.Seconds == 0 ? previous?.Seconds ?? module.Seconds : move.Seconds;
+        if (module.Key == "morph")
+        {
+            // Historical timings outside the supported range are not new input.
+            if (move.Seconds == 0 && seconds is < 4 or > 60) seconds = module.Seconds;
+            Require(seconds is >= 4 and <= 60, "Il morphing richiede da 4 a 60 secondi.");
+        }
         var responseSeconds = move.ResponseSeconds == 0 ? previous?.ResponseSeconds ?? module.ResponseSeconds : move.ResponseSeconds;
         Require(seconds is >= 1 and <= 600, "Il tempo della prova deve essere compreso tra 1 e 600 secondi.");
         Require(responseSeconds is >= 1 and <= 180, "Il tempo di risposta deve essere compreso tra 1 e 180 secondi.");
@@ -251,7 +275,9 @@ public static partial class Engine
 
     private static bool IsFrame(string? frame) => frame is { Length: > 30 and <= 700_000 }
         && (frame.StartsWith("data:image/png;base64,", StringComparison.Ordinal)
-            || frame.StartsWith("data:image/svg+xml;base64,", StringComparison.Ordinal));
+            || frame.StartsWith("data:image/svg+xml;base64,", StringComparison.Ordinal)
+            || (frame.Length == 41 && frame.StartsWith("portrait:", StringComparison.Ordinal)
+                && frame[9..].All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f')));
 
     private static void AssignCard(Match match, Card card)
     {
@@ -403,11 +429,11 @@ public static partial class Engine
         match.MusicPendingSince = phase is "musicStart" or "musicResume" or "musicPause" ? now : null;
         match.ClockStartedAt = phase is "playing" or "answering" ? now : null;
         match.Phase = phase;
-        if (match.Turn > 0)
-        {
-            match.Window = $"{match.Turn:x}-{++match.WindowSequence:x}";
-        }
+        if (UntilFinalTicks(match) == 0) EnterFinal(match);
+        if (match.Turn > 0) RotateWindow(match);
     }
+
+    private static void RotateWindow(Match match) => match.Window = $"{match.Turn:x}-{++match.WindowSequence:x}";
 
     private static long CurrentTotal(Match match, DateTimeOffset now) => Remaining(match.TotalTicks, match.Phase == "playing" ? match.ClockStartedAt : null, now);
 

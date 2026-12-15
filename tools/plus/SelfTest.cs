@@ -91,10 +91,10 @@ internal static class SelfTest
 
             provider.AllowPlan = false;
             await RejectAsync(() => openAi.SignInAsync(profile, consent: true, ct, CompleteInBrowser), "piano ChatGPT non è autorizzato");
-            Check(provider.ExchangeAttempts == 3 && provider.Responses == 20 && provider.Revocations == 2,
+            Check(provider.ExchangeAttempts == 3 && provider.Responses == 24 && provider.Revocations == 2,
                 "Richieste di scambio, inferenza e revoca delle sessioni");
 
-            Console.WriteLine("Test locale superato. OAuth simulato, modello, sette prove, correzione, rifiuto e revoca prima della revisione.");
+            Console.WriteLine("Test locale superato. OAuth simulato, modello, otto modalità, correzione, rifiuto e revoca prima della revisione.");
             return 0;
         }
         catch (Exception failure)
@@ -109,6 +109,7 @@ internal static class SelfTest
     {
         const string draft = "bozza malformata da riparare";
         const string track = "9ab1aaaf04114d7c92a3d9625063a3f1";
+        const string portrait = "ritratto_uno";
         var samples = new Dictionary<string, string>
         {
             ["quiz"] = Candidate,
@@ -121,6 +122,7 @@ internal static class SelfTest
             ["lips"] = """{"game":"lips","prompt":"","answer":"Buona mattina"}""",
             ["discover"] = """{"game":"discover","prompt":"In cucina","answer":"Aspetta che bolla"}""",
             ["music"] = JsonSerializer.Serialize(new { choiceId = track }),
+            ["portrait"] = JsonSerializer.Serialize(new { choiceId = portrait }),
             ["morph"] = """
                 {"game":"morph","answer":"Fiore","variants":["Margherita"],"shapes":[[1,4,160,181,9,98,0],
                  [0,4,184,182,55,18,-30],[0,3,160,64,44,55,0],[0,3,125,94,55,45,0],[0,3,195,94,55,45,0],
@@ -133,7 +135,12 @@ internal static class SelfTest
             {
                 Difficulty = 3, Audience = "Generazione X", AdultsOnly = true, ExplicitContent = true,
                 Instructions = "Contesto personalizzato\nPer questa partita",
-                Choices = game == "music" ? [new PlanChoice(track, "Sole", "Orchestra")] : []
+                Choices = game switch
+                {
+                    "music" => [new PlanChoice(track, "Sole", "Orchestra")],
+                    "portrait" => [new PlanChoice(portrait, "Ada", "Scienza, XIX secolo")],
+                    _ => []
+                }
             };
             provider.Outputs.Enqueue(draft);
             provider.Outputs.Enqueue("{\"valid\":true,\"card\":" + final + "}");
@@ -147,6 +154,14 @@ internal static class SelfTest
                     "Vincoli di generazione e revisione separati");
                 using var payload = JsonDocument.Parse(user);
                 var p = payload.RootElement;
+                if (game == "portrait")
+                {
+                    var option = p.GetProperty("choices")[0];
+                    Check(option.EnumerateObject().Count() == 3 && option.GetProperty("id").GetString() == portrait &&
+                        option.GetProperty("title").GetString() == "Ada" && option.GetProperty("artist").GetString() == "Scienza, XIX secolo" &&
+                        instructions.Contains("choiceId") && !instructions.Contains(job.Instructions),
+                        "Solo metadati dei ritratti e vincoli fissi in entrambi i messaggi");
+                }
                 Check(p.GetProperty("game").GetString() == game && p.GetProperty("topic").GetString() == job.Topic &&
                     p.GetProperty("audience").GetString() == job.Audience && p.GetProperty("difficulty").GetInt32() == 3 &&
                     p.GetProperty("explicitContent").GetBoolean() && p.GetProperty("adultsOnly").GetBoolean() &&
@@ -154,6 +169,12 @@ internal static class SelfTest
                     p.GetProperty("choices").GetArrayLength() == job.Choices.Length &&
                     p.GetProperty("draft").GetString() == (index == initial ? null : draft) && !p.TryGetProperty("id", out _),
                     "Parametri e bozza integrali, senza identificativi interni");
+            }
+            if (game == "portrait")
+            {
+                var parsed = PlanCards.Parse("portrait", card.GetRawText());
+                Check(parsed.Game == "portrait" && parsed.Id == portrait && card.EnumerateObject().Count() == 1,
+                    "Solo l'identificativo autorizzato del ritratto");
             }
             if (game == "words") Check(card.GetProperty("cards").GetArrayLength() == 2, "Mazzo completo dopo la revisione");
             if (game == "quiz")
@@ -175,6 +196,14 @@ internal static class SelfTest
         await RejectAsync(() => CardDraft.GenerateAsync(plan, session, model,
             quiz with { Game = "music", Choices = [new PlanChoice(track, "Sole", "Orchestra")] }, json, ct),
             "elenco autorizzato");
+        var portraits = quiz with { Game = "portrait", Choices = [new PlanChoice(portrait, "Ada", "Scienza")] };
+        await RejectAsync(() => CardDraft.GenerateAsync(plan, session, model,
+            portraits with { Choices = [new PlanChoice(portrait, "Ada", "data:image/png;base64,abc")] }, json, ct), "Parametri");
+        await RejectAsync(() => CardDraft.GenerateAsync(plan, session, model,
+            portraits with { Choices = [] }, json, ct), "Parametri");
+        provider.Outputs.Enqueue(samples["portrait"]);
+        provider.Outputs.Enqueue("""{"valid":true,"card":{"choiceId":"estraneo"}}""");
+        await RejectAsync(() => CardDraft.GenerateAsync(plan, session, model, portraits, json, ct), "elenco autorizzato");
         // Even a very fast model must not trigger the second charge if the owner revoked the job.
         provider.Outputs.Enqueue(Candidate);
         var revoked = new RevokedJob();

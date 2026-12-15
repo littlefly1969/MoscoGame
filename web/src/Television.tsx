@@ -1,4 +1,4 @@
-import { ArrowRight, Link2Off, Maximize, Monitor, Radio, RotateCw, Trophy, Zap } from 'lucide-react';
+import { ArrowRight, Link2Off, Maximize, Monitor, Radio, RotateCw, Trophy, Volume2, VolumeX, Zap } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, message, useRoom, type Identity } from './api';
 import { ConsultationPanel, RoundStage, Scoreboard, Winners } from './Room';
@@ -135,6 +135,62 @@ function PairScreen({ onPair, user, sessionError, onRetry }: {
   );
 }
 
+function FinalSound({ turn, active }: { turn: number; active: boolean }) {
+  const audio = useRef<AudioContext | null>(null);
+  const lastFinal = useRef<number | null>(null);
+  const [enabled, setEnabled] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => () => {
+    void audio.current?.close().catch(() => undefined);
+    audio.current = null;
+  }, []);
+
+  useEffect(() => {
+    if (!active || lastFinal.current === turn) return;
+    // Mark even muted rounds to avoid late or repeated sounds on resume.
+    lastFinal.current = turn;
+    const context = audio.current;
+    if (!enabled || !context || document.hidden) return;
+    if (context.state !== 'running') {
+      setEnabled(false);
+      setFailed(true);
+      return;
+    }
+    const tone = context.createOscillator();
+    const volume = context.createGain();
+    const now = context.currentTime;
+    tone.frequency.setValueAtTime(740, now);
+    volume.gain.setValueAtTime(0, now);
+    volume.gain.linearRampToValueAtTime(0.13, now + 0.015);
+    volume.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+    tone.connect(volume).connect(context.destination);
+    tone.start(now);
+    tone.stop(now + 0.33);
+  }, [active, turn, enabled]);
+
+  const toggle = async () => {
+    if (enabled) {
+      setEnabled(false);
+      void audio.current?.close().catch(() => undefined);
+      audio.current = null;
+      return;
+    }
+    try {
+      const context = audio.current ??= new AudioContext();
+      await context.resume();
+      if (audio.current !== context) return;
+      setEnabled(context.state === 'running');
+      setFailed(context.state !== 'running');
+    } catch { setFailed(true); }
+  };
+
+  return <button className="button button-outline button-small" aria-pressed={enabled} onClick={toggle}>
+    {enabled ? <Volume2 size={20} aria-hidden="true" /> : <VolumeX size={20} aria-hidden="true" />}
+    {failed ? 'Riprova audio finale' : 'Suono finale'}
+  </button>;
+}
+
 function TvRoom({ roomId, unlink, persistent }: { roomId: string; unlink: () => void; persistent?: boolean }) {
   const { room, syncedAt, link, error, refresh } = useRoom(roomId, true);
   const [confirm, setConfirm] = useState(false);
@@ -160,6 +216,7 @@ function TvRoom({ roomId, unlink, persistent }: { roomId: string; unlink: () => 
           <span><Radio size={20} aria-hidden="true" />{phaseLabel[room.phase]}{room.turn > 0 && ` · Giro ${room.round}/${room.rounds}`}</span>
         </div>
         <div className="button-row">
+          <FinalSound turn={room.turn} active={!!room.finalPhase && room.phase === 'playing' && link === 'connected'} />
           {typeof document.documentElement.requestFullscreen === 'function' && <button className="button button-outline button-small"
             aria-label="Schermo intero" onClick={() => {
               const action = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();

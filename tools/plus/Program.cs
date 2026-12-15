@@ -12,7 +12,7 @@ if (args.Length == 0 || args.Contains("--help"))
         Uso: MoscoGame.Plus <quiz|words|draw|lips|discover> "<tema>" <uscita.json> [profilo] [modello] [--consent]
         Collega una regia: MoscoGame.Plus connect https://dominio [profilo] [modello] [--consent]
         Verifica locale: MoscoGame.Plus --self-test
-        Ogni carta richiede generazione e revisione con il piano ChatGPT. Usa la regia per musica e trasformazione.
+        Ogni carta richiede generazione e revisione con il piano ChatGPT. Usa la regia per musica, ritratti e trasformazione.
         Rivedi il file e importalo da Catalogo carte → Importa JSON in MoscoGame.
         """);
     return args.Length > 0 ? 0 : 2;

@@ -7,6 +7,10 @@ var tests = new (string Name, Action Run)[]
     ("La visibilità del testo non svela il soggetto", SecretPrompt),
     ("Quiz, accordo bilaterale e rotazione", QuizAndRotation),
     ("Ripresa unanime e salto di una finestra", ProgressiveWindows),
+    ("Penalità di base, eccezioni e validazione", SharedPolicyRules),
+    ("Esclusioni multiple e precedenza alla più vecchia", ManySkippedWindows),
+    ("Fase finale, timer e riammissione unica", FinalWindow),
+    ("Fotogrammi, tempo extra e conferme musicali", FinalMorphAndMusic),
     ("Pausa respinta e sospensione persistente", RejectedPauseAndSuspension),
     ("Pausa a maggioranza stretta con quattro squadre", ApprovedPause),
     ("Annullamento unanime e compensazione dei punti", UnanimousCancellation),
@@ -100,6 +104,197 @@ static void ProgressiveWindows()
     room.Send("p1", "accept", 10);
     Equal(1, room.Score(1));
     Equal(-1, room.Score(0));
+}
+
+static PublicPolicies Rules(int points, int windows, int final, bool readmit = false) => new()
+{
+    Defaults = new PublicPolicy { PenaltyPoints = points, SkipWindows = windows, FinalSeconds = final, ReadmitFinal = readmit }
+};
+
+static void WrongAndResume(TestRoom room, int index, double at)
+{
+    var user = $"p{index}";
+    room.Send(user, "buzz", at);
+    room.Send(user, "submit", at, "Nessuna idea");
+    room.Send(index == 0 ? "p1" : "p0", "propose", at, "wrong");
+    room.Send(user, "accept", at);
+    foreach (var member in room.Match.Teams) room.Send(member.OfficialId, "resume", at);
+}
+
+static void MustReject(Action action)
+{
+    try { action(); }
+    catch (InvalidOperationException) { return; }
+    throw new Exception("Le regole o l'azione dovevano essere rifiutate.");
+}
+
+static void SharedPolicyRules()
+{
+    var room = new TestRoom();
+    var settings = Rules(3, 0, 0);
+    settings.Overrides["quiz"] = new PublicPolicy { PenaltyPoints = 0, SkipWindows = 2 };
+    True(room.View("owner", 0).Actions.Contains("policies"));
+    MustReject(() => room.Apply("p0", new Move { Type = "policies", Policies = settings }, 0));
+    foreach (var bad in new[]
+    {
+        Rules(-1, 0, 0), Rules(11, 0, 0), Rules(0, -1, 0), Rules(0, 11, 0),
+        Rules(0, 0, -1), Rules(0, 0, 61), new PublicPolicies { Defaults = null! },
+        new PublicPolicies { Overrides = null! },
+        new PublicPolicies { Overrides = new() { ["draw"] = new() } },
+        new PublicPolicies { Overrides = new() { ["quiz"] = null! } }
+    })
+        MustReject(() => room.Apply("owner", new Move { Type = "start", Game = "quiz", Policies = bad }, 0));
+    Equal(0, room.Match.Turn);
+    room.Apply("owner", new Move { Type = "policies", Policies = settings }, 0);
+    settings.Overrides["quiz"].PenaltyPoints = 9;
+    room.View("owner", 0).Policies.Defaults.PenaltyPoints = 10;
+    room.SaveAndLoad();
+    room.Start("quiz", 0, seconds: 5);
+    MustReject(() => room.Apply("owner", new Move { Type = "policies", Policies = settings }, 0));
+    WrongAndResume(room, 0, 1);
+    Equal(0, room.Score(0));
+    Equal(2, room.View("tv", 1).SkipRemaining[room.Team(0)]);
+    room.Illegal("p0", "buzz", 2);
+    True(Engine.Tick(room.Match, room.At(5)));
+    room.Start("discover", 6, seconds: 10, responseSeconds: 2);
+    Equal(0, room.View("tv", 6).SkipRemaining.Count);
+    room.Send("p1", "buzz", 7);
+    True(Engine.Tick(room.Match, room.At(9)));
+    room.Send("p0", "propose", 10, "wrong");
+    room.Send("p1", "accept", 11);
+    Equal(-3, room.Score(1));
+    Equal(0, room.View("tv", 11).SkipRemaining.Count);
+    room.Send("p0", "cancel", 12);
+    room.Send("p1", "yes", 13);
+    Equal(0, room.Score(1));
+    True(room.View("owner", 13).Actions.Contains("policies"));
+    room.Apply("owner", new Move { Type = "policies", Policies = Rules(10, 10, 60, true) }, 14);
+    room.Start("draw", 15, seconds: 8);
+    Equal(0, room.Match.FinalSeconds);
+    True(Engine.UntilFinalTicks(room.Match) is null);
+}
+
+static void ManySkippedWindows()
+{
+    var room = new TestRoom(teams: 3);
+    room.Apply("owner", new Move { Type = "start", Game = "quiz", Policies = Rules(2, 4, 0) }, 0);
+    WrongAndResume(room, 2, 1);
+    WrongAndResume(room, 0, 2);
+    room.SaveAndLoad();
+    Equal(3, room.View("p2", 2).SkipRemaining[room.Team(2)]);
+    Equal(4, room.View("p2", 2).SkipRemaining[room.Team(0)]);
+    room.Send("p1", "pause", 3);
+    room.Send("p0", "yes", 3);
+    foreach (var t in room.Match.Teams) room.Send(t.OfficialId, "resume", 4);
+    Equal(3, room.View("tv", 4).SkipRemaining[room.Team(2)]);
+    WrongAndResume(room, 1, 5);
+    Equal(room.Team(2), room.View("tv", 5).EligibleTeamIds.Single());
+    room.Illegal("p0", "buzz", 5);
+    room.Illegal("p1", "buzz", 5);
+    WrongAndResume(room, 2, 6);
+    Equal(room.Team(0), room.View("tv", 6).EligibleTeamIds.Single());
+    Equal(-4, room.Score(2));
+
+    var legacy = new TestRoom();
+    legacy.Start("quiz", 0, skip: true);
+    Equal(0, legacy.Match.FinalSeconds);
+    legacy.Match.SkippedTeamId = legacy.Team(0);
+    legacy.SaveAndLoad();
+    Equal(1, legacy.View("tv", 1).SkipRemaining[legacy.Team(0)]);
+    legacy.Illegal("p0", "buzz", 1);
+    WrongAndResume(legacy, 1, 2);
+    Equal(legacy.Team(0), legacy.View("tv", 2).EligibleTeamIds.Single());
+}
+
+static void FinalWindow()
+{
+    var room = new TestRoom();
+    room.Apply("owner", new Move { Type = "start", Game = "quiz", Seconds = 10, Policies = Rules(2, 3, 4, true) }, 0);
+    Equal(6L * TimeSpan.TicksPerSecond, Engine.UntilFinalTicks(room.Match)!.Value);
+    WrongAndResume(room, 0, 1.5);
+    room.Send("owner", "suspend", 3.5);
+    True(Engine.UntilFinalTicks(room.Match) is null);
+    room.SaveAndLoad();
+    room.Send("owner", "restore", 20);
+    Equal(25L * TimeSpan.TicksPerSecond / 10, Engine.UntilFinalTicks(room.Match)!.Value);
+    var old = room.Match.Window;
+    True(!Engine.Tick(room.Match, room.At(22.499)));
+    room.Illegal("p0", "buzz", 22.499);
+    True(Engine.Tick(room.Match, room.At(22.5)));
+    True(old != room.Match.Window);
+    Equal(2, room.Match.WindowNumber);
+    True(room.View("tv", 22.5).FinalPhase);
+    Equal(4000, room.View("tv", 22.5).RemainingMs);
+    Equal(2, room.View("tv", 22.5).EligibleTeamIds.Count);
+    True(Engine.UntilFinalTicks(room.Match) is null);
+    WrongAndResume(room, 0, 23);
+    room.SaveAndLoad();
+    True(!Engine.Tick(room.Match, room.At(23.01)));
+    room.Illegal("p0", "buzz", 23.01);
+    Equal(-4, room.Score(0));
+    True(Engine.Tick(room.Match, room.At(26.5)));
+    Equal("timeout", room.Match.RoundOutcome);
+
+    var keep = new TestRoom();
+    keep.Apply("owner", new Move { Type = "start", Game = "discover", Seconds = 5, Policies = Rules(0, 2, 2) }, 0);
+    WrongAndResume(keep, 0, 1);
+    True(Engine.Tick(keep.Match, keep.At(3)));
+    Equal(2, keep.View("tv", 3).SkipRemaining[keep.Team(0)]);
+    keep.Illegal("p0", "buzz", 3);
+    keep.Send("p1", "buzz", 3);
+    Equal(2000, keep.View("tv", 8).RemainingMs);
+
+    var instant = new TestRoom();
+    instant.Apply("owner", new Move { Type = "start", Game = "quiz", Seconds = 3, Policies = Rules(1, 1, 60, true) }, 0);
+    True(instant.Match.FinalPhase);
+    Equal(3, instant.Match.FinalSeconds);
+    Equal(3000, instant.View("tv", 0).RemainingMs);
+    True(Engine.Tick(instant.Match, instant.At(3)));
+}
+
+static void FinalMorphAndMusic()
+{
+    var room = new TestRoom();
+    var frames = new List<string> { "portrait:" + new string('a', 32), "portrait:" + new string('5', 32) };
+    var morph = new Card { Id = "ritratto", Game = "morph", Answer = "Mario", Frames = frames };
+    foreach (var invalid in new[] { "portrait:" + new string('a', 31), "portrait:" + new string('a', 33),
+        "portrait:" + new string('G', 32), "portrait:" + new string('F', 32), "portrait:" + new string('/', 32) })
+    {
+        var bad = new Card { Id = "altro", Game = "morph", Answer = "Andre", Frames = [frames[0], invalid] };
+        MustReject(() => room.Start("morph", 0, seconds: 4, card: bad));
+    }
+    foreach (var seconds in new[] { 3, 61 })
+        MustReject(() => room.Start("morph", 0, seconds: seconds, card: morph));
+    room.Apply("owner", new Move { Type = "start", Game = "morph", Seconds = 4, Policies = Rules(4, 3, 3, true) }, 0, morph);
+    Equal(4, room.View("tv", 0).FrameCount);
+    Equal(7000, room.View("tv", 0).RemainingMs);
+    Equal(frames[0], room.View("tv", 2.99).Card!.Frame);
+    WrongAndResume(room, 0, 2.99);
+    Equal(-4, room.Score(0));
+    Equal(3, room.View("tv", 3).Card!.FrameIndex);
+    Equal(frames[1], room.View("tv", 3).Card!.Frame);
+    room.Send("p0", "buzz", 4);
+    True(room.Match.FinalPhase);
+    Equal(3000, room.View("tv", 5).RemainingMs);
+    Equal(frames[1], room.View("tv", 5).Card!.Frame);
+    Equal("", room.View("tv", 5).Card!.Answer);
+
+    var music = new TestRoom();
+    music.Apply("owner", new Move { Type = "start", Game = "music", Seconds = 5, Policies = Rules(3, 1, 2) }, 0, Track());
+    True(Engine.UntilFinalTicks(music.Match) is null);
+    True(Engine.ConfirmMusic(music.Match, music.Match.Window, music.At(2)));
+    var before = music.Match.Window;
+    True(Engine.Tick(music.Match, music.At(5)));
+    True(music.Match.FinalPhase && music.Match.Window != before);
+    Equal("playing", music.Match.Phase);
+    Equal(2000, music.View("tv", 5).RemainingMs);
+    True(!Engine.HoldMusic(music.Match, before, music.At(5)));
+    music.Send("p0", "buzz", 5);
+    True(Engine.ConfirmMusic(music.Match, music.Match.Window, music.At(6)));
+    music.Send("p0", "submit", 7, "Titolo errato");
+    music.Send("p1", "propose", 8, "wrong");
+    music.Send("p0", "accept", 9);
+    Equal(-3, music.Score(0));
 }
 
 static void RejectedPauseAndSuspension()

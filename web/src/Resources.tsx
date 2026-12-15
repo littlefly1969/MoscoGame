@@ -1,3 +1,4 @@
+import { PersonBatches } from './PersonBatches';
 import { EchoRemote } from './EchoRemote';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Cable, CircuitBoard, Sparkles } from 'lucide-react';
@@ -205,6 +206,7 @@ export function Resources({rooms}: {rooms: RoomSummary[]}) {
       <div className="stack"><Screens /></div>
       <Players />
       <EchoRemote rooms={rooms} />
+      <PersonBatches />
       <PortraitArchive />
       <Controllers />
       <PersonalChat />

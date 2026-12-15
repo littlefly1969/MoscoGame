@@ -49,6 +49,8 @@ public static class PartyGameRules
                 if (items.Length != 4 || card.Items.Any(s => s.Length > 32) || card.Variants.Count != 0
                     || card.Answer != OrderAnswer(card.Items) || string.IsNullOrWhiteSpace(card.Prompt)
                     || string.IsNullOrWhiteSpace(card.Explanation)) throw Invalid();
+                if (items.All(s => (" " + AnswerMatching.Normalize(card.Prompt) + " ").Contains(" " + s + " ", StringComparison.Ordinal)))
+                    throw new InvalidOperationException("Il criterio non deve elencare tutti gli elementi.");
                 break;
             case "mime":
                 if (items.Length != 0 || AnswerMatching.Normalize(card.Prompt) != AnswerMatching.Normalize(card.Answer))

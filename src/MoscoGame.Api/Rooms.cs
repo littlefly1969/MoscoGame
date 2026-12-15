@@ -95,9 +95,14 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         }
         var now = DateTimeOffset.UtcNow;
         var v = Engine.View(m,actor.Id,now);
-        var deviceTeams = await db.Rows("SELECT team_id FROM devices WHERE room_id=$1 AND expires>now()",
-            r=>r.GetString(0),id);
-        if (deviceTeams.Contains(v.TeamId)) v.Actions.Remove("buzz");
+        var devices = await db.Rows("""
+            SELECT d.team_id, (d.controller_id IS NULL OR coalesce(c.last_seen > clock_timestamp()-interval '25 seconds',false))
+            FROM devices d LEFT JOIN controllers c ON d.controller_id=c.id
+            WHERE d.room_id=$1 AND d.expires>now()
+            """, r=>new { TeamId=r.GetString(0),Active=r.GetBoolean(1) },id);
+        var deviceTeams = devices.Select(d=>d.TeamId).ToList();
+        var activeDeviceTeams = devices.Where(d=>d.Active).Select(d=>d.TeamId).ToList();
+        if (activeDeviceTeams.Contains(v.TeamId)) v.Actions.Remove("buzz");
         await ResolveFrame(db,id,v.Card);
         await ResolveFrame(db,id,v.LastCard);
         var json = JsonSerializer.SerializeToNode(v,Db.Json)!.AsObject();
@@ -105,6 +110,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         json["code"] = actor.Id == m.OwnerId || (actor.Role == "tv" && m.Phase == "lobby") ?
             await db.Scalar("SELECT code FROM rooms WHERE id=$1",id) : "";
         json["deviceTeams"] = JsonSerializer.SerializeToNode(deviceTeams);
+        json["activeDeviceTeams"] = JsonSerializer.SerializeToNode(activeDeviceTeams);
         if (actor.Id == m.OwnerId)
         {
             var deck = await ReadDeck(db,m);
@@ -258,11 +264,20 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             await Commit(db,tx,m,"system","tick",Identity.Id());
             throw Fault.Stale();
         }
-        if (m.Revision != info.Revision) throw Fault.Stale();
+        // Simultaneous answers commute. A revision from before another team's
+        // answer is safe only in the same live server window. Never admit a
+        // previous-round, paused, cancelled or expired submission.
+        var simultaneous = move.Type=="submit" && m.Phase=="playing" && Engine.IsSimultaneousGame(m.Game)
+            && move.Window == m.Window && m.Window.Length>0 && info.Revision>=0 && info.Revision<=m.Revision;
+        if (m.Revision != info.Revision && !simultaneous) throw Fault.Stale();
+        if (move.Type=="submit" && Engine.IsSimultaneousGame(m.Game) && !simultaneous) throw Fault.Stale();
         var view = Engine.View(m,actor.Id,now);
         if (!view.Actions.Contains(move.Type)) throw Fault.Denied();
-        if (move.Type=="buzz" && await db.Scalar(
-            "SELECT team_id FROM devices WHERE room_id=$1 AND team_id=$2 AND expires>now()",id,view.TeamId) != null)
+        if (move.Type=="buzz" && await db.Scalar("""
+            SELECT d.team_id FROM devices d LEFT JOIN controllers c ON d.controller_id=c.id
+            WHERE d.room_id=$1 AND d.team_id=$2 AND d.expires>now()
+              AND (d.controller_id IS NULL OR c.last_seen > clock_timestamp()-interval '25 seconds')
+            """,id,view.TeamId) != null)
             throw Fault.Denied();
         if (move.Type=="start")
         {

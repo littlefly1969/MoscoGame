@@ -25,7 +25,7 @@ internal sealed record ReviewedDeck(List<Card> Cards,string Model);
 
 public sealed partial class Rooms
 {
-    private static readonly string[] Games = ["words","quiz","draw","lips","discover","morph","music"];
+    private static readonly string[] Games = ["words","quiz","draw","lips","discover","morph","music","guillotine","zoom","mime","person","order"];
     private sealed record Settings(PartyProfile Profile,Dictionary<string,string> Instructions)
     {
         public string For(string game) => Instructions.GetValueOrDefault(game) ?? PlanCards.DefaultInstructions(game);

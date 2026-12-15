@@ -110,3 +110,20 @@
   .game-select { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+
+/* Structured party rounds: responsive and remote-friendly, no inline styles. */
+.party-clues, .party-options, .party-order-list, .party-results { list-style: none; padding: 0; margin: 0; display: grid; gap: .65rem; }
+.party-clues { grid-template-columns: repeat(auto-fit,minmax(min(100%, 11rem),1fr)); }
+.party-clues li, .party-options li, .party-order-list li, .party-results li { border: 1px solid currentColor; border-radius: .75rem; padding: .7rem .85rem; overflow-wrap: anywhere; }
+.party-clues li { font-size: clamp(1.05rem,2.4vw,2rem); font-weight: 650; }
+.party-options { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.party-options li { font-size: clamp(1rem,2vw,1.55rem); }
+.party-order-list li { display: flex; align-items: center; gap: .5rem; }
+.party-order-list li > strong { flex: 1; min-width: 0; }
+.party-order-list .button { min-width: 44px; min-height: 44px; }
+.party-admin-summary { border: 1px solid currentColor; border-radius: .75rem; padding: .8rem 1rem; }
+.party-admin-summary p { margin: .3rem 0 0; }
+.party-results li { display:flex; justify-content:space-between; align-items:center; gap:1rem; }
+.party-progress { font-weight: 650; margin: .75rem 0; }
+.party-order-list button:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+@media (max-width: 440px) { .party-options { grid-template-columns: 1fr; } }

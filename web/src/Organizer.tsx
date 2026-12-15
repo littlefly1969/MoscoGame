@@ -142,6 +142,7 @@ export function CardLibrary() {
             {preview.frames.map((frame, index) => <img key={index} src={frame} alt={'Fotogramma ' + (index + 1)} />)}
           </div>}
           <p><strong>Soluzione</strong> · {preview.answer}</p>
+          {!!preview.items?.length && <div className="stack"><strong>{preview.game === 'order' ? 'Ordine corretto' : 'Indizi'}</strong><ol>{preview.items.map(item => <li key={item}>{item}</li>)}</ol></div>}
           {preview.variants?.length ? <p><strong>Altre risposte</strong> · {preview.variants.join(', ')}</p> : null}
           {preview.forbidden?.length > 0 && <p><strong>Parole vietate</strong> · {preview.forbidden.join(', ')}</p>}
           {preview.explanation && <p>{preview.explanation}</p>}
@@ -216,13 +217,15 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const [cards, setCards] = useState<Card[]>([]);
   const initial = room.phase === 'lobby';
   const publicGame = games[game].public;
+  const simultaneous = game === 'order';
+  const progressive = game === 'person' || game === 'zoom';
   const currentIndex = room.teams.findIndex(team => team.id === room.currentTeamId);
   const nextTeam = room.teams[(initial ? 0 : currentIndex + 1) % room.teams.length];
   const nextMembers = room.members.filter(member => member.teamId === nextTeam?.id);
   const executors = nextMembers.filter(member => nextMembers.length === 1 || member.id !== nextTeam.officialId);
   const selectedExecutor = executors.some(member => member.id === executor) ? executor : '';
   const ready = room.teams.length >= 2 && room.teams.every(team => team.officialId);
-  const blocked = disabled || starting || !ready || (generate && !profile.audience.trim())
+  const blocked = disabled || starting || !ready || (game === 'mime' && nextMembers.length < 2) || (generate && !profile.audience.trim())
     || (music && (!playerReady || (generate && !musicConsent))) || (portraits && !archive.ready);
 
   useEffect(() => {
@@ -246,15 +249,19 @@ export function StartPanel({ room, send, disabled }: Controls) {
           profile: profile.audience.trim() ? profile : room.generationProfile, provider: generate ? 'chatgpt' : undefined,
           musicConsent: generate && music ? musicConsent : undefined,
           type: 'start', game, memberId: publicGame ? undefined : selectedExecutor || undefined, seconds, passes: game === 'words' ? passes : undefined,
-          responseSeconds: publicGame ? responseSeconds : undefined, rounds: initial ? rounds : undefined,
+          responseSeconds: publicGame && !simultaneous ? responseSeconds : undefined, rounds: initial ? rounds : undefined,
           policies, generate, cardId: source && !generate && !portraits ? source : undefined,
           ...archive.move,
         }).finally(() => setStarting(false));
       }}>
         <fieldset className="stack" disabled={starting}>
-          <fieldset className="game-select">
-            <legend className="visually-hidden">Scegli il gioco</legend>
-            {gameIds.map(id => {
+          {[
+            { title: 'Sfide al pulsante', ids: gameIds.filter(id => games[id].public && id !== 'order') },
+            { title: 'Prove di squadra', ids: gameIds.filter(id => !games[id].public) },
+            { title: 'Tutte le squadre in gioco', ids: gameIds.filter(id => id === 'order') },
+          ].map(group => <fieldset className="game-select" key={group.title}>
+            <legend>{group.title}</legend>
+            {group.ids.map(id => {
               const { title, color, Icon } = games[id];
               return <label key={id} className={`game-option tile-${color}`}>
                 <input type="radio" name="game" value={id} checked={id === game}
@@ -268,16 +275,24 @@ export function StartPanel({ room, send, disabled }: Controls) {
                 <Icon size={22} aria-hidden="true" /><span>{title}</span>
               </label>;
             })}
-          </fieldset>
-          <p className="hint">{publicGame
+          </fieldset>)}
+          <div className="party-admin-summary">
+            <strong>{games[game].title}</strong><p>{games[game].description}</p>
+            {game === 'person' && <p>Da 5 a 1 punto: il valore si ferma al momento della prenotazione.</p>}
+            {game === 'zoom' && <p>Ritagli PNG progressivi; una sola immagine per volta.</p>}
+            {simultaneous && <p>3 punti per ogni ordine esatto; nessun vantaggio di velocità, una risposta per squadra.</p>}
+          </div>
+          <p className="hint">{simultaneous
+            ? 'Tutte le squadre rispondono in segreto dal telefono ufficiale, senza prenotarsi.'
+            : publicGame
             ? 'Tutte le squadre possono prenotarsi. La più veloce risponde dal telefono ufficiale.'
             : nextMembers.length < 2
-              ? 'Per una prova di squadra aggiungi un compagno. In solitaria lo stesso telefono vede la soluzione e risponde.'
+              ? game === 'mime' ? 'Il Mimo richiede due componenti nella squadra di turno.' : 'Per una prova di squadra aggiungi un compagno. In solitaria lo stesso telefono vede la soluzione e risponde.'
               : 'Chi esegue la prova vede la carta. Un compagno scrive la soluzione dal telefono ufficiale.'}</p>
           <div className="start-settings">
-            <label>{morph ? 'Fotogrammi (s)' : 'Durata (s)'}<input type="number" min={morph ? 4 : 1} max={morph ? 60 : 600}
+            <label>{morph ? 'Fotogrammi (s)' : 'Durata (s)'}<input type="number" min={morph ? 4 : progressive ? 10 : 1} max={morph ? 60 : progressive ? 180 : 600}
               value={Number.isFinite(seconds) ? seconds : ''} onChange={event => setSeconds(event.target.valueAsNumber)} required /></label>
-            {publicGame && <label>Risposta (s)<input type="number" min={1} max={180} value={responseSeconds} onChange={event => setResponseSeconds(event.target.valueAsNumber)} required /></label>}
+            {publicGame && !simultaneous && <label>Risposta (s)<input type="number" min={1} max={180} value={responseSeconds} onChange={event => setResponseSeconds(event.target.valueAsNumber)} required /></label>}
             {game === 'words' && <label>Passaggi<input type="number" min={0} max={10} value={passes} onChange={event => setPasses(event.target.valueAsNumber)} required /></label>}
             {initial && <label>Giri<input type="number" min={1} max={20} value={rounds} onChange={event => setRounds(event.target.valueAsNumber)} required /></label>}
             {!publicGame && <label>Esecutore<select value={selectedExecutor} onChange={event => setExecutor(event.target.value)}>
@@ -290,7 +305,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
             <select value={source} onChange={event => { setSource(event.target.value); setMusicConsent(false); }}>
               <option value="">{music ? 'Catalogo del lettore' : 'Catalogo di base'}</option>
               {morph && room.isOwner && <option value="portraits">Volti</option>}
-              <option value="generate">{morph ? 'ChatGPT personale · figure geometriche' : 'ChatGPT personale'}</option>
+              <option value="generate">{morph || game === 'zoom' ? 'ChatGPT personale · illustrazioni geometriche' : 'ChatGPT personale'}</option>
               {!music && cards.filter(card => card.game === game).map(card =>
                 <option key={card.id} value={card.id}>{card.prompt || card.answer}</option>)}
             </select>
@@ -474,7 +489,7 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
           <button className="button button-outline" disabled={blocked}><Monitor size={17} aria-hidden="true" />Associa TV</button>
         </form>
         <h3>Pulsanti ESP32</h3>
-        <p className="hint">Registra ogni scheda una volta. A fine partita torna disponibile. Se la scolleghi, la squadra può prenotare dal telefono ufficiale.</p>
+        <p className="hint">Registra ogni scheda una volta. Dopo 25 secondi senza segnale, il telefono ufficiale diventa il pulsante di riserva. Le associazioni temporanee precedenti richiedono lo scollegamento manuale.</p>
         <form className="compact-form" onSubmit={registerController}>
           <label>Nome del nuovo pulsante<input maxLength={32} required value={controllerName}
             placeholder="Es. Pulsante rosso" onChange={event => setControllerName(event.target.value)} /></label>
@@ -504,7 +519,7 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
           <button className="button button-outline" disabled={blocked || !teamId || (!paired && (!selected || !!selected.roomId))}>
             {paired ? 'Scollega pulsante' : 'Associa pulsante'}</button>
         </form>}
-        {paired && <p className="hint">{assigned ? 'Pulsante assegnato alla squadra · ' + assigned.name : 'Associazione temporanea della versione precedente, valida 12 ore dalla creazione.'}</p>}
+        {paired && <p className="hint">{assigned ? 'Pulsante assegnato · ' + assigned.name + ((room.activeDeviceTeams ?? room.deviceTeams).includes(teamId) ? ' · online' : ' · fallback telefono attivo') : 'Associazione temporanea della versione precedente, valida 12 ore dalla creazione.'}</p>}
         {!paired && selected && !selected.roomId && !selected.online && <p className="hint">Nessun segnale recente. Controlla la scheda prima di sostituire il telefono.</p>}
         {room.actions.includes('visibility') && <div className="stack">
           <h3>Visibilità dalla prossima prova</h3>

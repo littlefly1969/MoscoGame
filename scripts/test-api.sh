@@ -57,5 +57,6 @@ if [[ "${MOSCO_BROWSER_TEST:-0}" == 1 ]]; then
   node tests/browser/smoke.cjs
   node tests/browser/song.cjs
   node tests/browser/profile.cjs
+  node tests/browser/people.cjs
 fi
 check_proxy trusted

@@ -29,12 +29,21 @@ const endpoint = (id: string) => root + '/photo/' + id;
 
 function Setup({queue, submit, busy}: {queue: Queue; submit: Submit; busy: boolean}) {
   const [chat, setChat] = useState<LinkStatus>();
+  const [models, setModels] = useState<string[]>([]);
   const [attempt, retry] = useState(0);
   const [error, setError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
     setError('');
-    void api<LinkStatus>('/api/chat', undefined, controller.signal).then(setChat)
+    setModels([]);
+    void api<LinkStatus>('/api/chat', undefined, controller.signal).then(async status => {
+      if (controller.signal.aborted) return;
+      setChat(status);
+      if (status.server && status.online) {
+        try { setModels(await api<string[]>('/api/chat/models',undefined,controller.signal)); }
+        catch { if (!controller.signal.aborted) setError('Elenco modelli non disponibile. Puoi usare il modello automatico.'); }
+      }
+    })
       .catch(e => { if (!controller.signal.aborted) setError(message(e)); });
     return () => controller.abort();
   }, [attempt]);
@@ -62,8 +71,11 @@ function Setup({queue, submit, busy}: {queue: Queue; submit: Submit; busy: boole
         <label>Categoria<input maxLength={60} name="category" placeholder="Tutte" /></label>
         <label>Nazionalità<input maxLength={60} name="nationality" placeholder="Tutte" /></label>
         <label>Epoca<input maxLength={60} name="era" placeholder="Qualsiasi" /></label>
-        <label>Modello del piano<input name="model" maxLength={100} pattern="[a-zA-Z0-9._\-]+"
-          placeholder={chat?.model || 'Automatico'} readOnly={!chat?.server} /></label>
+        <label>Modello del piano<select name="model">
+          <option value="">Automatico {chat?.model && '· '+chat.model}</option>
+          {models.map(m => <option key={m} value={m}>{m}</option>)}
+        </select></label>
+        {chat && error && <p className="hint">{error}</p>}
       </div>
       <label>Indicazioni per questo lotto<textarea name="topic" maxLength={599} rows={3}
         placeholder="Ad esempio, attori e cantanti italiani degli anni 80 e 90, senza politici." /></label>
@@ -80,9 +92,9 @@ function Setup({queue, submit, busy}: {queue: Queue; submit: Submit; busy: boole
   </form>;
 }
 
-function Fields({sheet, change}: {sheet: Sheet; change: (s: Sheet) => void}) {
+function Fields({sheet, change, fixed}: {fixed?: boolean; sheet: Sheet; change: (s: Sheet) => void}) {
   const simple = (key: 'name'|'category'|'era'|'profession'|'nationality', label: string) =>
-    <label>{label}<input maxLength={80} value={sheet[key]} onChange={e => change({...sheet,[key]:e.target.value})} /></label>;
+    <label>{label}<input readOnly={fixed && key==='name'} maxLength={80} value={sheet[key]} onChange={e => change({...sheet,[key]:e.target.value})} /></label>;
   return <>
     <div className="portrait-fields">
       {simple('name','Personaggio')}{simple('category','Categoria')}
@@ -181,6 +193,59 @@ function Review({item, scope, submit, busy}: {item: Summary; scope: Options['sco
   </fieldset>;
 }
 
+function Approved({version}: {version: number}) {
+  const [list, setList] = useState<{id:string; name:string; scope:string}[]>([]);
+  const [id, select] = useState('');
+  const [revision, setRevision] = useState(0);
+  const [sheet, setSheet] = useState<Sheet>();
+  const [status, setStatus] = useState('');
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    const control=new AbortController();
+    void api<typeof list>(root+'/approved',undefined,control.signal).then(setList)
+      .catch(e => { if (!control.signal.aborted) setStatus(message(e)); });
+    return () => control.abort();
+  }, [version]);
+  useEffect(() => {
+    setStatus('');
+    setSheet(undefined);
+    if (!id) return;
+    const control=new AbortController();
+    void api<Detail>(root+'/draft/'+id,undefined,control.signal).then(({row}) => {
+      if (!control.signal.aborted) { setSheet(row.sheet); setRevision(row.revision); }
+    }).catch(e => { if (!control.signal.aborted) setStatus(message(e)); });
+    return () => control.abort();
+  }, [id]);
+  const save = async () => {
+    if (!sheet) return;
+    setSaving(true);
+    const clean = (items:string[]) => items.map(s => s.trim()).filter(Boolean);
+    try {
+      await api(root+'/approved',{origin:id,revision,sheet:{...sheet,aliases:clean(sheet.aliases),
+        works:clean(sheet.works),facts:clean(sheet.facts)}});
+      setRevision(revision+1);
+      setStatus('Correzioni salvate.');
+      window.dispatchEvent(new Event('mosco-portraits-changed'));
+    } catch (e) { setStatus(message(e)); }
+    finally { setSaving(false); }
+  };
+  return <details>
+    <summary>Schede approvate · {list.length}</summary>
+    <fieldset className="stack" disabled={saving}>
+      <label>Scheda da rivedere<select value={id} onChange={e => select(e.target.value)}>
+        <option value="">Scegli una scheda</option>
+        {list.map(row => <option key={row.id} value={row.id}>{row.name} · {row.scope==='global'?'Globale':'Personale'}</option>)}
+      </select></label>
+      {sheet && <>
+        <Fields sheet={sheet} change={setSheet} fixed />
+        <p className="hint">Per aggiungere un altro ritratto usa lo stesso nome e la stessa visibilità in Archivio volti e maschere.</p>
+        <button className={btn} onClick={() => void save()}>Salva correzioni</button>
+      </>}
+      {status && <p role="status">{status}</p>}
+    </fieldset>
+  </details>;
+}
+
 function Panel() {
   const [queue, setQueue] = useState<Queue>();
   const [current, choose] = useState('');
@@ -228,6 +293,7 @@ function Panel() {
   return <div className="stack portrait-body">
     {error && <Notice error>{error}</Notice>}
     {notice && <Notice>{notice}</Notice>}
+    {queue && <Approved version={queue.batches[0]?.approved ?? 0} />}
     {!queue ? <p>Caricamento…</p> : active ? <>
       <div className="portrait-heading">
         <strong>{active.approved} di {active.options.target} approvate</strong>

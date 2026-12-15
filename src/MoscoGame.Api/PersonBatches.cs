@@ -25,6 +25,7 @@ public sealed partial class Rooms
     }
 
     internal record ReviewAction(string Action,int Revision,PersonSheet? Sheet=null,PortraitUpload? Photo=null);
+    internal record Correction(string Origin,PersonSheet Sheet,int Revision);
     internal record Trial(string MaskId,byte[] Rgb,int[][] Points);
     private static string Encode<T>(T value)=>JsonSerializer.Serialize(value,Db.Json);
     private static T Decode<T>(string text)=>JsonSerializer.Deserialize<T>(text,Db.Json)!;
@@ -51,6 +52,10 @@ public sealed partial class Rooms
             await rooms.Review(await auth.Authenticate(c),id,body));
         group.MapGet("/photo/{id}",async (string id,Identity auth,HttpContext c,Rooms rooms)=>
             await rooms.Candidate(await auth.Authenticate(c),id));
+        group.MapGet("/approved",async (Identity auth,HttpContext c,Rooms rooms)=>
+            await rooms.Approved(await auth.Authenticate(c)));
+        group.MapPost("/approved",async (Correction body,Identity auth,HttpContext c,Rooms rooms)=>
+            await rooms.Correct(await auth.Authenticate(c),body));
         group.MapPost("/preview",async (Trial body,Identity auth,HttpContext c,Rooms rooms)=>
             await rooms.PreviewFace(await auth.Authenticate(c),body,c.RequestAborted));
     }
@@ -188,6 +193,36 @@ public sealed partial class Rooms
                 """,row.batch);
         await tx.CommitAsync();
         return new {state=next};
+    }
+
+    private async Task<object> Approved(Actor actor)
+    {
+        await using var db=await pool.OpenConnectionAsync();
+        return await db.Rows("""
+            SELECT origin,sheet->>'name',scope FROM people WHERE owner_id=$1 ORDER BY sheet->>'name'
+            """,r=>new {id=r.GetString(0),name=r.GetString(1),scope=r.GetString(2)},actor.Id);
+    }
+
+    private async Task<object> Correct(Actor actor,Correction input)
+    {
+        CheckSheet(input.Sheet);
+        await using var db=await pool.OpenConnectionAsync();
+        await using var tx=await db.BeginTransactionAsync();
+        var sheet=input.Sheet;
+        var person=await db.Scalar("""
+            UPDATE people SET sheet=$3::jsonb WHERE origin=$1 AND owner_id=$2 AND (scope='private' OR $4)
+            AND sheet->>'name'=$5 RETURNING person_id
+            """,input.Origin,actor.Id,Encode(sheet),actor.CanInvite,sheet.Name)??throw Fault.Denied();
+        if (await db.Exec("""
+            UPDATE person_drafts SET sheet=$2::jsonb,revision=revision+1
+            WHERE id=$1 AND state='approved' AND revision=$3
+            """,input.Origin,Encode(sheet),input.Revision)!=1) throw Changed();
+        await db.Exec("""
+            UPDATE portraits SET metadata=metadata || $2::jsonb
+            WHERE person_id=$1 AND owner_id=$3 AND NOT mask
+            """,person,Encode(new {sheet.Aliases,sheet.Difficulty,sheet.Nationality,sheet.Category,sheet.Era}),actor.Id);
+        await tx.CommitAsync();
+        return new {saved=true};
     }
 
     private async Task<object> PreviewFace(Actor actor,Trial input,CancellationToken ct)

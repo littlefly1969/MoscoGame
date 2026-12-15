@@ -138,6 +138,27 @@ internal sealed class PersonalPlans(PlanVault vault, OpenAiPlan plan)
         if (saved!=null) await plan.RevokeAsync(saved.Session);
     }
 
+    internal async Task<string[]> Models(string binding,CancellationToken ct)
+    {
+        var owner=Account(binding);
+        CancellationTokenSource stop;
+        lock (gate)
+        {
+            if (!owner.Exclusive.Wait(0)) throw Busy();
+            owner.Active=stop=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        }
+        try
+        {
+            var saved=vault.Find(binding);
+            if (saved==null || saved.NeedsLogin) throw LoginNeeded();
+            using var renewal=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var session=await plan.RenewIfDueAsync(saved.Session,renewal.Token);
+            if (session!=saved.Session) vault.Update(binding,saved with {Session=session});
+            return await plan.SupportedModels(session,stop.Token);
+        }
+        finally { Release(owner,stop); }
+    }
+
     internal async Task<(JsonElement Card,string Model)> Generate(string binding,PlanJob job,CancellationToken ct)
     {
         var owner=Account(binding);

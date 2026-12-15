@@ -40,7 +40,7 @@ public sealed class ServerPlans : IDisposable
         try
         {
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(action switch {"generate"=>90,"finish"=>50,"revoke"=>35,_=>5}));
+            timeout.CancelAfter(TimeSpan.FromSeconds(action switch {"generate"=>90,"finish"=>50,"models"=>12,"revoke"=>35,_=>5}));
             using var response=await http.PostAsJsonAsync(action,input,timeout.Token);
             if (!response.IsSuccessStatusCode)
             {
@@ -148,6 +148,13 @@ public sealed partial class ChatLink
 
     private static void MapServer(WebApplication app)
     {
+        app.MapGet("/api/chat/models",async (HttpContext c,Identity auth,ChatLink link,ServerPlans plans)=>
+        {
+            var actor=await auth.Authenticate(c);
+            var digest=await link.Digest(actor);
+            if (!IsServer(digest)) throw Fault.Denied();
+            return await plans.Call<string[]>("models",new {id=Binding(actor,digest!)},c.RequestAborted);
+        });
         app.MapGet("/chatgpt-pair.py",async (HttpContext c,Identity auth)=>
         {
             await auth.Authenticate(c);

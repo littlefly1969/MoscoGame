@@ -68,6 +68,15 @@ def exercise(case):
     summary = get()["batches"][0]
     case.assertEqual((summary["state"],summary["approved"],summary["rejected"]), ("complete",1,1))
     case.assertEqual(case.expect(owner.request("GET","/api/portraits"))["items"][0]["name"],"Stella Verde")
+    record = get("/approved")[0]
+    case.assertFalse(get("/approved",other))
+    data = get(path)["row"]
+    data["sheet"]["clues"][0] = "Una correzione"
+    change = dict(origin=record["id"],revision=data["revision"],sheet=data["sheet"])
+    post("/approved",change,403,other)
+    post("/approved",change)
+    post("/approved",change,409)
+    case.assertEqual(get(path)["row"]["sheet"]["clues"][0], "Una correzione")
     case.assertFalse(get(user=other)["batches"])
     print("OK: personal connector, queue, replacements, preview, permission checks and atomic approval.")
 

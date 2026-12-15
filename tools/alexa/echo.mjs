@@ -26,13 +26,14 @@ function millis(seconds) {
 }
 
 // The Alexa "np" endpoint reports seconds. Never infer a provider or a playback state.
-export function snapshot(response) {
+export function snapshot(response, personalAmazon = false) {
   const p = response?.playerInfo;
   if (!p || !['PLAYING', 'PAUSED'].includes(p.state) || p.isPlayingInGroup ||
       p.isPlayingInLemur || p.playingInLemurId || p.isLiveStream)
     throw new Notice('Prepara una singola traccia su un Echo dedicato, fuori dai gruppi.');
   const provider = text(p.provider?.providerName);
-  if (/amazon|prime.?music|cloud.?player|amzn|spotify|apple.?music|deezer|tune.?in|audible/i.test(provider))
+  if (personalAmazon ? !/^(?:amazon(?:[ ._-]*music)?(?:[ ._-]*(?:unlimited|prime))?|prime[ ._-]*music|cloud[ ._-]*player|amzn[ ._-]*music)$/i.test(provider)
+    : /amazon|prime.?music|cloud.?player|amzn|spotify|apple.?music|deezer|tune.?in|audible/i.test(provider))
     throw new Notice('Sorgente esclusa. Usa una libreria personale autorizzata.');
   const durationMs = millis(p.progress?.mediaLength);
   const positionMs = millis(p.progress?.mediaProgress);

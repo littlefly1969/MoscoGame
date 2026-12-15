@@ -2,6 +2,9 @@
 !src/
 !src/**
 !tools/
+!tools/alexa/
+!tools/alexa/package*.json
+!tools/alexa/*.mjs
 !tools/plus/
 !tools/plus/*.cs
 !tools/plus/*.csproj

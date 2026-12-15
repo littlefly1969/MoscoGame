@@ -169,6 +169,7 @@ app.UseStaticFiles();
 app.MapGet("/health",()=>Results.Ok(new {status="ok"}));
 app.MapHub<GameHub>("/hub");
 Rooms.MapPlayers(app);
+EchoRemote.Map(app);
 ChatLink.Map(app);
 Identity.Map(app);
 Rooms.Map(app);

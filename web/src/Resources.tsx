@@ -1,6 +1,7 @@
+import { EchoRemote } from './EchoRemote';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Cable, CircuitBoard, Sparkles } from 'lucide-react';
-import { api, message, type RoomView } from './api';
+import { api, message, type RoomSummary, type RoomView } from './api';
 import { Notice } from './ui';
 import { PortraitArchive } from './PortraitArchive';
 import { Players } from './Players';
@@ -196,13 +197,14 @@ function Controllers() {
   </section>;
 }
 
-export function Resources() {
+export function Resources({rooms}: {rooms: RoomSummary[]}) {
   const [open, setOpen] = useState(false);
   return <details className="sheet resources" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary><Cable size={21} aria-hidden="true" />Le mie risorse</summary>
     {open && <div className="resource-grid">
       <div className="stack"><Screens /></div>
       <Players />
+      <EchoRemote rooms={rooms} />
       <PortraitArchive />
       <Controllers />
       <PersonalChat />

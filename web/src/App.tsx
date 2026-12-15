@@ -256,7 +256,7 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError }: {
           <Gamepad2 size={18} aria-hidden="true" />Catalogo carte
         </button>
       </div>
-      <Resources />
+      <Resources rooms={(rooms ?? []).filter(r => r.ownerId === user.id && r.phase !== 'finished')} />
       {libraryOpen && <CardLibrary />}
       <div className="dashboard-grid">
         <section className="sheet rooms-sheet" aria-labelledby="rooms-title">

@@ -39,7 +39,7 @@ export async function connect(post, tracks) {
 }
 
 export async function run(post, echo, tracks, signal, report = console.log) {
-  const catalog = await connect(post, tracks);
+  const catalog = tracks===null ? null : await connect(post, tracks);
   report('Echo disponibile. Avvia la prova dalla regia. Ctrl+C per scollegare.');
   let previous, observedAt = -Infinity;
   let lastPoll = performance.now();
@@ -48,7 +48,7 @@ export async function run(post, echo, tracks, signal, report = console.log) {
       const cmd = await post('poll');
       if (signal.aborted) break;
       const now = performance.now();
-      if (now - lastPoll > 4500 && echo.active) throw new Notice('Collegamento interrotto.');
+      if (now - lastPoll > 4500 && echo.active && previous?.command !== 'play') throw new Notice('Collegamento interrotto.');
       lastPoll = now;
       const { command, window, activity, trackId, positionMs } = cmd;
       if (command === 'idle') {
@@ -57,9 +57,9 @@ export async function run(post, echo, tracks, signal, report = console.log) {
         await sleep(600);
         continue;
       }
-      const track = catalog.get(trackId);
+      const track = catalog===null ? cmd.song : catalog.get(trackId);
       if (!track || !activity || !window || !Number.isSafeInteger(positionMs) || positionMs < 0 ||
-          positionMs > track.durationMs && command !== 'stop') throw new Notice('Comando non valido.');
+          catalog!==null && positionMs > track.durationMs && command !== 'stop') throw new Notice('Comando non valido.');
       const key = JSON.stringify([command, activity, window, trackId]);
       const watching = command === 'listen' || command === 'paused';
       const repeated = previous?.key === key;
@@ -78,7 +78,7 @@ export async function run(post, echo, tracks, signal, report = console.log) {
         await echo.silence().catch(() => report('Verifica e ferma l’Echo manualmente.'));
         outcome = { state: 'failed', positionMs: 0 };
       }
-      previous = { key, outcome };
+      previous = { key, command, outcome };
       if (outcome) {
         const accepted = await post('ack', { activity, window, trackId, ...outcome });
         if (!accepted) {

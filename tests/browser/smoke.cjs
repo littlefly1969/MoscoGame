@@ -84,6 +84,24 @@ async function smoke() {
       host.once('dialog', dialog => dialog.accept());
       await button(host,'Revoca collegamento');
       await host.getByRole('button',{name:'Collega sul server',exact:true}).waitFor();
+      // Pair a mock personal device without ever opening the Amazon login flow.
+      await host.getByLabel('Nome Echo',{exact:true}).fill('Test salotto');
+      await button(host,'Associa Echo');
+      const code=await host.getByLabel('Codice monouso Echo',{exact:true}).inputValue();
+      assert.equal(code.length,43);
+      assert.equal(await host.evaluate(async token=>(await fetch('/api/echo/activate',{
+        method:'POST',headers:{'X-Mosco':'1','Content-Type':'application/json',Authorization:'Bearer '+token},
+        body:'{}'
+      })).status,code),200);
+      await button(host,'Aggiorna Echo');
+      await host.getByText('Brani per la prova · 0',{exact:true}).click();
+      await host.getByLabel('Un brano per riga, fino a 100').fill('Nuvole - Gruppo Test');
+      await button(host,'Salva brani');
+      await host.getByText('Brani per la prova · 1',{exact:true}).waitFor();
+      host.once('dialog',dialog=>dialog.accept());
+      await button(host,'Revoca Echo');
+      await host.getByRole('button',{name:'Revoca Echo'}).waitFor({state:'detached'});
+      console.log('OK: Echo owner pairing, song list and revocation in browser.');
       await resources.click();
       console.log('OK: server connector socket, one-use code, private helper and revocation behind proxy.');
       await button(host,'Genera invito');

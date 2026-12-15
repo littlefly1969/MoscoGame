@@ -1,5 +1,9 @@
 # Controllo remoto Echo per MoscoGame
 
+**Sul server Ubuntu** usa [Telecomando Echo](SERVER.md). Il server controlla l’Echo associato e può avviare la prova dall’elenco personale tramite operazioni musicali Alexa. La procedura seguente riguarda solo la variante sul PC.
+
+## Variante sul PC
+
 Il computer invia i comandi al singolo Echo tramite [alexa-remote2 9.0.0](https://github.com/Apollon77/alexa-remote). L'Echo usa il suo lettore di rete. Il computer non riproduce né inoltra i file, la TV mostra il tabellone e il telefono ufficiale invia il titolo. Il lettore `/audio` resta disponibile per i file locali.
 
 **Sperimentale.** L'interfaccia Amazon è non ufficiale. Occorrono un Echo online, una sorgente personale abilitata per questo uso e una traccia con titolo, artista, ID, durata e posizione esposti dal dispositivo. Prima di organizzare una serata prova un solo brano. Alcune skill non espongono questi dati o non accettano i comandi di trasporto. Il connettore esclude Amazon Music e diversi servizi commerciali riconoscibili. Il nome della sorgente non certifica i diritti. [Requisiti Amazon Music, sezione 2.7](https://developer.amazon.com/docs/music/requ_AM-Program-Requirements.html).

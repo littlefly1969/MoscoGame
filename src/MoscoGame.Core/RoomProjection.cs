@@ -286,6 +286,7 @@ public static partial class Engine
 
     private static bool Allows(Match match, string content, string phase, string actorId, string teamId)
     {
+        if (match.Game == "order" && content == "prompt") return true;
         if (match.Game == "mime" && phase != "closed" && (content is "answer" or "prompt"))
             return match.ExecutorId.Length > 0 && actorId == match.ExecutorId;
         if (content == "answer" && phase != "closed" && IsPublic(match))
@@ -321,6 +322,8 @@ public static partial class Engine
             "Il profilo contiene un contenuto, una fase o un destinatario non valido.");
         Require(!module.Public || move.Rules.All(rule => rule.Content != "answer" || rule.Phase == "closed"),
             "Nelle prove pubbliche la soluzione è disponibile solo dopo la chiusura.");
+        Require(module.Key != "mime" || move.Rules.All(rule => (rule.Content is not ("answer" or "prompt")) || rule.Phase == "closed" || rule.Audience == "executor"),
+            "Nel Mimo il soggetto è visibile soltanto all’esecutore prima della chiusura.");
         var current = match.VisibilityProfiles.Find(profile => profile.Game == module.Key);
         var updated = new GameVisibility { Game = module.Key, Version = (current?.Version ?? 1) + 1, Rules = move.Rules };
         match.VisibilityProfiles.RemoveAll(profile => profile.Game == module.Key);

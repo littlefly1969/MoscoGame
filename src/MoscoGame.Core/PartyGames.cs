@@ -41,6 +41,7 @@ public static class PartyGameRules
                     || (card.Game == "guillotine" && card.Items.Any(s => s.Length > 40 || s.Any(char.IsWhiteSpace))))
                     throw Invalid();
                 var solutions = card.Variants.Prepend(card.Answer).Select(AnswerMatching.Normalize).Where(s => s.Length > 0);
+                if (card.Game == "person") solutions = solutions.Concat(AnswerMatching.Normalize(card.Answer).Split(' ').Where(s => s.Length >= 4));
                 foreach (var solution in solutions)
                     if (items.Append(AnswerMatching.Normalize(card.Prompt)).Any(s => (" " + s + " ").Contains(" " + solution + " ", StringComparison.Ordinal)))
                         throw new InvalidOperationException("Un indizio rivela la soluzione.");

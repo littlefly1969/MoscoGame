@@ -19,6 +19,8 @@ Assert(corpus.Count(card => card.Game == "quiz") >= 50, "catalogo domande");
 Assert(corpus.Count(card => card.Game == "lips") >= 50, "catalogo lettura delle labbra");
 Assert(corpus.Count(card => card.Game == "discover") >= 50, "catalogo scova la parola");
 Assert(corpus.Count(card => card.Game == "morph") >= 8, "catalogo trasformazioni");
+foreach (var game in new[] { "guillotine", "zoom", "mime", "person", "order" })
+    Assert(corpus.Count(card => card.Game == game) >= 10, "riserva " + game);
 Assert(corpus.All(card => Guid.TryParse(card.Id, out _)), "identificativi stabili");
 Assert(corpus.Select(CardService.Fingerprint).Distinct().Count() == corpus.Count, "impronte distinte");
 Assert(cards.CatalogMetadata.All(info => info.Language == "it" && info.ReviewState == "approvata"), "metadati");
@@ -135,7 +137,12 @@ var fixtures = new Dictionary<string, string>
     ["lips"] = """{"game":"lips","answer":"La mamma balla"}""",
     ["discover"] = """{"game":"discover","prompt":"Spuntino","answer":"Il pane è in forno"}""",
     ["music"] = """{"choiceId":"track_42"}""",
-    ["morph"] = flower
+    ["morph"] = flower,
+    ["zoom"] = flower.Replace("\"morph\"", "\"zoom\""),
+    ["guillotine"] = """{"game":"guillotine","answer":"Bianco","items":["Neve","Vino","Bandiera","Capelli","Foglio"],"explanation":"Neve bianca, vino bianco, bandiera bianca, capelli bianchi e foglio bianco."}""",
+    ["mime"] = """{"game":"mime","answer":"Fare la pizza","explanation":"Mimare senza parole."}""",
+    ["person"] = """{"game":"person","answer":"Marie Curie","variants":["Curie"],"items":["Nacqui a Varsavia","Studiai a Parigi","Studiai la radioattività","Contribuii a isolare il radio","Ricevetti due Nobel"],"explanation":"Nobel 1903 e 1911."}""",
+    ["order"] = """{"game":"order","prompt":"Ordina per distanza crescente dal Sole.","items":["Mercurio","Venere","Terra","Marte"],"answer":"Mercurio → Venere → Terra → Marte","explanation":"Primi quattro pianeti del Sistema solare."}"""
 };
 foreach (var (game, payload) in fixtures)
 {
@@ -155,7 +162,7 @@ foreach (var (game, payload) in fixtures)
     {
         var imported = CardService.ParseImport(JsonSerializer.Serialize(playable, jsonOptions));
         Assert(imported.Answer == playable.Answer, "carta direttamente importabile");
-        if (game == "morph")
+        if (game is "morph" or "zoom")
             Assert(imported.Frames.Distinct().Count() == 10 && imported.Frames.All(f => f.StartsWith("data:image/png;base64,")),
                 "trasformazione con dieci PNG verificati");
     }
@@ -176,7 +183,12 @@ foreach (var (game, payload) in new (string, string)[]
     ("morph", flower.Replace("-30", "1.5")),
     ("morph", flower.Replace("\"shapes\"", "\"frames\":[\"data:image/svg+xml;base64,abc\"],\"shapes\"")),
     ("morph", flower.Replace("[0,1,", "[0,3,")),
-    ("morph", flower.Replace("Fiore", "<script>"))
+    ("morph", flower.Replace("Fiore", "<script>")),
+    ("guillotine", fixtures["guillotine"].Replace("\"Foglio\"", "\"Neve\"")),
+    ("person", fixtures["person"].Replace("Studiai a Parigi", "Mi chiamavo Marie Curie")),
+    ("order", fixtures["order"].Replace("Mercurio → Venere → Terra → Marte", "Marte → Terra → Venere → Mercurio")),
+    ("order", fixtures["order"].Replace("\"Marte\"]", "\"Terra\"]")),
+    ("zoom", fixtures["zoom"].Replace("160,181", "999,181"))
 })
     await ExpectFailure(() => Task.FromResult(PlanCards.ParseDeck(game, payload)), "");
 
@@ -211,6 +223,14 @@ foreach (var game in new[] { "discover", "lips" })
     using var client = new HttpClient(replies);
     var generatedCard = await new CardService(client).GenerateAsync(game, "", default);
     Assert(generatedCard.Answer == sample.Answer && generatedCard.Game == game && replies.Count == 2, $"generazione e revisione {game}");
+}
+foreach (var game in new[] { "guillotine", "zoom", "mime", "person", "order" })
+{
+    var payload = fixtures[game];
+    var replies = new Replies(payload, "{\"valid\":true,\"card\":" + payload + "}");
+    using var client = new HttpClient(replies);
+    var generatedCard = await new CardService(client).GenerateAsync(game, "", default);
+    Assert(generatedCard.Game == game && replies.Count == 2, "generazione e revisione " + game);
 }
 var invalidBoard = new Replies("""{"language":"it","game":"discover","prompt":"A cena","answer":"Buon appetito"}""");
 using var invalidBoardClient = new HttpClient(invalidBoard);

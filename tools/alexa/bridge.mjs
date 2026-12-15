@@ -48,7 +48,7 @@ export async function run(post, echo, tracks, signal, report = console.log) {
       const cmd = await post('poll');
       if (signal.aborted) break;
       const now = performance.now();
-      if (now - lastPoll > 4500 && echo.active) throw new Notice('Collegamento interrotto.');
+      if (now - lastPoll > 4500 && echo.active && previous?.command !== 'play') throw new Notice('Collegamento interrotto.');
       lastPoll = now;
       const { command, window, activity, trackId, positionMs } = cmd;
       if (command === 'idle') {
@@ -78,7 +78,7 @@ export async function run(post, echo, tracks, signal, report = console.log) {
         await echo.silence().catch(() => report('Verifica e ferma l’Echo manualmente.'));
         outcome = { state: 'failed', positionMs: 0 };
       }
-      previous = { key, outcome };
+      previous = { key, command, outcome };
       if (outcome) {
         const accepted = await post('ack', { activity, window, trackId, ...outcome });
         if (!accepted) {

@@ -17,7 +17,7 @@ export class PersonalEcho extends Echo {
 
   async apply(cmd,song) {
     if (!label(song?.title) || !label(song.artist) || !Number.isSafeInteger(song.durationMs) ||
-        song.durationMs<1 || song.durationMs>3600000) throw new Notice('Titolo o durata non validi.');
+        (cmd.command!=='stop' && song.durationMs<1) || song.durationMs>3600000) throw new Notice('Titolo o durata non validi.');
     if (cmd.command==='play') {
       if (this.active || cmd.positionMs!==0) throw new Notice('Echo già in uso.');
       const options=await invoke(this.remote,'getMusicProviders',[],1300);

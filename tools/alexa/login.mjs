@@ -16,7 +16,9 @@ export function login(remote, path, signal, port=0) {
       // The dependency first calls back with a local address, then with the login result.
       if (error && /Please open http:\/\/127\.0\.0\.1:\d+\//.test(error.message) &&
           Number.isInteger(options.proxyPort) && options.proxyPort > 0) {
-        console.log('Apri sullo stesso computer http://127.0.0.1:' + options.proxyPort + '/');
+        if (port && options.proxyPort!==port) return fail();
+        console.log((port ? 'Apri nel browser del PC collegato via SSH ' : 'Apri sullo stesso computer ') +
+          'http://127.0.0.1:' + options.proxyPort + '/');
         return;
       }
       clearTimeout(timer);

@@ -91,6 +91,10 @@ Il rilascio avvia anche `ai` dalla stessa immagine. Non servono nuove porte in i
 
 Il gioco monta solo il volume del socket. Il servizio AI mantiene il file cifrato AES-GCM nel volume `plan-data` e la chiave separatamente in `plan-key`. Entrambi persistono agli aggiornamenti. Non usare `docker compose down -v`. Proteggere i backup separatamente e non avviare copie concorrenti della stessa sessione. Ripristinare versioni vecchie dei token dopo un rinnovo può richiedere nuove autorizzazioni. Se si perdono i volumi, revocare anche in ChatGPT e rifare l’associazione.
 
+### Echo facoltativo
+
+La [guida al servizio Echo](../tools/alexa/SERVER.md) descrive il primo collegamento dal PC via SSH e l’avvio sul server. Dopo ogni aggiornamento rieseguire `bash deploy/echo.sh start salotto` dalla radice per ciascun nome configurato. Il gioco e ChatGPT non richiedono il servizio Echo.
+
 ## 6. Passare da Apache a Nginx diretto
 
 Il dominio e il backend restano invariati. Prima della commutazione predisporre con Certbot su Ubuntu un certificato pubblico valido per lo stesso dominio, includendo il rinnovo e il reload di Nginx. Si può usare la validazione DNS durante la transizione. Controllare i percorsi effettivi nel file `nginx-direct.conf`. Se si usa IPv6, adattare anche i listener.

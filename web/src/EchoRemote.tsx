@@ -51,7 +51,7 @@ export function EchoRemote({rooms,roomId}: {rooms?: RoomSummary[]; roomId?: stri
         <button className="button button-outline button-small" disabled={busy || !!code || !name.trim()}>Associa Echo</button>
       </form>
       {code && <div className="gen-pairing stack">
-        <label>Codice monouso Echo<input readOnly value={code.token} onFocus={event => event.currentTarget.select()} autoComplete="off" /></label>
+        <label>Codice monouso Echo<input aria-label="Codice monouso Echo" readOnly value={code.token} onFocus={event => event.currentTarget.select()} autoComplete="off" /></label>
         <small>Scade dopo dieci minuti. Inseriscilo solo nel terminale del tuo server. Non condividerlo.</small>
         <button className="button button-plain button-small" onClick={()=>setCode(undefined)}>Nascondi codice</button>
       </div>}

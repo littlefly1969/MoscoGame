@@ -1,4 +1,4 @@
-import AlexaRemote from 'alexa-remote2';
+import { ItalianRemote } from './italy.mjs';
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -8,10 +8,11 @@ import { client, originOf, run } from './bridge.mjs';
 import { control, forward, Revoked, storage } from './transport.mjs';
 
 process.umask(0o077);
-const remote = new AlexaRemote();
+const remote = new ItalianRemote();
 const saved = storage('/var/lib/echo-profile','/var/lib/echo-key');
 const tmp='/tmp/registration.json';
 const abort=new AbortController();
+let activeEcho;
 const clean = value => String(value).replace(/[\p{Cc}\p{Cf}]/gu,'').slice(0,80);
 async function pair(origin) {
   if (!process.stdin.isTTY || saved.exists()) throw new Error();
@@ -65,11 +66,13 @@ async function serve(origin) {
   });
   if (!remote.serialNumbers[profile.serial]) throw new Error();
   console.log('Telecomando pronto. Nessuna porta di ascolto.');
-  const echo=new PersonalEcho(remote,profile.serial);
+  const echo=activeEcho=new PersonalEcho(remote,profile.serial);
   const player=client(origin,profile.token);
   const automatic=(async()=>{
     while (!abort.signal.aborted) {
-      try { await run(player,echo,null,abort.signal,()=>{}); }
+      try { await run(player,echo,null,abort.signal,msg=>{
+        if (!msg.startsWith('Echo disponibile')) console.log(msg);
+      }); }
       catch { if (!abort.signal.aborted) await sleep(1800); }
     }
   })();
@@ -101,8 +104,13 @@ function exit(code) {
   try { remote.stopProxyServer(); remote.stop(); } catch {}
   process.exit(code);
 }
-process.on('SIGTERM',()=>exit(0));
-process.on('SIGINT',()=>exit(0));
+async function stop() {
+  abort.abort();
+  if (activeEcho?.active) await activeEcho.silence().catch(()=>console.error('Verifica che il dispositivo sia in pausa.'));
+  exit(0);
+}
+process.on('SIGTERM',stop);
+process.on('SIGINT',stop);
 start().then(()=>exit(0),()=>{
   console.error('Telecomando non avviato. Verifica dominio, codice, profilo, accesso Amazon ed Echo.');
   exit(1);

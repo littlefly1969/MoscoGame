@@ -47,3 +47,28 @@ test('incorrect artist, changed queue, short track and inactive provider cannot 
   const c=fixture();c.remote.getMusicProviders=cb=>cb(null,[]);
   await assert.rejects(c.step('play'));assert.equal(c.log.length,0);
 });
+
+import { ItalianRemote } from '../italy.mjs';
+test('installed library validates the Italian musical search before sending the selected device operation',async()=>{
+  const remote=new ItalianRemote();
+  remote.serialNumbers.unit={serialNumber:'unit',deviceType:'fixture',deviceOwnerCustomerId:'owner'};
+  const calls=[];
+  remote.transport=(url,callback,options)=>{
+    calls.push(url);
+    const data=JSON.parse(options.data);
+    if (url.endsWith('validate')) {
+      assert.equal(data.type,'Alexa.Music.PlaySearchPhrase');
+      assert.deepEqual(JSON.parse(data.operationPayload),{deviceType:'fixture',deviceSerialNumber:'unit',
+        customerId:'owner',locale:'it-IT',musicProviderId:'music',searchPhrase:'Test Song'});
+      return callback(null,{result:'VALID',operationPayload:data.operationPayload});
+    }
+    const node=JSON.parse(data.sequenceJson).startNode;
+    assert.equal(node.type,'Alexa.Music.PlaySearchPhrase');
+    assert.equal(JSON.parse(node.operationPayload).deviceSerialNumber,'unit');
+    callback(null,{});
+  };
+  await new Promise((resolve,reject)=>remote.playMusicProvider('unit','music','Test Song',
+    error=>error ? reject(error) : resolve()));
+  assert.deepEqual(calls,['/api/behaviors/operation/validate','/api/behaviors/preview']);
+  remote.stop();
+});

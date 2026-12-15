@@ -1,10 +1,10 @@
 # Indovina la canzone
 
-Per controllare un Echo tramite la rete usa il [connettore Alexa sperimentale](../tools/alexa/README.md). La regia gestisce i due tipi di lettore con lo stesso codice di abbinamento per ciascun apparato. Scegli un solo lettore per prova.
+Per il controllo automatico dal server usa [Telecomando Echo](../tools/alexa/SERVER.md). Ogni organizzatore collega il suo dispositivo, sceglie la partita e salva il proprio elenco di titoli. In alternativa usa il [connettore sul PC](../tools/alexa/README.md). Scegli un solo lettore per prova.
 
 ## Alternativa con file locali
 
-Il tabellone resta sulla TV. Un computer separato riproduce i file locali su una cassa o su un Echo già abbinato via Bluetooth. I telefoni e la TV non ricevono audio. Usa solo brani per cui hai i diritti necessari. Questa modalità non utilizza il catalogo di Amazon Music, né credenziali Amazon o comandi vocali. La [proposta iniziale](PROGETTO_INDOVINA_CANZONE_ALEXA.md) descrive anche l’accesso al catalogo Amazon Music, che rimane disabilitato.
+Il tabellone resta sulla TV. Un computer separato riproduce i file locali su una cassa o su un Echo già abbinato via Bluetooth. I telefoni e la TV non ricevono audio. Usa solo brani per cui hai i diritti necessari. Questa modalità non utilizza il catalogo di Amazon Music, né credenziali Amazon o comandi vocali. La [proposta iniziale](PROGETTO_INDOVINA_CANZONE_ALEXA.md) descrive anche l’accesso al catalogo Amazon Music, che non è usato direttamente dal telecomando.
 
 ## Prova in salotto
 

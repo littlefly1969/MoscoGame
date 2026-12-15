@@ -190,6 +190,28 @@ async function smoke() {
       assert.equal(live.size,3,'Expected SignalR over WSS for all three clients');
       console.log('OK: Three SignalR WebSockets across the configured proxy chain.');
     }
+    if (!behindProxy) {
+      await host.locator('.game-option').filter({hasText:'Metti in ordine'}).click();
+      await button(host,'Avvia la prova');
+      await phone.getByRole('heading',{name:'Il tuo ordine'}).waitFor();
+      await tv.getByRole('list',{name:'Elementi da ordinare'}).waitFor();
+      await check(phone,'order-phone'); await check(tv,'order-tv');
+      await phone.locator('.party-order-list button:not([disabled])').first().click();
+      await button(phone,'Conferma ordine definitivo');
+      await phone.getByRole('heading',{name:'Risposta ricevuta'}).waitFor();
+      await tv.getByText('1 / 2 squadre hanno consegnato.',{exact:true}).waitFor();
+      await button(host,'Conferma ordine definitivo');
+      await tv.getByRole('region',{name:'Risultati delle squadre'}).waitFor();
+      await host.locator('.game-option').filter({hasText:'Ghigliottina'}).click();
+      await button(host,'Avvia la prova');
+      await tv.getByRole('list',{name:'Indizi visibili'}).waitFor();
+      await check(tv,'ghigliottina-tv');
+      await button(phone,'Prenota');
+      await phone.getByLabel('Soluzione').fill('Tentativo');
+      await button(phone,'Conferma risposta');
+      await button(host,'Proponi successo');
+      await button(phone,'Accetta');
+    }
     await host.locator('.game-option').filter({hasText:'Scova la parola'}).click();
     await host.getByLabel('Durata (s)').fill('24');
     await button(host,'Avvia la prova');

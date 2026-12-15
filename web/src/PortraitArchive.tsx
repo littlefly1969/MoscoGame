@@ -124,6 +124,50 @@ function pixels(ctx: CanvasRenderingContext2D) {
   return btoa(chunks.join(''));
 }
 
+// Evaluate only the normalized crop. These are visual-quality hints, not identity checks.
+function qualityHint(ctx: CanvasRenderingContext2D) {
+  const rgba = ctx.getImageData(0, 0, size, size).data;
+  let light = 0, detail = 0, count = 0;
+  for (let y = 60; y < 420; y += 3) {
+    for (let x = 60; x < 420; x += 3) {
+      const i = (y * size + x) * 4;
+      light += (rgba[i] + 2 * rgba[i + 1] + rgba[i + 2]) / 4;
+      detail += Math.abs(2 * rgba[i + 1] - rgba[i - 3] - rgba[i + 5]);
+      count++;
+    }
+  }
+  if (light / count < 35 || light / count > 225) return 'Controlla la luminosità del volto.';
+  if (detail / count < 1.8) return 'Pochi dettagli nel ritaglio. Controlla la nitidezza.';
+  return '';
+}
+
+type Detection = {
+  boundingBox: DOMRectReadOnly;
+  landmarks?: { type: string; locations: { x: number; y: number }[] }[];
+};
+const Detector = (window as Window & { FaceDetector?: new(options: { maxDetectedFaces: number }) => {
+  detect: (canvas: HTMLCanvasElement) => Promise<Detection[]>;
+} }).FaceDetector;
+
+async function suggest(canvas: HTMLCanvasElement) {
+  if (!Detector) return;
+  const found = await new Detector({ maxDetectedFaces: 2 }).detect(canvas);
+  if (found.length !== 1) return;
+  const { boundingBox: box, landmarks } = found[0];
+  const bound = (x: number) => Math.round(Math.max(0, Math.min(479, x)));
+  const at = (x: number, y: number) => [bound(box.x + x * box.width), bound(box.y + y * box.height)];
+  const centers = (kind: string) => (landmarks ?? []).filter(mark =>
+    mark.type === kind && mark.locations.length > 0).map(mark => {
+    const n = mark.locations.length;
+    return [bound(mark.locations.reduce((sum, p) => sum + p.x, 0) / n),
+      bound(mark.locations.reduce((sum, p) => sum + p.y, 0) / n)];
+  }).sort((a, b) => a[0] - b[0]);
+  const eyes = centers('eye');
+  const points = [eyes[0] ?? at(.31, .37), eyes[1] ?? at(.69, .37),
+    centers('nose')[0] ?? at(.5, .56), centers('mouth')[0] ?? at(.5, .73), at(.5, .95)];
+  return pointError(points) ? undefined : points;
+}
+
 type EditProps = {
   draft: Draft; count: number; roomId?: string; canPublish: boolean;
   onSave: (body: object) => Promise<void>; skip: () => void; busy: boolean;
@@ -138,6 +182,9 @@ function Editor({ draft, count, roomId, canPublish, onSave, skip, busy }: EditPr
   const [crop, setCrop] = useState(center);
   const [selected, setSelected] = useState(-1);
   const [points, setPoints] = useState(draft.points);
+  const [quality, setQuality] = useState('');
+  const [suggestion, setSuggestion] = useState('');
+  const detection = useRef(0);
   const [guides, setGuides] = useState(true);
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ id: number; x: number; y: number; crop: Crop; index: number } | null>(null);
@@ -160,11 +207,31 @@ function Editor({ draft, count, roomId, canPublish, onSave, skip, busy }: EditPr
 
   useEffect(() => {
     if (!canvas.current || !image) return;
+    detection.current++;
+    setSuggestion('');
     try { paint(canvas.current, image, crop); }
     catch (issue) { setError(describe(issue)); }
+    const timer = window.setTimeout(() => {
+      const ctx = canvas.current?.getContext('2d');
+      if (ctx) setQuality(qualityHint(ctx));
+    }, 180);
+    return () => window.clearTimeout(timer);
   }, [image, crop]);
 
+  async function align() {
+    if (!canvas.current || !image) return;
+    const revision = ++detection.current;
+    setSuggestion('Cerco il volto sul dispositivo…');
+    const proposed = await suggest(canvas.current).catch(() => undefined);
+    if (revision !== detection.current) return;
+    if (proposed) setPoints(proposed);
+    setSuggestion(proposed ? 'Punti proposti. Controlla occhi, naso, bocca e mento prima di salvare.'
+      : 'Non ho isolato un singolo volto. Controlla manualmente i cinque punti.');
+  }
+
   function movePoint(i: number, x: number, y: number) {
+    detection.current++;
+    setSuggestion('');
     const bound = (v: number) => Math.round(Math.max(0, Math.min(size - 1, v)));
     setPoints(old => old.map((p, index) => index === i ? [bound(x), bound(y)] : p));
   }
@@ -225,7 +292,11 @@ function Editor({ draft, count, roomId, canPublish, onSave, skip, busy }: EditPr
     </div>
     <div className="portrait-grid">
       <div className="stack">
-        <p className="hint">Centra il viso trascinando la foto. Per sistemare un punto trascina il cerchio o scegli il numero e tocca la foto.</p>
+        {Detector && <button type="button" className="button button-outline button-small"
+          disabled={!image} onClick={() => void align()}>Suggerisci punti sul dispositivo</button>}
+        {suggestion && <p className="hint" role="status">{suggestion}</p>}
+        {quality && <p className="hint">{quality}</p>}
+        <p className="hint">Verifica che ci sia un solo volto, frontale e ben visibile. Centra il viso trascinando la foto. Per sistemare un punto trascina il cerchio o scegli il numero e tocca la foto.</p>
         <div className={'portrait-crop' + (selected >= 0 ? ' mark' : '')}
           onPointerDown={pointer} onPointerMove={pointer} onLostPointerCapture={() => { drag.current = null; }}>
           <canvas width={size} height={size} ref={canvas} aria-label="Anteprima ritaglio di 480 pixel per lato" />

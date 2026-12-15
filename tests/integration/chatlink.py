@@ -184,6 +184,25 @@ def run(case):
         closed = case.move(owner, proposed, "accept")
         case.assertEqual(closed["phase"], "roundEnd")
 
+        # A reviewed batch survives HTTP requests and never leaks the next word.
+        speaker = case.register()
+        words, _ = case.teams(owner, [[owner, speaker], [other]])
+        future = pool.submit(case.start, owner, words, "words", memberId=speaker.identity["id"],
+                             generate=True, provider="chatgpt", profile=PROFILE)
+        connector.result(connector.claim(future, "words"), {"game": "words", "cards": [
+            {"game": "words", "prompt": "Mela", "answer": "Mela",
+             "forbidden": ["frutto", "rossa", "albero", "succo", "buccia"]},
+            {"game": "words", "prompt": "Bicicletta", "answer": "Bicicletta",
+             "forbidden": ["ruote", "pedali", "casco", "strada", "sellino"]}]})
+        first = future.result()
+        case.assertNotIn("Bicicletta", json.dumps(first))
+        case.assertEqual(case.room_view(speaker, words["id"])["card"]["answer"], "Mela")
+        second = case.move(speaker, first, "pass")
+        case.assertEqual(second["card"]["answer"], "Bicicletta")
+        exhausted = case.move(speaker, second, "pass")
+        case.assertEqual(exhausted["roundOutcome"], "deckExhausted")
+        case.assertIsNone(connector.poll())
+
         future = pool.submit(generate, profile=PROFILE)
         connector.claim(future, "quiz")
         expect(owner.request("POST", "/api/chat/revoke", {}))

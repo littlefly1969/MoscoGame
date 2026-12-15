@@ -68,8 +68,17 @@ Il gioco alterna le squadre. Un successo fuori turno non sposta la rotazione. Do
 Il catalogo comprende **258 carte originali**. Le otto sequenze di morphing dimostrative usano figure illustrate. Si possono importare sequenze PNG proprie già preparate. Il prototipo non sintetizza transizioni da due fotografie.
 
 - **Catalogo personale** — In regia aprire **Catalogo carte → Importa JSON**. Esempio di carta giocabile nel formato indicato sotto.
-- **ChatGPT Plus** — Il [programma locale](tools/plus/README.md) può collegarsi alla regia per generare carte su richiesta, oppure produrre un file da importare. Scegli **ChatGPT personale** solo se hai avviato il connettore sul tuo computer. L'accesso reale dipende dall'account. Il server di gioco non riceve le credenziali ChatGPT.
-- **API del gestore** — La generazione diretta si abilita esplicitamente per gli account ammessi. Tema e difficoltà sono selezionabili. Una seconda richiesta valuta la proposta. Per le carte da riutilizzare è disponibile un'anteprima da approvare. Le partite restano utilizzabili con il catalogo se il servizio AI è assente.
+- **ChatGPT personale** — Aggiorna il [connettore locale](tools/plus/README.md) insieme al server. In **Regia → Le mie risorse → ChatGPT personale** collega il tuo abbonamento e apri **Preferenze e istruzioni**. Per ogni gioco puoi personalizzare le indicazioni iniziali. Scegli difficoltà, pubblico, generazione, tema e tono. La modalità esplicita richiede una platea di soli maggiorenni.
+- **Durante la partita** — Scegli **ChatGPT personale** come fonte e modifica il profilo prima della prova. Le preferenze di questa partita restano separate dalle altre. Il modello propone il contenuto, poi lo controlla e può riscriverlo. La seconda chiamata deve restituire la carta completa. La regia mostra il modello o l'eventuale ricorso al catalogo.
+- **Riserva** — PostgreSQL contiene le 258 carte iniziali per famiglie. Con la riserva attiva il gioco cerca una carta inedita alla difficoltà più vicina se la richiesta fallisce. In musica il catalogo è quello del lettore in uso e la scelta assistita richiede il consenso a inviare titoli e artisti. Le chiavi API a consumo sono escluse dal flusso di gioco.
+
+L'accesso usa OAuth sul computer dell'organizzatore ed è subordinato all'idoneità del piano. Dal progetto aggiornato avvia il connettore con SDK .NET 10 e l'origine HTTPS della tua regia.
+
+```bash
+dotnet run --project tools/plus -- connect https://gioco.example.org
+```
+
+Per l'importazione manuale si può usare una carta come questa.
 
 ```json
 {"game":"quiz","prompt":"Quante facce ha un cubo?","answer":"Sei","variants":["6"],"explanation":"Un cubo è delimitato da sei quadrati."}

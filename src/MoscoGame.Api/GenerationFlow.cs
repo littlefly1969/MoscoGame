@@ -124,7 +124,15 @@ public sealed partial class Rooms
         Source source;
         try
         {
-            var result = await chat.Generate(actor,game,profile,instructions,choices,ct);
+            // The model only sees ephemeral positions in this request, never stable player keys.
+            var aliases = choices.Select((choice,i)=>choice with { Id=$"t{i+1}" }).ToList();
+            var result = await chat.Generate(actor,game,profile,instructions,aliases,ct);
+            if (game=="music")
+            {
+                var index = aliases.FindIndex(c=>c.Id==result.Cards[0].Id);
+                if (index<0) throw new Fault(503,"La selezione musicale non è valida.");
+                result.Cards[0].Id = choices[index].Id;
+            }
             var usable = result.Cards.Where(c=>match==null || game=="music" || Engine.CardAvailable(match,c)).ToList();
             if (usable.Count==0) throw new Fault(503,"La carta è già uscita in questa partita.");
             source = new("chatgpt","Carta generata e revisionata con ChatGPT.",result.Model,true);

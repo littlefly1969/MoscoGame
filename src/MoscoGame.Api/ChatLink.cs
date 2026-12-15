@@ -84,7 +84,19 @@ public sealed class ChatLink(NpgsqlDataSource pool)
         }
         try
         {
-            return await request.Completion.Task.WaitAsync(TimeSpan.FromSeconds(90),ct)
+            var end = Environment.TickCount64 + 90000;
+            var result = request.Completion.Task;
+            while (!result.IsCompleted)
+            {
+                var remaining = end - Environment.TickCount64;
+                if (remaining <= 0) throw new TimeoutException();
+                if (await Task.WhenAny(result,Task.Delay((int)Math.Min(2000,remaining),ct)) == result) break;
+                ct.ThrowIfCancellationRequested();
+                lock (gate)
+                    if (!slot.Online && !result.IsCompleted)
+                        throw new Fault(503,"Il connettore ChatGPT si è disconnesso.");
+            }
+            return await result
                 ?? throw new Fault(503,"Generazione interrotta o carta non valida. Controlla il connettore ChatGPT.");
         }
         catch (TimeoutException)

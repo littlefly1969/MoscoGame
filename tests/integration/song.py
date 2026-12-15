@@ -220,6 +220,7 @@ def exercise(case):
         job = connector.claim(future, "music")
         choices = job["choices"]
         case.assertEqual(len(choices), len(TRACKS))
+        case.assertTrue(all(c["id"] not in ids for c in choices))
         case.assertEqual({(choice["title"], choice["artist"]) for choice in choices},
                          {(track["title"], track["artist"]) for track in TRACKS})
         case.assertNotIn(player["token"], json.dumps(job))

@@ -12,20 +12,13 @@ Nel profilo locale la registrazione è aperta a chi raggiunge l'istanza. Il [pro
 
 ## Configurazione AI
 
-La CLI personale è descritta nella [guida Plus](../tools/plus/README.md). Il suo file di uscita è una singola carta. Per l'alternativa API, il gestore configura sul server un provider che accetti richieste Chat Completions. Il sito non raccoglie password o token OpenAI dai giocatori.
+Il [connettore locale](../tools/plus/README.md) usa Sign in with ChatGPT per l’account dell’organizzatore. L’accesso e la chiamata al modello avvengono sul computer che avvia il connettore. La regia riceve solo il nome del modello e il risultato rivisto. I token OpenAI rimangono in memoria sul computer locale. Il server conserva l’impronta del codice di collegamento. Verificare sempre dominio e utente prima di consentire l'uso del piano.
 
-| Variabile | Valore e uso |
-| --- | --- |
-| `MOSCO_AI_ENABLED` | `false` di default. Impostare `true` solo per autorizzare l'uso del provider scelto |
-| `MOSCO_AI_ALLOWED_IDS` | ID degli account MoscoGame autorizzati, separati da virgola. Il campo `id` di `/api/me` identifica l'account connesso |
-| `MOSCO_AI_ENDPOINT` | URL HTTPS completo del provider, generalmente con suffisso `/v1/chat/completions`, senza parametri o credenziali |
-| `MOSCO_AI_MODEL` | Identificatore di un modello abilitato sul provider |
-| `MOSCO_AI_API_KEY` | Credenziale del gestore, se richiesta dal provider |
-| `MOSCO_AI_DAILY_REQUESTS` | Budget giornaliero condiviso, predefinito 40. Ogni anteprima o generazione riserva due richieste in anticipo, anche in caso di errore |
+La generazione nel gioco accetta soltanto il piano personale. Una richiesta esplicita con provider `api` viene respinta anche se sono ancora presenti le vecchie variabili `MOSCO_AI_*`. L'adattatore generico rimane separato per uno sviluppo futuro. La bozza viene revisionata con una seconda richiesta. Se la revisione fallisce, il connettore non invia la bozza. Non inserire dati personali o credenziali nei campi di gioco.
 
-Il modello genera una carta italiana, il programma verifica struttura, lunghezze e coerenza, poi effettua una valutazione separata con il modello configurato. Questa valutazione può ancora sbagliare. Usare l'approvazione umana per i mazzi destinati ad altre persone. Non immettere segreti o dati personali nei temi. Impostare anche un limite di spesa nel servizio esterno. Il conteggio delle richieste non garantisce un costo massimo in euro. La tabella `generation_usage` conserva utente, giorno, tipo di prova, stato della prenotazione e token se disponibili. Una generazione interrotta può rimanere prenotata.
+Al primo avvio e dopo gli aggiornamenti il server allinea la tabella `starter_cards` al catalogo per famiglie incluso nella release. Non modificare la tabella a mano. Le carte importate restano separate in `cards` e disponibili per la scelta manuale. Impostazioni e coda di parole sono salvate in PostgreSQL nel profilo dell'organizzatore e nella singola stanza. Limitare l'accesso ai backup che contengono questi dati.
 
-Per il morphing preparare da 4 a 12 immagini PNG in ordine, al massimo 48 KiB per fotogramma e 1 MiB per carta JSON. Impostare `game` a `morph`, `answer` alla soluzione e `frames` a un elenco di URI `data:image/png;base64,...`. Usare soltanto materiali autorizzati. Nella vista dei partecipanti compare solo il fotogramma consentito in quel momento. Il proprietario dell'archivio può sempre rivedere le proprie carte e conoscerne la soluzione. Per una gara fra squadre, affidare l'archivio a una regia esterna.
+Per importare manualmente un morphing preparare da 4 a 12 immagini PNG in ordine, al massimo 48 KiB per fotogramma e 1 MiB per carta JSON. Impostare `game` a `morph`, `answer` alla soluzione e `frames` a un elenco di URI `data:image/png;base64,...`. Usare soltanto materiali autorizzati. Nella vista dei partecipanti compare solo il fotogramma consentito in quel momento. Il proprietario dell'archivio può sempre rivedere le proprie carte e conoscerne la soluzione. Per una gara fra squadre, affidare l'archivio a una regia esterna.
 
 ## Contratti principali
 
@@ -42,13 +35,15 @@ I POST usano JSON. Per le operazioni web che modificano lo stato inviare `X-Mosc
 | `POST /api/guest` | Codice di una partita in attesa e soprannome. Sessione di 24 ore limitata a quella partita, senza privilegi di regia |
 | `GET /api/controllers` | Elenco pulsanti del proprietario, senza credenziali |
 | `GET/POST /api/screens`, `POST /api/screens/{id}/{assign,release,revoke}` | Registro TV personale e gestione della partita assegnata |
-| `GET /api/chat`, `POST /api/chat/{link,revoke}` | Stato e gestione del connettore personale. Le richieste di generazione accettano `provider` uguale a `chatgpt` o `api` |
+| `GET /api/chat`, `POST /api/chat/{link,revoke}` | Stato, modello, compatibilità, associazione e revoca del connettore personale |
+| `GET /api/chat/settings`, `POST /api/chat/settings` | Preferenze dell’organizzatore. Il campo `instructions` contiene solo le chiavi dei giochi da modificare. Una stringa vuota ripristina le istruzioni iniziali |
+| `POST /api/chat/poll`, `POST /api/chat/result` | Il connettore usa il protocollo 2. La consegna richiede il riferimento alla richiesta, il modello e la revisione completata |
 | `POST /api/tv/pair`, `POST /api/tv/check`, `POST /api/rooms/{id}/pair` | Codice TV temporaneo, verifica con segreto monouso, approvazione da parte del proprietario |
 | `POST /api/controllers` e `POST /api/controllers/{id}/revoke` | Registrare una scheda con `name` univoco per organizzatore o invalidarne definitivamente il token. Massimo 32 schede per account |
 | `POST /api/rooms/{id}/device` e suffisso `/revoke` | Assegnare o liberare una scheda con `teamId` e `controllerId`. Il percorso precedente con solo `teamId` resta temporaneo per 12 ore |
 | `GET /api/device`, `POST /api/device` | Leggere modalità e finestra, inviare pressione autenticata con `window` e `requestId` |
 | `GET /api/cards`, `POST /api/cards`, `DELETE /api/cards/{id}` | Archivio personale. I dati della carta già in partita restano nel checkpoint |
-| `POST /api/generate` | Anteprima per `game`, `topic` e `difficulty` da 1 a 3. Per la generazione diretta inviare `generate: true` nel comando `start` |
+| `POST /api/generate` | Anteprima per `game`, `profile` e `provider=chatgpt`. Per giocare inviare anche `generate=true` nel comando `start`. La musica richiede `start`, `playerId` e `musicConsent=true` e non ha anteprima senza lettore |
 | `/hub` | SignalR. Dopo `Watch(id)`, il messaggio `Changed(revision)` invita a richiedere la vista aggiornata |
 
 Con un codice 409 ricaricare la stanza. Ritentare una richiesta di esito incerto con lo stesso identificativo e non eseguire automaticamente nella finestra successiva una pressione rimasta in sospeso. I comandi di gioco vengono serializzati per stanza con un blocco di riga PostgreSQL. Stato, registro dei punti e ricevuta sono persistiti prima della notifica. Il browser rilegge periodicamente la vista anche in caso di mancata notifica.

@@ -35,6 +35,12 @@ ZAP 2.17.1 ha analizzato passivamente il percorso browser autenticato su localho
 
 Prima del rilascio pubblico restano da eseguire una valutazione ASVS con evidenze, un DAST attivo autorizzato in staging, una revisione indipendente di permessi e gestione segreti e un ripristino completo da backup. Il profilo di prova è per un gruppo privato.
 
+## ChatGPT personale
+
+Il collaudo del connettore usa OAuth e risposte simulate, senza consumare un piano reale. Controlla la scelta del modello, la seconda chiamata, la riparazione di una bozza malformata e il rifiuto di risposte prive di revisione. Il server esegue nuovamente le verifiche di struttura e di gioco, compresi i limiti delle immagini. I test HTTP verificano la separazione fra proprietari, la revoca, il consenso musicale e la riserva. Il test browser usa un profilo personalizzato con ChatGPT scollegato, controlla il passaggio a PostgreSQL e verifica che le preferenze non raggiungano la TV o i telefoni ospiti.
+
+Per la prova reale seguire la [guida al connettore](../tools/plus/README.md). Verificare il modello mostrato in regia, generare un’anteprima e controllare che compaia la conferma della revisione. Poi arrestare il connettore e controllare che la regia indichi il catalogo di riserva. Questo collaudo personale è distinto dalle verifiche simulate.
+
 ## Prova musicale
 
 I test in `tests/integration/song.py` simulano il lettore, la contesa tra partite, la conferma in ritardo, il ripristino dello stesso brano e la revoca. In Chromium `tests/browser/song.cjs` usa un WAV sintetico e quattro viste distinte. Controlla l'avanzamento effettivo del file e trattiene la conferma della pausa per verificare il blocco della risposta. Ricarica anche la pagina del lettore e controlla che il rilevamento della disconnessione non faccia saltare cinque secondi di brano. Le prove automatiche non misurano il silenzio udibile da una cassa Bluetooth. Per il collaudo fisico segui la [guida al lettore](PROVA_MUSICALE.md).

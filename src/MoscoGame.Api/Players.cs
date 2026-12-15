@@ -19,10 +19,11 @@ public sealed partial class Rooms
             var owner = await auth.Authenticate(ctx);
             await using var db = await pool.OpenConnectionAsync();
             return await db.Rows("""
-                SELECT id,name,coalesce(seen>now()-interval '5 seconds',false),coalesce(room_id,''),jsonb_array_length(tracks)
+                SELECT id,name,coalesce(seen>now()-interval '5 seconds',false),coalesce(room_id,''),jsonb_array_length(tracks),
+                       (SELECT coalesce(e.room_id,'') FROM echo_remotes e WHERE e.id=music_players.id)
                 FROM music_players WHERE owner_id=$1 ORDER BY name
                 """, r=>new {id=r.GetString(0),name=r.GetString(1),online=r.GetBoolean(2),
-                    roomId=r.GetString(3),tracks=r.GetInt32(4)},owner.Id);
+                    roomId=r.GetString(3),tracks=r.GetInt32(4),echoRoom=r.IsDBNull(5)?null:r.GetString(5)},owner.Id);
         });
         app.MapPost("/api/players", async (ControllerName body, Identity auth, HttpContext ctx, NpgsqlDataSource pool) =>
         {
@@ -47,7 +48,7 @@ public sealed partial class Rooms
         {
             var owner = await auth.Authenticate(ctx);
             await using var db = await pool.OpenConnectionAsync();
-            if (await db.Exec("DELETE FROM music_players WHERE id=$1 AND owner_id=$2",id,owner.Id)!=1)
+            if (await db.Exec("DELETE FROM music_players WHERE id=$1 AND owner_id=$2 AND NOT EXISTS (SELECT 1 FROM echo_remotes WHERE id=$1)",id,owner.Id)!=1)
                 throw Fault.Denied();
             return new {revoked=true};
         });
@@ -55,6 +56,7 @@ public sealed partial class Rooms
         {
             await using var db = await pool.OpenConnectionAsync();
             var key = await AuthenticatePlayer(db,ctx);
+            if (await db.Scalar("SELECT id FROM echo_remotes WHERE id=$1",key.Id)!=null) throw Fault.Denied();
             if (input.Tracks is not {Length: >=1 and <=100}) throw Fault.Invalid("Seleziona da 1 a 100 brani.");
             var titles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var tracks = new List<Track>();
@@ -83,7 +85,9 @@ public sealed partial class Rooms
             await using var db = await pool.OpenConnectionAsync();
             var key = await AuthenticatePlayer(db,ctx);
             var id = await db.Scalar("""
-                UPDATE music_players SET seen=clock_timestamp() WHERE digest=$1 AND client=$2
+                UPDATE music_players SET seen=clock_timestamp(),client=$2 WHERE digest=$1 AND
+                  (client=$2 OR ((client IS NULL OR seen<now()-interval '5 seconds')
+                    AND EXISTS (SELECT 1 FROM echo_remotes e WHERE e.id=music_players.id)))
                 RETURNING coalesce(room_id,'')
                 """,key.Digest,key.Client) ?? throw Fault.Denied();
             if (id=="") return Results.Ok(new {command="idle"});
@@ -94,8 +98,11 @@ public sealed partial class Rooms
                 "musicStart"=>"play", "musicResume"=>"resume", "musicPause"=>"pause",
                 "playing"=>"listen", "suspended" or "roundEnd" or "finished"=>"stop", _=>"paused"
             };
+            var echo=await db.Scalar("SELECT id FROM echo_remotes WHERE id=$1",key.Id)!=null;
             return Results.Ok(new {command,m.Window,activity=m.MusicActivity,trackId=m.Card!.Id,
-                positionMs=Position(m,DateTimeOffset.UtcNow)});
+                positionMs=Position(m,DateTimeOffset.UtcNow),
+                song=!echo ? null : new {title=m.Card.Answer,artist=m.Card.Explanation,
+                    durationMs=(int)Math.Ceiling(TimeSpan.FromTicks(m.MusicAnchorTicks).TotalMilliseconds)+m.MusicPosition}});
         });
         app.MapPost("/api/player/ack", async (AudioAck ack, HttpContext ctx, Rooms rooms, NpgsqlDataSource pool) =>
         {
@@ -143,7 +150,8 @@ public sealed partial class Rooms
         var catalog=await db.Scalar("""
             SELECT tracks::text FROM music_players WHERE id=$1 AND owner_id=$2 AND room_id IS NULL
               AND seen>clock_timestamp()-interval '5 seconds'
-            """,id,m.OwnerId) ?? throw new Fault(409,"Lettore occupato o scollegato.");
+              AND NOT EXISTS (SELECT 1 FROM echo_remotes WHERE id=$1 AND room_id IS DISTINCT FROM $3)
+            """,id,m.OwnerId,m.Id) ?? throw new Fault(409,"Lettore occupato o scollegato.");
         var tracks=JsonSerializer.Deserialize<Track[]>(catalog,Db.Json)!;
         return Playable(m,tracks,seconds).Select(c=>new MusicChoice(c.Id,c.Answer,c.Explanation)).ToList();
     }
@@ -154,7 +162,9 @@ public sealed partial class Rooms
             throw Fault.Invalid("Collega la TV alla partita e attendi che sia aggiornata.");
         var catalog = await db.Scalar("""
             UPDATE music_players SET room_id=$1 WHERE id=$2 AND owner_id=$3 AND room_id IS NULL
-                AND seen>clock_timestamp()-interval '5 seconds' RETURNING tracks::text
+                AND seen>clock_timestamp()-interval '5 seconds'
+                AND NOT EXISTS (SELECT 1 FROM echo_remotes WHERE id=$2 AND room_id IS DISTINCT FROM $1)
+                RETURNING tracks::text
             """,m.Id,id,m.OwnerId) ?? throw new Fault(409,"Lettore occupato o scollegato.");
         var tracks = JsonSerializer.Deserialize<Track[]>(catalog,Db.Json)!;
         if (restore)

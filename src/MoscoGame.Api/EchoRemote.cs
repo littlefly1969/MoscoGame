@@ -2,10 +2,11 @@ using Npgsql;
 
 namespace MoscoGame.Api;
 
-// Manual transport only. No path from Engine, game events, cards or a text prompt.
+// Manual commands and owner pairing. Automatic playback goes through the music player protocol.
 internal static class EchoRemote
 {
     internal sealed record Register(string Name);
+    internal sealed record Playlist(string Songs);
     internal sealed record Assign(string RoomId);
     internal sealed record Command(string Action);
     internal sealed record Receipt(string RequestId,bool Accepted);
@@ -103,10 +104,12 @@ internal static class EchoRemote
             var owner=await auth.Authenticate(c);
             await using var db=await pool.OpenConnectionAsync();
             return await db.Rows("""
-                SELECT id,name,coalesce(room_id,''),expires IS NOT NULL,coalesce(expires<=now(),false)
-                FROM echo_remotes WHERE owner_id=$1 ORDER BY name
+                SELECT e.id,e.name,coalesce(e.room_id,''),e.expires IS NOT NULL,coalesce(e.expires<=now(),false),
+                    p.room_id IS NOT NULL,coalesce((SELECT string_agg((s->>'title')||' - '||(s->>'artist'),chr(10) ORDER BY n)
+                        FROM jsonb_array_elements(p.tracks) WITH ORDINALITY AS t(s,n)),'')
+                FROM echo_remotes e LEFT JOIN music_players p ON p.id=e.id WHERE e.owner_id=$1 ORDER BY e.name
                 """,r=>new {id=r.GetString(0),name=r.GetString(1),roomId=r.GetString(2),
-                    pending=r.GetBoolean(3),expired=r.GetBoolean(4),online=Online(r.GetString(0))},owner.Id);
+                    pending=r.GetBoolean(3),expired=r.GetBoolean(4),playing=r.GetBoolean(5),songs=r.GetString(6),online=Online(r.GetString(0))},owner.Id);
         });
         app.MapPost("/api/echo",async (Register input,HttpContext c,Identity auth,NpgsqlDataSource pool)=>{
             var owner=await auth.Authenticate(c);
@@ -137,8 +140,14 @@ internal static class EchoRemote
         app.MapPost("/api/echo/activate",async (HttpContext c,NpgsqlDataSource pool)=>{
             var token=Identity.Secret();
             await using var db=await pool.OpenConnectionAsync();
-            if (await db.Exec("UPDATE echo_remotes SET digest=$1,expires=NULL WHERE digest=$2 AND expires>now()",
-                Identity.Hash(token),Key(c))!=1) throw Fault.Unauthorized();
+            await using var tx=await db.BeginTransactionAsync();
+            var id=await db.Scalar("UPDATE echo_remotes SET digest=$1,expires=NULL WHERE digest=$2 AND expires>now() RETURNING id",
+                Identity.Hash(token),Key(c))??throw Fault.Unauthorized();
+            if (await db.Exec("""
+                INSERT INTO music_players(id,owner_id,name,digest)
+                SELECT id,owner_id,'Echo · '||name,digest FROM echo_remotes WHERE id=$1 ON CONFLICT DO NOTHING
+                """,id)!=1) throw new Fault(409,"Usa un nome Echo diverso.");
+            await tx.CommitAsync();
             return new {token};
         });
         app.MapPost("/api/echo/listen",async (HttpContext c,NpgsqlDataSource pool)=>
@@ -154,10 +163,35 @@ internal static class EchoRemote
             }
             return new {ok=true};
         });
+        app.MapPost("/api/echo/{id}/songs",async (string id,Playlist input,HttpContext c,Identity auth,NpgsqlDataSource pool)=>{
+            var owner=await auth.Authenticate(c);
+            if (input.Songs==null || input.Songs.Length>22000) throw Fault.Invalid("Elenco troppo lungo.");
+            var lines=input.Songs.Split('\n',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
+            if (lines.Length>100) throw Fault.Invalid("Inserisci fino a 100 brani.");
+            var tracks=new List<object>();
+            var known=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var line in lines)
+            {
+                var parts=line.Split(" - ",2,StringSplitOptions.TrimEntries);
+                if (parts.Length!=2 || !known.Add(line) || parts.Any(x=>x.Length is <1 or >100 ||
+                    x.Contains("://") || x.Contains(" - ") || x.Any(char.IsControl) || !x.Any(char.IsLetterOrDigit)))
+                    throw Fault.Invalid("Una riga per canzone, senza duplicati. Usa Titolo - Artista.");
+                // The worker verifies actual duration on the selected Echo before starting the timer.
+                tracks.Add(new {title=parts[0],artist=parts[1],durationMs=3600000,
+                    id=Identity.Hash(id+"\n"+parts[0]+"\n"+parts[1])});
+            }
+            await using var db=await pool.OpenConnectionAsync();
+            if (await db.Exec("""
+                UPDATE music_players p SET tracks=$1::jsonb WHERE p.id=$2 AND p.owner_id=$3 AND p.room_id IS NULL
+                AND EXISTS (SELECT 1 FROM echo_remotes e WHERE e.id=p.id)
+                """,System.Text.Json.JsonSerializer.Serialize(tracks),id,owner.Id)!=1)
+                throw new Fault(409,"Echo non disponibile o in uso.");
+            return new {count=tracks.Count};
+        });
         app.MapPost("/api/echo/{id}/command",async (string id,Command input,HttpContext c,Identity auth,NpgsqlDataSource pool)=>{
             var owner=await auth.Authenticate(c);
             await using (var db=await pool.OpenConnectionAsync())
-                if (await db.Scalar("SELECT id FROM echo_remotes WHERE id=$1 AND owner_id=$2 AND expires IS NULL",
+                if (await db.Scalar("SELECT e.id FROM echo_remotes e JOIN music_players p ON p.id=e.id WHERE e.id=$1 AND e.owner_id=$2 AND p.room_id IS NULL",
                     id,owner.Id)==null) throw Fault.Denied();
             return await Send(id,input,c.RequestAborted);
         });
@@ -166,6 +200,7 @@ internal static class EchoRemote
             await using var db=await pool.OpenConnectionAsync();
             if (await db.Exec("""
                 UPDATE echo_remotes SET room_id=NULLIF($1,'') WHERE owner_id=$2 AND id=$3 AND expires IS NULL
+                AND EXISTS (SELECT 1 FROM music_players p WHERE p.id=$3 AND p.room_id IS NULL FOR UPDATE)
                 AND ($1='' OR EXISTS (SELECT 1 FROM rooms WHERE id=$1 AND owner_id=$2))
                 """,input.RoomId??"",owner.Id,id)!=1) throw Fault.Denied();
             return new {ok=true};
@@ -173,8 +208,11 @@ internal static class EchoRemote
         app.MapPost("/api/echo/{id}/revoke",async (string id,HttpContext c,Identity auth,NpgsqlDataSource pool)=>{
             var owner=await auth.Authenticate(c);
             await using var db=await pool.OpenConnectionAsync();
+            await using var tx=await db.BeginTransactionAsync();
             if (await db.Exec("DELETE FROM echo_remotes WHERE id=$1 AND owner_id=$2",id,owner.Id)!=1)
                 throw Fault.Denied();
+            await db.Exec("DELETE FROM music_players WHERE id=$1 AND owner_id=$2",id,owner.Id);
+            await tx.CommitAsync();
             lock(Gate)
             {
                 if (Channels.Remove(id,out var ch))

@@ -154,9 +154,10 @@ export function CardLibrary() {
   );
 }
 
-type AudioPlayer = { id: string; name: string; online: boolean; roomId: string; tracks: number };
+type AudioPlayer = { echoRoom?: string | null; id: string; name: string; online: boolean; roomId: string; tracks: number };
 
 function playerStatus(player: AudioPlayer, roomId: string) {
+  if (player.echoRoom != null && player.echoRoom !== roomId) return 'Assegna a questa partita';
   if (!player.online) return 'Offline';
   if (player.roomId && player.roomId !== roomId) return 'Occupato';
   if (!player.tracks) return 'Nessun brano';
@@ -308,7 +309,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
               </select>
             </label>
             {status && <p className="hint" role="status">{status}</p>}
-            <p className="hint">Associa la TV e tieni il tabellone in primo piano. Avvia il connettore Alexa oppure apri /audio per i file locali. Istruzioni in Regia → Le mie risorse → Lettori audio.</p>
+            <p className="hint">Associa la TV e tieni il tabellone in primo piano. Per Alexa usa Le mie risorse → Telecomando Echo. Seleziona un Echo assegnato alla partita con i brani salvati. Per i file locali apri /audio.</p>
           </>}
           {generate && <>
             <GenerationPanel game={game} profile={profile} change={setProfile} portraits={portraits}

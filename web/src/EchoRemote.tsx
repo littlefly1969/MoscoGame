@@ -3,12 +3,13 @@ import { Radio } from 'lucide-react';
 import { api, message, type RoomSummary } from './api';
 import { Notice } from './ui';
 
-type Device = { id: string; name: string; pending: boolean; expired: boolean; online: boolean; roomId: string };
+type Device = { id: string; name: string; songs: string; playing: boolean; pending: boolean; expired: boolean; online: boolean; roomId: string };
 type Ticket = { id: string; token: string };
 
 export function EchoRemote({rooms,roomId}: {rooms?: RoomSummary[]; roomId?: string}) {
   const [devices,setDevices] = useState<Device[]>([]);
   const [code,setCode] = useState<Ticket>();
+  const [draft,setDraft] = useState<Record<string,string>>({});
   const [name,setName] = useState('');
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
@@ -36,13 +37,14 @@ export function EchoRemote({rooms,roomId}: {rooms?: RoomSummary[]; roomId?: stri
     try {
       const result = await api<Ticket>('/api/echo' + path,body);
       if (!path) { setCode(result); setName(''); }
+      if (path.endsWith('/songs')) setNotice('Elenco salvato. Ora seleziona questo Echo in Indovina la canzone.');
       if (path.endsWith('/command')) setNotice('Comando accettato da Alexa. Verifica l’audio sul dispositivo.');
     } catch (issue) { setError(message(issue)); }
     finally { setBusy(false); setRevision(value => value + 1); }
   };
   if (roomId && !devices.length) return null;
   const content = <div className="stack">
-    <p className="hint">Controllo manuale dell’ascolto personale. Avvia la musica con Alexa o dalla sua app. Il telecomando agisce sulla coda in uso e resta separato da Indovina la canzone.</p>
+    <p className="hint">Per Indovina la canzone assegna l’Echo a una partita e salva i brani. Il server comanda riproduzione, pausa e ripresa. Fuori dalla prova puoi gestire la coda manualmente.</p>
     {!roomId && <>
       <form className="stack" onSubmit={event => {event.preventDefault(); void send('',{name});}}>
         <label>Nome Echo<input required maxLength={32} placeholder="Echo salotto" value={name} onChange={event => setName(event.target.value)} /></label>
@@ -57,13 +59,27 @@ export function EchoRemote({rooms,roomId}: {rooms?: RoomSummary[]; roomId?: stri
     </>}
     {devices.map(d=><div className="stack" key={d.id}>
       <strong>{d.name} · {d.expired ? 'Codice scaduto' : d.pending ? 'In attesa' : d.online ? 'Online' : 'Offline'}</strong>
-      {!d.pending && rooms && <label>Mostra anche nella regia della partita
-        <select disabled={busy} value={d.roomId} onChange={e=>void send('/'+d.id+'/assign',{roomId:e.target.value})}>
-          <option value="">Solo nelle mie risorse</option>
+      {!d.pending && rooms && <label>Partita assegnata
+        <select disabled={busy || d.playing} value={d.roomId} onChange={e=>void send('/'+d.id+'/assign',{roomId:e.target.value})}>
+          <option value="">Nessuna · solo telecomando</option>
           {rooms.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}
           {d.roomId && !rooms.some(r=>r.id===d.roomId) && <option value={d.roomId}>Partita non attiva</option>}
         </select></label>}
-      {!d.pending && <div className="button-row">
+      {!d.pending && !roomId && <details className="sheet">
+        <summary>Brani per la prova · {d.songs ? d.songs.split('\n').length : 0}</summary>
+        <div className="stack">
+          <p>Uso personale sperimentale. Verifica che il tuo servizio consenta l’uso previsto. Alexa può annunciare il titolo o non trovare la versione esatta.</p>
+          <label>Un brano per riga, fino a 100
+            <textarea rows={6} placeholder="Titolo - Artista" disabled={busy || d.playing}
+              value={draft[d.id] ?? d.songs} onChange={event=>setDraft({...draft,[d.id]:event.target.value})} />
+          </label>
+          <p className="hint">Salvando autorizzi i comandi musicali automatici sull’Echo dedicato. L’elenco è privato. Verifica il volume e lascia libero il dispositivo.</p>
+          <button className="button button-outline button-small" disabled={busy || d.playing}
+            onClick={()=>void send('/'+d.id+'/songs',{songs:draft[d.id] ?? d.songs})}>Salva brani</button>
+        </div>
+      </details>}
+      {d.playing && <p role="status">Prova in corso · controllo automatico</p>}
+      {!d.pending && !d.playing && <div className="button-row">
         {Object.entries({previous:'Precedente',play:'Riproduci',pause:'Pausa audio',next:'Successivo'}).map(([action,label])=>
           <button key={action} disabled={busy || !d.online} className="button button-small button-outline"
             onClick={()=>void send('/'+d.id+'/command',{action})}>{label}</button>)}

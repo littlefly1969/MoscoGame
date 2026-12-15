@@ -3,7 +3,8 @@ import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { login } from './login.mjs';
-import { originOf } from './bridge.mjs';
+import { PersonalEcho } from './automatic.mjs';
+import { client, originOf, run } from './bridge.mjs';
 import { control, forward, Revoked, storage } from './transport.mjs';
 
 process.umask(0o077);
@@ -64,16 +65,28 @@ async function serve(origin) {
   });
   if (!remote.serialNumbers[profile.serial]) throw new Error();
   console.log('Telecomando pronto. Nessuna porta di ascolto.');
+  const echo=new PersonalEcho(remote,profile.serial);
+  const player=client(origin,profile.token);
+  const automatic=(async()=>{
+    while (!abort.signal.aborted) {
+      try { await run(player,echo,null,abort.signal,()=>{}); }
+      catch { if (!abort.signal.aborted) await sleep(1800); }
+    }
+  })();
   while (!abort.signal.aborted) {
     try {
       const {job}=await post('listen');
-      if (job && !abort.signal.aborted) await forward(remote,profile.serial,job,post);
+      if (job && !abort.signal.aborted) {
+        if (echo.active) await post('ack',{requestId:job.requestId,accepted:false});
+        else await forward(remote,profile.serial,job,post);
+      }
     } catch (issue) {
-      if (issue instanceof Revoked) {saved.erase(); console.log('Revocato. Profilo locale eliminato.'); return;}
+      if (issue instanceof Revoked) {abort.abort(); await automatic.catch(()=>{}); saved.erase(); console.log('Revocato. Profilo locale eliminato.'); return;}
       console.error('Connessione non confermata. Nessun comando sarà ripetuto.');
       await sleep(3500);
     }
   }
+  await automatic.catch(()=>{});
   throw new Error();
 }
 

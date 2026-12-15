@@ -129,7 +129,7 @@ CREATE TABLE IF NOT EXISTS portrait_frames (
     PRIMARY KEY (room_id,frame_key)
 );
 
--- Standalone transport remote. No track metadata, Amazon account or Amazon session.
+-- Personal Echo. Only owner-entered songs are stored in music_players. No Amazon credentials.
 CREATE TABLE IF NOT EXISTS echo_remotes (
     id text PRIMARY KEY, owner_id text NOT NULL REFERENCES accounts ON DELETE CASCADE,
     name text NOT NULL, digest text UNIQUE NOT NULL, expires timestamptz,

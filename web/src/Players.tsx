@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, message } from './api';
 import { Notice } from './ui';
 
-type Player = { id: string; name: string; online: boolean; roomId: string; tracks: number };
+type Player = { id: string; name: string; online: boolean; roomId: string; tracks: number; echoRoom?: string | null };
 type Credential = { id: string; token: string };
 
 export function Players() {
@@ -18,7 +18,7 @@ export function Players() {
   useEffect(() => {
     const scope = new AbortController();
     void api<Player[]>('/api/players', undefined, scope.signal).then(result => {
-      if (!scope.signal.aborted) setPlayers(result);
+      if (!scope.signal.aborted) setPlayers(result.filter(p=>p.echoRoom == null));
     }).catch(issue => {
       if (!scope.signal.aborted) setError(message(issue));
     });
@@ -56,7 +56,7 @@ export function Players() {
 
   return <section className="stack">
     <h3><Speaker size={20} aria-hidden="true" /> Lettori audio</h3>
-    <p className="hint">Per Indovina la canzone registra un lettore per ogni Echo o computer. Tieni lo schermo fuori dalla vista delle squadre.</p>
+    <p className="hint">Per Indovina la canzone usa Telecomando Echo per il server. Qui registri un lettore sul PC. Tieni lo schermo fuori dalla vista delle squadre.</p>
     <form className="stack" onSubmit={add}>
       <label>Nome del lettore<input value={name} onChange={event => setName(event.target.value)}
         placeholder="Es. Casse in sala" required maxLength={32} /></label>
@@ -79,8 +79,8 @@ export function Players() {
     {error && <Notice error>{error}</Notice>}
     {notice && <Notice>{notice}</Notice>}
     <details className="sheet stack">
-      <summary>Controllo remoto Alexa · sperimentale</summary>
-      <p>Usa un Echo dedicato e una sorgente personale autorizzata già in pausa. Amazon Music è escluso.</p>
+      <summary>Alternativa su PC · controllo Alexa</summary>
+      <p>Usa un Echo dedicato e una sorgente personale autorizzata già in pausa. Il connettore sul PC esclude Amazon Music.</p>
       <p>Sul computer di fiducia apri il terminale nella cartella <code>tools/alexa</code> del progetto ed esegui con Node.js 24</p>
       <p><code>npm ci --ignore-scripts</code><br/><code>npm start -- {location.origin}</code></p>
       <p>Accedi tramite il proxy locale della libreria, seleziona l’Echo e prepara le tracce. Il terminale ti chiederà il codice del lettore. Lascia aperto il connettore.</p>

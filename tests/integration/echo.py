@@ -2,6 +2,7 @@
 import argparse
 import concurrent.futures
 import time
+import uuid
 from run import MoscoGameIntegration, loopback_origin
 
 
@@ -61,6 +62,43 @@ def run(case):
         expect(owner.request("POST",url+"/revoke",{}))
         listen.result()
     post("listen",401)
+    game, _ = case.teams(owner, [[owner], [stranger]])
+    tv = case.pair_tv(owner, game)
+    case.room_view(tv, game["id"])
+    second = expect(owner.request("POST","/api/echo",{"name":"Cucina"}))
+    key = post("activate",token=second["token"])["token"]
+    url = "/api/echo/"+second["id"]
+    headers = {"Authorization":"Bearer "+key,"X-Mosco-Player":str(uuid.uuid4())}
+    def audio(action,body):
+        return expect(device.request("POST","/api/player/"+action,body,headers=headers))
+    songs = {"songs":"Cielo blu - Banda Blu"}
+    expect(stranger.request("POST",url+"/songs",songs),409)
+    expect(owner.request("POST",url+"/songs",{"songs":"Manca artista"}),400)
+    expect(owner.request("POST",url+"/songs",songs))
+    case.assertEqual(expect(owner.request("GET","/api/echo"))[0]["songs"],songs["songs"])
+    case.assertEqual(audio("poll",{})["command"],"idle")
+    params = case.payload(game,"start",game="music",playerId=second["id"],seconds=30)
+    expect(case.move_request(owner,game["id"],params),409)
+    expect(owner.request("POST",url+"/assign",{"roomId":game["id"]}))
+    params = case.payload(game,"start",game="music",playerId=second["id"],seconds=30)
+    expect(case.move_request(owner,game["id"],params))
+    expect(owner.request("POST",url+"/command",{"action":"next"}),403)
+    expect(owner.request("POST",url+"/songs",songs),409)
+    expect(owner.request("POST",url+"/assign",{"roomId":""}),403)
+    def confirm(command,state):
+        msg=audio("poll",{})
+        case.assertEqual(msg["command"],command)
+        case.assertEqual(msg["song"]["title"],"Cielo blu")
+        ack={field:msg[field] for field in ("trackId","window","activity","positionMs")}
+        audio("ack",{**ack,"state":state})
+    confirm("play","playing")
+    case.assertNotIn("Cielo blu",str(case.room_view(tv,game["id"])))
+    case.move(stranger,case.room_view(stranger,game["id"]),"buzz")
+    confirm("pause","paused")
+    case.assertEqual(case.room_view(stranger,game["id"])["phase"],"answering")
+    expect(owner.request("POST",url+"/revoke",{}))
+    expect(device.request("POST","/api/player/poll",{},headers=headers),401)
+    print("OK: Echo automatic title selection, assigned game only, TV privacy and pause.")
     print("OK: Echo owner isolation, single use, command acknowledgment, reassignment, revocation.")
 
 

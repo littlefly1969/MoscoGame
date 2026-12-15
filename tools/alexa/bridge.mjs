@@ -39,7 +39,7 @@ export async function connect(post, tracks) {
 }
 
 export async function run(post, echo, tracks, signal, report = console.log) {
-  const catalog = await connect(post, tracks);
+  const catalog = tracks===null ? null : await connect(post, tracks);
   report('Echo disponibile. Avvia la prova dalla regia. Ctrl+C per scollegare.');
   let previous, observedAt = -Infinity;
   let lastPoll = performance.now();
@@ -57,9 +57,9 @@ export async function run(post, echo, tracks, signal, report = console.log) {
         await sleep(600);
         continue;
       }
-      const track = catalog.get(trackId);
+      const track = catalog===null ? cmd.song : catalog.get(trackId);
       if (!track || !activity || !window || !Number.isSafeInteger(positionMs) || positionMs < 0 ||
-          positionMs > track.durationMs && command !== 'stop') throw new Notice('Comando non valido.');
+          catalog!==null && positionMs > track.durationMs && command !== 'stop') throw new Notice('Comando non valido.');
       const key = JSON.stringify([command, activity, window, trackId]);
       const watching = command === 'listen' || command === 'paused';
       const repeated = previous?.key === key;

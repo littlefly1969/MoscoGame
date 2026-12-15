@@ -1,7 +1,5 @@
 # MoscoGame
 
-**Codice pubblico con [licenza proprietaria](LICENSE).** Le istruzioni di installazione sono per il titolare e i gestori autorizzati. Le versioni già pubblicate sotto GPLv3 conservano la loro licenza. Il [connettore locale](tools/plus/README.md) resta un programma separato sotto [GPLv3](tools/plus/LICENSE).
-
 Una serata di giochi a squadre con regia, telefoni e schermo condiviso. L'organizzatore sceglie una prova per turno. Il server conserva la partita, assegna le prenotazioni e mostra a ciascun giocatore soltanto i contenuti consentiti.
 
 **Versione di prova per gruppi privati.** Il repository comprende i sorgenti, il profilo di avvio locale, la verifica automatica e i progetti per Android TV, Fire OS ed ESP32. Per giocare sullo stesso computer bastano due sessioni browser separate. Il primo avvio funziona con il catalogo incluso, senza account AI o chiavi a pagamento.

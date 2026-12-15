@@ -2,12 +2,6 @@
 
 Il programma genera una carta alla volta sul computer dell’organizzatore. Usa il flusso **Sign in with ChatGPT** per applicazioni open source eseguite localmente, disponibile per account Plus e Pro idonei. Servono il .NET SDK 10, un browser sullo stesso dispositivo e una connessione a OpenAI. La registrazione OAuth avviene nel browser e non richiede una chiave API. [Guida OpenAI per app open source](https://developers.openai.com/siwc/token-sharing-open-source)
 
-## Licenza e autonomia
-
-Questo programma in `tools/plus` rimane sotto [GNU GPL versione 3](LICENSE). Si può copiare la sola cartella, entrare nella copia ed eseguire `dotnet run -- --self-test` con SDK .NET 10. Il comando di generazione su file funziona indipendentemente dal server MoscoGame. I file in `Contracts` adattano al programma autonomo le sole regole per i dati delle carte della [versione GPL](https://github.com/littlefly1969/MoscoGame/tree/7412e6ea0570818f39810373f409680c1b17a0c6). Il 15 dicembre 2026 la validazione e il collaudo sono stati separati dai progetti del gioco.
-
-La disponibilità del piano dipende dalle condizioni e dall'abilitazione di OpenAI. La licenza del connettore non garantisce l'idoneità di un servizio remoto o commerciale. Verificala prima di usare questa modalità con la regia. Le API a consumo sono una configurazione separata.
-
 ## Collegare il proprio piano alla regia
 
 1. Apri **Regia → Le mie risorse → ChatGPT personale → Collega ChatGPT**. Conserva il codice di 43 caratteri in un gestore di password personale. La regia lo mostra una volta sola.

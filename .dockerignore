@@ -11,5 +11,3 @@
 **/*.key
 **/*.pem
 **/*.pfx
-
-!LICENSE

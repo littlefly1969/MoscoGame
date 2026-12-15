@@ -1020,7 +1020,7 @@ Lo sviluppo è stato autorizzato dopo la raccolta delle conferme. Le decisioni a
 | D10 | Qualità AI | Catalogo approvato, live sperimentale e contestabile | Prima della generazione live |
 | D11 | TV | APK Android TV/Fire OS; prototipo Kotlin/WebView React, telecomando e modello esatto della Fire Stick; Vega OS distinto | Prima del client TV |
 | D12 | Contenuti | Fasce d'età, argomenti, difficoltà e volti del morphing | Prima dei mazzi |
-| D13 | Licenza | [Licenza proprietaria](../LICENSE) per il gioco da questa revisione. Restano GPLv3 il connettore locale e le versioni già distribuite come tali | Distribuzione |
+| D13 | Licenza | Conservare GPL v3 attualmente presente | Distribuzione |
 | D14 | Evoluzione offline | Eventuale PC host, LAN e certificati | Soltanto nella futura fase offline |
 | D15 | Sospensione amministrativa | Proprietario/delegato autorizzato, checkpoint e audit; distinta dalla pausa competitiva | Prima partita completa |
 | D16 | Trasporto ESP32 | Confrontare Wi-Fi diretto e coordinatore locale via ESP-NOW/BLE; scelta su misure | Prototipo hardware |

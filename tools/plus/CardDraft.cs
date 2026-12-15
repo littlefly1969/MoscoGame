@@ -6,19 +6,12 @@ namespace MoscoGame.Plus;
 
 internal static class CardDraft
 {
-    internal static Card ParseImport(string json)
-    {
-        var card = CardValidation.Validate(CardValidation.ReadCard(json));
-        card.Id = Guid.NewGuid().ToString();
-        return card;
-    }
-
     internal static async Task<Card> GenerateAsync(OpenAiPlan openAi, OpenAiPlan.Session session, string model,
         string game, string topic, JsonSerializerOptions json, CancellationToken ct)
     {
         var candidate = await openAi.CompleteAsync(session, model, CardPrompts.GenerationPrompt(game),
             JsonSerializer.Serialize(new { game, topic }), ct);
-        var card = ParseImport(candidate);
+        var card = CardService.ParseImport(candidate);
         if (card.Game != game || (game is "quiz" or "draw" && string.IsNullOrWhiteSpace(card.Explanation)))
             throw new InvalidOperationException("La carta non corrisponde alla prova o manca la spiegazione.");
 

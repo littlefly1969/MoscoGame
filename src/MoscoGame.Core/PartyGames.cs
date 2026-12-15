@@ -10,6 +10,10 @@ public static class PartyGameRules
         return (int)Math.Min(count, 1 + elapsed * count / initial);
     }
 
+    public const string GuillotinePrompt = "Trova la parola che collega i cinque indizi.";
+    public const string PersonPrompt = "Chi è il personaggio?";
+    public const string ZoomPrompt = "Che cosa stai osservando?";
+
     public static string OrderAnswer(IEnumerable<string> items) => string.Join(" → ", items);
     public static string OrderKey(Card card) => string.Join(" | ",
         card.Items.Select(AnswerMatching.Normalize).OrderBy(s => s, StringComparer.Ordinal));
@@ -18,6 +22,14 @@ public static class PartyGameRules
     {
         if (card.Items is null || card.Items.Count > 5 || card.Items.Any(s => string.IsNullOrWhiteSpace(s)
             || s.Length > 100 || s.Any(char.IsControl))) throw Invalid();
+        if (card.Game is "guillotine" or "person" or "order" or "mime" or "zoom")
+        {
+            if (card.Forbidden.Count != 0 || card.Items.Append(card.Prompt).Append(card.Answer)
+                .Append(card.Explanation).Concat(card.Variants).Any(s => s.Contains("://")
+                    || s.Contains("data:", StringComparison.OrdinalIgnoreCase) || s.Contains('<') || s.Contains('>')
+                    || s.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format)))
+                throw Invalid();
+        }
         var items = card.Items.Select(AnswerMatching.Normalize).ToArray();
         if (items.Any(string.IsNullOrWhiteSpace) || items.Distinct(StringComparer.Ordinal).Count() != items.Length)
             throw Invalid();
@@ -25,7 +37,7 @@ public static class PartyGameRules
         {
             case "guillotine":
             case "person":
-                if (items.Length != 5 || string.IsNullOrWhiteSpace(card.Prompt) || string.IsNullOrWhiteSpace(card.Explanation)
+                if (items.Length != 5 || card.Prompt != (card.Game == "person" ? PersonPrompt : GuillotinePrompt) || string.IsNullOrWhiteSpace(card.Explanation)
                     || (card.Game == "guillotine" && card.Items.Any(s => s.Length > 40 || s.Any(char.IsWhiteSpace))))
                     throw Invalid();
                 var solutions = card.Variants.Prepend(card.Answer).Select(AnswerMatching.Normalize).Where(s => s.Length > 0);
@@ -46,7 +58,7 @@ public static class PartyGameRules
                 if (items.Length != 0 || card.Frames.Count is < 4 or > 12
                     || card.Frames.Distinct(StringComparer.Ordinal).Count() < 3
                     || !card.Frames.All(f => f != null && f.StartsWith("data:image/png;base64,", StringComparison.Ordinal))
-                    || string.IsNullOrWhiteSpace(card.Prompt)) throw Invalid();
+                    || card.Prompt != ZoomPrompt) throw Invalid();
                 if ((" " + AnswerMatching.Normalize(card.Prompt) + " ").Contains(" " + AnswerMatching.Normalize(card.Answer) + " ", StringComparison.Ordinal))
                     throw Invalid();
                 break;
@@ -59,14 +71,21 @@ public static class PartyGameRules
     private static InvalidOperationException Invalid() => new("Gli elementi della carta non rispettano le regole della prova.");
 }
 
-internal sealed class GuillotineModule() : ProgressiveModule("guillotine", 60, 15) { }
+internal sealed class GuillotineModule() : ProgressiveModule("guillotine", 60, 15)
+{
+    public override IReadOnlyList<Card> Catalog => PartyCatalog.For(Key);
+}
 internal sealed class ZoomModule() : ProgressiveModule("zoom", 30, 12)
 {
     public override IReadOnlyList<VisibilityRule> Visibility => [.. base.Visibility, Rule("frame", "all")];
 }
-internal sealed class MimeModule() : TeamClueModule("mime", 60, "Mimo indovinato") { }
+internal sealed class MimeModule() : TeamClueModule("mime", 60, "Mimo indovinato")
+{
+    public override IReadOnlyList<Card> Catalog => PartyCatalog.For(Key);
+}
 internal sealed class PersonModule() : ProgressiveModule("person", 50, 12)
 {
+    public override IReadOnlyList<Card> Catalog => PartyCatalog.For(Key);
     protected override int Points(Match match, string teamId) =>
         6 - PartyGameRules.RevealCount(5, match.InitialTotalTicks, match.TotalTicks);
 }
@@ -86,6 +105,7 @@ internal abstract class SimultaneousModule(string key, int seconds) : GameModule
 }
 internal sealed class OrderModule() : SimultaneousModule("order", 45)
 {
+    public override IReadOnlyList<Card> Catalog => PartyCatalog.For(Key);
     public override void Prepare(Match match)
     {
         var items = match.Card!.Items.ToArray();

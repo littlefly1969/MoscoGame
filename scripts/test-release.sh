@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 cleanup() {
     if [[ $? != 0 ]]; then
+        (cd deploy && MOSCO_IMAGE="$image" docker compose logs --tail 20 game ai) || true
         docker logs mosco-ci-apache 2>&1 | tail -45 || true
         docker logs mosco-ci-nginx 2>&1 | tail -15 || true
     fi
@@ -40,6 +41,7 @@ sha256sum deploy/.env > "$tmp/credentials"
 sha256sum -c "$tmp/credentials"
 test ! -e deploy/certs
 bash deploy/run.sh "$archive"
+(cd deploy && docker compose exec -T game sh -ec 'test -S "$MOSCO_PLAN_SOCKET"')
 # Kestrel must never treat an unmarked HTTP request as an HTTPS session.
 for scheme in '' http 'http, https'; do
     code=$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' -H "X-Forwarded-Proto: $scheme" \

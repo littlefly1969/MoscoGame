@@ -2,6 +2,8 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using MoscoGame.Plus;
 
+if (args is ["serve"]) return await ServerHost.Run();
+
 if (args is ["--self-test"])
     return await SelfTest.RunAsync();
 

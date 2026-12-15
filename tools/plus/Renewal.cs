@@ -11,12 +11,12 @@ internal sealed partial class OpenAiPlan
         return DateTimeOffset.UtcNow.AddSeconds(Math.Clamp(seconds, 1, 3600));
     }
 
-    // Only the connector loop renews its own in-memory session, between jobs.
+    internal sealed class RenewalRejected(string message) : InvalidOperationException(message);
     internal async Task<Session> RenewIfDueAsync(Session current, CancellationToken ct)
     {
         if (current.Expires > DateTimeOffset.UtcNow.AddSeconds(90)) return current;
         if (current.Refresh.Length == 0)
-            throw new InvalidOperationException("Sessione terminata. Accedi di nuovo a ChatGPT.");
+            throw new RenewalRejected("Sessione terminata. Accedi di nuovo a ChatGPT.");
         using var form = new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["grant_type"] = "refresh_token", ["client_id"] = current.Client,
@@ -34,7 +34,7 @@ internal sealed partial class OpenAiPlan
             !string.Equals(String(body, "token_type"), "Bearer", StringComparison.OrdinalIgnoreCase))
         {
             await RevokeAsync(updated);
-            throw new InvalidOperationException("Autorizzazione ChatGPT non rinnovata. Accedi di nuovo.");
+            throw new RenewalRejected("Autorizzazione ChatGPT non rinnovata. Accedi di nuovo.");
         }
         return updated;
     }

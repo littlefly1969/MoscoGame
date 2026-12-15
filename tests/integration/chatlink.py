@@ -72,6 +72,45 @@ def run(case):
     expect(worker.request("GET", "/api/chat/settings"), 401)
     expect(generate(provider="api"), 400)
     expect(generate(), 403)
+    # A server ticket only starts one owner's browser flow. It cannot poll jobs,
+    # fetch cards, act as a login, or switch another user's resource.
+    from urllib.parse import urlparse, parse_qs
+
+    def issue(actor, code=200):
+        return expect(actor.request("POST", "/api/chat/server/link", {}), code)
+
+    def start(ticket, code=200):
+        return expect(worker.request("POST", "/api/chat/server/start", {"port": 34567},
+                                     headers={"Authorization": "Bearer " + ticket}), code)
+
+    expect(worker.request("GET", "/chatgpt-pair.py"), 401)
+    issue(worker, 401)
+    first = issue(owner)["token"]
+    second = issue(other)["token"]
+    case.assertNotEqual(first, second)
+    state = expect(owner.request("GET", "/api/chat"))
+    case.assertTrue(state["serverAvailable"] and state["pending"] and state["server"])
+    case.assertFalse(state["online"])
+    case.assertNotIn(first, json.dumps(state))
+    expect(owner.request("POST", "/api/chat/link", {}), 409)
+    expect(worker.request("GET", "/api/chat/owner", headers={"Authorization": "Bearer " + first}), 401)
+    replacement_token = issue(owner)["token"]
+    start(first, 401)
+    auth = start(replacement_token)
+    case.assertEqual(auth["name"], owner.identity["name"])
+    url = urlparse(auth["url"])
+    params = parse_qs(url.query)
+    case.assertEqual(url.hostname, "auth.openai.com")
+    case.assertEqual(params["redirect_uri"], ["http://127.0.0.1:34567/auth/callback"])
+    case.assertEqual(params["code_challenge_method"], ["S256"])
+    case.assertNotIn("code_verifier", params)
+    start(replacement_token, 401)
+    expect(owner.request("POST", "/api/chat/revoke", {}))
+    start(replacement_token, 401)
+    case.assertEqual(start(second)["name"], other.identity["name"])
+    expect(other.request("POST", "/api/chat/revoke", {}))
+    print("OK: private worker, single-use tickets, owner binding, no cross-over to local mode.")
+
     connector, foreign = Connector(case, owner), Connector(case, other)
     expect(generate(), 503)
     expect(owner.request("POST", "/api/chat/poll", {}), 401)

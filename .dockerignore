@@ -1,6 +1,11 @@
 **
 !src/
 !src/**
+!tools/
+!tools/plus/
+!tools/plus/*.cs
+!tools/plus/*.csproj
+!tools/plus/pair.py
 !web/
 !web/**
 **/bin

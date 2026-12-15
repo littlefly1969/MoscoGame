@@ -8,7 +8,7 @@ using MoscoGame.Cards;
 
 namespace MoscoGame.Plus;
 
-internal static class SelfTest
+internal static partial class SelfTest
 {
     private const string Issuer = "https://auth.openai.com";
     private const string Resource = "https://api.openai.com/v1";
@@ -94,6 +94,8 @@ internal static class SelfTest
             Check(provider.ExchangeAttempts == 3 && provider.Responses == 24 && provider.Revocations == 2,
                 "Richieste di scambio, inferenza e revoca delle sessioni");
 
+            provider.AllowPlan=true;
+            await TestServerAsync(openAi,provider,temporary.Path,ct);
             Console.WriteLine("Test locale superato. OAuth simulato, modello, otto modalità, correzione, rifiuto e revoca prima della revisione.");
             return 0;
         }
@@ -261,6 +263,7 @@ internal static class SelfTest
         private string redirect = "";
         private string nonce = "";
         private string challenge = "";
+        internal string ExpectedBearer { get; set; } = Access;
         internal bool AllowPlan { get; set; } = true;
         internal int ExchangeAttempts { get; private set; }
         internal int Responses => Inputs.Count;
@@ -343,7 +346,7 @@ internal static class SelfTest
         }
 
         private void CheckBearer(HttpRequestMessage request) => Check(AllowPlan &&
-            request.Headers.Authorization?.Scheme == "Bearer" && request.Headers.Authorization.Parameter == Access,
+            request.Headers.Authorization?.Scheme == "Bearer" && request.Headers.Authorization.Parameter == ExpectedBearer,
             "Token OAuth applicato quando il piano è autorizzato");
 
         private static HttpResponseMessage Json<T>(T payload) => new(HttpStatusCode.OK) { Content = JsonContent.Create(payload) };

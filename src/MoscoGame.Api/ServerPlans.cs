@@ -1,0 +1,161 @@
+using System.Net.Sockets;
+using System.Text.Json;
+using MoscoGame.Cards;
+using MoscoGame.Core;
+
+namespace MoscoGame.Api;
+
+// No HTTP listener for the worker. Only the API and the worker mount this socket directory.
+public sealed class ServerPlans : IDisposable
+{
+    private readonly HttpClient? http;
+    internal bool Enabled=>http!=null;
+    public ServerPlans(IConfiguration config)
+    {
+        if (config["MOSCO_PLAN_SOCKET"] is not {Length:>0} path) return;
+        var handler=new SocketsHttpHandler
+        {
+            AllowAutoRedirect=false,UseProxy=false,UseCookies=false,
+            ConnectTimeout=TimeSpan.FromSeconds(3),
+            ConnectCallback=async (_,ct)=>
+            {
+                var socket=new Socket(AddressFamily.Unix,SocketType.Stream,ProtocolType.Unspecified);
+                try
+                {
+                    await socket.ConnectAsync(new UnixDomainSocketEndPoint(path),ct);
+                    return new NetworkStream(socket,ownsSocket:true);
+                }
+                catch { socket.Dispose(); throw; }
+            }
+        };
+        http=new HttpClient(handler){BaseAddress=new Uri("http://localhost/"),
+            Timeout=TimeSpan.FromSeconds(90),MaxResponseContentBufferSize=256*1024};
+    }
+
+    private static Fault Offline()=>new(503,"Servizio ChatGPT del server non disponibile.");
+    private sealed record Problem(string Error);
+    internal async Task<T> Call<T>(string action,object input,CancellationToken ct=default) where T:class
+    {
+        if (http==null) throw Offline();
+        try
+        {
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(action switch {"generate"=>90,"finish"=>50,"revoke"=>35,_=>5}));
+            using var response=await http.PostAsJsonAsync(action,input,timeout.Token);
+            if (!response.IsSuccessStatusCode)
+            {
+                var problem=await response.Content.ReadFromJsonAsync<Problem>(timeout.Token);
+                if (problem==null) throw Offline();
+                throw new Fault((int)response.StatusCode,problem.Error);
+            }
+            return await response.Content.ReadFromJsonAsync<T>(timeout.Token)??throw Offline();
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is
+            OperationCanceledException or HttpRequestException or JsonException or IOException or SocketException)
+        {
+            throw Offline();
+        }
+    }
+    public void Dispose()=>http?.Dispose();
+}
+
+public sealed partial class ChatLink
+{
+    public sealed record PairPort(int Port);
+    public sealed record PairReturn(string State,string Code,string ClientId);
+    private sealed record ServerStatus(bool Pending,bool NeedsLogin,bool Online,string Model);
+    private sealed record Ticket(string Token);
+    private sealed record AuthorizationStart(string Url,string Name);
+    private sealed record AuthorizationEnd(bool Linked,string Model);
+    private sealed record Removed(bool Revoked);
+    private sealed record ServerResult(JsonElement Card,string Model,bool Reviewed);
+    private static bool IsServer(string? digest)=>digest?.StartsWith("server:",StringComparison.Ordinal)==true;
+    private static string Binding(Actor actor,string digest)=>Identity.Hash(actor.Id+":"+digest);
+
+    private async Task<object> ServerLink(Actor actor,CancellationToken ct)
+    {
+        if (actor.Role!="user") throw Fault.Denied();
+        await using var db=await pool.OpenConnectionAsync(ct);
+        await using var tx=await db.BeginTransactionAsync(ct);
+        await db.Exec("SELECT id FROM accounts WHERE id=$1 FOR UPDATE",actor.Id);
+        var digest=await db.Scalar("SELECT digest FROM chat_links WHERE owner_id=$1",actor.Id);
+        if (digest!=null && !IsServer(digest))
+            throw new Fault(409,"Revoca prima il connettore locale.");
+        if (digest==null)
+        {
+            digest="server:"+Identity.Id();
+            await db.Exec("INSERT INTO chat_links(owner_id,digest) VALUES ($1,$2)",actor.Id,digest);
+        }
+        var result=await server.Call<Ticket>("issue",new {id=Binding(actor,digest),actor.Name},ct);
+        await tx.CommitAsync(ct);
+        return result;
+    }
+
+    private async Task<object> RemoteStatus(Actor actor,string digest)
+    {
+        try
+        {
+            var state=await server.Call<ServerStatus>("status",new {id=Binding(actor,digest)});
+            return new {linked=true,server=true,serverAvailable=true,compatible=true,
+                state.Pending,state.NeedsLogin,state.Online,state.Model};
+        }
+        catch (Fault)
+        {
+            return new {linked=true,server=true,serverAvailable=server.Enabled,online=false,unavailable=true};
+        }
+    }
+
+    private static ReviewedDeck ValidateResult(string game,List<MusicChoice> choices,JsonElement value,string model)
+    {
+        if (value.ValueKind!=JsonValueKind.Object || value.GetRawText().Length>16384 ||
+            string.IsNullOrWhiteSpace(model) || model.Length>160 || model.Any(char.IsControl))
+            throw new InvalidOperationException();
+        var parsed=PlanCards.ParseDeck(game,value.GetRawText());
+        if (game is "music" or "portrait")
+        {
+            if (parsed.Count!=1 || !choices.Any(t=>t.Id==parsed[0].Id)) throw new InvalidOperationException();
+        }
+        else foreach (var card in parsed) card.Id=Identity.Id();
+        return new(parsed,model);
+    }
+
+    private async Task<ReviewedDeck> ServerGenerate(Actor actor,string digest,Job job,CancellationToken ct)
+    {
+        var p=job.Profile;
+        var result=await server.Call<ServerResult>("generate",new {id=Binding(actor,digest),
+            job=new {job.Id,job.Game,p.Topic,p.Difficulty,p.Audience,p.AdultsOnly,p.ExplicitContent,
+                job.Instructions,job.Choices}},ct);
+        if (!result.Reviewed || await Digest(actor)!=digest)
+            throw new Fault(503,"Collegamento ChatGPT cambiato o verifica non completata.");
+        try { return ValidateResult(job.Game,job.Choices,result.Card,result.Model); }
+        catch (Exception ex) when (ex is InvalidOperationException or JsonException or ArgumentException or FormatException)
+        { throw new Fault(503,"La carta verificata non è valida."); }
+    }
+
+    private static string ServerToken(HttpContext c)
+    {
+        var value=c.Request.Headers.Authorization.ToString();
+        if (value.Length!=50 || !value.StartsWith("Bearer ",StringComparison.Ordinal) ||
+            value[7..].Any(ch=>!char.IsAsciiLetterOrDigit(ch) && ch is not '-' and not '_'))
+            throw Fault.Unauthorized();
+        return value[7..];
+    }
+
+    private static void MapServer(WebApplication app)
+    {
+        app.MapGet("/chatgpt-pair.py",async (HttpContext c,Identity auth)=>
+        {
+            await auth.Authenticate(c);
+            var file=typeof(ChatLink).Assembly.GetManifestResourceStream("MoscoGame.ChatPair.py")!;
+            return Results.File(file,"application/octet-stream","chatgpt-pair.py");
+        });
+        app.MapPost("/api/chat/server/link",async (HttpContext c,Identity auth,ChatLink link)=>
+            await link.ServerLink(await auth.Authenticate(c),c.RequestAborted));
+        // Bearer ticket is single use and bound to the initiating organizer inside the worker.
+        // Never take an account ID, issuer URL, redirect URI or a session token from the body.
+        app.MapPost("/api/chat/server/start",(HttpContext c,PairPort input,ServerPlans plans)=>
+            plans.Call<AuthorizationStart>("start",new {token=ServerToken(c),input.Port},c.RequestAborted));
+        app.MapPost("/api/chat/server/finish",(HttpContext c,PairReturn input,ServerPlans plans)=>
+            plans.Call<AuthorizationEnd>("finish",new {token=ServerToken(c),input.State,input.Code,input.ClientId},c.RequestAborted));
+    }
+}

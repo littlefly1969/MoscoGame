@@ -18,43 +18,128 @@ function Secret({ value, close }: { value: string; close: () => void }) {
   </div>;
 }
 
+type Code = { value: string; server: boolean };
+
+function ServerCode({ value, close }: { value: string; close: () => void }) {
+  return <div className="gen-pairing stack">
+    <strong>Autorizza questa regia una sola volta</strong>
+    <p className="hint">Dal PC Linux con il browser, scarica il programma e apri il terminale nella cartella del file.</p>
+    <a className="button button-outline button-small" href="/chatgpt-pair.py" download="chatgpt-pair.py">
+      Scarica chatgpt-pair.py
+    </a>
+    <code>python3 chatgpt-pair.py {location.origin}</code>
+    <label>Codice monouso
+      <input aria-label="Codice monouso" readOnly value={value} autoComplete="off" spellCheck={false} autoCapitalize="none"
+        onFocus={event => event.currentTarget.select()} />
+    </label>
+    <p className="hint">Viene mostrato una sola volta e scade dopo 10 minuti. Incollalo nel programma quando richiesto. Non condividerlo.</p>
+    <p className="hint">Controlla dominio e nome dell’organizzatore. Digita <strong>SI</strong> e autorizza il tuo account ChatGPT nel browser dello stesso PC.</p>
+    <button className="button button-outline button-small" onClick={close}>Ho inserito il codice</button>
+  </div>;
+}
+
 function PersonalChat() {
   const [status, setStatus] = useState<LinkStatus>();
-  const [token, setToken] = useState('');
+  const [code, setCode] = useState<Code>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const update = async (action: 'link' | 'revoke' | 'status') => {
-    if (action !== 'status' && status?.linked && !window.confirm(action === 'revoke'
-      ? 'Revocare il collegamento al tuo connettore ChatGPT?' : 'Generare un nuovo codice? Il codice precedente smetterà di funzionare.')) return;
+  const [checkError, setCheckError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const server = !!status?.server;
+  const local = !!status?.linked && !server;
+  const pending = server && !!status?.pending;
+
+  useEffect(() => {
+    if (!code?.server) return;
+    const timeout = window.setTimeout(() => setCode(undefined), 600000);
+    return () => window.clearTimeout(timeout);
+  }, [code]);
+
+  // Ignore stale status responses when replacing or revoking a code.
+  useEffect(() => {
+    if (busy) return;
+    const scope = new AbortController();
+    let timer: number;
+    const check = async () => {
+      let repeat = pending;
+      try {
+        const current = await api<LinkStatus>('/api/chat', undefined, scope.signal);
+        if (scope.signal.aborted) return;
+        setStatus(current);
+        setCheckError('');
+        repeat = !!current.server && !!current.pending;
+        setCode(old => old && (old.server ? repeat : current.linked && !current.server) ? old : undefined);
+      } catch (issue) {
+        if (!scope.signal.aborted) setCheckError(message(issue));
+      }
+      if (!scope.signal.aborted && repeat) timer = window.setTimeout(check, 4000);
+    };
+    void check();
+    return () => { scope.abort(); window.clearTimeout(timer); };
+  }, [busy, revision, pending]);
+
+  const update = async (action: 'link' | 'server/link' | 'revoke') => {
+    if (busy || !status) return;
+    if (action === 'revoke' && !window.confirm('Revocare il tuo collegamento a ChatGPT per tutte le tue partite?')) return;
+    if (action !== 'revoke' && (pending || local) &&
+      !window.confirm('Generare un nuovo codice? Quello precedente smetterà di funzionare.')) return;
     setBusy(true);
     setError('');
+    setCheckError('');
+    setCode(undefined);
     try {
-      if (action === 'status') setStatus(await api<LinkStatus>('/api/chat'));
-      else if (action === 'link') {
-        setToken((await api<{token: string}>('/api/chat/link', {})).token);
-        setStatus({linked: true, online: false});
-      } else {
+      if (action === 'revoke') {
         await api('/api/chat/revoke', {});
-        setStatus({linked: false, online: false});
-        setToken('');
+        setStatus({ linked: false, online: false, serverAvailable: status.serverAvailable });
+      } else {
+        const result = await api<{ token: string }>('/api/chat/' + action, {});
+        const onServer = action === 'server/link';
+        setStatus({ linked: true, online: false, serverAvailable: status.serverAvailable, server: onServer, pending: onServer });
+        setCode({ value: result.token, server: onServer });
       }
     } catch (issue) { setError(message(issue)); }
     finally { setBusy(false); }
   };
-  useEffect(() => { void update('status'); }, []);
-  return <section className="stack">
+
+  const offerServer = status?.serverAvailable && !local && (!server || pending || status?.needsLogin);
+  const localControls = <>
+    <p className="hint">Dal progetto sul tuo PC con .NET 10 avvia il connettore e lascialo aperto durante il gioco.</p>
+    <code>dotnet run --project tools/plus -- connect {location.origin}</code>
+    <p className="hint">Inserisci il codice nel terminale e autorizza ChatGPT nel browser.</p>
+    {code && !code.server && <Secret value={code.value} close={() => setCode(undefined)} />}
+    <button className="button button-outline button-small" disabled={busy || !status || !!code}
+      onClick={() => void update('link')}>{local ? 'Rigenera codice' : 'Collega ChatGPT'}</button>
+  </>;
+
+  return <section className="stack gen-account">
     <h3><Sparkles size={20} aria-hidden="true" /> ChatGPT personale</h3>
     <p role="status">{status ? linkLabel(status) : 'Verifica collegamento…'}</p>
-    <p className="hint">Per usare il tuo abbonamento avvia il connettore aggiornato dal tuo computer, nella cartella del progetto con .NET 10.</p>
-    <code>dotnet run --project tools/plus -- connect {location.origin}</code>
-    <p className="hint">Inserisci il codice nel terminale, autorizza ChatGPT nel browser e lascia il programma aperto. Puoi scegliere il catalogo in qualsiasi momento.</p>
-    {token && <Secret value={token} close={() => setToken('')} />}
-    {error && <Notice error>{error}</Notice>}
+    <p className="hint">Le tue partite usano solo il tuo piano. Generazione e verifica consumano due richieste.
+      {' '}<a className="gen-usage" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Controlla i limiti</a>
+    </p>
+    {offerServer && <>
+      <p className="hint">Il server conserva le credenziali cifrate e rinnova la sessione. Puoi spegnere il PC dopo il collegamento. Procedi solo se ti fidi di chi amministra il server, perché può accedere alle credenziali.</p>
+      {pending && !code && <p className="hint">Se hai perso il codice o sono trascorsi 10 minuti, puoi generarne uno nuovo.</p>}
+      <button className="button button-primary button-small" disabled={busy || !!status?.unavailable}
+        onClick={() => void update('server/link')}>
+        {pending ? 'Genera un nuovo codice' : status?.needsLogin ? 'Rinnova accesso' : 'Collega sul server'}
+      </button>
+    </>}
+    {code?.server && <ServerCode value={code.value} close={() => setCode(undefined)} />}
+    {server && status?.online && <p className="hint">Il server è pronto. Puoi chiudere il terminale e usare la regia anche dal telefono.</p>}
+    {status?.unavailable && <p className="gen-alert">Verifica il servizio AI sul server e riprova.</p>}
+    {status && !server && (offerServer
+      ? <details className="gen-local"><summary>Usa il connettore sul PC</summary><div className="stack">{localControls}</div></details>
+      : localControls)}
+    {(local || server) && <p className="hint">Per cambiare account o modalità revoca prima il collegamento attuale.</p>}
+    {(error || checkError) && <Notice error>{error || checkError}</Notice>}
     <div className="button-row">
-      <button className="button button-outline button-small" disabled={busy || !status || !!token}
-        onClick={() => void update('link')}>{status?.linked ? 'Rigenera codice' : 'Collega ChatGPT'}</button>
-      <button className="button button-outline button-small" disabled={busy} onClick={() => void update('status')}>Controlla stato</button>
-      {status?.linked && <button className="button button-plain button-small" disabled={busy} onClick={() => void update('revoke')}>Revoca collegamento</button>}
+      <button className="button button-outline button-small" disabled={busy} onClick={() => {
+        setError('');
+        setRevision(old => old + 1);
+      }}>Controlla stato</button>
+      {(local || server) && <button className="button button-plain button-small" disabled={busy}
+        onClick={() => void update('revoke')}>Revoca collegamento</button>}
     </div>
     <GenerationPreferences />
   </section>;

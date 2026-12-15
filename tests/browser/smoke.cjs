@@ -62,6 +62,30 @@ async function smoke() {
       };
       await denyRegistration('');
       await register(host);
+      // The worker is present only in the actual deployment stack. This stops
+      // before OAuth, without opening a browser on any third-party origin.
+      const resources = host.getByText('Le mie risorse', {exact:true});
+      await resources.click();
+      const [issue] = await Promise.all([
+        host.waitForResponse(r=>r.url().endsWith('/api/chat/server/link')),
+        button(host,'Collega sul server')
+      ]);
+      if (!issue.ok()) throw Error('Server pairing HTTP '+issue.status()+' '+(await issue.json()).error);
+      const field=host.getByRole('textbox',{name:'Codice monouso',exact:true});
+      await field.waitFor();
+      assert.equal((await field.inputValue()).length,43);
+      const helper = await host.evaluate(async () => {
+        const response = await fetch('/chatgpt-pair.py');
+        return response.ok && response.headers.get('content-disposition')?.includes('attachment')
+          && (await response.text()).startsWith('#!/usr/bin/env python3');
+      });
+      assert.equal(helper,true);
+      await button(host,'Ho inserito il codice');
+      host.once('dialog', dialog => dialog.accept());
+      await button(host,'Revoca collegamento');
+      await host.getByRole('button',{name:'Collega sul server',exact:true}).waitFor();
+      await resources.click();
+      console.log('OK: server connector socket, one-use code, private helper and revocation behind proxy.');
       await button(host,'Genera invito');
       // Exercise the real two-proxy body limit with a synthetic normalized RGB upload.
       const published = await host.evaluate(async () => {

@@ -7,7 +7,7 @@ namespace MoscoGame.Api;
 
 // Only the digest of the local connector's MoscoGame secret persists. Requests
 // live in the single game server process and are never replayed after a restart.
-public sealed class ChatLink(NpgsqlDataSource pool)
+public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
 {
     private sealed class Job(string game, PartyProfile profile, string instructions, List<MusicChoice> choices)
     {
@@ -41,11 +41,12 @@ public sealed class ChatLink(NpgsqlDataSource pool)
     private async Task<object> Status(Actor actor)
     {
         var digest = await Digest(actor);
+        if (IsServer(digest)) return await RemoteStatus(actor,digest!);
         lock (gate)
         {
             var slot = digest==null ? null : slots.GetValueOrDefault(digest);
             var online = slot?.Online == true;
-            return new { linked=digest!=null,online,compatible=online && slot!.Model.Length>0,model=online ? slot!.Model : "" };
+            return new { serverAvailable=server.Enabled,server=false,linked=digest!=null,online,compatible=online && slot!.Model.Length>0,model=online ? slot!.Model : "" };
         }
     }
 
@@ -56,6 +57,11 @@ public sealed class ChatLink(NpgsqlDataSource pool)
         await using var tx = await db.BeginTransactionAsync();
         await db.Exec("SELECT id FROM accounts WHERE id=$1 FOR UPDATE", actor.Id);
         var previous = await db.Scalar("DELETE FROM chat_links WHERE owner_id=$1 RETURNING digest", actor.Id);
+        if (IsServer(previous))
+        {
+            if (!revoke) throw new Fault(409,"Revoca prima il collegamento sul server.");
+            await server.Call<Removed>("revoke",new {id=Binding(actor,previous!)});
+        }
         if (!revoke)
             await db.Exec("INSERT INTO chat_links(owner_id,digest) VALUES ($1,$2)", actor.Id, Identity.Hash(token));
         await tx.CommitAsync();
@@ -72,6 +78,7 @@ public sealed class ChatLink(NpgsqlDataSource pool)
     {
         var digest = await Digest(actor) ?? throw new Fault(403,"Profilo ChatGPT non collegato.");
         var request = new Job(game,profile,instructions,choices);
+        if (IsServer(digest)) return await ServerGenerate(actor,digest,request,ct);
         Slot slot;
         lock (gate)
         {
@@ -176,17 +183,8 @@ public sealed class ChatLink(NpgsqlDataSource pool)
         {
             try
             {
-                if (!input.Reviewed || input.Model!=pending.ClaimedModel ||
-                    input.Card.ValueKind!=JsonValueKind.Object || input.Card.GetRawText().Length>16384)
-                    throw new InvalidOperationException();
-                var parsed=PlanCards.ParseDeck(pending.Game,input.Card.GetRawText());
-                if (pending.Game is "music" or "portrait")
-                {
-                    if (parsed.Count!=1 || !pending.Choices.Any(t=>t.Id==parsed[0].Id))
-                        throw new InvalidOperationException();
-                }
-                else foreach (var card in parsed) card.Id=Identity.Id();
-                deck=new(parsed,pending.ClaimedModel!);
+                if (!input.Reviewed || input.Model!=pending.ClaimedModel) throw new InvalidOperationException();
+                deck=ValidateResult(pending.Game,pending.Choices,input.Card,pending.ClaimedModel!);
             }
             catch (Exception ex) when (ex is InvalidOperationException or JsonException or ArgumentException or FormatException)
             { invalid=true; }
@@ -200,6 +198,7 @@ public sealed class ChatLink(NpgsqlDataSource pool)
 
     public static void Map(WebApplication app)
     {
+        MapServer(app);
         app.MapGet("/api/chat", async (HttpContext c, Identity auth, ChatLink link) =>
             await link.Status(await auth.Authenticate(c)));
         app.MapPost("/api/chat/link", async (HttpContext c, Identity auth, ChatLink link) =>

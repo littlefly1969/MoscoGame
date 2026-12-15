@@ -34,7 +34,7 @@ check_proxy() {
 export MOSCO_KNOWN_PROXIES=''
 start_api
 suite
-for check in guests screens chatlink; do
+for check in guests screens chatlink song; do
   python3 -B "tests/integration/$check.py" --ca-file "$tmp/localhost.pem"
 done
 suite --prepare-checkpoint "$tmp/checkpoint.json"
@@ -48,5 +48,6 @@ suite --verify-checkpoint "$tmp/checkpoint.json"
 python3 -B tests/integration/concurrency.py --ca-file "$tmp/localhost.pem"
 if [[ "${MOSCO_BROWSER_TEST:-0}" == 1 ]]; then
   node tests/browser/smoke.cjs
+  node tests/browser/song.cjs
 fi
 check_proxy trusted

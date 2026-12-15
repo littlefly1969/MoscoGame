@@ -128,6 +128,7 @@ app.Use(async (ctx,next) =>
         headers.ContentSecurityPolicy = "default-src 'self'; base-uri 'none'; form-action 'self'; " +
             "object-src 'none'; frame-src 'none'; frame-ancestors 'none'; img-src 'self' data: blob:; " +
             $"connect-src 'self' wss://{origin.Authority}; style-src 'self'";
+        if (req.Path == "/audio") headers.ContentSecurityPolicy += "; media-src blob:";
         if (req.Path.StartsWithSegments("/tv")) headers.ContentSecurityPolicy += "; worker-src 'none'";
         if (req.Path.StartsWithSegments("/api") || req.Path.StartsWithSegments("/hub"))
         {
@@ -166,6 +167,7 @@ app.UseDefaultFiles();
 app.UseStaticFiles();
 app.MapGet("/health",()=>Results.Ok(new {status="ok"}));
 app.MapHub<GameHub>("/hub");
+Rooms.MapPlayers(app);
 ChatLink.Map(app);
 Identity.Map(app);
 Rooms.Map(app);

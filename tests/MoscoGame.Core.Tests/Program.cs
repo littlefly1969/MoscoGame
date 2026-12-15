@@ -16,6 +16,9 @@ var tests = new (string Name, Action Run)[]
     ("Scova la parola, tabellone e soluzione esatta", Discovery),
     ("Tolleranza di un solo refuso, varianti e numeri", TypoTolerance),
     ("Morphing, fotogrammi e orologi indipendenti", Morphing),
+    ("Musica, conferme audio e segretezza dei titoli", MusicPlayback),
+    ("Musica, voti e sospensioni senza riavvio automatico", MusicHolds),
+    ("Musica, scadenze e annullamento senza dispositivo", MusicDeadlines),
     ("Contenuto non ripetuto e chiusura prima dell'avvio", CatalogAndEmptyMatch),
 };
 
@@ -429,6 +432,153 @@ static void Morphing()
     Equal(7_000, room.View("tv", 57.55).RemainingMs);
     True(Engine.Tick(room.Match, room.At(64.55)));
     Equal("Elia", room.View("tv", 64.55).Card!.Answer);
+}
+
+static Card Track() => new()
+{
+    Game = "music", Id = "track-private", Prompt = "Testo del provider",
+    Answer = "Cartolina segreta", Variants = ["La cartolina"], Explanation = "Arcobaleno",
+};
+
+static void MusicPlayback()
+{
+    var room = new TestRoom();
+    room.Start("music", at: 0, skip: true, card: Track());
+    var match = room.Match;
+    var start = match.Window;
+    Equal("musicStart", match.Phase);
+    Equal(room.At(0), match.MusicPendingSince);
+    True(match.ClockStartedAt is null);
+    Equal(30_000, room.View("tv", 2).RemainingMs);
+    room.Illegal("p0", "buzz", 1);
+    True(!Engine.ConfirmMusic(match, "obsolete", room.At(1)));
+    True(Engine.ConfirmMusic(match, start, room.At(2)));
+    True(!Engine.ConfirmMusic(match, start, room.At(3)));
+    Equal("playing", match.Phase);
+    True(match.MusicPendingSince is null);
+    foreach (var actor in new[] { "owner", "p0", "p1", "tv" })
+    {
+        var view = room.View(actor, 3);
+        Equal("Ascolta il brano", view.Card!.Prompt);
+        True(view.AnswerMatches is null);
+        var json = JsonSerializer.Serialize(view);
+        foreach (var secret in new[] { "track-private", "Cartolina", "Arcobaleno", "provider" })
+            True(!json.Contains(secret, StringComparison.OrdinalIgnoreCase));
+    }
+
+    room.Send("p1", "buzz", 4.25);
+    Equal("musicPause", match.Phase);
+    Equal(room.Team(1), match.AnswerTeamId);
+    room.Illegal("p0", "buzz", 4.25);
+    room.Illegal("p1", "submit", 5, "Prova");
+    Equal(27_750, room.View("tv", 6).RemainingMs);
+    Equal(12_000, room.View("tv", 6).ResponseRemainingMs);
+    True(!Engine.ConfirmMusic(match, start, room.At(5)));
+    True(Engine.ConfirmMusic(match, match.Window, room.At(6)));
+    Equal(11_000, room.View("tv", 7).ResponseRemainingMs);
+    room.Send("p1", "submit", 7, "Arcobaleno");
+    Equal(false, room.View("p0", 7).AnswerMatches);
+    room.Illegal("p0", "propose", 7, "correct");
+    room.Send("p0", "propose", 7, "wrong");
+    room.Send("p1", "accept", 8);
+    Equal(-1, room.Score(1));
+    Equal("", room.View("tv", 8).Card!.Answer);
+    room.Send("p1", "resume", 9);
+    Equal("ready", match.Phase);
+    room.Send("p0", "resume", 10);
+    Equal("musicResume", match.Phase);
+    room.Illegal("p0", "buzz", 11);
+    Equal(27_750, room.View("tv", 12).RemainingMs);
+    True(Engine.ConfirmMusic(match, match.Window, room.At(12)));
+    room.Illegal("p1", "buzz", 13);
+    room.Send("p0", "buzz", 13);
+    True(Engine.ConfirmMusic(match, match.Window, room.At(14)));
+    room.Send("p0", "submit", 15, "La cartolina");
+    Equal(true, room.View("p1", 15).AnswerMatches);
+    room.Send("p1", "propose", 15, "correct");
+    room.Send("p0", "accept", 16);
+    Equal(3, room.Score(0));
+    Equal("roundEnd", match.Phase);
+    Equal("Cartolina segreta", room.View("tv", 16).Card!.Answer);
+    Equal("Arcobaleno", room.View("tv", 16).Card!.Explanation);
+    True(!Engine.HoldMusic(match, match.Window, room.At(17)));
+    room.Start("quiz", at: 18);
+    Equal("playing", match.Phase);
+    True(!Engine.ConfirmMusic(match, match.Window, room.At(19)));
+}
+
+static void MusicHolds()
+{
+    var room = new TestRoom();
+    room.Start("music", at: 0, card: Track());
+    var stale = room.Match.Window;
+    True(Engine.HoldMusic(room.Match, stale, room.At(1)));
+    room.SaveAndLoad();
+    Equal("suspended", room.Match.Phase);
+    True(!Engine.ConfirmMusic(room.Match, stale, room.At(10)));
+    room.Send("owner", "restore", 20);
+    Equal("musicStart", room.Match.Phase);
+    True(!Engine.ConfirmMusic(room.Match, stale, room.At(21)));
+    True(Engine.ConfirmMusic(room.Match, room.Match.Window, room.At(22)));
+    room.Send("p1", "pause", 23);
+    Equal("musicPause", room.Match.Phase);
+    room.Illegal("p0", "no", 23);
+    True(Engine.ConfirmMusic(room.Match, room.Match.Window, room.At(24)));
+    Equal("pauseVote", room.Match.Phase);
+    room.Send("p0", "no", 25);
+    Equal(-1, room.Score(1));
+    Equal("musicResume", room.Match.Phase);
+    True(Engine.ConfirmMusic(room.Match, room.Match.Window, room.At(26)));
+    room.Send("p0", "pause", 27);
+    True(Engine.ConfirmMusic(room.Match, room.Match.Window, room.At(28)));
+    room.Send("p1", "yes", 29);
+    room.Send("p1", "resume", 30);
+    Equal("paused", room.Match.Phase);
+    room.Send("p0", "resume", 31);
+    Equal("musicResume", room.Match.Phase);
+    True(Engine.ConfirmMusic(room.Match, room.Match.Window, room.At(33)));
+    room.Send("owner", "suspend", 34);
+    room.SaveAndLoad();
+    Equal(27_000, room.View("tv", 45).RemainingMs);
+    room.Send("owner", "restore", 50);
+    Equal("musicResume", room.Match.Phase);
+    True(Engine.ConfirmMusic(room.Match, room.Match.Window, room.At(51)));
+    room.Send("p0", "buzz", 52);
+    True(Engine.ConfirmMusic(room.Match, room.Match.Window, room.At(53)));
+    True(Engine.HoldMusic(room.Match, room.Match.Window, room.At(54)));
+    room.Send("owner", "restore", 90);
+    Equal("musicPause", room.Match.Phase);
+    Equal(11_000, room.View("tv", 91).ResponseRemainingMs);
+    True(Engine.ConfirmMusic(room.Match, room.Match.Window, room.At(91)));
+    True(Engine.Tick(room.Match, room.At(102)));
+    Equal("verdict", room.Match.Phase);
+    True(room.Match.TimedOut);
+    room.Illegal("p1", "propose", 103, "correct");
+    Equal(0, room.Score(0));
+}
+
+static void MusicDeadlines()
+{
+    var room = new TestRoom();
+    room.Start("music", at: 0, seconds: 4, card: Track());
+    True(Engine.ConfirmMusic(room.Match, room.Match.Window, room.At(2)));
+    room.Illegal("p0", "buzz", 6);
+    True(Engine.Tick(room.Match, room.At(6)));
+    Equal("timeout", room.Match.RoundOutcome);
+    room.Start("music", at: 7, card: new Card { Game = "music", Id = "opaque", Answer = "Sole", Explanation = "Mare" });
+    Equal("musicStart", room.Match.Phase);
+    True(Engine.ConfirmMusic(room.Match, room.Match.Window, room.At(8)));
+    room.Send("p1", "pause", 9);
+    var pending = room.Match.Window;
+    True(Engine.HoldMusic(room.Match, pending, room.At(11)));
+    True(!Engine.HoldMusic(room.Match, pending, room.At(12)));
+    room.Send("p0", "cancel", 13);
+    room.Illegal("owner", "restore", 13);
+    room.Send("p1", "yes", 14);
+    Equal("cancelled", room.Match.RoundOutcome);
+    Equal(0, room.Match.Moves.Count);
+    Equal("", room.View("tv", 15).Card!.Answer);
+    True(!Engine.ConfirmMusic(room.Match, pending, room.At(15)));
 }
 
 static void CatalogAndEmptyMatch()

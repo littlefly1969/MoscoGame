@@ -50,7 +50,8 @@ export function Winners({ room }: { room: RoomView }) {
       <Trophy aria-hidden="true" size={54} />
       <h2>{winners.length > 1 ? 'Parità!' : winners.length === 1 ? 'Vince' : 'Partita conclusa'}</h2>
       {winners.length > 0 && <p>{winners.join(' · ')}</p>}
-      {room.card?.answer && <span>Ultima soluzione · <strong>{room.card.answer}</strong></span>}
+      {room.card?.answer && <span>Ultima soluzione · <strong>{room.card.answer}</strong>
+        {room.game === 'music' && room.card.explanation && <> · {room.card.explanation}</>}</span>}
     </section>
   );
 }
@@ -74,6 +75,22 @@ export function Timer({ room, syncedAt, live }: { room: RoomView; syncedAt: numb
       {showingResponse && <small>Prova {clock(main)} · ferma</small>}
     </div>
   );
+}
+
+function MusicStage({ room, live }: { room: RoomView; live: boolean }) {
+  const { phase } = room;
+  const status = !live ? 'Connessione persa. Se il brano continua, ferma il lettore.'
+    : phase === 'musicStart' ? 'Attendi l’avvio del brano'
+    : phase === 'musicResume' ? 'Attendi la ripresa del brano'
+    : phase === 'musicPause' ? 'Arresto audio in corso. I timer sono fermi.'
+    : phase === 'playing' ? 'Che canzone è?'
+    : phase === 'answering' ? 'Tempo per scrivere il titolo'
+    : phase === 'verdict' ? 'Risposta in verifica'
+    : 'Ascolto in pausa';
+  return <div className={`music-stage${live && phase === 'playing' ? ' listening' : ''}`} role="status">
+    <div className="music-bars" aria-hidden="true">{Array.from({ length: 19 }, (_, i) => <span key={i} />)}</div>
+    <p>{status}</p>
+  </div>;
 }
 
 function WordBoard({ clue, words }: { clue: string; words: string[] }) {
@@ -141,6 +158,8 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
       </div>
       {mainTeam && <p className="turn-byline"><TeamMark index={teamIndex(room, mainTeam.id)} />Turno di <strong>{mainTeam.name}</strong></p>}
       <div className={`stage-content content-${room.game}`}>
+        {room.game === 'music' && !closed && <MusicStage room={room} live={live} />}
+        {room.game === 'music' && closed && room.roundOutcome === 'cancelled' && <p>Ascolto annullato.</p>}
         {room.game === 'discover' && (card?.maskedWords?.length
           ? <WordBoard clue={card.prompt} words={card.maskedWords} />
           : <p className="hint">Tabellone non disponibile per il tuo ruolo.</p>)}
@@ -176,7 +195,7 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
           Carta precedente <strong>{room.lastCard.answer}</strong>
         </p>}
       </div>
-      {room.answerTeamId && ['answering', 'verdict'].includes(room.phase) && <div className="booked-strip" role="status">
+      {room.answerTeamId && ['musicPause', 'answering', 'verdict'].includes(room.phase) && <div className="booked-strip" role="status">
         <Zap size={19} aria-hidden="true" />Prenotazione assegnata a <strong>{teamName(room, room.answerTeamId)}</strong>
       </div>}
     </section>
@@ -267,6 +286,7 @@ function Console({ room, send, disabled }: Controls) {
           enterKeyHint="send" autoFocus={responding} aria-describedby="answer-help" onChange={event => setAnswer(event.target.value)} /></label>
         <p id="answer-help" className="hint">{room.game === 'discover'
           ? 'Scrivi la frase esatta, inclusi accenti e punteggiatura.'
+          : room.game === 'music' ? 'Scrivi solo il titolo della canzone. Il nome dell’artista da solo non vale.'
           : 'È ammesso un piccolo refuso nelle parole di almeno cinque lettere.'}</p>
         <button className="button button-primary" disabled={disabled || !answer.trim()}>Conferma risposta<ArrowRight size={19} aria-hidden="true" /></button>
       </form>}
@@ -320,7 +340,7 @@ export function ConsultationPanel({ room, disabled, send }: {
 }) {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [reason, setReason] = useState('');
-  const vote = room.pauseVote ?? room.cancelVote;
+  const vote = room.phase === 'suspended' ? room.cancelVote : room.pauseVote ?? room.cancelVote;
   const ready = room.phase === 'ready' || room.phase === 'paused';
   const actions = room.actions;
   const showActions = Boolean(send && (actions.includes('pause') || actions.includes('cancel')));
@@ -328,7 +348,7 @@ export function ConsultationPanel({ room, disabled, send }: {
 
   return (
     <section className="sheet consultations" aria-label="Pausa, annullamento e ripresa">
-      {vote && <VoteSummary room={room} vote={vote} pause={!!room.pauseVote} />}
+      {vote && <VoteSummary room={room} vote={vote} pause={vote === room.pauseVote} />}
       {vote && send && <div className="button-row">
         {actions.includes('yes') && <button className="button button-primary" disabled={disabled} onClick={() => void send({ type: 'yes' })}><Check size={19} aria-hidden="true" />Vota sì</button>}
         {actions.includes('no') && <button className="button button-outline" disabled={disabled} onClick={() => void send({ type: 'no' })}><X size={19} aria-hidden="true" />Vota no</button>}
@@ -407,15 +427,24 @@ export function Room({ id, guest, onBack, onSignIn }: { id: string; guest?: bool
       <div className={`room-layout${lobby ? ' lobby-layout' : ''}`}>
         <div className="stack">
           {lobby ? <TeamSetup {...controls} /> : ended ? <Winners room={room} /> : room.phase === 'suspended' ? (
-            <section className="sheet suspended-sheet">
-              <CirclePause size={33} aria-hidden="true" /><h2>Partita sospesa</h2>
-              <p>Timer, punteggi e consensi sono conservati. La regia può riprendere la partita.</p>
-              {room.actions.includes('restore') && <button className="button button-primary" disabled={disabled}
-                onClick={() => void send({ type: 'restore' })}><Play size={18} aria-hidden="true" />Riprendi partita</button>}
-            </section>
+            <>
+              <section className="sheet suspended-sheet">
+                <CirclePause size={33} aria-hidden="true" /><h2>Partita sospesa</h2>
+                {room.game === 'music'
+                  ? <p>Se il brano continua, ferma il lettore. Verifica TV e lettore prima di riprendere. I timer sono fermi.</p>
+                  : <p>Timer, punteggi e consensi sono conservati. La regia può riprendere la partita.</p>}
+                {room.actions.includes('restore') && <button className="button button-primary" disabled={disabled}
+                  onClick={() => void send({ type: 'restore' })}><Play size={18} aria-hidden="true" />Riprendi partita</button>}
+              </section>
+              {room.game === 'music' && <ConsultationPanel {...controls} />}
+            </>
           ) : <>
             <RoundStage {...controls} live={connected} syncedAt={syncedAt} />
             <Console key={`${room.turn}-${room.windowNumber}-${room.remainingPasses}`} {...controls} />
+            {room.game === 'music' && room.phase !== 'roundEnd' && room.actions.includes('suspend') &&
+              <button className="button button-outline" disabled={disabled} onClick={() => void send({ type: 'suspend' })}>
+                <CirclePause size={18} aria-hidden="true" />Fermo tecnico
+              </button>}
             <ConsultationPanel {...controls} />
           </>}
           {room.actions.includes('start') && <StartPanel key={room.turn} {...controls} />}

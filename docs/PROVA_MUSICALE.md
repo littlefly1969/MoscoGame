@@ -1,0 +1,24 @@
+# Indovina la canzone
+
+Il tabellone resta sulla TV. Un computer separato riproduce i file locali su una cassa o su un Echo già abbinato via Bluetooth. I telefoni e la TV non ricevono audio. Usa solo brani per cui hai i diritti necessari. Questa modalità non utilizza il catalogo di Amazon Music, né credenziali Amazon o comandi vocali. La [proposta Alexa](PROGETTO_INDOVINA_CANZONE_ALEXA.md) descrive un diverso adattatore, ancora disabilitato per i vincoli del programma.
+
+## Prova in salotto
+
+1. In **Regia → Le mie risorse → Lettori audio**, registra un lettore. Conserva in privato il codice mostrato una sola volta.
+2. Prepara da 1 a 100 file MP3, OGG o WAV nel formato `Titolo - Artista.wav`, lunghi da 30 secondi a un'ora. Il browser deve supportare il formato. Scegli brani più lunghi del tempo totale per lasciare margine alle pause.
+3. Sul computer collegato alle casse apri `/audio` sullo stesso dominio HTTPS, inserisci il codice e seleziona i file. Premi **Attiva lettore** e verifica il suono di prova. Tieni la finestra in primo piano e lo schermo fuori dalla vista dei giocatori. Disattiva la sospensione automatica.
+4. Associa la TV e verifica che mostri la partita. Seleziona **Indovina la canzone**, il lettore e le durate. I valori iniziali sono 30 secondi di ascolto e 12 per la risposta. Il server estrae un brano abbastanza lungo, evitando di ripetere una coppia titolo e artista nella partita.
+5. Prenota dal telefono ufficiale o dal pulsante della squadra. Il tempo totale si congela alla prima prenotazione accettata. Il tempo per scrivere il titolo parte quando il browser conferma la pausa. Il nome dell'artista da solo non vale. Il confronto tollera un piccolo refuso e le squadre concordano l'esito.
+6. Verifica una risposta errata, il consenso di tutti alla ripresa e una risposta corretta. La squadra di turno guadagna 3 punti, le altre 2. Un errore costa 1 punto. Alla chiusura controlla titolo e artista sulla TV. Dopo un annullamento la soluzione resta nascosta.
+
+## Interruzione e ripresa
+
+La regia può sospendere la prova. Il server sospende anche in caso di errore del lettore, perdita della TV o mancata conferma entro 8 secondi per avvio e ripresa o 2 per pausa. Il fermo tecnico non assegna penalità. Prima di procedere controlla che la cassa sia effettivamente silenziosa. Una conferma del browser non misura la latenza Bluetooth.
+
+Una sola partita per volta può usare il lettore. La prenotazione del lettore resta attiva fino alla conferma di stop. Se il computer si è scollegato, arresta il vecchio lettore, attendi la sospensione e almeno 5 secondi, riapri la pagina con lo stesso codice e seleziona gli stessi file nello stesso ordine. Attendi lo stop confermato e riprendi dalla regia. Il sistema confronta titolo, artista e durata, senza ispezionare il contenuto audio sul server. Se il lettore è irrecuperabile, fermalo fisicamente e revocalo in regia. Per chiudere la prova sospesa un'avversaria propone l'annullamento e tutte le squadre lo approvano.
+
+Il catalogo trasmette titolo, artista e durata al server tramite HTTPS. I file restano sul computer. Il codice del lettore è distinto dall'account e resta nella memoria della pagina durante l'uso. Il server ne conserva l'impronta. Revocare il lettore elimina il suo catalogo, mentre le carte già giocate restano nello stato delle partite.
+
+## Cosa misurare sul dispositivo reale
+
+Misura il ritardo tra prenotazione e silenzio, verifica che nessun display o annuncio anticipi il titolo e prova perdita della rete, riavvio e due pressioni quasi simultanee. Il lettore interroga il server ogni 450 ms circa. Per valutare una gara reale conta anche il ritardo della connessione e dell'uscita audio. I test automatici sono descritti in [Collaudo](COLLAUDO.md).

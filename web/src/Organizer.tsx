@@ -14,8 +14,9 @@ type Controls = {
   disabled: boolean;
 };
 
-function GameOptions() {
-  return <>{gameIds.map(game => <option key={game} value={game}>{games[game].title}</option>)}</>;
+function GameOptions({ cardsOnly = false }: { cardsOnly?: boolean }) {
+  return <>{gameIds.filter(game => !cardsOnly || game !== 'music')
+    .map(game => <option key={game} value={game}>{games[game].title}</option>)}</>;
 }
 
 function Difficulty() {
@@ -57,6 +58,10 @@ export function CardLibrary() {
   };
 
   const save = async (card: Card) => {
+    if (card?.game === 'music') {
+      setError('Carica il catalogo dei brani sul lettore audio dedicato.');
+      return;
+    }
     const imported = await api<Card>('/api/cards', card);
     setCards(old => [imported, ...old.filter(item => item.id !== imported.id)]);
     setPreview(null);
@@ -80,7 +85,7 @@ export function CardLibrary() {
       {mode === 'list' && <>
         <label className="filter-field">Gioco
           <select value={filter} onChange={event => setFilter(event.target.value as Game | '')}>
-            <option value="">Tutti i giochi</option><GameOptions />
+            <option value="">Tutti i giochi</option><GameOptions cardsOnly />
           </select>
         </label>
         <ul className="catalog-list">
@@ -113,7 +118,7 @@ export function CardLibrary() {
           void run(async () => setPreview(await api<Card>('/api/generate', { game, topic, difficulty, provider })));
         }}>
           <AiSource value={provider} onChange={setProvider} />
-          <label>Gioco<select value={game} onChange={event => setGame(event.target.value as Game)}>{gameIds.filter(id => id !== 'morph').map(id => <option key={id} value={id}>{games[id].title}</option>)}</select></label>
+          <label>Gioco<select value={game} onChange={event => setGame(event.target.value as Game)}>{gameIds.filter(id => id !== 'morph' && id !== 'music').map(id => <option key={id} value={id}>{games[id].title}</option>)}</select></label>
           <label>Tema<input name="topic" required maxLength={100} /></label>
           <Difficulty />
           <button className="button button-primary" disabled={busy}>{busy ? 'Attendi…' : 'Genera anteprima'}</button>
@@ -130,10 +135,51 @@ export function CardLibrary() {
   );
 }
 
+type AudioPlayer = { id: string; name: string; online: boolean; roomId: string; tracks: number };
+
+function playerStatus(player: AudioPlayer, roomId: string) {
+  if (!player.online) return 'Offline';
+  if (player.roomId && player.roomId !== roomId) return 'Occupato';
+  if (!player.tracks) return 'Nessun brano';
+  return '';
+}
+
+function usePlayers(enabled: boolean) {
+  const [players, setPlayers] = useState<AudioPlayer[]>([]);
+  const [status, setStatus] = useState('');
+  useEffect(() => {
+    if (!enabled) return;
+    const scope = new AbortController();
+    let timer: number;
+    const refresh = async () => {
+      try {
+        const list = await api<AudioPlayer[]>('/api/players', undefined, scope.signal);
+        if (scope.signal.aborted) return;
+        setPlayers(list);
+        setStatus(list.length ? '' : 'Nessun lettore registrato.');
+      } catch {
+        if (scope.signal.aborted) return;
+        setPlayers([]);
+        setStatus('Lettori non raggiungibili. Nuovo tentativo in corso…');
+      }
+      timer = window.setTimeout(refresh, 5000);
+    };
+    setPlayers([]);
+    setStatus('Ricerca dei lettori…');
+    void refresh();
+    return () => { scope.abort(); window.clearTimeout(timer); };
+  }, [enabled]);
+  return { players, status };
+}
+
 export function StartPanel({ room, send, disabled }: Controls) {
   const [provider, setProvider] = useState<'api' | 'chatgpt'>('chatgpt');
   const [game, setGame] = useState<Game>('quiz');
   const [executor, setExecutor] = useState('');
+  const [playerId, setPlayerId] = useState('');
+  const music = game === 'music';
+  const { players, status } = usePlayers(music);
+  const playerReady = players.some(player => player.id === playerId && !playerStatus(player, room.id));
   const [seconds, setSeconds] = useState(games.quiz.seconds);
   const [responseSeconds, setResponseSeconds] = useState(games.quiz.response);
   const [rounds, setRounds] = useState(3);
@@ -165,7 +211,9 @@ export function StartPanel({ room, send, disabled }: Controls) {
       <form className="stack" onSubmit={event => {
         event.preventDefault();
         const fields = new FormData(event.currentTarget);
+        if (music && !playerReady) return;
         void send({
+          playerId: music ? playerId : undefined,
           provider: source === 'generate' ? provider : undefined,
           topic: source === 'generate' ? String(fields.get('topic') ?? '').trim() : undefined,
           difficulty: source === 'generate' ? Number(fields.get('difficulty')) : undefined,
@@ -199,12 +247,27 @@ export function StartPanel({ room, send, disabled }: Controls) {
             <option value="">Automatico</option>
             {executors.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
           </select></label>}
-          <label>Carta<select value={source} onChange={event => setSource(event.target.value)}>
+          {!music && <label>Carta<select value={source} onChange={event => setSource(event.target.value)}>
             <option value="">Catalogo di base</option>
             {game !== 'morph' && <option value="generate">Genera con AI</option>}
             {cards.filter(card => card.game === game).map(card => <option key={card.id} value={card.id}>{card.prompt || card.answer}</option>)}
-          </select></label>
+          </select></label>}
         </div>
+        {music && <>
+          <label>Lettore audio
+            <select value={playerReady ? playerId : ''} onChange={event => setPlayerId(event.target.value)} required>
+              <option value="">Scegli un lettore</option>
+              {players.map(player => {
+                const unavailable = playerStatus(player, room.id);
+                return <option key={player.id} value={player.id} disabled={!!unavailable}>
+                  {player.name} · {unavailable || (player.tracks === 1 ? '1 brano' : player.tracks + ' brani')}
+                </option>;
+              })}
+            </select>
+          </label>
+          {status && <p className="hint" role="status">{status}</p>}
+          <p className="hint">Associa la TV e tieni il tabellone in primo piano. Apri /audio su un computer collegato alle casse. Puoi registrarlo in Regia → Le mie risorse → Lettori audio.</p>
+        </>}
         {source === 'generate' && <div className="start-settings">
           <AiSource value={provider} onChange={setProvider} />
           <label>Tema (facoltativo)<input name="topic" maxLength={100} /></label><Difficulty />
@@ -212,7 +275,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
         </div>}
         {publicGame && <label className="check-label"><input type="checkbox" checked={skip} onChange={event => setSkip(event.target.checked)} />Salta una prenotazione dopo un errore</label>}
         {!ready && <p className="hint">Aggiungi almeno due squadre e attendi che in ciascuna entri almeno una persona.</p>}
-        <button type="submit" className="button button-primary" disabled={disabled || !ready}>
+        <button type="submit" className="button button-primary" disabled={disabled || !ready || (music && !playerReady)}>
           {initial ? 'Avvia la partita' : 'Avvia la prova'}<ArrowRight size={20} aria-hidden="true" />
         </button>
       </form>

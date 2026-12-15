@@ -9,7 +9,7 @@ public static partial class Engine
     private const int MaxStrokes = 300;
     private const int MaxStrokePoints = 180;
     private static readonly GameModule[] Games =
-        [new QuizModule(), new WordsModule(), new DrawModule(), new MorphModule(), new LipsModule(), new DiscoverModule()];
+        [new QuizModule(), new WordsModule(), new DrawModule(), new MorphModule(), new LipsModule(), new DiscoverModule(), new MusicModule()];
 
     public static Match Create(string id, string name, string ownerId)
     {
@@ -235,13 +235,19 @@ public static partial class Engine
             Require(PuzzleFormat.IsValidDiscover(card.Prompt, card.Answer) && card.Variants.Count == 0,
                 "Per Scova la parola servono un indizio e una frase senza varianti.");
         }
+        else if (module.Key == "music")
+        {
+            Require(!string.IsNullOrWhiteSpace(card.Explanation) && card.Forbidden.Count == 0,
+                "Per la prova musicale occorrono titolo e artista.");
+        }
 
         Require(module.Key == "morph" || card.Frames.Count == 0, "I fotogrammi appartengono solo alla prova Trasformazione.");
         return card;
     }
 
-    private static string CardKey(Card card) =>
-        $"{card.Game}:{AnswerMatching.Normalize((card.Game == "quiz" ? card.Prompt : card.Answer) ?? "")}";
+    private static string CardKey(Card card) => card.Game == "music"
+        ? $"music:{AnswerMatching.Normalize(card.Answer)}:{AnswerMatching.Normalize(card.Explanation)}"
+        : $"{card.Game}:{AnswerMatching.Normalize((card.Game == "quiz" ? card.Prompt : card.Answer) ?? "")}";
 
     private static bool IsFrame(string? frame) => frame is { Length: > 30 and <= 700_000 }
         && (frame.StartsWith("data:image/png;base64,", StringComparison.Ordinal)
@@ -251,7 +257,8 @@ public static partial class Engine
     {
         match.Card = new Card
         {
-            Id = card.Id, Game = card.Game, Prompt = card.Prompt, Answer = card.Answer, Explanation = card.Explanation,
+            Id = card.Id, Game = card.Game, Prompt = card.Game == "music" ? "Ascolta il brano" : card.Prompt,
+            Answer = card.Answer, Explanation = card.Explanation,
             Forbidden = [.. card.Forbidden], Frames = [.. card.Frames], Variants = [.. card.Variants],
         };
         match.UsedCardIds.Add(card.Id);
@@ -300,8 +307,12 @@ public static partial class Engine
     private static void Propose(Match match, string teamId, string value, string reason, DateTimeOffset now)
     {
         Require(value is "correct" or "wrong", "Indica se la prova è riuscita oppure no.");
-        Require(value != "correct" || Module(match.Game).CanCredit(match),
-            match.Game == "discover" ? "La frase deve corrispondere esattamente." : "Serve una risposta scritta dal telefono ufficiale.");
+        Require(value != "correct" || Module(match.Game).CanCredit(match), match.Game switch
+        {
+            "discover" => "La frase deve corrispondere esattamente.",
+            "music" => "Serve il titolo del brano.",
+            _ => "Serve una risposta scritta dal telefono ufficiale.",
+        });
         var text = BoundedText(reason, 300, "Motivo dell'esito", allowEmpty: true);
         match.Proposal = new Proposal
         {
@@ -387,6 +398,8 @@ public static partial class Engine
     {
         match.TotalTicks = CurrentTotal(match, now);
         match.ResponseTicks = CurrentResponse(match, now);
+        if (match.Game == "music") phase = MusicModule.Barrier(match.Phase, phase);
+        match.MusicPendingSince = phase is "musicStart" or "musicResume" or "musicPause" ? now : null;
         match.ClockStartedAt = phase is "playing" or "answering" ? now : null;
         match.Phase = phase;
         if (match.Turn > 0)

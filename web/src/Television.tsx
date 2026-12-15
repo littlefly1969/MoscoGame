@@ -136,7 +136,7 @@ function PairScreen({ onPair, user, sessionError, onRetry }: {
 }
 
 function TvRoom({ roomId, unlink, persistent }: { roomId: string; unlink: () => void; persistent?: boolean }) {
-  const { room, syncedAt, link, error, refresh } = useRoom(roomId);
+  const { room, syncedAt, link, error, refresh } = useRoom(roomId, true);
   const [confirm, setConfirm] = useState(false);
   const firstFocus = useRef<HTMLButtonElement>(null);
   useEffect(() => { firstFocus.current?.focus(); }, []);
@@ -177,7 +177,9 @@ function TvRoom({ roomId, unlink, persistent }: { roomId: string; unlink: () => 
           {room.phase === 'lobby' ? room.code ? <InvitePanel code={room.code} tv /> : <section className="tv-lobby">
             <Trophy aria-hidden="true" size={52} /><h2>In attesa<br />delle squadre.</h2><p>La regia darà il via alla prima prova.</p>
           </section> : room.phase === 'finished' ? <Winners room={room} />
-            : room.phase === 'suspended' ? <section className="tv-lobby"><h2>Partita sospesa</h2><p>In attesa della ripresa dalla regia.</p></section>
+            : room.phase === 'suspended' ? <section className="tv-lobby"><h2>Partita sospesa</h2>
+                <p>{room.game === 'music' ? 'Se senti ancora il brano, ferma il lettore. Attendi la regia.' : 'In attesa della ripresa dalla regia.'}</p>
+              </section>
               : <>
                 <RoundStage room={room} syncedAt={syncedAt} live={link === 'connected'} />
                 {room.phase === 'verdict' && room.submission && <div className="tv-status"><p>Risposta di squadra <strong>«{room.submission}»</strong></p></div>}
@@ -187,7 +189,7 @@ function TvRoom({ roomId, unlink, persistent }: { roomId: string; unlink: () => 
         </div>
         <aside className="stack">
           <Scoreboard room={room} tv />
-          {room.phase !== 'suspended' && <ConsultationPanel room={room} disabled />}
+          {(room.phase !== 'suspended' || room.game === 'music') && <ConsultationPanel room={room} disabled />}
         </aside>
       </div>
     </main>

@@ -6,6 +6,7 @@ export const phaseLabel: Record<Phase, string> = {
   lobby: 'Sala d’attesa', playing: 'In gioco', answering: 'Risposta', verdict: 'Esito in verifica',
   ready: 'In attesa dei Riprendi', paused: 'In pausa', pauseVote: 'Voto di pausa',
   finished: 'Conclusa', suspended: 'Sospesa', roundEnd: 'Fine prova',
+  musicStart: 'Avvio audio', musicPause: 'Arresto audio', musicResume: 'Ripresa audio',
 };
 
 export function Notice({ children, error = false }: { children: ReactNode; error?: boolean }) {

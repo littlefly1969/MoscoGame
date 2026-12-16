@@ -67,7 +67,7 @@ internal static class Program
         using var regia=new Regia(origin,Secret("Incolla il codice monouso Echo (input nascosto)."));
         var owner=await regia.Post(false,"identify",ct);
         Console.WriteLine("Regia "+origin+" · "+Clean(owner.Str("owner"))+" · "+Clean(owner.Str("name")));
-        Console.WriteLine("Accesso non ufficiale sul sito Amazon. Il server custodisce un token di sessione cifrato. Usa soltanto il tuo account.");
+        Console.WriteLine("Accesso sperimentale non ufficiale. Il refresh token può dare accesso alla sessione Amazon, non soltanto all’Echo. Chi amministra l’host può accedervi. Amazon può bloccare il protocollo. Usa soltanto il tuo account e rimuovi il dispositivo registrato in Amazon per revocarlo.");
         Console.WriteLine("Conferma con SI");
         if(Console.ReadLine()?.Trim()!="SI")return;
         Console.WriteLine("Dominio login: Invio = amazon.com; IT = amazon.it (marketplace sempre italiano).");
@@ -236,7 +236,7 @@ internal static class Program
             linked.Cancel();
             foreach(var task in tasks)try{await task;}catch(Revoked){revoked=true;}catch(OperationCanceledException){}catch(Exception e){Report(e);}
             await SafeSilence();
-            if(revoked){storage.Erase();Console.WriteLine("Revocato: profilo locale eliminato.");}
+            if(revoked){storage.Erase();Console.WriteLine("Revoca locale completata. Rimuovi ORA il dispositivo/app registrato nell’account Amazon: la revoca remota non è verificata.");}
         }
     }
     private static void Report(Exception e)
@@ -257,6 +257,7 @@ internal static class Program
             if(args is ["self-test"]){await SelfTest.Run();return 0;}
             var storage=new Storage("/var/lib/echo-profile","/var/lib/echo-key");
             if(args is ["has-profile"])return storage.Exists?0:1;
+            if(args is ["forget-local"]){storage.Erase();Console.WriteLine("Profilo locale eliminato; verifica la revoca del dispositivo nel tuo account Amazon.");return 0;}
             if(args is not [var action,var url])throw new AlexaFailure("uso: pair|serve https://regia");
             var origin=Regia.Origin(url);
             if(action=="pair")await Pair(origin,storage,cts.Token);

@@ -506,7 +506,6 @@ function Archive({ roomId }: { roomId?: string }) {
 
 export function PortraitArchive({ roomId }: { roomId?: string }) {
   const [opened, setOpened] = useState(false);
-  if (!roomId) return <section className="portrait-archive stack"><h2>Archivio volti e maschere</h2><Archive /></section>;
   return <details className="portrait-archive sheet" onToggle={event => {
     if (event.currentTarget.open) setOpened(true);
   }}>

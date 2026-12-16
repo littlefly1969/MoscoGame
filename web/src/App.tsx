@@ -1,4 +1,4 @@
-import { ArrowDownRight, ArrowLeft, ArrowRight, Cable, Layers, UserPlus, Gamepad2, LogOut, Monitor, Plus, Radio, Settings2 } from 'lucide-react';
+import { ArrowDownRight, ArrowLeft, ArrowRight, Gamepad2, LogOut, Monitor, Plus, Radio, Settings2 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { api, ApiError, message, type Identity, type RoomSummary, type RoomView } from './api';
 import { CardLibrary } from './Organizer';
@@ -220,15 +220,7 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError }: {
   const [roomName, setRoomName] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const sections = [
-    {id: 'partite', title: 'Partite', Icon: Gamepad2},
-    {id: 'risorse', title: 'Le mie risorse', Icon: Cable},
-    {id: 'carte', title: 'Catalogo carte', Icon: Layers},
-    ...(user.canInvite ? [{id: 'inviti', title: 'Inviti', Icon: UserPlus}] : []),
-  ];
-  const section = sections.find(item => item.id === new URLSearchParams(location.search).get('sezione'))?.id ?? 'partite';
-  const [visited, setVisited] = useState([section]);
-  useEffect(() => { setVisited(old => old.includes(section) ? old : [...old, section]); }, [section]);
+  const [libraryOpen, setLibraryOpen] = useState(false);
 
   useEffect(() => {
     const scope = new AbortController();
@@ -258,29 +250,20 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError }: {
 
   return (
     <main className="container dashboard">
-      <div className="desk-heading">
-        <h1>Regia</h1>
-        <span><span className="desk-avatar" aria-hidden="true">{Array.from(user.name)[0]?.toUpperCase()}</span>{user.name}</span>
+      <div className="page-heading">
+        <div><h1>Le tue partite</h1><p>Ciao {user.name}. Da quale partita cominciamo?</p></div>
+        <button className="button button-outline" aria-expanded={libraryOpen} onClick={() => setLibraryOpen(!libraryOpen)}>
+          <Gamepad2 size={18} aria-hidden="true" />Catalogo carte
+        </button>
       </div>
-      <nav className="desk-nav" aria-label="Sezioni della regia">
-        {sections.map(({id,title,Icon}) => {
-          const href = id === 'partite' ? '/regia' : '/regia?sezione=' + id;
-          return <a key={id} href={href} aria-label={title} aria-current={section === id ? 'page' : undefined}
-            onClick={event => localLink(event,href,navigate)}><Icon size={19} aria-hidden="true" /><span>{title}</span>
-            <span className="desk-short">{id === 'risorse' ? 'Risorse' : id === 'carte' ? 'Carte' : title}</span></a>;
-        })}
-      </nav>
-      {visited.includes('risorse') && <div hidden={section !== 'risorse'}>
-        <Resources active={section === 'risorse'} rooms={(rooms ?? []).filter(r => r.ownerId === user.id && r.phase !== 'finished')} />
-      </div>}
-      {visited.includes('carte') && <div hidden={section !== 'carte'}><CardLibrary /></div>}
-      {user.canInvite && visited.includes('inviti') && <div className="desk-invites" hidden={section !== 'inviti'}><Invitations /></div>}
-      <div className="dashboard-grid" hidden={section !== 'partite'}>
+      <Resources rooms={(rooms ?? []).filter(r => r.ownerId === user.id && r.phase !== 'finished')} />
+      {libraryOpen && <CardLibrary />}
+      <div className="dashboard-grid">
         <section className="sheet rooms-sheet" aria-labelledby="rooms-title">
-          <h2 id="rooms-title">Le tue partite</h2>
+          <h2 id="rooms-title">Stanze</h2>
           {error && <Notice error>{error}</Notice>}
           {!rooms && !error && <Loading label="Recupero delle partite…" />}
-          {rooms?.length === 0 && <p className="empty-copy">Crea la prima partita oppure entra con il codice di un altro organizzatore.</p>}
+          {rooms?.length === 0 && <p className="empty-copy">Le partite che crei o a cui partecipi appariranno qui.</p>}
           <ul className="room-list">
             {rooms?.map(room => <li key={room.id}>
               <Link to={`/stanza/${room.id}`} navigate={navigate}>
@@ -304,7 +287,7 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError }: {
             <CodeForm onEnter={enter} busy={entryBusy} />
             {entryError && <Notice error>{entryError}</Notice>}
           </section>
-
+          {user.canInvite && <Invitations />}
         </aside>
       </div>
     </main>

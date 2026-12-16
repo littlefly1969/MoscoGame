@@ -1,6 +1,6 @@
 import { EchoRemote } from './EchoRemote';
 import { useEffect, useState, type FormEvent } from 'react';
-import { CircuitBoard, Sparkles, Monitor, AudioLines, Speaker, Images, ChevronRight, RefreshCw } from 'lucide-react';
+import { Cable, CircuitBoard, Sparkles } from 'lucide-react';
 import { api, message, type RoomSummary, type RoomView } from './api';
 import { Notice } from './ui';
 import { PortraitArchive } from './PortraitArchive';
@@ -24,7 +24,7 @@ type Code = { value: string; server: boolean };
 function ServerCode({ value, close }: { value: string; close: () => void }) {
   return <div className="gen-pairing stack">
     <strong>Autorizza questa regia una sola volta</strong>
-    <p className="hint">Sul PC Linux con il browser scarica il programma. Apri un terminale locale nella cartella del file, fuori dalla sessione SSH.</p>
+    <p className="hint">Dal PC Linux con il browser, scarica il programma e apri il terminale nella cartella del file.</p>
     <a className="button button-outline button-small" href="/chatgpt-pair.py" download="chatgpt-pair.py">
       Scarica chatgpt-pair.py
     </a>
@@ -34,7 +34,7 @@ function ServerCode({ value, close }: { value: string; close: () => void }) {
         onFocus={event => event.currentTarget.select()} />
     </label>
     <p className="hint">Viene mostrato una sola volta e scade dopo 10 minuti. Incollalo nel programma quando richiesto. Non condividerlo.</p>
-    <p className="hint">Controlla dominio e nome dell’organizzatore. Digita <strong>SI</strong> e autorizza ChatGPT nel browser dello stesso PC. Attendi il modello e la conferma nel terminale prima di chiuderlo.</p>
+    <p className="hint">Controlla dominio e nome dell’organizzatore. Digita <strong>SI</strong> e autorizza il tuo account ChatGPT nel browser dello stesso PC.</p>
     <button className="button button-outline button-small" onClick={close}>Ho inserito il codice</button>
   </div>;
 }
@@ -113,7 +113,7 @@ function PersonalChat() {
   </>;
 
   return <section className="stack gen-account">
-    <h2>ChatGPT personale</h2>
+    <h3><Sparkles size={20} aria-hidden="true" /> ChatGPT personale</h3>
     <p role="status">{status ? linkLabel(status) : 'Verifica collegamento…'}</p>
     <p className="hint">Le tue partite usano solo il tuo piano. Generazione e verifica consumano due richieste.
       {' '}<a className="gen-usage" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Controlla i limiti</a>
@@ -171,17 +171,17 @@ function Controllers() {
     });
   };
   return <section className="stack">
-    <h2>Pulsanti ESP32</h2>
-    <p className="hint">Registra la scheda qui. Nella partita apri Dispositivi e regole → Pulsanti per assegnarla a una squadra.</p>
-    <form className="compact-form device-form" onSubmit={add}>
+    <h3><CircuitBoard size={20} aria-hidden="true" /> Pulsanti ESP32</h3>
+    <p className="hint">Registra la scheda una volta, poi assegnala alla squadra in Dispositivi e regole. Scollegala per tornare al telefono.</p>
+    <form className="stack" onSubmit={add}>
       <label>Nome pulsante<input value={name} onChange={event => setName(event.target.value)}
         placeholder="Es. Verde" required maxLength={32} /></label>
-      <button className="button button-primary" disabled={busy || !!token || !name.trim()}>Aggiungi ESP32</button>
+      <button className="button button-outline button-small" disabled={busy || !!token || !name.trim()}>Aggiungi ESP32</button>
     </form>
     {token && <Secret value={token} close={() => setToken('')} />}
     {error && <Notice error>{error}</Notice>}
-    <ul className="device-list">{items.map(item => <li key={item.id}>
-      <div className="device-title"><strong>{item.name}</strong><span className="device-state" data-online={item.online}>{item.online ? 'Online' : 'Offline'}</span></div>
+    <ul className="stack">{items.map(item => <li key={item.id}>
+      <strong>{item.name}</strong> · {item.online ? 'Online' : 'Offline'}
       <p className="hint">{item.roomId ? item.roomName : 'Disponibile'}</p>
       <div className="button-row">
         {item.roomId && <button className="button button-outline button-small" disabled={busy} onClick={() =>
@@ -193,53 +193,21 @@ function Controllers() {
         }}>Revoca pulsante</button>
       </div>
     </li>)}</ul>
-    <button className="button button-outline button-small" disabled={busy} onClick={() => void refresh()}><RefreshCw size={15} aria-hidden="true" />Aggiorna pulsanti</button>
+    <button className="button button-outline button-small" disabled={busy} onClick={() => void refresh()}>Aggiorna pulsanti</button>
   </section>;
 }
 
-const resources = [
-  {id:'echo', label:'Amazon Echo', Icon:AudioLines},
-  {id:'tv', label:'Le mie TV', Icon:Monitor},
-  {id:'audio', label:'Lettori audio', Icon:Speaker},
-  {id:'buttons', label:'Pulsanti ESP32', Icon:CircuitBoard},
-  {id:'chat', label:'ChatGPT personale', Icon:Sparkles},
-  {id:'portraits', label:'Archivio volti', Icon:Images},
-] as const;
-type Resource = typeof resources[number]['id'];
-
-export function Resources({rooms, active}: {rooms: RoomSummary[]; active: boolean}) {
-  const [current, setCurrent] = useState<Resource>('echo');
-  const [visited, setVisited] = useState<Resource[]>(['echo']);
-  const select = (id: Resource) => {
-    setCurrent(id);
-    setVisited(old => old.includes(id) ? old : [...old, id]);
-  };
-  return <div className="resource-layout">
-    <label className="resource-picker">
-      <span className="visually-hidden">Scegli una risorsa</span>
-      <select value={current} onChange={event => select(event.target.value as Resource)}>
-        {['Dispositivi','Contenuti'].map((group,index) => <optgroup key={group} label={group}>
-          {resources.slice(index ? 4 : 0, index ? 6 : 4).map(({id,label}) => <option value={id} key={id}>{label}</option>)}
-        </optgroup>)}
-      </select>
-    </label>
-    <nav className="resource-menu" aria-label="Risorse della regia">
-      {resources.map(({id, label, Icon}) => <div key={id}>
-        {(id === 'echo' || id === 'chat') && <p>{id === 'echo' ? 'Dispositivi' : 'Contenuti'}</p>}
-        <button type="button" aria-pressed={current === id} onClick={() => select(id)}>
-          <Icon size={20} aria-hidden="true" />{label}<ChevronRight size={17} aria-hidden="true" />
-        </button>
-      </div>)}
-    </nav>
-    <div className="resource-content sheet">
-      {visited.map(id => <div key={id} hidden={current !== id}>
-        {id === 'echo' && <EchoRemote rooms={rooms} active={active && current === id} />}
-        {id === 'tv' && <Screens active={active && current === id} />}
-        {id === 'audio' && <Players />}
-        {id === 'buttons' && <Controllers />}
-        {id === 'chat' && <PersonalChat />}
-        {id === 'portraits' && <PortraitArchive />}
-      </div>)}
-    </div>
-  </div>;
+export function Resources({rooms}: {rooms: RoomSummary[]}) {
+  const [open, setOpen] = useState(false);
+  return <details className="sheet resources" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary><Cable size={21} aria-hidden="true" />Le mie risorse</summary>
+    {open && <div className="resource-grid">
+      <div className="stack"><Screens /></div>
+      <Players />
+      <EchoRemote rooms={rooms} />
+      <PortraitArchive />
+      <Controllers />
+      <PersonalChat />
+    </div>}
+  </details>;
 }

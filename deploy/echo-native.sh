@@ -11,10 +11,15 @@ image=$(sed -n 's/^MOSCO_IMAGE=//p' .env)
 name="moscogame-echo-native-$alias_name"
 data="$name-profile"
 key="$name-key"
+key_mount="type=volume,source=$key,target=/var/lib/echo-key"
+if [[ -n ${MOSCO_ECHO_KEY_DIR:-} ]]; then
+    [[ $MOSCO_ECHO_KEY_DIR == /* && -d "$MOSCO_ECHO_KEY_DIR/$alias_name" ]] || { echo "Prepara la directory chiave dedicata su supporto separato." >&2; exit 2; }
+    key_mount="type=bind,source=$MOSCO_ECHO_KEY_DIR/$alias_name,target=/var/lib/echo-key"
+fi
 options=(--read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
     --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 96
     --mount "type=volume,source=$data,target=/var/lib/echo-profile"
-    --mount "type=volume,source=$key,target=/var/lib/echo-key"
+    --mount "$key_mount"
     --workdir /echo-native --entrypoint dotnet --label "it.littlefly.mosco.echo-native=$alias_name")
 remove_container() {
     if docker container inspect "$name" >/dev/null 2>&1; then
@@ -39,11 +44,13 @@ case "$action" in
     status) docker inspect --format '{{.State.Status}}' "$name"; docker logs --tail 15 "$name" ;;
     stop) remove_container ;;
     forget)
-        echo 'Eliminare profilo .NET e chiave? Digita ELIMINA'
+        echo 'Ferma il servizio e rimuovi la registrazione del dispositivo/app dal tuo account Amazon. La cancellazione locale non revoca il refresh token. Digita HO REVOCATO dopo averlo fatto.'
         read -r answer
-        [[ $answer == ELIMINA ]] || exit 1
+        [[ $answer == "HO REVOCATO" ]] || exit 1
         remove_container
-        docker volume rm "$data" "$key"
+        docker run --rm "${options[@]}" "$image" MoscoGame.Alexa.dll forget-local
+        docker volume rm "$data"
+        if [[ -z ${MOSCO_ECHO_KEY_DIR:-} ]]; then docker volume rm "$key"; fi
         ;;
     *) exit 2 ;;
 esac

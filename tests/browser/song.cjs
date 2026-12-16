@@ -59,7 +59,6 @@ async function song() {
     await host.getByLabel('Password').fill(randomUUID());
     await button(host, 'Registrati').click();
     await host.getByText('Le mie risorse', { exact: true }).click();
-    await button(host, 'Lettori audio').click();
     await host.getByLabel('Nome del lettore').fill('Salotto');
     await button(host, 'Registra lettore').click();
     const token = await host.getByLabel('Codice del lettore').inputValue();
@@ -73,7 +72,6 @@ async function song() {
     assert.deepEqual(catalog.postDataJSON(), { tracks: [{ title, artist, durationMs: 35000 }] });
     await audio.getByText('Pronto a suonare', { exact: true }).waitFor();
 
-    await host.getByRole('link', { name: 'Partite', exact: true }).click();
     await host.getByLabel('Nome della partita').fill('Note in sala');
     await button(host, 'Crea partita').click();
     const code = await host.locator('.invite-code').innerText();

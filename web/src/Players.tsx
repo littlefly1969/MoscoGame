@@ -1,3 +1,4 @@
+import { Speaker } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, message } from './api';
 import { Notice } from './ui';
@@ -54,12 +55,12 @@ export function Players() {
   };
 
   return <section className="stack">
-    <h2>Lettori audio su PC</h2>
-    <p className="hint">Registra il computer che riproduce i file per Indovina la canzone. Per gestire un Echo dal server scegli Amazon Echo.</p>
-    <form className="compact-form device-form" onSubmit={add}>
+    <h3><Speaker size={20} aria-hidden="true" /> Lettori audio</h3>
+    <p className="hint">Per Indovina la canzone usa Telecomando Echo per il server. Qui registri un lettore sul PC. Tieni lo schermo fuori dalla vista delle squadre.</p>
+    <form className="stack" onSubmit={add}>
       <label>Nome del lettore<input value={name} onChange={event => setName(event.target.value)}
         placeholder="Es. Casse in sala" required maxLength={32} /></label>
-      <button className="button button-primary" disabled={busy || !!credential || !name.trim()}>Registra lettore</button>
+      <button className="button button-outline button-small" disabled={busy || !!credential || !name.trim()}>Registra lettore</button>
     </form>
     {credential && <div className="stack">
       <label>Codice del lettore<input readOnly value={credential.token} autoComplete="off" spellCheck={false}
@@ -77,9 +78,7 @@ export function Players() {
     </div>}
     {error && <Notice error>{error}</Notice>}
     {notice && <Notice>{notice}</Notice>}
-    <p className="hint">Dopo aver salvato il codice, apri sul computer <a className="inline-link" href="/audio" target="_blank" rel="noopener noreferrer">{location.host}/audio</a> e inserisci il codice.
-      Scegli brani locali autorizzati con nomi come <strong>Titolo - Artista.mp3</strong>. Premi Attiva lettore e lascia aperta la pagina.</p>
-    <details className="desk-help">
+    <details className="sheet stack">
       <summary>Alternativa su PC · controllo Alexa</summary>
       <p>Usa un Echo dedicato e una sorgente personale autorizzata già in pausa. Il connettore sul PC esclude Amazon Music.</p>
       <p>Sul computer di fiducia apri il terminale nella cartella <code>tools/alexa</code> del progetto ed esegui con Node.js 24</p>
@@ -87,8 +86,10 @@ export function Players() {
       <p>Accedi tramite il proxy locale della libreria, seleziona l’Echo e prepara le tracce. Il terminale ti chiederà il codice del lettore. Lascia aperto il connettore.</p>
       <a className="inline-link" href="https://github.com/littlefly1969/MoscoGame/blob/main/tools/alexa/README.md" target="_blank" rel="noopener noreferrer">Guida e limiti del controllo remoto</a>
     </details>
-    <ul className="device-list">{players.map(player => <li key={player.id}>
-      <div className="device-title"><strong>{player.name}</strong><span className="device-state" data-online={player.online}>{player.online ? 'Online' : 'Offline'}</span></div>
+    <p className="hint"><strong>Lettore alternativo con file locali</strong> · Sul computer apri <a className="inline-link" href="/audio" target="_blank" rel="noopener noreferrer">{location.host}/audio</a> e inserisci il codice.
+      Scegli brani locali autorizzati con nomi come <strong>Titolo - Artista.mp3</strong>. Premi Attiva lettore e lascia aperta la pagina.</p>
+    <ul className="stack">{players.map(player => <li key={player.id}>
+      <p><strong>{player.name}</strong> · {player.online ? 'Online' : 'Offline'}</p>
       <p className="hint">{player.tracks === 1 ? '1 brano' : player.tracks + ' brani'}{player.roomId && ' · In uso'}</p>
       <button className="button button-plain button-small" disabled={busy} onClick={() => revoke(player)}>Revoca lettore</button>
     </li>)}</ul>

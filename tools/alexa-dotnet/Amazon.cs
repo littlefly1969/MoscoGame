@@ -169,16 +169,16 @@ internal sealed class Amazon : IDisposable
         var data = await Send(auth, req, "rinnovo cookie Amazon", ct);
         var freshJar = new CookieContainer();
         var domain = "." + credentials.Marketplace;
+        var root = new Uri(Host);
         foreach (var item in data.Get("response").Get("tokens").Get("cookies").Get(domain).Items())
         {
             var name = item.Str("Name"); var value = item.Str("Value").Trim('"');
-            if (Regex.IsMatch(name, @"^(session-id|session-id-time|session-token|ubid-.+|lc-.+|x-.+|at-.+|sess-at-.+|frc|map-md|csrf|sid|csm-hit|i18n-prefs|sp-cdn|skin)$")
+            if (Regex.IsMatch(name, @"^(session-id|session-id-time|session-token|ubid-.+|lc-.+|x-.+|at-.+|sess-at-.+|frc|map-md|csrf)$")
                 && !value.Any(char.IsControl))
-                try { freshJar.Add(new Cookie(name,value,"/",domain){Secure=true}); } catch (CookieException) { }
+                try { freshJar.Add(root,new Cookie(name,value,"/"){Secure=true}); } catch (CookieException) { }
         }
         if (freshJar.Count == 0) throw new AlexaFailure("cookie Amazon mancanti");
         using var provisional = factory(freshJar);
-        var root = new Uri(Host);
         var freshCsrf = freshJar.GetCookies(root)["csrf"]?.Value ?? "";
         foreach (var path in new[]{"/api/language","/spa/index.html","/api/devices-v2/device?cached=false","/api/strings"})
         {
@@ -188,7 +188,12 @@ internal sealed class Amazon : IDisposable
         }
         if (freshCsrf.Length == 0) throw new AlexaFailure("CSRF Amazon mancante");
         runtime?.Dispose();
-        jar = freshJar; csrf = freshCsrf; runtime = factory(jar); refreshed = DateTimeOffset.UtcNow;
+        // Scope the operational jar to the Alexa host and omit tracking/preference cookies.
+        var operational=new CookieContainer();
+        foreach (Cookie cookie in freshJar.GetCookies(root))
+            if (Regex.IsMatch(cookie.Name,@"^(session-id|session-id-time|session-token|ubid-.+|x-.+|at-.+|sess-at-.+|csrf|frc|map-md)$"))
+                operational.Add(root,new Cookie(cookie.Name,cookie.Value,"/"){Secure=true});
+        jar = operational; csrf = freshCsrf; runtime = factory(jar); refreshed = DateTimeOffset.UtcNow;
         Console.WriteLine("Sessione Amazon: cookie e CSRF disponibili.");
     }
     internal async Task<JsonElement> Request(string path, CancellationToken ct, object? body = null, bool providers = false)

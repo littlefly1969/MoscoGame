@@ -32,8 +32,9 @@ async function profile() {
     await host.getByLabel('Password').fill(randomUUID());
     await button(host, 'Registrati').click();
     await host.getByText('Le mie risorse', { exact: true }).click();
+    const settings = host.locator('.resources');
     // Real canvas upload, generated locally without reference images or external traffic.
-    await button(host, 'Archivio volti').click();
+    await settings.getByText('Archivio volti e maschere', { exact: true }).click();
     const images = await host.evaluate(() => [false, true].map(reversed => {
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 480;
@@ -45,7 +46,7 @@ async function profile() {
       paint.fillRect(0, 0, 480, 480);
       return canvas.toDataURL('image/png').split(',')[1];
     }));
-    const archive = host.locator('.portrait-archive');
+    const archive = settings.locator('.portrait-archive');
     await archive.locator('input[type="file"]:enabled').waitFor({ state: 'attached' });
     await archive.getByLabel('Foto e maschere').setInputFiles(images.map((encoded, index) => ({
       name: (index ? 'Inedito' : 'Base') + '.png', mimeType: 'image/png', buffer: Buffer.from(encoded, 'base64'),
@@ -57,8 +58,7 @@ async function profile() {
       await button(archive, 'Salva immagine').click();
       await archive.getByText(name, { exact: true }).first().waitFor();
     }
-    await button(host, 'ChatGPT personale').click();
-    const settings = host.locator('.gen-account');
+    await settings.getByText('Archivio volti e maschere', { exact: true }).click();
     await settings.getByText('Preferenze e istruzioni', { exact: true }).click();
     await settings.getByLabel('Gioco da personalizzare').selectOption('quiz');
     await settings.getByLabel('Istruzioni del gioco').fill(guidance);
@@ -78,7 +78,6 @@ async function profile() {
 
     // A real reload discards component state. Only the server should supply the new defaults.
     await host.reload();
-    await host.getByRole('link', { name: 'Partite', exact: true }).click();
     await host.getByLabel('Nome della partita').fill('Giro in Italia');
     await button(host, 'Crea partita').click();
     const code = await host.locator('.invite-code').innerText();

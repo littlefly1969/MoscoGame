@@ -5,8 +5,9 @@ no HTTP listener, no Amazon password, and no MFA seed. The unofficial Amazon pro
 The authentication identity is separate from the Italian marketplace. The browser remains on Amazon;
 the operator supplies the final redirect privately in the interactive terminal. Do not send it to anyone.
 PKCE is generated per enrollment and is held only in memory. Persisted credentials are encrypted
-with AES-GCM; cookie and CSRF refresh is in memory. The host administrator can access the profile.
-Revocation removes the local profile; remove the corresponding device authorization in Amazon as well.
+with AES-GCM; cookie and CSRF refresh is in memory. The refresh token grants access to a broad Amazon web session, not a least-privilege Echo-only permission. An administrator with access to the profile and key can recover it. The runtime scopes its operational cookies to the Alexa host and excludes tracking cookies; this does not narrow the upstream token's authority. The enrollment mimics an unofficial app protocol which the provider may change or block.
+Revocation removes the local profile and reports that remote revocation is unverified. Remove the corresponding device/app authorization directly in your Amazon account. No unverified remote deregistration endpoint is called. The `forget` command requires confirming that manual step first.
+Optionally set `MOSCO_ECHO_KEY_DIR` to an absolute, separately backed-up mounted directory on the trusted server; create a subdirectory named for each alias, mode 0700 owned by the container's application UID, before pairing. Use the same setting for all lifecycle commands. Never switch an existing profile to a different key location without preserving its key. This separation limits accidental co-disclosure in volume backups, not a malicious host administrator.
 
 ## Trial
 Use a build containing this branch. Stop the old Echo connector first. Do not connect two workers to one Echo.

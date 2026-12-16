@@ -1,0 +1,168 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+namespace MoscoGame.Alexa;
+
+internal sealed record Song(string Title,string Artist,int DurationMs)
+{
+    internal static Song From(JsonElement j, bool stop)
+    {
+        var song=new Song(j.Str("title"),j.Str("artist"),j.Int("durationMs"));
+        if (!Label(song.Title)||!Label(song.Artist)||song.DurationMs<(stop?0:1)||song.DurationMs>3600000)
+            throw new AlexaFailure("brano non valido");
+        return song;
+    }
+    private static bool Label(string s)=>s.Length is >0 and <=100 && !s.Contains("://")
+        && !s.Any(c=>char.GetUnicodeCategory(c) is UnicodeCategory.Control or UnicodeCategory.Format)
+        && s.Any(char.IsLetterOrDigit);
+    private static string Normal(string s)=>Regex.Replace(Regex.Replace(s.Normalize(NormalizationForm.FormKD),
+        @"\p{M}","").ToLowerInvariant(),@"[^\p{L}\p{N}]+"," ").Trim();
+    internal bool Matches(Snapshot s)=>Normal(Title)==Normal(s.Title)&&Normal(Artist)==Normal(s.Artist);
+}
+internal sealed record Snapshot(string Title,string Artist,string Id,string Queue,string Provider,
+    string State,int Duration,int Position,bool Muted)
+{
+    internal static Snapshot From(JsonElement j)
+    {
+        var p=j.Get("playerInfo"); var state=p.Str("state");
+        if (state is not ("PLAYING" or "PAUSED") || p.True("isPlayingInGroup") || p.True("isPlayingInLemur")
+            || p.Str("playingInLemurId").Length>0 || p.True("isLiveStream")) throw new AlexaFailure("Echo non in riproduzione individuale");
+        var provider=p.Get("provider").Str("providerName");
+        if (!Regex.IsMatch(provider,@"^(?:amazon(?:[ ._-]*music)?(?:[ ._-]*(?:unlimited|prime))?|prime[ ._-]*music|cloud[ ._-]*player|amzn[ ._-]*music)$",RegexOptions.IgnoreCase))
+            throw new AlexaFailure("sorgente musicale non riconosciuta");
+        var progress=p.Get("progress"); var duration=Ms(progress.Get("mediaLength")); var position=Ms(progress.Get("mediaProgress"));
+        var title=p.Get("infoText").Str("title"); var artist=p.Get("infoText").Str("subText1"); var id=p.Str("mediaId");
+        if (duration<30000||duration>3600000||position>duration||title.Length==0||artist.Length==0||id.Length==0)
+            throw new AlexaFailure("metadati Echo incompleti");
+        var vol=p.Get("volume");
+        return new(title,artist,id,p.Str("queueId"),provider,state,duration,position,vol.True("muted")||vol.Int("volume")==0);
+    }
+    private static int Ms(JsonElement j)
+    {
+        if (!double.TryParse(j.ValueKind==JsonValueKind.String?j.GetString():j.ValueKind==JsonValueKind.Number?j.GetRawText():"",
+            NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var seconds)||!double.IsFinite(seconds)||seconds<0||seconds>3600)
+            throw new AlexaFailure("tempo Echo non valido");
+        return (int)Math.Round(seconds*1000);
+    }
+    internal bool Same(Snapshot s)=>Id==s.Id&&Queue==s.Queue&&Provider==s.Provider&&Title==s.Title&&Artist==s.Artist&&Duration==s.Duration;
+}
+internal sealed record Outcome(string state,int positionMs);
+internal sealed class Player(Amazon amazon,Device device)
+{
+    private Song? song;
+    private Snapshot? track;
+    private string? activity;
+    internal bool Active=>activity!=null;
+    private Task<Snapshot> Read(CancellationToken ct)=>ReadCore(ct);
+    private async Task<Snapshot> ReadCore(CancellationToken ct)
+    {
+        using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(1300);
+        return Snapshot.From(await amazon.Player(device,limit.Token));
+    }
+    private async Task Command(string command,CancellationToken ct)
+    {
+        using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(2500);
+        await amazon.Command(device,command,limit.Token);
+    }
+    private async Task<int> Verify(Snapshot expected,string state,int target,int wait,CancellationToken ct)
+    {
+        var clock=Stopwatch.StartNew();
+        do {
+            var current=await Read(ct);
+            if(expected.Same(current)&&current.State==state&&!current.Muted&&Math.Abs(current.Position-target)<=2000)
+                return current.Position;
+            if(clock.ElapsedMilliseconds>=wait) break;
+            await Task.Delay(110,ct);
+        }while(true);
+        throw new AlexaFailure("stato o posizione Echo non confermati");
+    }
+    internal async Task<Outcome?> Apply(string command,string id,Song requested,int position,CancellationToken ct)
+    {
+        if(command=="stop")
+        {
+            if(Active && activity!=id) throw new AlexaFailure("attività diversa");
+            if(!Active)
+            {
+                var current=await Read(ct);
+                if(current.State=="PLAYING")
+                {
+                    if(!requested.Matches(current))throw new AlexaFailure("controlla Echo manualmente");
+                    await Command("pause",ct);
+                    if((await Read(ct)).State!="PAUSED")throw new AlexaFailure("pausa non confermata");
+                }
+            }
+            else await Silence(ct);
+            Clear();
+            return new("stopped",0);
+        }
+        if(command=="play")
+        {
+            if(Active||position!=0)throw new AlexaFailure("Echo già occupato");
+            song=requested;activity=id;
+            using(var limit=CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                limit.CancelAfter(5000);
+                await amazon.Play(device,requested,limit.Token);
+            }
+            var clock=Stopwatch.StartNew();
+            do{
+                Snapshot? current=null;
+                try{current=await Read(ct);}catch(AlexaFailure){}catch(OperationCanceledException)when(!ct.IsCancellationRequested){}
+                if(current is {State:"PLAYING"} && requested.Matches(current))
+                {
+                    if(current.Muted||current.Position>2000||current.Duration-current.Position<requested.DurationMs)
+                        throw new AlexaFailure("inizio o durata brano non confermati");
+                    track=current;return new("playing",current.Position);
+                }
+                await Task.Delay(175,ct);
+            }while(clock.ElapsedMilliseconds<5250);
+            throw new AlexaFailure("brano non confermato");
+        }
+        if(!Active)
+        {
+            var current=await Read(ct);
+            if(command=="listen"||current.State!="PAUSED"||!requested.Matches(current))throw new AlexaFailure("ripristina il brano");
+            song=requested;track=current;activity=id;
+        }
+        if(activity!=id||song==null||track==null||!requested.Matches(track))throw new AlexaFailure("attività o brano cambiati");
+        switch(command)
+        {
+            case "resume":
+                var paused=await Read(ct);
+                if(!track.Same(paused)||paused.State!="PAUSED"||paused.Muted||Math.Abs(paused.Position-position)>1000)
+                    throw new AlexaFailure("posizione iniziale non confermata");
+                await Command("play",ct);
+                return new("playing",await Verify(track,"PLAYING",position,1750,ct));
+            case "pause":
+                if((await Read(ct)).State!="PAUSED")await Command("pause",ct);
+                return new("paused",await Verify(track,"PAUSED",position,810,ct));
+            case "paused": await Verify(track,"PAUSED",position,0,ct);return null;
+            case "listen": await Verify(track,"PLAYING",position,0,ct);return null;
+            default: throw new AlexaFailure("comando sconosciuto");
+        }
+    }
+    private void Clear(){song=null;track=null;activity=null;}
+    internal async Task ReleaseIdle(CancellationToken ct)
+    {
+        if(!Active)return;
+        await Silence(ct);
+        Clear();
+    }
+    internal async Task Silence(CancellationToken ct)
+    {
+        if(!Active)return;
+        // A timeout does not imply the previous playback command failed. Fail closed.
+        await Command("pause",ct);
+        await Task.Delay(500,ct);
+        if((await Read(ct)).State!="PAUSED")
+        {
+            await Command("pause",ct);
+            if((await Read(ct)).State!="PAUSED")throw new AlexaFailure("ferma Echo manualmente");
+        }
+        // Only stop or idle may release the reservation after confirming the pause.
+    }
+}

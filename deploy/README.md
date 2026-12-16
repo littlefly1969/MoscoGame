@@ -93,7 +93,9 @@ Il gioco monta solo il volume del socket. Il servizio AI mantiene il file cifrat
 
 ### Echo facoltativo
 
-La [guida al servizio Echo](../tools/alexa/SERVER.md) descrive il primo collegamento dal PC via SSH e l’avvio sul server. Dopo ogni aggiornamento rieseguire `bash deploy/echo.sh start salotto` dalla radice per ciascun nome configurato. Il gioco e ChatGPT non richiedono il servizio Echo.
+Il [telecomando .NET](../tools/alexa-dotnet/README.md) è incluso come opzione sperimentale, **disattivata per impostazione predefinita**. Per il collaudo con un solo Echo, apri **Regia → Le mie risorse → Telecomando Echo**, genera il codice monouso e segui la procedura sul server. Non migrare i profili esistenti prima del collaudo dal vivo e non avviare entrambi i connettori per lo stesso dispositivo. La revoca lato Amazon va eseguita manualmente.
+
+Per i profili Node già configurati, la [guida al servizio Echo](../tools/alexa/SERVER.md) descrive il primo collegamento dal PC via SSH e l’avvio sul server. Dopo ogni aggiornamento rieseguire `bash deploy/echo.sh start salotto` dalla radice per ciascun nome configurato. Il gioco e ChatGPT non richiedono il servizio Echo.
 
 ## 6. Passare da Apache a Nginx diretto
 
@@ -154,3 +156,4 @@ Gli access log MoscoGame registrano IP, orario, metodo, percorso senza query str
 Per Nginx verificare che la regola distribuita dal pacchetto includa `/var/log/nginx/*.log`; mantenere sette rotazioni giornaliere e riaprire i file con il meccanismo della distribuzione. Evitare regole sovrapposte. Proteggere i log anche da utenti non amministratori. I log contengono indirizzi IP; limitare la conservazione ai fini di sicurezza e verificare la politica dei backup. Anche i log di errore degli altri proxy vanno controllati.
 
 `faces` è un servizio isolato con filesystem in sola lettura, socket Unix dedicato, memoria, CPU e numero di processi limitati; non monta database, segreti o socket dei connettori. Il database ascolta soltanto sul loopback del suo namespace di rete. Per compatibilità con il rilascio a immagine singola i binari Python restano nell'immagine, ma l'API non li esegue. Le wheel sono fissate per hash. Se il servizio foto è assente, l'archivio e il caricamento manuale continuano a funzionare.
+

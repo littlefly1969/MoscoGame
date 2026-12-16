@@ -1,0 +1,115 @@
+using System.Security.Cryptography;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+namespace MoscoGame.Alexa;
+internal static class SelfTest
+{
+    internal static async Task Run()
+    {
+        static void Check(bool value){if(!value)throw new Exception("Test failed");}
+        static void Reject(Action action){try{action();}catch(AlexaFailure){return;}throw new Exception("Expected rejection");}
+        var flow=new Enrollment();
+        Check(flow.Url.StartsWith("https://www.amazon.com/ap/register?"));
+        Check(flow.Url.Contains("code_challenge_method=S256"));
+        Check(flow.ParseRedirect("https://www.amazon.com/ap/maplanding?openid.oa2.authorization_code=abc%2Bdef")=="abc+def");
+        Reject(()=>flow.ParseRedirect("https://www.amazon.com.evil.example/ap/maplanding?openid.oa2.authorization_code=x"));
+        Reject(()=>flow.ParseRedirect("https://www.amazon.com/ap/maplanding?openid.oa2.authorization_code=x&openid.oa2.authorization_code=y"));
+        Reject(()=>flow.ParseRedirect("http://www.amazon.com/ap/maplanding?openid.oa2.authorization_code=x"));
+        Reject(()=>flow.ParseRedirect("https://www.amazon.it/ap/maplanding?openid.oa2.authorization_code=x"));
+        Reject(()=>Regia.Origin("https://example.com/other"));
+        Check(Regia.Origin("https://example.com/")=="https://example.com");
+        Reject(()=>Song.From(J.Parse("""{"title":"https://example.com","artist":"X","durationMs":1000}"""),false));
+        var s=Snapshot.From(J.Parse("""{"playerInfo":{"state":"PLAYING","provider":{"providerName":"Amazon Music"},"progress":{"mediaLength":180,"mediaProgress":1.5},"infoText":{"title":"Café","subText1":"Artist"},"mediaId":"x","queueId":"q","volume":{"volume":20}}}"""));
+        Check(s.Position==1500&&s.Duration==180000&&new Song("Cafe","Artist",5000).Matches(s));
+        var tmp=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
+        try{
+            var storage=new Storage(Path.Combine(tmp,"data"),Path.Combine(tmp,"key"));
+            var profile=new Profile("https://example.com",new string('a',43),"echo",new("fake-refresh","serial","amazon.com","amazon.it"));
+            storage.Save(profile);Check(storage.Read()==profile);
+            var path=Path.Combine(tmp,"data","native-profile.bin");var bytes=File.ReadAllBytes(path);
+            bytes[^1]^=1;File.WriteAllBytes(path,bytes);
+            try{storage.Read();throw new Exception("Expected authentication failure");}catch(CryptographicException){}
+            storage.Erase();Check(!storage.Exists);
+        }finally{if(Directory.Exists(tmp))Directory.Delete(tmp,true);}
+        Check(Program.LostPlayback(5000,true,"listen|a","listen"));
+        Check(!Program.LostPlayback(5000,true,"listen|a","stop"));
+        Check(!Program.LostPlayback(5000,true,"listen|a","idle"));
+        await Protocol();
+        Console.WriteLine("Self-test Alexa .NET: OK");
+    }
+    private sealed class Fake(Func<HttpRequestMessage,Task<HttpResponseMessage>> send):HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)=>send(request);
+    }
+    private static HttpResponseMessage Reply(string json,HttpStatusCode status=HttpStatusCode.OK)=>
+        new(status){Content=new StringContent(json,Encoding.UTF8,"application/json")};
+    private static void Assert(bool value){if(!value)throw new Exception("Protocol test failed");}
+    private static async Task Protocol()
+    {
+        var flow=new Enrollment();
+        using var http=new HttpClient(new Fake(async request=>{
+            Assert(request.RequestUri!.Host=="api.amazon.com"&&request.RequestUri.AbsolutePath=="/auth/register");
+            var payload=J.Parse(await request.Content!.ReadAsStringAsync());
+            var auth=payload.Get("auth_data");
+            var device=payload.Get("registration_data");
+            var client=auth.Str("client_id");
+            Assert(Encoding.ASCII.GetString(Convert.FromHexString(client))==
+                device.Str("device_serial")+"#"+device.Str("device_type"));
+            Assert(flow.Url.Contains("openid.oa2.client_id=device%3A"+client+"&"));
+            Assert(auth.Str("authorization_code")=="test-code");
+            var hash=Convert.ToBase64String(SHA256.HashData(Encoding.ASCII.GetBytes(auth.Str("code_verifier"))))
+                .TrimEnd('=').Replace('+','-').Replace('/','_');
+            Assert(flow.Url.Contains("code_challenge="+hash));
+            return Reply("""{"response":{"success":{"tokens":{"bearer":{"refresh_token":"fake-token"}}}}}""");
+        }));
+        var ct=CancellationToken.None;
+        const string redirect="https://www.amazon.com/ap/maplanding?openid.oa2.authorization_code=test-code";
+        var credentials=await flow.Register(http,redirect,ct);
+        Assert(credentials.RefreshToken=="fake-token"&&credentials.Marketplace=="amazon.it");
+        try{await flow.Register(http,redirect,ct);throw new Exception("Expected replay rejection");}catch(AlexaFailure){}
+        var sequenceCalls=0;var commands=0;var exchanges=0;var paused=false;
+        using var amazon=new Amazon(credentials,_=>new HttpClient(new Fake(async request=>{
+            var uri=request.RequestUri!;
+            if(uri.AbsolutePath=="/ap/exchangetoken/cookies")
+            {
+                exchanges++;
+                Assert(uri.Host=="www.amazon.it"&&request.Method==HttpMethod.Post);
+                var form=await request.Content!.ReadAsStringAsync();
+                Assert(form.Contains("domain=.amazon.it")&&form.Contains("source_token=fake-token"));
+                return Reply("""{"response":{"tokens":{"cookies":{".amazon.it":[{"Name":"csrf","Value":"test-csrf"},{"Name":"session-id","Value":"test-session"}]}}}}""");
+            }
+            Assert(uri.Host=="alexa.amazon.it"&&request.Headers.GetValues("csrf").Single()=="test-csrf");
+            if(uri.AbsolutePath=="/api/devices-v2/device")
+                return Reply("""{"devices":[{"serialNumber":"echo","deviceType":"type","deviceOwnerCustomerId":"owner","accountName":"Salotto","online":true,"deviceFamily":"ECHO"}]}""");
+            if(uri.AbsolutePath=="/api/behaviors/entities")
+                return Reply("""{"entities":[{"id":"music","displayName":"Amazon Music","availability":"AVAILABLE"}]}""");
+            if(uri.AbsolutePath=="/api/np/player")
+                return Reply(JsonSerializer.Serialize(new {playerInfo=new {state=paused?"PAUSED":"PLAYING",
+                    provider=new {providerName="Amazon Music"},progress=new {mediaLength=180,mediaProgress=1},
+                    infoText=new {title="Title",subText1="Artist"},mediaId="song",queueId="queue",volume=new {volume=20}}}));
+            var body=J.Parse(await request.Content!.ReadAsStringAsync());
+            if(uri.AbsolutePath=="/api/behaviors/operation/validate")
+            {
+                Assert(J.Parse(body.Str("operationPayload")).Str("locale")=="it-IT");
+                return Reply("""{"result":"VALID","operationPayload":"{}"}""");
+            }
+            if(uri.AbsolutePath=="/api/behaviors/preview"){sequenceCalls++;paused=false;Assert(body.Str("behaviorId")=="PREVIEW");return Reply("{}");}
+            if(uri.AbsolutePath=="/api/np/command"){commands++;paused=true;Assert(body.Str("type")=="PauseCommand");return Reply("{}");}
+            throw new Exception("Unexpected mock request");
+        })));
+        var device=(await amazon.Devices(ct)).Single();
+        await amazon.Play(device,new Song("Title","Artist",5000),ct);
+        await amazon.Command(device,"pause",ct);
+        Assert(sequenceCalls==1&&commands==1&&exchanges==1);
+        var player=new Player(amazon,device);
+        var song=new Song("Title","Artist",5000);
+        Assert((await player.Apply("play","round",song,0,ct))?.state=="playing");
+        await player.ReleaseIdle(ct);
+        Assert(!player.Active && paused && commands==2);
+        await player.ReleaseIdle(ct);
+        Assert(commands==2);
+        Assert((await player.Apply("play","next",song,0,ct))?.state=="playing");
+        Assert((await player.Apply("stop","next",song,0,ct))?.state=="stopped" && !player.Active);
+    }
+}

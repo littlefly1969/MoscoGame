@@ -19,6 +19,12 @@ Il profilo Docker di rilascio include il servizio `ai`. Usalo solo su un server 
 
 Il programma Python intercetta il ritorno del browser su una porta temporanea di 127.0.0.1. Inoltra il codice OAuth alla regia via HTTPS. Solo il servizio sul server dispone del verificatore PKCE, scambia il codice e rinnova i token. Il programma sul PC termina dopo l’associazione. Proteggi anche i tratti di rete interni fra i proxy.
 
+### Se la conferma non arriva
+
+Una notifica di autorizzazione può precedere il salvataggio del profilo. Se il codice OAuth viene rifiutato con `invalid_grant`, il programma chiede una seconda conferma una sola volta, con la stessa registrazione e un codice nuovo. La scadenza originaria resta invariata. Scarica di nuovo il programma dalla regia dopo un aggiornamento.
+
+Per un errore finale comunica solo la sigla `CHAT_…` mostrata dal programma. Il servizio stampa la stessa sigla in `docker compose logs ai`. La fase distingue il ritorno dal browser (`CALLBACK`), la configurazione (`DISCOVERY`), lo scambio del codice (`TOKEN`), la verifica dell’identità (`IDENTITY`), i permessi del piano (`PERMISSIONS`), la selezione del modello (`MODELS`) e il salvataggio cifrato (`SAVE`). Il suffisso `HTTP_…` indica lo stato ricevuto dal servizio esterno. Non condividere codici monouso, link di accesso, credenziali o log completi. Per verificare l’esito genera un’anteprima senza ripiego sul catalogo.
+
 ## Alternativa sul PC con .NET 10
 
 Per eseguire le richieste dal PC usa **Usa il connettore sul PC** se disponibile. Servono il .NET SDK 10, un browser sullo stesso dispositivo e una connessione a OpenAI. I passaggi seguenti riguardano solo questa modalità.

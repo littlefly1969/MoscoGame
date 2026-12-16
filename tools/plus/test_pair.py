@@ -1,8 +1,9 @@
 """Simulated login. No browser, sockets or provider access required."""
 import contextlib
 import io
+import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 from urllib.parse import urlencode
 
 import pair
@@ -56,6 +57,49 @@ class PairTests(unittest.TestCase):
         self.assertEqual(api.request.call_count, 1)
         self.assertEqual(api.request.call_args.args[3]["Authorization"], "Bearer " + TICKET)
         api.close.assert_called_once()
+
+    @patch("pair.http.client.HTTPSConnection")
+    def test_only_safe_finish_diagnostics(self, connection):
+        response = connection.return_value.getresponse.return_value
+        response.status = 503
+        for error in ("CHAT_MODELS_HTTP_403", "CHAT_TOKEN_GRANT", "CHAT_PERMISSIONS_FAILED",
+                      "CHAT_SAVE_FAILED", "CHAT_IDENTITY_TIMEOUT", "CHAT_DISCOVERY_NETWORK"):
+            response.read.return_value = json.dumps({"error": error, "private": TICKET}).encode()
+            with self.assertRaisesRegex(pair.PairError, error) as caught:
+                pair.post(BASE, "finish", TICKET, {})
+            self.assertNotIn(TICKET, str(caught.exception))
+        for raw in (b"<html>", b"null", b'{"error":[]}', b'{"error":"CHAT_UNKNOWN_FAILED"}',
+                    json.dumps({"error": "CHAT_SAVE_FAILED " + TICKET}).encode()):
+            self.assertIsNone(pair.finish_error(raw))
+
+    @patch("pair.LocalReceiver")
+    @patch("pair.webbrowser.open")
+    @patch("pair.post")
+    @patch("pair.getpass.getpass", return_value=TICKET)
+    def test_retry_uses_new_ticket_and_same_client(self, secret, post, browser, receiver):
+        next_ticket = "r" * 43
+        for client in (CLIENT, "wrong_client"):
+            servers = [MagicMock(), MagicMock()]
+            for i, server in enumerate(servers):
+                srv = server.__enter__.return_value
+                srv.server_port = 9321
+                srv.result = dict(state=STATE, code=f"short-{i}", clientId=CLIENT)
+            receiver.side_effect = servers
+            post.reset_mock()
+            browser.reset_mock()
+            post.side_effect = [{"name": "Anna", "url": login()}, {"linked": False, "retryTicket": next_ticket},
+                                {"name": "Anna", "url": login(client_id=client)}, {"linked": True, "model": "m"}]
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), patch("builtins.input", return_value="SI"):
+                if client == CLIENT:
+                    pair.run(BASE)
+                    self.assertEqual(post.call_args_list[3].args[2], next_ticket)
+                    self.assertEqual(post.call_args_list[3].args[3]["code"], "short-1")
+                else:
+                    with self.assertRaises(pair.PairError):
+                        pair.run(BASE)
+                    self.assertEqual(browser.call_count, 1)
+            self.assertNotIn(next_ticket, out.getvalue())
 
     @patch("pair.LocalReceiver")
     @patch("pair.webbrowser.open")

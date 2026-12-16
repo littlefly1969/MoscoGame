@@ -32,9 +32,27 @@ def origin(value):
     return "https://" + parsed.netloc.lower()
 
 
+def finish_error(raw):
+    # No provider text, OAuth parameters or unrecognized server messages on stdout.
+    stages = {"CALLBACK": "ritorno dal browser", "DISCOVERY": "configurazione OpenAI",
+              "TOKEN": "scambio del codice", "IDENTITY": "verifica identità",
+              "PERMISSIONS": "permessi del piano", "MODELS": "elenco modelli",
+              "SAVE": "salvataggio profilo"}
+    try:
+        label = json.loads(raw)["error"]
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return None
+    if not isinstance(label, str):
+        return None
+    match = re.fullmatch(r"CHAT_([A-Z]+)_(HTTP_[1-5][0-9]{2}|TIMEOUT|NETWORK|JSON|SIZE|GRANT|FAILED)", label)
+    if match and match[1] in stages:
+        return f"Collegamento interrotto durante la fase di {stages[match[1]]} ({label})."
+    return None
+
+
 def post(base, action, ticket, body):
     # HTTPSConnection never follows a redirect with the bearer header.
-    server = http.client.HTTPSConnection(urlsplit(base).netloc, timeout=30)
+    server = http.client.HTTPSConnection(urlsplit(base).netloc, timeout=60 if action == "finish" else 30)
     try:
         server.request("POST", "/api/chat/server/" + action, json.dumps(body).encode(), {
             "Content-Type": "application/json", "Authorization": "Bearer " + ticket, "X-Mosco": "1"})
@@ -44,7 +62,11 @@ def post(base, action, ticket, body):
         if response.status == 409:
             raise PairError("Collegamento già in uso o cambiato. Controlla l’account nella regia.")
         if response.status != 200:
-            raise PairError("La regia non ha completato la richiesta. Controlla lo stato prima di riprovare.")
+            if action == "finish" and response.status == 503:
+                detail = finish_error(response.read(MAX_BODY + 1))
+                if detail:
+                    raise PairError(detail)
+            raise PairError(f"La regia non ha completato la richiesta (HTTP {response.status}). Controlla lo stato.")
         raw = response.read(MAX_BODY + 1)
         if len(raw) > MAX_BODY:
             raise PairError("Risposta della regia troppo lunga.")
@@ -139,28 +161,42 @@ def run(base):
         raise PairError("Occorre il codice monouso di 43 caratteri della regia.")
 
     deadline = time.monotonic() + 8 * 60
-    with LocalReceiver(("127.0.0.1", 0), Handler) as server:
-        server.authority = "127.0.0.1:" + str(server.server_port)
-        start = post(base, "start", ticket, {"port": server.server_port})
-        name, url = start.get("name"), start.get("url")
-        if not isinstance(name, str) or not 1 <= len(name) <= 32 or not name.isprintable():
-            raise PairError("Organizzatore non valido.")
-        server.state, server.client = validate_url(url, server.authority)
-        print(f"Organizzatore «{name}» su {base}")
-        print("Il server conserverà il collegamento e potrà usare la quota del tuo piano ChatGPT.")
-        if input("Conferma solo se dominio e organizzatore sono i tuoi. Scrivi SI ").strip() != "SI":
-            raise PairError("Operazione annullata.")
-        if not webbrowser.open(url, new=2):
-            raise PairError("Non riesco ad aprire il browser. Esegui il programma sul PC con interfaccia grafica.")
-        while not hasattr(server, "result"):
-            server.timeout = deadline - time.monotonic()
-            if server.timeout <= 0:
-                raise PairError("Tempo esaurito. Richiedi un nuovo codice.")
-            server.handle_request()
-        if not server.result:
-            raise PairError("Autorizzazione interrotta. Richiedi un nuovo codice per riprovare.")
-        result = server.result
-    linked = post(base, "finish", ticket, result)
+    previous = None
+    for attempt in range(2):
+        with LocalReceiver(("127.0.0.1", 0), Handler) as server:
+            server.authority = "127.0.0.1:" + str(server.server_port)
+            start = post(base, "start", ticket, {"port": server.server_port})
+            name, url = start.get("name"), start.get("url")
+            if not isinstance(name, str) or not 1 <= len(name) <= 32 or not name.isprintable():
+                raise PairError("Organizzatore non valido.")
+            server.state, server.client = validate_url(url, server.authority)
+            if previous is not None and (name, server.client) != previous:
+                raise PairError("Organizzatore o registrazione cambiati. Operazione interrotta.")
+            print(f"Organizzatore «{name}» su {base}")
+            print("Il server conserverà il collegamento e potrà usare la quota del tuo piano ChatGPT.")
+            if input("Conferma solo se dominio e organizzatore sono i tuoi. Scrivi SI ").strip() != "SI":
+                raise PairError("Operazione annullata.")
+            if not webbrowser.open(url, new=2):
+                raise PairError("Non riesco ad aprire il browser. Esegui il programma sul PC con interfaccia grafica.")
+            while not hasattr(server, "result"):
+                server.timeout = deadline - time.monotonic()
+                if server.timeout <= 0:
+                    raise PairError("Tempo esaurito. Richiedi un nuovo codice.")
+                server.handle_request()
+            if not server.result:
+                raise PairError("Autorizzazione interrotta. Richiedi un nuovo codice per riprovare.")
+            result = server.result
+        linked = post(base, "finish", ticket, result)
+        retry = linked.get("retryTicket")
+        if linked.get("linked") is not False or retry is None:
+            break
+        if attempt or not isinstance(retry, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{43}", retry):
+            raise PairError("Nuova autorizzazione non valida.")
+        if time.monotonic() >= deadline:
+            raise PairError("Tempo esaurito. Richiedi un nuovo codice.")
+        previous = (name, result["clientId"])
+        ticket = retry
+        print("OpenAI ha rifiutato il primo codice. Conferma per riprovare una volta con un nuovo accesso.")
     model = linked.get("model")
     if linked.get("linked") is not True or not isinstance(model, str) or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}", model):
         raise PairError("Collegamento non confermato. Controlla lo stato nella regia.")

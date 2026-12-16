@@ -105,6 +105,12 @@ def run(case):
     case.assertEqual(params["code_challenge_method"], ["S256"])
     case.assertNotIn("code_verifier", params)
     start(replacement_token, 401)
+    # A bad callback must be rejected before provider access and expose only a fixed label.
+    failed = worker.request("POST", "/api/chat/server/finish",
+                            {"state": "wrong-state", "code": "private-code", "clientId": "client"},
+                            headers={"Authorization": "Bearer " + replacement_token})
+    case.assertEqual(expect(failed, 503), {"error": "CHAT_CALLBACK_FAILED"})
+    start(replacement_token, 401)
     expect(owner.request("POST", "/api/chat/revoke", {}))
     start(replacement_token, 401)
     case.assertEqual(start(second)["name"], other.identity["name"])

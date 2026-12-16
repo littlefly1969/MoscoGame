@@ -265,7 +265,8 @@ internal sealed partial class OpenAiPlan(HttpClient http)
         using var request = Authorized(HttpMethod.Get, Resource + "/models", session);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         await RequireSuccessAsync(response, "Elenco modelli", ct);
-        using var models = await ReadContentAsync(response, ct);
+        // Model metadata can be much larger than an OAuth reply or a generated card.
+        using var models = await ReadContentAsync(response, ct, 4 * 1024 * 1024);
         if (models.RootElement.ValueKind != JsonValueKind.Object ||
             !models.RootElement.TryGetProperty("models", out var items) || items.ValueKind != JsonValueKind.Array)
             throw new InvalidOperationException("L'elenco dei modelli del piano ChatGPT non è disponibile.");
@@ -384,23 +385,24 @@ internal sealed partial class OpenAiPlan(HttpClient http)
         return await ReadContentAsync(response, ct);
     }
 
-    private static async Task<JsonDocument> ReadContentAsync(HttpResponseMessage response, CancellationToken ct)
+    private sealed class ReplyTooLarge() : InvalidOperationException("La risposta OpenAI supera la dimensione prevista.");
+
+    private static async Task<JsonDocument> ReadContentAsync(HttpResponseMessage response, CancellationToken ct,
+        int limit = JsonLimit)
     {
-        if (response.Content.Headers.ContentLength > JsonLimit)
-            throw new InvalidOperationException("La risposta OpenAI supera la dimensione prevista.");
+        if (response.Content.Headers.ContentLength > limit) throw new ReplyTooLarge();
 
         using var stream = await response.Content.ReadAsStreamAsync(ct);
-        var data = new byte[JsonLimit + 1];
+        var data = new byte[Math.Min(16384, limit + 1)];
         var length = 0;
-        while (length < data.Length)
+        while (true)
         {
+            if (length == data.Length) Array.Resize(ref data, Math.Min(data.Length * 2, limit + 1));
             var count = await stream.ReadAsync(data.AsMemory(length), ct);
-            if (count == 0)
-                break;
+            if (count == 0) break;
             length += count;
+            if (length > limit) throw new ReplyTooLarge();
         }
-        if (length > JsonLimit)
-            throw new InvalidOperationException("La risposta OpenAI supera la dimensione prevista.");
         return JsonDocument.Parse(data.AsMemory(0, length), new JsonDocumentOptions { MaxDepth = 24 });
     }
 

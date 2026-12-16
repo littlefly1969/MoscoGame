@@ -305,7 +305,7 @@ public static partial class Engine
         {
             Id = card.Id, Game = card.Game, Prompt = card.Game == "music" ? "Ascolta il brano" : card.Prompt,
             Answer = card.Answer, Explanation = card.Explanation,
-            Forbidden = [.. card.Forbidden], Frames = [.. card.Frames], Variants = [.. card.Variants], Items = [.. card.Items],
+            Forbidden = [.. card.Forbidden], Frames = [.. card.Frames], Variants = [.. card.Variants], Items = [.. card.Items], PhotoCredit = card.PhotoCredit,
         };
         match.UsedCardIds.Add(card.Id);
         match.UsedCardKeys.Add(CardKey(card));

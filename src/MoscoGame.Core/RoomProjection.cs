@@ -279,6 +279,7 @@ public static partial class Engine
             Answer = answerVisible ? card.Answer : "",
             Variants = answerVisible ? [.. card.Variants] : [],
             Explanation = answerVisible ? card.Explanation : "",
+            PhotoCredit = answerVisible ? card.PhotoCredit : null,
             Forbidden = Show("forbidden") ? [.. card.Forbidden] : [],
             Frame = frame, FrameIndex = frameIndex,
         };

@@ -49,6 +49,12 @@ internal static class CardValidation
         var variants = CleanList(input.Variants, 12, 160, "varianti");
         var frames = input.Frames?.ToList() ?? [];
         var items = CleanList(input.Items, 5, 100, "elementi");
+        var credit = input.PhotoCredit;
+        if (credit != null)
+        {
+            if (game != "zoom") throw new InvalidOperationException("La provenienza fotografica appartiene solo allo Zoom.");
+            credit = CommonsPhotos.ValidateCredit(credit);
+        }
 
         if (game is "words" or "draw" or "mime")
         {
@@ -146,7 +152,7 @@ internal static class CardValidation
             Explanation = explanation,
             Forbidden = forbidden,
             Variants = variants.Where(variant => Normalize(variant) != Normalize(answer)).ToList(),
-            Frames = frames, Items = items
+            Frames = frames, Items = items, PhotoCredit = credit
         };
         PartyGameRules.Validate(result);
         return result;
@@ -178,7 +184,7 @@ internal static class CardValidation
         Forbidden = [.. card.Forbidden],
         Variants = [.. card.Variants],
         Frames = [.. card.Frames],
-        Items = [.. card.Items]
+        Items = [.. card.Items], PhotoCredit = card.PhotoCredit
     };
 
     internal static string Fingerprint(Card card)

@@ -9,6 +9,7 @@ public sealed class Card
     public List<string> Forbidden { get; set; } = [];
     public List<string> Frames { get; set; } = [];
     public List<string> Items { get; set; } = [];
+    public PhotoCredit? PhotoCredit { get; set; }
     public List<string> Variants { get; set; } = [];
     public string Explanation { get; set; } = "";
 }
@@ -220,8 +221,11 @@ public sealed class RoomView
     public List<GameVisibility> VisibilityProfiles { get; set; } = [];
 }
 
+public sealed record PhotoCredit(int PageId, string Title, string Author, string License);
+
 public sealed class CardView
 {
+    public PhotoCredit? PhotoCredit { get; set; }
     public string[] MaskedWords { get; set; } = [];
     public List<string> Items { get; set; } = [];
     public string Prompt { get; set; } = "";

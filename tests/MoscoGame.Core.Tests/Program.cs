@@ -24,6 +24,8 @@ var tests = new (string Name, Action Run)[]
     ("Musica, voti e sospensioni senza riavvio automatico", MusicHolds),
     ("Musica, scadenze e annullamento senza dispositivo", MusicDeadlines),
     ("Contenuto non ripetuto e chiusura prima dell'avvio", CatalogAndEmptyMatch),
+    ("Nuove prove: indizi, zoom e mimo segreto", PartyRounds),
+    ("Ordinamento simultaneo, persistenza e punteggio atomico", SimultaneousOrder),
 };
 
 foreach (var test in tests)
@@ -796,6 +798,125 @@ static void CatalogAndEmptyMatch()
     Equal(0, abandoned.View("tv", 0).Winners.Count);
 }
 
+static void PartyRounds()
+{
+    var guillotine = new TestRoom();
+    guillotine.Start("guillotine", 0);
+    var first = guillotine.View("tv", 0);
+    Equal(5, first.Card!.Items.Count);
+    Equal("", first.Card.Answer);
+    Equal("", first.Card.Explanation);
+    Equal(0, first.Actions.Count);
+    guillotine.Send("p0", "buzz", 2);
+    guillotine.Send("p0", "submit", 3, value: "Bianco");
+    guillotine.Send("p1", "propose", 4, value: "correct");
+    guillotine.Send("p0", "accept", 5);
+    Equal(3, guillotine.Score(0));
+    Equal("Bianco", guillotine.View("tv", 5).Card!.Answer);
+
+    var person = new TestRoom();
+    person.Start("person", 0, seconds: 50);
+    Equal(1, person.View("tv", 0).Card!.Items.Count);
+    Equal(3, person.View("tv", 20).Card!.Items.Count);
+    person.Send("p0", "buzz", 20);
+    Equal(3, person.View("tv", 27).Card!.Items.Count);
+    Equal("", person.View("p0", 27).Card!.Answer);
+    person.Send("p0", "submit", 28, value: "Leonardo");
+    person.Send("p1", "propose", 29, value: "correct");
+    person.Send("p0", "accept", 30);
+    Equal(3, person.Score(0));
+    Equal(5, person.View("tv", 30).Card!.Items.Count);
+
+    var zoom = new TestRoom();
+    var frames = Enumerable.Range(0, 10).Select(n => "data:image/png;base64," + new string((char)('A' + n), 36)).ToList();
+    zoom.Start("zoom", 0, seconds: 30, card: new Card { Id = "zoom-test", Game = "zoom",
+        Prompt = PartyGameRules.ZoomPrompt, Answer = "Razzo", Frames = frames,
+        PhotoCredit = new PhotoCredit(42, "File:Razzo.jpg", "Autore", "CC BY 4.0") });
+    Equal(frames[0], zoom.View("tv", 0).Card!.Frame);
+    Equal(frames[2], zoom.View("tv", 6).Card!.Frame);
+    zoom.Send("p1", "buzz", 6);
+    zoom.SaveAndLoad();
+    var frozen = zoom.View("tv", 10);
+    Equal(frames[2], frozen.Card!.Frame);
+    True(!JsonSerializer.Serialize(frozen).Contains(frames[9]));
+    Equal("", frozen.Card.Answer);
+    True(frozen.Card.PhotoCredit is null);
+    True(!JsonSerializer.Serialize(frozen).Contains("Razzo.jpg"));
+    zoom.Send("p1", "submit", 11, value: "Razzo");
+    zoom.Send("p0", "propose", 12, value: "correct");
+    zoom.Send("p1", "accept", 13);
+    Equal(42, zoom.View("tv", 13).Card!.PhotoCredit!.PageId);
+
+    var mime = new TestRoom();
+    MustReject(() => mime.Start("mime", 0));
+    mime.Join("performer", 0);
+    mime.Start("mime", 0);
+    True(mime.View("performer", 0).Card!.Answer.Length > 0);
+    foreach (var actor in new[] {"p0","p1","owner","tv"})
+    {
+        Equal("", mime.View(actor, 0).Card!.Answer);
+        Equal("", mime.View(actor, 0).Card!.Prompt);
+    }
+    mime.Illegal("performer", "submit", 1, value: "Aprire un ombrello");
+    mime.Send("p0", "submit", 2, value: "Aprire un ombrello");
+    mime.Send("p1", "propose", 3, value: "correct");
+    mime.Send("p0", "accept", 4);
+    Equal(3, mime.Score(0));
+}
+
+static void SimultaneousOrder()
+{
+    var room = new TestRoom(teams: 3);
+    room.Join("mate", 0);
+    room.Start("order", 0, seconds: 30);
+    var card = room.Match.Card!;
+    var options = room.Match.OrderOptions;
+    True(!options.SequenceEqual(card.Items));
+    var answer = string.Join(",", card.Items.Select(item => options.IndexOf(item) + 1));
+    var wrong = string.Join(",", answer.Split(',').Reverse());
+    foreach (var actor in new[] {"p0","p1","p2"})
+    {
+        var view = room.View(actor, 0);
+        True(view.Simultaneous && view.Actions.Contains("submit") && !view.Actions.Contains("buzz"));
+        Equal("", view.Card!.Answer);
+        True(view.Card.Items.SequenceEqual(options));
+    }
+    room.Illegal("mate", "submit", 1, value: answer);
+    room.Illegal("p0", "submit", 1, value: "1,1,1,1");
+    MustReject(() => room.Apply("p0", new Move { Type = "submit", Value = answer, Window = "old-window" }, 1));
+    Equal(0, room.View("tv", 1).SubmittedCount);
+    room.Send("p0", "submit", 2, value: answer);
+    room.Illegal("p0", "submit", 3, value: wrong);
+    True(room.View("p0", 3).HasSubmitted);
+    True(!room.View("p1", 3).HasSubmitted);
+    Equal(1, room.View("tv", 3).SubmittedCount);
+    Equal(0, room.View("tv", 3).SimultaneousResults.Count);
+    Equal(0, room.Score(0));
+    room.Send("owner", "suspend", 3);
+    room.SaveAndLoad();
+    room.Send("owner", "restore", 10);
+    Equal(1, room.View("tv", 10).SubmittedCount);
+    room.Send("p1", "submit", 11, value: wrong);
+    Equal(0, room.Score(0));
+    True(Engine.Tick(room.Match, room.At(50)));
+    Equal(3, room.Score(0));
+    Equal(0, room.Score(1));
+    var results = room.View("tv", 50).SimultaneousResults;
+    True(results.Single(r => r.TeamId == room.Team(0)).Correct);
+    True(!results.Single(r => r.TeamId == room.Team(2)).Submitted);
+    Equal(card.Answer, room.View("tv", 50).Card!.Answer);
+    True(!Engine.Tick(room.Match, room.At(51)));
+    Equal(3, room.Score(0));
+
+    var all = new TestRoom();
+    all.Start("order", 0);
+    var correct = string.Join(",", all.Match.Card!.Items.Select(item => all.Match.OrderOptions.IndexOf(item) + 1));
+    all.Send("p0", "submit", 1, value: correct);
+    all.Send("p1", "submit", 2, value: correct);
+    Equal("roundEnd", all.Match.Phase);
+    Equal(3, all.Score(0)); Equal(3, all.Score(1));
+}
+
 static void True(bool value)
 {
     if (!value)
@@ -842,7 +963,7 @@ sealed class TestRoom
         }, at, card);
 
     public void Send(string actor, string operation, double at, string value = "", string member = "") =>
-        Apply(actor, new Move { Type = operation, Value = value, MemberId = member }, at);
+        Apply(actor, new Move { Type = operation, Value = value, MemberId = member, Window = Match.Window }, at);
 
     public void Apply(string actor, Move move, double at, Card? card = null) => Engine.Apply(Match, actor, actor, move, At(at), card);
 
@@ -851,7 +972,7 @@ sealed class TestRoom
         try
         {
             var candidate = JsonSerializer.Deserialize<Match>(JsonSerializer.Serialize(Match))!;
-            Engine.Apply(candidate, actor, actor, new Move { Type = operation, Value = value, MemberId = member }, At(at));
+            Engine.Apply(candidate, actor, actor, new Move { Type = operation, Value = value, MemberId = member, Window = Match.Window }, At(at));
         }
         catch (InvalidOperationException)
         {

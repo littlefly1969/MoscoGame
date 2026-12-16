@@ -9,7 +9,7 @@ public static partial class Engine
     private const int MaxStrokes = 300;
     private const int MaxStrokePoints = 180;
     private static readonly GameModule[] Games =
-        [new QuizModule(), new WordsModule(), new DrawModule(), new MorphModule(), new LipsModule(), new DiscoverModule(), new MusicModule()];
+        [new QuizModule(), new WordsModule(), new DrawModule(), new MorphModule(), new LipsModule(), new DiscoverModule(), new MusicModule(), new GuillotineModule(), new ZoomModule(), new MimeModule(), new PersonModule(), new OrderModule()];
 
     public static Match Create(string id, string name, string ownerId)
     {
@@ -40,7 +40,14 @@ public static partial class Engine
             case "start": Start(match, move, now, card); break;
             case "finish": SetPhase(match, "finished", now); break;
             case "buzz": Buzz(match, teamId, now); break;
-            case "submit": Submit(match, move.Value, now); break;
+            case "submit":
+                if (Module(match.Game) is SimultaneousModule simultaneous)
+                {
+                    Require(match.Window.Length > 0 && move.Window == match.Window, "Finestra di risposta scaduta.");
+                    SubmitSimultaneous(match, simultaneous, teamId, move.Value, now);
+                }
+                else Submit(match, move.Value, now);
+                break;
             case "propose": Propose(match, teamId, move.Value, move.Reason, now); break;
             case "accept": Accept(match, actorId, now, card); break;
             case "reject": match.Proposal!.Contested = true; break;
@@ -63,7 +70,8 @@ public static partial class Engine
     {
         if (match.Phase == "playing" && CurrentTotal(match, now) == 0)
         {
-            Close(match, "timeout", now);
+            if (Module(match.Game) is SimultaneousModule simultaneous) FinishSimultaneous(match, simultaneous, now);
+            else Close(match, "timeout", now);
             return true;
         }
 
@@ -91,6 +99,8 @@ public static partial class Engine
 
     private static GameModule Module(string key) => Games.FirstOrDefault(module => module.Key == key)
         ?? throw new InvalidOperationException("Seleziona un gioco valido.");
+
+    public static bool IsSimultaneousGame(string key) => Games.Any(module => module.Key == key && module is SimultaneousModule);
 
     private static bool IsPublic(Match match) => match.Game.Length > 0 && Module(match.Game).Public;
 
@@ -154,6 +164,7 @@ public static partial class Engine
         Require(move.Passes is null or (>= 0 and <= 10), "Sono consentiti tra 0 e 10 passaggi di carta.");
         var module = Module(move.Game);
         var team = match.Teams[match.Turn % match.Teams.Count];
+        if (module.Key == "mime") Require(match.Members.Count(member => member.TeamId == team.Id) >= 2, "Il Mimo richiede almeno due giocatori nella squadra di turno.");
         var executor = ResolveExecutor(match, team, module, move.MemberId);
         var timing = ResolveTiming(match, move, module);
         var policies = move.Policies == null ? null : ValidatePolicies(move.Policies);
@@ -186,7 +197,10 @@ public static partial class Engine
         match.Strokes.Clear();
         match.ActivityVisibility = ConfiguredVisibility(match, module);
         ResetAttempt(match);
+        match.OrderOptions.Clear();
+        match.SimultaneousAnswers.Clear();
         AssignCard(match, card!);
+        if (module is SimultaneousModule simultaneous) simultaneous.Prepare(match);
         SetPhase(match, "playing", now);
     }
 
@@ -217,6 +231,7 @@ public static partial class Engine
             if (move.Seconds == 0 && seconds is < 4 or > 60) seconds = module.Seconds;
             Require(seconds is >= 4 and <= 60, "Il morphing richiede da 4 a 60 secondi.");
         }
+        if (module.Key is "zoom" or "person") Require(seconds is >= 10 and <= 180, "La rivelazione progressiva richiede da 10 a 180 secondi.");
         var responseSeconds = move.ResponseSeconds == 0 ? previous?.ResponseSeconds ?? module.ResponseSeconds : move.ResponseSeconds;
         Require(seconds is >= 1 and <= 600, "Il tempo della prova deve essere compreso tra 1 e 600 secondi.");
         Require(responseSeconds is >= 1 and <= 180, "Il tempo di risposta deve essere compreso tra 1 e 180 secondi.");
@@ -237,12 +252,16 @@ public static partial class Engine
         Require(card.Game == module.Key && !string.IsNullOrWhiteSpace(card.Id) && card.Id.Length <= 128,
             "La carta selezionata non appartiene a questo gioco.");
         Require(card.Prompt is { Length: <= 1200 } && card.Answer is { Length: <= 300 } && !string.IsNullOrWhiteSpace(card.Answer)
-            && card.Explanation is { Length: <= 1200 } && card.Variants is { Count: <= 30 }
+            && card.Explanation != null && card.Explanation.Length <= (card.Game=="morph" ? 1300 : 1200) && card.Variants is { Count: <= 30 }
             && card.Variants.All(variant => variant is { Length: > 0 and <= 300 }), "La carta contiene testo mancante o troppo lungo.");
         Require(CardAvailable(match, card), "Questa carta è già stata usata nella partita.");
         Require(card.Forbidden is { Count: <= 20 } && card.Forbidden.All(word => word is { Length: > 0 and <= 100 }), "L'elenco delle parole vietate non è valido.");
         Require(card.Frames is { Count: <= 240 }, "La sequenza di fotogrammi non è valida.");
-        if (module.Key == "morph")
+        if (module.Key == "zoom")
+        {
+            Require(card.Frames.Count is >= 4 and <= 12 && card.Frames.All(f => IsFrame(f) && f.StartsWith("data:image/png;base64,", StringComparison.Ordinal)), "Lo zoom richiede da 4 a 12 fotogrammi PNG.");
+        }
+        else if (module.Key == "morph")
         {
             Require(card.Frames.Count > 1 && card.Frames.All(IsFrame), "La carta deve contenere almeno due immagini valide per il morphing.");
         }
@@ -265,13 +284,14 @@ public static partial class Engine
                 "Per la prova musicale occorrono titolo e artista.");
         }
 
-        Require(module.Key == "morph" || card.Frames.Count == 0, "I fotogrammi appartengono solo alla prova Trasformazione.");
+        Require((module.Key is "morph" or "zoom") || card.Frames.Count == 0, "I fotogrammi appartengono solo alle prove visive.");
+        PartyGameRules.Validate(card);
         return card;
     }
 
     private static string CardKey(Card card) => card.Game == "music"
         ? $"music:{AnswerMatching.Normalize(card.Answer)}:{AnswerMatching.Normalize(card.Explanation)}"
-        : $"{card.Game}:{AnswerMatching.Normalize((card.Game == "quiz" ? card.Prompt : card.Answer) ?? "")}";
+        : $"{card.Game}:{AnswerMatching.Normalize((card.Game == "quiz" ? card.Prompt : card.Game == "order" ? PartyGameRules.OrderKey(card) : card.Answer) ?? "")}";
 
     private static bool IsFrame(string? frame) => frame is { Length: > 30 and <= 700_000 }
         && (frame.StartsWith("data:image/png;base64,", StringComparison.Ordinal)
@@ -285,7 +305,7 @@ public static partial class Engine
         {
             Id = card.Id, Game = card.Game, Prompt = card.Game == "music" ? "Ascolta il brano" : card.Prompt,
             Answer = card.Answer, Explanation = card.Explanation,
-            Forbidden = [.. card.Forbidden], Frames = [.. card.Frames], Variants = [.. card.Variants],
+            Forbidden = [.. card.Forbidden], Frames = [.. card.Frames], Variants = [.. card.Variants], Items = [.. card.Items], PhotoCredit = card.PhotoCredit,
         };
         match.UsedCardIds.Add(card.Id);
         match.UsedCardKeys.Add(CardKey(card));

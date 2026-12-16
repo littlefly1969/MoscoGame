@@ -9,7 +9,7 @@ namespace MoscoGame.Api;
 public record RoomName(string Name);
 public record RequestInfo(string RequestId, long? Revision, bool Generate, string? CardId, string? Topic, int? Difficulty, string? Provider = null, string? PlayerId = null,
     PartyProfile? Profile=null, bool MusicConsent=false, bool Portraits=false, string MaskId="",
-    string PortraitScope="all", string Category="", bool PortraitConsent=false);
+    string PortraitScope="all", string Category="", bool PortraitConsent=false, bool PersonArchive=false);
 public record DeviceTeam(string TeamId, string? ControllerId = null);
 public record ControllerName(string Name);
 public record Press(string RequestId, string Window);
@@ -95,9 +95,14 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         }
         var now = DateTimeOffset.UtcNow;
         var v = Engine.View(m,actor.Id,now);
-        var deviceTeams = await db.Rows("SELECT team_id FROM devices WHERE room_id=$1 AND expires>now()",
-            r=>r.GetString(0),id);
-        if (deviceTeams.Contains(v.TeamId)) v.Actions.Remove("buzz");
+        var devices = await db.Rows("""
+            SELECT d.team_id, (d.controller_id IS NULL OR coalesce(c.last_seen > clock_timestamp()-interval '25 seconds',false))
+            FROM devices d LEFT JOIN controllers c ON d.controller_id=c.id
+            WHERE d.room_id=$1 AND d.expires>now()
+            """, r=>new { TeamId=r.GetString(0),Active=r.GetBoolean(1) },id);
+        var deviceTeams = devices.Select(d=>d.TeamId).ToList();
+        var activeDeviceTeams = devices.Where(d=>d.Active).Select(d=>d.TeamId).ToList();
+        if (activeDeviceTeams.Contains(v.TeamId)) v.Actions.Remove("buzz");
         await ResolveFrame(db,id,v.Card);
         await ResolveFrame(db,id,v.LastCard);
         var json = JsonSerializer.SerializeToNode(v,Db.Json)!.AsObject();
@@ -105,6 +110,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         json["code"] = actor.Id == m.OwnerId || (actor.Role == "tv" && m.Phase == "lobby") ?
             await db.Scalar("SELECT code FROM rooms WHERE id=$1",id) : "";
         json["deviceTeams"] = JsonSerializer.SerializeToNode(deviceTeams);
+        json["activeDeviceTeams"] = JsonSerializer.SerializeToNode(activeDeviceTeams);
         if (actor.Id == m.OwnerId)
         {
             var deck = await ReadDeck(db,m);
@@ -175,6 +181,24 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 revision=r.GetInt64(3),ownerId=r.GetString(4)},actor.Id);
     }
 
+    internal async Task DeleteRoom(string id,long revision,Actor actor)
+    {
+        if (actor.Role!="user") throw Fault.Denied();
+        await using var db=await pool.OpenConnectionAsync();
+        await using var tx=await db.BeginTransactionAsync();
+        // Serialize deletion with moves, admission, clocks and audio acknowledgements.
+        var m=await Load(db,id,true);
+        if (m.OwnerId!=actor.Id) throw Fault.Denied();
+        if (m.Revision!=revision) throw Fault.Stale();
+        if (m.Phase is not ("lobby" or "suspended" or "finished" or "roundEnd"))
+            throw new Fault(409,"Sospendi o termina la partita prima di eliminarla.");
+        await RequireReleased(db,id);
+        await db.Exec("DELETE FROM rooms WHERE id=$1 AND owner_id=$2",id,actor.Id);
+        await tx.CommitAsync();
+        try { await hub.Clients.Group(id).SendAsync("Changed",m.Revision+1); }
+        catch (Exception ex) { logger.LogWarning(ex,"Notifica cancellazione non recapitata."); }
+    }
+
     private static void CheckId(string? key)
     {
         if (key is not {Length: >= 8 and <= 80} ||
@@ -191,6 +215,8 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             move.Value is null || move.MemberId is null || move.Rules is null ||
             move.Rules.Any(r=>r?.Content == null || r.Phase == null || r.Audience == null))
             throw Fault.Invalid("Comando incompleto.");
+        if (info.PersonArchive && (move.Type!="start" || move.Game!="person" || info.Generate || info.Portraits || !string.IsNullOrEmpty(info.CardId)))
+            throw Fault.Invalid("Seleziona l’archivio personaggi soltanto per Indovina chi sono.");
         if (info.Generate && !string.IsNullOrEmpty(info.CardId))
             throw Fault.Invalid("Seleziona una sola sorgente per la carta.");
         Card? card = null;
@@ -258,11 +284,20 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             await Commit(db,tx,m,"system","tick",Identity.Id());
             throw Fault.Stale();
         }
-        if (m.Revision != info.Revision) throw Fault.Stale();
+        // Simultaneous answers commute. A revision from before another team's
+        // answer is safe only in the same live server window. Never admit a
+        // previous-round, paused, cancelled or expired submission.
+        var simultaneous = move.Type=="submit" && m.Phase=="playing" && Engine.IsSimultaneousGame(m.Game)
+            && move.Window == m.Window && m.Window.Length>0 && info.Revision>=0 && info.Revision<=m.Revision;
+        if (m.Revision != info.Revision && !simultaneous) throw Fault.Stale();
+        if (move.Type=="submit" && Engine.IsSimultaneousGame(m.Game) && !simultaneous) throw Fault.Stale();
         var view = Engine.View(m,actor.Id,now);
         if (!view.Actions.Contains(move.Type)) throw Fault.Denied();
-        if (move.Type=="buzz" && await db.Scalar(
-            "SELECT team_id FROM devices WHERE room_id=$1 AND team_id=$2 AND expires>now()",id,view.TeamId) != null)
+        if (move.Type=="buzz" && await db.Scalar("""
+            SELECT d.team_id FROM devices d LEFT JOIN controllers c ON d.controller_id=c.id
+            WHERE d.room_id=$1 AND d.team_id=$2 AND d.expires>now()
+              AND (d.controller_id IS NULL OR c.last_seen > clock_timestamp()-interval '25 seconds')
+            """,id,view.TeamId) != null)
             throw Fault.Denied();
         if (move.Type=="start")
         {
@@ -281,6 +316,18 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 var raw = await db.Scalar("SELECT data::text FROM cards WHERE id=$1 AND owner_id=$2",
                     info.CardId,actor.Id) ?? throw Fault.Denied();
                 card = JsonSerializer.Deserialize<Card>(raw,Db.Json);
+            }
+            if (info.PersonArchive || (card==null && move.Game=="person" && deck.Result?.SourceName=="fallback"))
+            {
+                card = await ReservePerson(db,m,m.OwnerId,deck.Profile);
+                if (card!=null)
+                    deck=deck with { Result=new(info.PersonArchive?"archive":"fallback",
+                        "Indizi dall’archivio dei personaggi approvati.","",!info.PersonArchive) };
+                else if (info.PersonArchive)
+                {
+                    if (!deck.Profile.Fallback) throw Fault.Invalid("Nessun personaggio approvato e ancora disponibile.");
+                    deck=deck with { Result=new("fallback","Archivio personaggi esaurito. Uso il catalogo di base.","",false) };
+                }
             }
             card ??= await Reserve(db,m,move.Game,deck.Profile) ??
                 throw Fault.Invalid("Mazzo esaurito. Scegli un altro gioco o importa una carta.");

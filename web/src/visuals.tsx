@@ -1,4 +1,4 @@
-import { CircleHelp, Music2, PencilLine, ScanFace, Speech, TextSearch, VolumeX } from 'lucide-react';
+import { CircleHelp, Music2, PencilLine, ScanFace, Speech, TextSearch, VolumeX, Link2, Search, Drama, UserRound, ListOrdered } from 'lucide-react';
 
 export const games = {
   quiz: {
@@ -48,6 +48,31 @@ export const games = {
     public: true, seconds: 60, response: 20,
     color: 'sky',
     Icon: TextSearch,
+  },
+  guillotine: {
+    title: 'Ghigliottina', description: 'Cinque parole, un unico collegamento.',
+    direction: 'Trova la parola comune e prenota', public: true, seconds: 60, response: 15,
+    color: 'lemon', Icon: Link2,
+  },
+  zoom: {
+    title: 'Zoom misterioso', description: 'Un dettaglio diventa un’immagine completa.',
+    direction: 'Riconosci il soggetto e prenota', public: true, seconds: 30, response: 12,
+    color: 'sky', Icon: Search,
+  },
+  mime: {
+    title: 'Mimo', description: 'Il corpo parla, le parole no.',
+    direction: 'Osserva chi mima e indovina', public: false, seconds: 60, response: 10,
+    color: 'coral', Icon: Drama,
+  },
+  person: {
+    title: 'Indovina chi sono', description: 'Cinque indizi, da cinque a un punto.',
+    direction: 'Riconosci il personaggio prima degli altri', public: true, seconds: 50, response: 12,
+    color: 'lilac', Icon: UserRound,
+  },
+  order: {
+    title: 'Metti in ordine', description: 'Quattro elementi, una sequenza corretta.',
+    direction: 'Tutte le squadre ordinano in segreto', public: true, seconds: 45, response: 10,
+    color: 'mint', Icon: ListOrdered,
   },
   music: {
     title: 'Indovina la canzone',

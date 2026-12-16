@@ -8,6 +8,8 @@ public sealed class Card
     public string Answer { get; set; } = "";
     public List<string> Forbidden { get; set; } = [];
     public List<string> Frames { get; set; } = [];
+    public List<string> Items { get; set; } = [];
+    public PhotoCredit? PhotoCredit { get; set; }
     public List<string> Variants { get; set; } = [];
     public string Explanation { get; set; } = "";
 }
@@ -89,6 +91,8 @@ public sealed class Match
     public GameVisibility ActivityVisibility { get; set; } = new();
     public List<GameTiming> Timings { get; set; } = [];
     public string RoundOutcome { get; set; } = "";
+    public List<string> OrderOptions { get; set; } = [];
+    public Dictionary<string, string> SimultaneousAnswers { get; set; } = [];
 }
 
 public sealed class Move
@@ -99,6 +103,7 @@ public sealed class Move
     public string MemberId { get; set; } = "";
     public string Game { get; set; } = "";
     public string Value { get; set; } = "";
+    public string Window { get; set; } = "";
     public string Reason { get; set; } = "";
     public int Seconds { get; set; }
     public int ResponseSeconds { get; set; }
@@ -187,6 +192,10 @@ public sealed class RoomView
     public int FrameCount { get; set; }
     public Dictionary<string, int> SkipRemaining { get; set; } = [];
     public List<string> EligibleTeamIds { get; set; } = [];
+    public bool Simultaneous { get; set; }
+    public bool HasSubmitted { get; set; }
+    public int SubmittedCount { get; set; }
+    public List<SimultaneousResult> SimultaneousResults { get; set; } = [];
     public int RemainingMs { get; set; }
     public int ResponseRemainingMs { get; set; }
     public int RemainingPasses { get; set; }
@@ -212,9 +221,13 @@ public sealed class RoomView
     public List<GameVisibility> VisibilityProfiles { get; set; } = [];
 }
 
+public sealed record PhotoCredit(int PageId, string Title, string Author, string License);
+
 public sealed class CardView
 {
+    public PhotoCredit? PhotoCredit { get; set; }
     public string[] MaskedWords { get; set; } = [];
+    public List<string> Items { get; set; } = [];
     public string Prompt { get; set; } = "";
     public string Answer { get; set; } = "";
     public List<string> Variants { get; set; } = [];
@@ -223,3 +236,5 @@ public sealed class CardView
     public int FrameIndex { get; set; }
     public string Explanation { get; set; } = "";
 }
+
+public sealed record SimultaneousResult(string TeamId, bool Submitted, bool Correct);

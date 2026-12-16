@@ -8,6 +8,8 @@ import { GenerationBadge } from './Generation';
 import { InvitePanel, OfficialPanel, OrganizerPanel, StartPanel } from './Organizer';
 import { Loading, Notice, phaseLabel } from './ui';
 import { games, TeamMark } from './visuals';
+import { PhotoCreditLine } from './ZoomPhotoEditor';
+import { OrderConsole, PartyStage, SimultaneousResults } from './PartyGames';
 
 type Controls = { room: RoomView; send: (move: Move) => Promise<boolean>; disabled: boolean };
 
@@ -58,7 +60,9 @@ export function Winners({ room }: { room: RoomView }) {
       <h2>{winners.length > 1 ? 'Parità!' : winners.length === 1 ? 'Vince' : 'Partita conclusa'}</h2>
       {winners.length > 0 && <p>{winners.join(' · ')}</p>}
       {room.card?.answer && <span>Ultima soluzione · <strong>{room.card.answer}</strong>
-        {room.game === 'music' && room.card.explanation && <> · {room.card.explanation}</>}</span>}
+        {(room.game === 'music' || room.game === 'morph') && room.card.explanation && <> · {room.card.explanation}</>}</span>}
+      {room.card?.photoCredit && <PhotoCreditLine credit={room.card.photoCredit} />}
+      {room.simultaneous && <SimultaneousResults room={room} />}
     </section>
   );
 }
@@ -164,7 +168,7 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
         {!closed && <Timer room={room} syncedAt={syncedAt} live={live} />}
       </div>
       <div className="turn-byline">
-        {mainTeam && <><TeamMark index={teamIndex(room, mainTeam.id)} />Turno di <strong>{mainTeam.name}</strong></>}
+        {room.simultaneous ? <strong>Tutte le squadre</strong> : mainTeam && <><TeamMark index={teamIndex(room, mainTeam.id)} />Turno di <strong>{mainTeam.name}</strong></>}
         {!closed && room.finalPhase && <span className="last-chance" role="status">Ultima possibilità</span>}
       </div>
       <div className={`stage-content content-${room.game}`}>
@@ -176,17 +180,22 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
         {room.game === 'quiz' && (card?.prompt
           ? <h3 className={`quiz-question ${card.prompt.length > 180 ? 'extended' : card.prompt.length > 70 ? 'long' : ''}`}>{card.prompt}</h3>
           : <p className="hint">Domanda non disponibile per il tuo ruolo.</p>)}
-        {room.game === 'morph' && (publicFrame
+        {(room.game === 'morph' || room.game === 'zoom') && (publicFrame
           ? <figure className="morph-frame">
-              <img src={publicFrame} alt={closed && card?.answer ? card.answer : 'Volto in trasformazione'} />
+              <img src={publicFrame} alt={closed && card?.answer ? card.answer : room.game === 'zoom' ? 'Dettaglio ingrandito da riconoscere' : 'Figura in trasformazione'} />
               {card && !!room.frameCount && <figcaption>
                 Fotogramma {card.frameIndex + 1} / {room.frameCount}
-                <progress aria-label="Avanzamento del morphing" value={card.frameIndex + 1} max={room.frameCount} />
+                <progress aria-label="Avanzamento della rivelazione" value={card.frameIndex + 1} max={room.frameCount} />
               </figcaption>}
             </figure>
           : <p className="hint">Fotogramma non disponibile.</p>)}
+        {['guillotine', 'person', 'order'].includes(room.game) && <PartyStage room={room} closed={closed} />}
+        {room.game === 'mime' && !closed && <div className="empty-stage">
+          {executor ? <p>Mima il soggetto senza parole, suoni o oggetti. Tieni nascosto il telefono.</p>
+            : <p>Osserva <strong>{performer?.name || 'chi esegue la prova'}</strong>. Il telefono ufficiale della squadra invia la risposta.</p>}
+        </div>}
         {!game.public && !closed && secret && executor && <HiddenWord key={secret} word={secret}
-          label={room.game === 'draw' ? 'Mostra il soggetto' : room.game === 'lips' ? 'Mostra la frase' : 'Mostra la parola'} />}
+          label={room.game === 'draw' || room.game === 'mime' ? 'Mostra il soggetto' : room.game === 'lips' ? 'Mostra la frase' : 'Mostra la parola'} />}
         {!game.public && !closed && secret && !executor && <p className="revealed-word">{secret}</p>}
         {room.game === 'lips' && !closed && <div className="empty-stage silent-stage">
           <VolumeX size={48} aria-hidden="true" />
@@ -206,6 +215,7 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
         {closed && secret && <div className="solution">
           <span>Soluzione</span><strong>{secret}</strong>
           {card?.explanation && <p>{card.explanation}</p>}
+          {card?.photoCredit && <PhotoCreditLine credit={card.photoCredit} />}
         </div>}
         {room.game === 'words' && !closed && room.lastCard?.answer && <p className="hint">
           Carta precedente <strong>{room.lastCard.answer}</strong>
@@ -272,7 +282,8 @@ function Console({ room, send, disabled }: Controls) {
   const canAccept = room.actions.includes('accept');
   const canReject = room.actions.includes('reject');
   const excluded = Boolean(room.teamId && !room.eligibleTeamIds.includes(room.teamId));
-  const device = room.deviceTeams.includes(room.teamId);
+  const device = (room.activeDeviceTeams ?? room.deviceTeams).includes(room.teamId);
+  const phoneFallback = !device && room.deviceTeams.includes(room.teamId);
   const proposal = room.proposal;
 
   if (!buzzPhase && !responding && !canSubmit && !canPass && !canPropose && !proposal && !canAccept && !canReject && current !== 'verdict') {
@@ -290,6 +301,7 @@ function Console({ room, send, disabled }: Controls) {
         <button className="button buzzer" disabled={disabled || !canBuzz} onClick={() => void send({ type: 'buzz' })}>
           <Zap size={30} aria-hidden="true" />Prenota
         </button>
+        {canBuzz && phoneFallback && <p className="hint" role="status">Pulsante non raggiungibile: prenotazione dal telefono attiva.</p>}
         {!canBuzz && <p className="hint">{excluded
           ? 'La tua squadra salta questa finestra di prenotazione.'
           : device ? 'Usa il pulsante associato alla squadra.'
@@ -456,7 +468,9 @@ export function Room({ id, guest, onBack, onSignIn }: { id: string; guest?: bool
             </>
           ) : <>
             <RoundStage {...controls} live={connected} syncedAt={syncedAt} />
-            <Console key={`${room.turn}-${room.windowNumber}-${room.remainingPasses}`} {...controls} />
+            {room.simultaneous
+              ? <OrderConsole key={room.turn} {...controls} />
+              : <Console key={`${room.turn}-${room.windowNumber}-${room.remainingPasses}`} {...controls} />}
             {room.game === 'music' && room.phase !== 'roundEnd' && room.actions.includes('suspend') &&
               <button className="button button-outline" disabled={disabled} onClick={() => void send({ type: 'suspend' })}>
                 <CirclePause size={18} aria-hidden="true" />Fermo tecnico

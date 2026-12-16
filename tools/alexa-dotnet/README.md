@@ -1,0 +1,45 @@
+# MoscoGame.Alexa — experimental native worker
+This is an isolated .NET 10 implementation of the **server-side personal Echo connector**.
+It does not replace the legacy connector automatically. It uses no Node runtime or external intermediary,
+no HTTP listener, no Amazon password, and no MFA seed. The unofficial Amazon protocol can change.
+The authentication identity is separate from the Italian marketplace. The browser remains on Amazon;
+the operator supplies the final redirect privately in the interactive terminal. Do not send it to anyone.
+PKCE is generated per enrollment and is held only in memory. Persisted credentials are encrypted
+with AES-GCM; cookie and CSRF refresh is in memory. The refresh token grants access to a broad Amazon web session, not a least-privilege Echo-only permission. An administrator with access to the profile and key can recover it. The runtime scopes its operational cookies to the Alexa host and excludes tracking cookies; this does not narrow the upstream token's authority. The enrollment mimics an unofficial app protocol which the provider may change or block.
+Revocation removes the local profile and reports that remote revocation is unverified. Remove the corresponding device/app authorization directly in your Amazon account. No unverified remote deregistration endpoint is called. The `forget` command requires confirming that manual step first.
+Optionally set `MOSCO_ECHO_KEY_DIR` to an absolute, separately backed-up mounted directory on the trusted server; create a subdirectory named for each alias, mode 0700 owned by the container's application UID, before pairing. Use the same setting for all lifecycle commands. Never switch an existing profile to a different key location without preserving its key. This separation limits accidental co-disclosure in volume backups, not a malicious host administrator.
+
+## Trial
+Use a build containing this branch. Stop the old Echo connector first. Do not connect two workers to one Echo.
+Generate a new one-time Echo code in Regia. On the trusted Ubuntu server, run:
+```sh
+bash deploy/echo-native.sh pair salotto
+bash deploy/echo-native.sh start salotto
+bash deploy/echo-native.sh status salotto
+```
+No SSH port forwarding is required. The initial browser domain defaults to amazon.com; the
+Italian alternative is experimental. Enter the resulting /ap/maplanding URL only in the hidden prompt.
+Check that device discovery and manual controls work, then start a single-song round and
+verify play, reservation/pause, resume, stop, disconnection, restart and revocation.
+Never enable this on the production setup before that acceptance test.
+Use stop/forget and the legacy connector to roll back. Profiles are intentionally incompatible.
+
+## Validation
+```sh
+dotnet run --project tools/alexa-dotnet -- self-test
+```
+The self-test is offline: redirect validation, origin validation, player parsing,
+normalization, authenticated profile encryption and mock HTTP enrollment, cookie exchange,
+CSRF, device discovery, Italian music validation and pause serialization. Amazon enrollment and actual
+device playback must be tested separately with the owner's account and Echo.
+No external packages are required. The old local-PC catalog connector is unchanged.
+Speech and push notifications are intentionally not exposed by this server worker:
+the existing game contract requires only player polling and musical controls.
+
+## Protocol references
+Independent implementation informed by publicly documented/source-visible behavior:
+- https://github.com/superbeetle1973/alexapy-secure (Apache-2.0): browser enrollment / PKCE design
+- https://github.com/Apollon77/alexa-cookie (MIT): cookie exchange and CSRF lifecycle
+- https://github.com/Apollon77/alexa-remote (MIT): player and music operation protocol
+- https://github.com/buddyh/alexa-cli (MIT): separate login and marketplace domains
+No upstream files vendored. Keep these references when maintaining the protocol.

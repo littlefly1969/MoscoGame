@@ -659,6 +659,78 @@ class MoscoGameIntegration(unittest.TestCase):
         self.expect(one.request("POST", "/api/generate", body), 429)
         self.expect(two.request("POST", "/api/generate", body), 403)
 
+    def test_zoom_photo_api_authorization_and_metadata(self):
+        owner = self.host
+        room, _ = self.teams(owner, [[owner], [self.bruno]])
+        tv = self.pair_tv(owner, room)
+        path = "/api/zoom/photos/search"
+        self.expect(self.browser().request("POST", path, {"query": "fiore"}), 401)
+        self.expect(tv.request("POST", path, {"query": "fiore"}), 403)
+        self.expect(owner.request("POST", path, {"query": "https://127.0.0.1"}), 400)
+        self.expect(owner.request("POST", "/api/zoom/photos/select", {"pageId": -1}), 400)
+        self.expect(owner.request("POST", path, {"query": "x"*101}), 400)
+
+    def test_party_simultaneous_order_and_device_fallback(self):
+        owner = self.host
+        room, (a, b, c) = self.teams(owner, [[owner], [self.bruno], [self.carla]])
+        tv = self.pair_tv(owner, room)
+        imported = self.expect(owner.request("POST", "/api/cards", {
+            "game": "order", "prompt": "Ordina per distanza crescente dal Sole.",
+            "items": ["Mercurio", "Venere", "Terra", "Marte"],
+            "answer": "Mercurio → Venere → Terra → Marte",
+            "explanation": "Primi quattro pianeti del Sistema solare."
+        }))
+        playing = self.start(owner, self.room_view(owner, room["id"]), "order", cardId=imported["id"], seconds=60)
+        canonical = imported["items"]
+        options = playing["card"]["items"]
+        self.assertNotEqual(canonical, options)
+        self.assertEqual(playing["card"]["answer"], "")
+        self.assertEqual(playing["simultaneousResults"], [])
+        self.assertNotIn("buzz", playing["actions"])
+        self.assertIn("submit", playing["actions"])
+        self.assertEqual(self.room_view(tv, room["id"])["card"]["items"], options)
+        order = ",".join(str(options.index(item) + 1) for item in canonical)
+        self.move(owner, playing, "submit", value=order, window="old-window", status=409)
+        self.move(owner, playing, "submit", value="1,1,1,1", window=playing["window"], status=400)
+        responses = self.parallel(
+            lambda: self.move_request(owner, room["id"], self.payload(playing, "submit", window=playing["window"], value=order)),
+            lambda: self.move_request(self.bruno, room["id"], self.payload(playing, "submit", window=playing["window"], value=order)))
+        for response in responses:
+            self.expect(response)
+        hidden = self.room_view(tv, room["id"])
+        self.assertEqual(hidden["submittedCount"], 2)
+        self.assertEqual(hidden["simultaneousResults"], [])
+        self.assertEqual(hidden["submission"], "")
+        self.assertEqual(hidden["card"]["answer"], "")
+        self.assertTrue(all(team["score"] == 0 for team in hidden["teams"]))
+        self.move(owner, hidden, "submit", value=order, window=hidden["window"], status=403)
+        wrong = ",".join(reversed(order.split(",")))
+        closed = self.move(self.carla, hidden, "submit", value=wrong, window=hidden["window"])
+        self.assertEqual(closed["phase"], "roundEnd")
+        self.assertEqual(closed["card"]["answer"], imported["answer"])
+        self.assertEqual([team_by_id(closed, x)["score"] for x in (a, b, c)], [3, 3, 0])
+        self.assertEqual(len(closed["simultaneousResults"]), 3)
+
+        offline, (team, _) = self.teams(owner, [[owner], [self.bruno]])
+        reg = self.expect(owner.request("POST", "/api/controllers", {"name": "Offline-" + secrets.token_hex(4)}))
+        self.expect(owner.request("POST", f"/api/rooms/{offline['id']}/device",
+                                  {"teamId": team, "controllerId": reg["id"]}))
+        stage = self.start(owner, self.room_view(owner, offline["id"]), "guillotine")
+        self.assertIn(team, stage["deviceTeams"])
+        self.assertNotIn(team, stage["activeDeviceTeams"])
+        self.assertIn("buzz", stage["actions"])
+        self.assertEqual(len(stage["card"]["items"]), 5)
+        self.assertEqual(stage["card"]["answer"], "")
+        booked = self.move(owner, stage, "buzz")
+        self.assertEqual(booked["answerTeamId"], team)
+        device = self.browser()
+        auth = {"Authorization": "Bearer " + reg["token"]}
+        state = self.expect(device.request("GET", "/api/device", headers=auth))
+        self.assertFalse(state["armed"])
+        self.expect(device.request("POST", "/api/device", {"window": state["window"], "requestId": random_id()},
+                                   headers=auth, mosco=False), 409)
+        self.expect(owner.request("POST", f"/api/controllers/{reg['id']}/revoke", {}))
+
     def test_controller_inventory_transfer_and_delayed_press(self):
         owner = self.host
         first, (a, _) = self.teams(owner, [[owner], [self.bruno]])

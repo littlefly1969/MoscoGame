@@ -186,6 +186,11 @@ public sealed class CardService
             entries.Add(StarterItem(card, "Forme e animali", 1));
         }
 
+        foreach (var (card, theme, difficulty) in PartyCatalog.TextCards())
+            entries.Add(StarterItem(card, theme, difficulty));
+        foreach (var (card, theme, difficulty) in ZoomDeck.Scenes())
+            entries.Add(StarterItem(card, theme, difficulty));
+
         if (entries.Select(entry => entry.Info.Fingerprint).Distinct().Count() != entries.Count)
             throw new InvalidOperationException("Il catalogo iniziale contiene carte duplicate.");
         return entries.ToArray();

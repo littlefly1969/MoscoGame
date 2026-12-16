@@ -260,7 +260,7 @@ internal sealed partial class OpenAiPlan(HttpClient http)
             tags.Contains("pro") ? 1 : 0);
     }
 
-    internal async Task<string> SelectModelAsync(Session session, string? requested, CancellationToken ct)
+    internal async Task<string[]> SupportedModels(Session session,CancellationToken ct)
     {
         using var request = Authorized(HttpMethod.Get, Resource + "/models", session);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
@@ -276,13 +276,17 @@ internal sealed partial class OpenAiPlan(HttpClient http)
                 !slug.ToLowerInvariant().Split('-').Any(tag => tag is
                     "image" or "audio" or "tts" or "realtime" or "transcribe" or "embedding" or "moderation"))
             .ToArray();
-        var selected = requested is null ? available.OrderByDescending(item => Rank(item.Slug!)).FirstOrDefault() :
-            available.FirstOrDefault(item => item.Slug == requested);
+        return available.Select(item=>item.Slug!).Distinct().OrderByDescending(Rank).ToArray();
+    }
+
+    internal async Task<string> SelectModelAsync(Session session, string? requested, CancellationToken ct)
+    {
+        var available=await SupportedModels(session,ct);
+        var selected = requested is null ? available.FirstOrDefault() : available.FirstOrDefault(slug=>slug==requested);
         if (selected is null)
             throw new InvalidOperationException("Nessun modello corrispondente è disponibile per il piano autorizzato.");
-        var label = selected.Label is { Length: > 0 and <= 150 } title && !title.Any(char.IsControl) ? title : selected.Slug;
-        Console.WriteLine($"Modello selezionato {label} ({selected.Slug}).");
-        return selected.Slug!;
+        Console.WriteLine($"Modello selezionato {selected}.");
+        return selected;
     }
 
     internal async Task<string> CompleteAsync(Session session, string model, string instructions, string user, CancellationToken ct)

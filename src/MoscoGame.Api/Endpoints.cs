@@ -12,12 +12,18 @@ public sealed partial class Rooms
     public static void Map(WebApplication app)
     {
         MapPortraits(app);
+        MapZoomPhotos(app);
         app.MapGet("/api/chat/settings", async (HttpContext c, Identity auth, Rooms rooms) =>
             await rooms.Preferences(await auth.Authenticate(c),null));
         app.MapPost("/api/chat/settings", async (SettingsChange input, HttpContext c, Identity auth, Rooms rooms) =>
             await rooms.Preferences(await auth.Authenticate(c),input));
         app.MapGet("/api/rooms", async (HttpContext c, Identity auth, Rooms rooms) =>
             await rooms.List(await auth.Authenticate(c)));
+        app.MapDelete("/api/rooms/{id}", async (string id, long revision, HttpContext c, Identity auth, Rooms rooms) =>
+        {
+            await rooms.DeleteRoom(id,revision,await auth.Authenticate(c));
+            return Results.NoContent();
+        });
         app.MapPost("/api/rooms", async (RoomName body, HttpContext c, Identity auth, Rooms rooms) =>
             await rooms.Create(body,await auth.Authenticate(c)));
         app.MapPost("/api/enter", async (PairCode body, HttpContext c, Identity auth, Rooms rooms) =>

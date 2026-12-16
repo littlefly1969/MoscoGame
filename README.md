@@ -41,11 +41,11 @@ Per fermare e riavviare i contenitori usare `docker compose stop` e `docker comp
 
 **Regia → Le mie risorse** raccoglie TV, ESP32 e collegamento ChatGPT dell’organizzatore. Apri **Le mie TV** per registrare lo schermo col primo codice, poi assegnalo alle tue partite in **Dispositivi e regole**. Puoi scollegare e riutilizzare i dispositivi oppure revocarli. Per una TV di passaggio usa l’associazione temporanea da browser.
 
-In **Dispositivi e regole**, registra ogni pulsante una volta e scrivi la credenziale sulla scheda. Selezionalo per assegnarlo alla squadra. Durante l'associazione la prenotazione dal telefono ufficiale è disabilitata. Scollega il pulsante se è scarico o per spostarlo. La chiusura della partita libera automaticamente le schede. La sospensione mantiene le assegnazioni.
+In **Dispositivi e regole**, registra ogni pulsante una volta e scrivi la credenziale sulla scheda. Selezionalo per assegnarlo alla squadra. Con un pulsante registrato online la prenotazione dal telefono ufficiale è disabilitata. Dopo 25 secondi senza segnale torna disponibile automaticamente. Per le associazioni temporanee precedenti scollega manualmente il pulsante se è scarico o per spostarlo. La chiusura della partita libera automaticamente le schede. La sospensione mantiene le assegnazioni.
 
 **Per giocare con più telefoni** serve un indirizzo HTTPS raggiungibile da tutti, con certificato attendibile anche sui dispositivi. Il QR usa l'indirizzo aperto dalla regia. Su ciascun telefono, `localhost` indica quel telefono. Leggere la [configurazione di rete](docs/ESERCIZIO.md) prima di aprire il servizio in LAN o in cloud.
 
-## I sei giochi
+## Le dodici prove
 
 | Prova | Chi gioca | Regola adottata nel prototipo |
 | --- | --- | --- |
@@ -56,6 +56,11 @@ In **Dispositivi e regole**, registra ogni pulsante una volta e scrivi la creden
 | Lettura delle labbra | Squadra di turno | L’esecutore articola in silenzio una frase. +3 per successo |
 | Scova la parola | Tutti | Un indizio e una sola frase nascosta. Ogni passo scopre tutte le occorrenze di una lettera. Punteggio come nelle domande |
 | [Indovina la canzone](docs/PROVA_MUSICALE.md) | Tutti | Usa il [controllo remoto Echo](tools/alexa/README.md) sperimentale o i file locali autorizzati. Prenota e scrivi il titolo |
+| Ghigliottina | Tutti | Cinque parole collegate; prenota e proponi la soluzione |
+| Zoom misterioso | Tutti | Ritagli PNG progressivi, congelati alla prenotazione |
+| Mimo | Squadra di turno | Un esecutore diverso dal telefono ufficiale mima un soggetto segreto |
+| Indovina chi sono | Tutti | Cinque indizi progressivi, da 5 a 1 punto alla prenotazione |
+| Metti in ordine | Tutti contemporaneamente | Quattro elementi, una consegna privata per squadra, +3 se l’ordine è esatto |
 
 Il telefono ufficiale scrive la soluzione. In Scova la parola servono anche accenti e punteggiatura. Nella prova musicale serve un titolo riconosciuto dal sistema e confermato dalle squadre. Negli altri giochi il confronto suggerisce un esito e tollera un piccolo refuso. [Regole e visibilità](docs/PROGETTO_MOSCOGAME.md#6-moduli-iniziali-e-matrici-di-visibilità).
 
@@ -65,12 +70,12 @@ Il gioco alterna le squadre. Un successo fuori turno non sposta la rotazione. Do
 
 ## Carte e AI
 
-Il catalogo comprende **258 carte originali**. Le otto sequenze di morphing dimostrative usano figure illustrate. Si possono importare sequenze PNG proprie già preparate. Per la modalità fotografica carica una maschera e un ritratto autorizzati in **Regia → Le mie risorse → Archivio volti e maschere**. Scegli **Morphing → Volti**. Il server prepara tutta la sequenza prima di avviare il tempo. Consulta [Archivio, tempi e penalità](docs/MORPHING.md).
+Il catalogo comprende **328 carte originali** (258 preesistenti e 70 per le nuove prove). Le otto sequenze di morphing dimostrative usano figure illustrate. Si possono importare sequenze PNG proprie già preparate. Per la modalità fotografica carica una maschera e un ritratto autorizzati in **Regia → Le mie risorse → Archivio volti e maschere**. Scegli **Morphing → Volti**. Il server prepara tutta la sequenza prima di avviare il tempo. Consulta [Archivio, tempi e penalità](docs/MORPHING.md).
 
 - **Catalogo personale** — In regia aprire **Catalogo carte → Importa JSON**. Esempio di carta giocabile nel formato indicato sotto.
 - **ChatGPT personale** — Segui la [guida al collegamento personale](tools/plus/README.md). In **Regia → Le mie risorse → ChatGPT personale** collega il tuo abbonamento e apri **Preferenze e istruzioni**. Per ogni gioco puoi personalizzare le indicazioni iniziali. Scegli difficoltà, pubblico, generazione, tema e tono. La modalità esplicita richiede una platea di soli maggiorenni.
 - **Durante la partita** — Scegli **ChatGPT personale** come fonte e modifica il profilo prima della prova. Le preferenze di questa partita restano separate dalle altre. Il modello propone il contenuto, poi lo controlla e può riscriverlo. La seconda chiamata deve restituire la carta completa. La regia mostra il modello o l'eventuale ricorso al catalogo.
-- **Riserva** — PostgreSQL contiene le 258 carte iniziali per famiglie. Con la riserva attiva il gioco cerca una carta inedita alla difficoltà più vicina se la richiesta fallisce. In musica il catalogo è quello del lettore in uso e la scelta assistita richiede il consenso a inviare titoli e artisti. Le chiavi API a consumo sono escluse dal flusso di gioco.
+- **Riserva** — PostgreSQL contiene le carte iniziali per famiglie. Con la riserva attiva il gioco cerca una carta inedita alla difficoltà più vicina se la richiesta fallisce. In musica il catalogo è quello del lettore in uso e la scelta assistita richiede il consenso a inviare titoli e artisti. Le chiavi API a consumo sono escluse dal flusso di gioco.
 
 Nel profilo Ubuntu gestito da te scegli **Collega sul server**. Dal PC con il browser scarica il programma dalla regia e avvialo con Python 3. Autorizza il tuo piano idoneo nella pagina di OpenAI. Il servizio `ai` gestisce le richieste successive anche a PC spento. Ogni organizzatore collega il proprio account. Per tenere le credenziali solo in memoria sul PC resta disponibile il connettore locale .NET 10.json
 {"game":"quiz","prompt":"Quante facce ha un cubo?","answer":"Sei","variants":["6"],"explanation":"Un cubo è delimitato da sei quadrati."}

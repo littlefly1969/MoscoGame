@@ -67,13 +67,18 @@ public sealed class ClockWorker(NpgsqlDataSource pool, Rooms rooms, Recovery rec
                             await db.Exec("""
                                 DELETE FROM rooms WHERE state->>'phase'='finished'
                                     AND updated < now()-make_interval(days => $1)
+                                    AND NOT EXISTS (SELECT 1 FROM music_players WHERE room_id=rooms.id)
                                 """,retention);
                         history = DateTimeOffset.UtcNow.AddHours(6);
                     }
                     ids = await db.Rows("SELECT id FROM rooms WHERE due<=now() ORDER BY due LIMIT 500",
                         r=>r.GetString(0));
                 }
-                foreach (var id in ids) await rooms.Tick(id);
+                foreach (var id in ids)
+                {
+                    try { await rooms.Tick(id); }
+                    catch (Fault f) when (f.Status==403) { /* Room deleted after the due query. */ }
+                }
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {

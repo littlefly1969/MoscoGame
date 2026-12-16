@@ -2,6 +2,9 @@
 !src/
 !src/**
 !tools/
+!tools/alexa-dotnet/
+!tools/alexa-dotnet/*.cs
+!tools/alexa-dotnet/*.csproj
 !tools/alexa/
 !tools/alexa/package*.json
 !tools/alexa/*.mjs

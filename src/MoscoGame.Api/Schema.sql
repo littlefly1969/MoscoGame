@@ -120,6 +120,18 @@ CREATE TABLE IF NOT EXISTS portraits (
     metadata jsonb NOT NULL, fingerprint text NOT NULL, pixels bytea NOT NULL,
     CHECK ((scope='room')=(room_id IS NOT NULL)), CHECK(octet_length(pixels)=691200)
 );
+-- Existing rows are raw RGB; new rows may use lossless zlib. Preserve old data.
+ALTER TABLE portraits ADD COLUMN IF NOT EXISTS compressed boolean NOT NULL DEFAULT false;
+ALTER TABLE portraits DROP CONSTRAINT IF EXISTS portraits_pixels_check;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='portraits'::regclass
+        AND conname='portrait_storage_size') THEN
+        ALTER TABLE portraits ADD CONSTRAINT portrait_storage_size CHECK (
+            (NOT compressed AND octet_length(pixels)=691200) OR
+            (compressed AND octet_length(pixels) BETWEEN 1 AND 691199));
+    END IF;
+END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS portrait_image ON portraits(owner_id,scope,coalesce(room_id,''),fingerprint);
 CREATE INDEX IF NOT EXISTS portrait_owner ON portraits(owner_id,room_id);
 CREATE INDEX IF NOT EXISTS shared_portraits ON portraits(scope) WHERE scope='global';
@@ -135,3 +147,33 @@ CREATE TABLE IF NOT EXISTS echo_remotes (
     name text NOT NULL, digest text UNIQUE NOT NULL, expires timestamptz,
     room_id text REFERENCES rooms ON DELETE SET NULL, UNIQUE(owner_id,name)
 );
+
+-- Only the reviewed person record and committed portraits survive publication.
+CREATE TABLE IF NOT EXISTS person_batches (
+    id text PRIMARY KEY, owner_id text NOT NULL REFERENCES accounts ON DELETE CASCADE,
+    options jsonb NOT NULL, target integer NOT NULL CHECK(target BETWEEN 1 AND 200),
+    state text NOT NULL DEFAULT 'running' CHECK(state IN ('running','paused','complete','cancelled')),
+    reason text NOT NULL DEFAULT '', attempts integer NOT NULL DEFAULT 0,
+    turn_at timestamptz NOT NULL DEFAULT now(), created timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS pending_batch ON person_batches(owner_id) WHERE state IN ('running','paused');
+CREATE TABLE IF NOT EXISTS person_drafts (
+    id text PRIMARY KEY, batch_id text NOT NULL REFERENCES person_batches ON DELETE CASCADE,
+    sheet jsonb NOT NULL, model text NOT NULL, state text NOT NULL DEFAULT 'search',
+    revision int NOT NULL DEFAULT 1, page int NOT NULL DEFAULT 0, note text NOT NULL DEFAULT '',
+    created timestamptz NOT NULL DEFAULT clock_timestamp(), position timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CHECK(state IN ('search','ready','manual','missing','approved','rejected'))
+);
+CREATE INDEX IF NOT EXISTS drafts_by_batch ON person_drafts(batch_id,state);
+CREATE TABLE IF NOT EXISTS person_photos (
+    id text PRIMARY KEY, draft_id text NOT NULL REFERENCES person_drafts ON DELETE CASCADE,
+    info jsonb NOT NULL, jpeg bytea NOT NULL CHECK(octet_length(jpeg) BETWEEN 1 AND 500000)
+);
+CREATE INDEX IF NOT EXISTS photos_by_draft ON person_photos(draft_id);
+CREATE TABLE IF NOT EXISTS people (
+    person_id text PRIMARY KEY, owner_id text NOT NULL REFERENCES accounts ON DELETE CASCADE,
+    scope text NOT NULL CHECK(scope IN ('private','global')), name_key text NOT NULL,
+    sheet jsonb NOT NULL, origin text UNIQUE NOT NULL, approved timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS public_person ON people(name_key) WHERE scope='global';
+CREATE UNIQUE INDEX IF NOT EXISTS owner_person ON people(owner_id,name_key);

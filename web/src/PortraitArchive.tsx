@@ -5,7 +5,7 @@ import { Notice } from './ui';
 import './portraits.css';
 
 const size = 480;
-const defaultPoints = [[157, 177], [323, 177], [240, 253], [240, 317], [240, 404]];
+export const defaultPoints = [[157, 177], [323, 177], [240, 253], [240, 317], [240, 404]];
 const labels = ['Occhio a sinistra', 'Occhio a destra', 'Naso', 'Bocca', 'Mento'];
 const scopeName = { private: 'Solo le mie partite', room: 'Solo questa partita', global: 'Tutti gli organizzatori' };
 type Scope = keyof typeof scopeName;
@@ -17,8 +17,8 @@ type Entry = Info & {
   aliases: string[]; active: boolean; scope: Scope; roomId: string; points: number[][];
   id: string; personId: string; mine: boolean;
 };
-type Listing = { canPublish: boolean; items: Entry[] };
-type Draft = Info & { file: File; points: number[][]; aliases: string };
+type Listing = { canPublish: boolean; items: Entry[]; usage?: { count: number; bytes: number; maxCount: number; maxBytes: number } };
+export type Draft = Info & { file: File; points: number[][]; aliases: string };
 type Crop = { zoom: number; x: number; y: number };
 const center = { zoom: 1, x: 0, y: 0 };
 const describe = (error: unknown) => error instanceof Error ? error.message : message(error);
@@ -169,13 +169,40 @@ async function suggest(canvas: HTMLCanvasElement) {
 }
 
 type EditProps = {
+  review?: {scope: 'global'|'private'; fields: React.ReactNode};
   draft: Draft; count: number; roomId?: string; canPublish: boolean;
   onSave: (body: object) => Promise<void>; skip: () => void; busy: boolean;
 };
 
-function Editor({ draft, count, roomId, canPublish, onSave, skip, busy }: EditProps) {
+export function Editor({ review, draft, count, roomId, canPublish, onSave, skip, busy }: EditProps) {
+  const [mask, setMask] = useState('');
+  const [masks, setMasks] = useState<Entry[]>([]);
+  const [frames, setFrames] = useState<string[]>([]);
+  const [frame, setFrame] = useState(0);
+  const [rendering, setRendering] = useState(false);
+  const approve = useRef<HTMLButtonElement>(null);
+  const reviewing = !!review;
+  useEffect(() => {
+    if (!reviewing) return;
+    const controller = new AbortController();
+    void api<Listing>('/api/portraits', undefined, controller.signal).then(result =>
+      setMasks(result.items.filter(x => x.active && x.mask))).catch(() => undefined);
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.repeat) {
+        e.preventDefault();
+        approve.current?.click();
+      }
+    };
+    window.addEventListener('keydown', key);
+    return () => { controller.abort(); window.removeEventListener('keydown', key); };
+  }, [reviewing]);
+  useEffect(() => {
+    if (!frames.length) return;
+    const timer = window.setInterval(() => setFrame(i => (i + 1) % frames.length), 300);
+    return () => window.clearInterval(timer);
+  }, [frames]);
   const [values, setValues] = useState(draft);
-  const [scope, setScope] = useState<Scope>(roomId ? 'room' : 'private');
+  const [scope, setScope] = useState<Scope>(review?.scope ?? (roomId ? 'room' : 'private'));
   const [consent, setConsent] = useState(false);
   const [image, setImage] = useState<ImageBitmap>();
   const [error, setError] = useState('');
@@ -270,6 +297,21 @@ function Editor({ draft, count, roomId, canPublish, onSave, skip, busy }: EditPr
         onChange={event => setCrop({ ...crop, [key]: event.target.valueAsNumber })} />
     </label>;
 
+  useEffect(() => setFrames([]), [crop, points, mask]);
+  async function preview() {
+    if (!canvas.current || !image || rendering) return;
+    setRendering(true);
+    setError('');
+    try {
+      const result = await api<{frames: string[]}>('/api/people/preview', {
+        maskId: mask, points, rgb: pixels(paint(canvas.current, image, crop)),
+      });
+      setFrame(0);
+      setFrames(result.frames);
+    } catch (issue) { setError(describe(issue)); }
+    finally { setRendering(false); }
+  }
+
   async function save() {
     if (!consent || !image || !canvas.current || invalid || busy) return;
     setError('');
@@ -283,13 +325,13 @@ function Editor({ draft, count, roomId, canPublish, onSave, skip, busy }: EditPr
     } catch (issue) { setError(describe(issue)); }
   }
 
-  return <fieldset className="portrait-editor stack" disabled={busy}>
-    <div className="portrait-heading">
+  return <fieldset className="portrait-editor stack" disabled={busy || rendering}>
+    {!review && <div className="portrait-heading">
       <strong>{draft.file.name}</strong>
       <button type="button" className="button button-small button-plain" onClick={skip}>
         {count > 1 ? 'Salta foto · ' + count + ' in coda' : 'Annulla'}
       </button>
-    </div>
+    </div>}
     <div className="portrait-grid">
       <div className="stack">
         {Detector && <button type="button" className="button button-outline button-small"
@@ -335,6 +377,7 @@ function Editor({ draft, count, roomId, canPublish, onSave, skip, busy }: EditPr
         </div>}
       </div>
       <div className="stack">
+        {review ? review.fields : <>
         <label>Tipo di immagine
           <select value={values.mask ? 'mask' : 'portrait'} onChange={event => setValues({ ...values, mask: event.target.value === 'mask' })}>
             <option value="portrait">Volto da indovinare</option><option value="mask">Maschera di partenza</option>
@@ -358,15 +401,27 @@ function Editor({ draft, count, roomId, canPublish, onSave, skip, busy }: EditPr
             {canPublish && <option value="global">{scopeName.global}</option>}
           </select>
         </label>
+        </>}
         {field('source', scope === 'global' ? 'Fonte obbligatoria' : 'Fonte')}
         {field('license', scope === 'global' ? 'Licenza obbligatoria' : 'Licenza')}
+        {review && <div className="face-preview stack">
+          <label>Maschera per la prova<select value={mask} onChange={e => setMask(e.target.value)}>
+            <option value="">Maschera di prova</option>
+            {masks.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select></label>
+          <button type="button" className="button button-outline" disabled={!image || !!pointError(points)}
+            onClick={() => frames.length ? setFrames([]) : void preview()}>
+            {rendering ? 'Preparazione…' : frames.length ? 'Ferma anteprima' : 'Prova il Morphing'}</button>
+          {frames.length > 0 && <img alt="Anteprima del Morphing" src={'data:image/png;base64,' + frames[frame]} />}
+        </div>}
         <label className="check-label"><input type="checkbox" checked={consent}
           onChange={event => setConsent(event.target.checked)} />
           {scope === 'global' ? 'Ho il consenso e i diritti per condividere questa immagine con tutti gli organizzatori.'
             : 'Ho il consenso e i diritti per usare questa immagine nelle partite indicate.'}</label>
+        <p className="hint">Per foto di persone reali verifica anche i diritti della persona ritratta; rispetta autore, fonte, licenza e condizioni sulle opere derivate. Le immagini con ambito partita sono cancellate insieme alla stanza.</p>
         {invalid && <Notice error>{invalid}</Notice>}
-        <button type="button" className="button button-primary" disabled={!image || !!invalid || !consent}
-          onClick={() => void save()}><Save size={18} />{busy ? 'Salvataggio…' : 'Salva immagine'}</button>
+        <button type="button" className="button button-primary" ref={approve} disabled={!image || !!invalid || !consent}
+          onClick={() => void save()}><Save size={18} />{busy ? 'Salvataggio…' : review ? 'Approva e continua' : 'Salva immagine'}</button>
       </div>
     </div>
     {error && <Notice error>{error}</Notice>}
@@ -466,6 +521,8 @@ function Archive({ roomId }: { roomId?: string }) {
       {queue.length > 1 && <button className="button button-plain button-small" type="button" disabled={busy}
         onClick={() => setQueue([])}>Chiudi importazione</button>}
     </>}
+    {inventory?.usage && <p className="hint">Le mie immagini: {inventory.usage.count}/{inventory.usage.maxCount} ·
+      {' '}{(inventory.usage.bytes / 1048576).toFixed(1)} / {(inventory.usage.maxBytes / 1048576).toFixed(0)} MiB (limite globale server applicabile).</p>}
     <div className="portrait-heading">
       <strong>Archivio · {items.length}</strong>
       <button type="button" className="button button-small button-plain" disabled={busy}

@@ -41,8 +41,8 @@ class Connector:
                 self.case.assertTrue(job["id"])
                 return job
             if future.done():
-                future.result()  # Propagate any assertion from the background request.
-                raise AssertionError("Generation ended before claim")
+                response = future.result()  # Propagate failures without exposing a response body.
+                raise AssertionError(f"Generation ended before claim: {game}, HTTP {response.status}")
             time.sleep(.025)
         raise AssertionError("Missing card request")
 
@@ -129,7 +129,7 @@ def run(case):
 
     # Per-organizer settings and explicit content opt-in, independent from room overrides.
     original = settings(owner)
-    for game in ("quiz", "draw", "lips", "discover", "morph", "words", "music"):
+    for game in ("quiz", "draw", "lips", "discover", "morph", "words", "music", "guillotine", "zoom", "mime", "person", "order"):
         case.assertTrue(original["defaults"][game].strip())
     config = {"instructions": {**original["instructions"], "quiz": GUIDANCE}, "profile": PROFILE}
     for invalid in ({"difficulty": 4}, {"explicitContent": True}, {"topic": "x" * 301}, {"audience": "y" * 101}):
@@ -185,6 +185,51 @@ def run(case):
         case.assertEqual(morph["game"], "morph")
         case.assertGreaterEqual(len(set(morph["frames"])), 3)
         case.assertTrue(all(frame.startswith("data:image/png;base64,") for frame in morph["frames"]))
+
+        party_cards = {
+            "guillotine": {"game": "guillotine", "answer": "Bianco",
+                            "items": ["Neve", "Vino", "Bandiera", "Capelli", "Foglio"],
+                            "explanation": "Neve bianca, vino bianco, bandiera bianca, capelli bianchi, foglio bianco."},
+            "mime": {"game": "mime", "answer": "Fare la pizza", "explanation": "Mimare senza parole."},
+            "person": {"game": "person", "answer": "Marie Curie", "variants": ["Curie"],
+                       "items": ["Nacqui a Varsavia", "Studiai a Parigi", "Studiai la radioattività",
+                                 "Contribuii a isolare il radio", "Ricevetti due Nobel"],
+                       "explanation": "Nobel 1903 e 1911."},
+            "order": {"game": "order", "prompt": "Ordina per numero di lati crescente.",
+                      "items": ["Triangolo", "Quadrilatero", "Pentagono", "Esagono"],
+                      "answer": "Triangolo → Quadrilatero → Pentagono → Esagono", "explanation": "3, 4, 5, 6."},
+            "zoom": {"game": "zoom", "answer": "Fiore", "variants": ["Margherita"],
+                     "shapes": [[1, 4, 160, 181, 9, 98, 0], [0, 4, 184, 182, 55, 18, -30],
+                                [0, 3, 160, 64, 44, 55, 0], [0, 3, 125, 94, 55, 45, 0],
+                                [0, 3, 195, 94, 55, 45, 0], [0, 3, 160, 126, 44, 55, 0],
+                                [0, 1, 160, 95, 40, 40, 0]]}
+        }
+        # Separate account to exercise all new card types within the production
+        # limit of 12 preview requests/minute. Never relax the real rate limiter.
+        party_owner = case.register()
+        party_connector = Connector(case, party_owner)
+        case.assertIsNone(party_connector.poll())
+        def generate_party(**extra):
+            return party_owner.request("POST", "/api/generate", {**payload, **extra})
+        for game, card in party_cards.items():
+            future = pool.submit(generate_party, game=game, profile=PROFILE)
+            party_connector.result(party_connector.claim(future, game), card)
+            preview = expect(future.result())
+            case.assertEqual(preview["game"], game)
+            case.assertEqual(preview["answer"], card["answer"])
+            case.assertEqual(preview["generationResult"]["source"], "chatgpt")
+            if game == "zoom":
+                case.assertGreaterEqual(len(set(preview["frames"])), 3)
+            future = pool.submit(generate_party, game=game, profile={**PROFILE, "fallback": True})
+            party_connector.result(party_connector.claim(future, game), None, reviewed=False)
+            backup = expect(future.result())
+            case.assertEqual(backup["game"], game)
+            case.assertEqual(backup["generationResult"]["source"], "fallback")
+        expect(party_owner.request("POST", "/api/chat/revoke", {}))
+        # Ten valid calls plus two invalid requests exhaust the fixed window.
+        expect(generate_party(game="invalid"), 400)
+        expect(generate_party(game="invalid"), 400)
+        expect(generate_party(game="invalid"), 429)
 
         room, _ = case.teams(owner, [[owner], [other]])
         tv = case.pair_tv(owner, room)

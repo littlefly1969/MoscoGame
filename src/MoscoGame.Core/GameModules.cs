@@ -99,11 +99,13 @@ internal abstract class ProgressiveModule(string key, int seconds, int responseS
     public override IReadOnlyList<VisibilityRule> Visibility { get; } =
         [Rule("prompt", "all"), Rule("answer", "all", "closed"), Rule("submission", "all")];
 
+    protected virtual int Points(Match match, string teamId) => teamId == match.CurrentTeamId ? 3 : 2;
+
     public override void Accept(Match match, Proposal proposal, string actorId, DateTimeOffset now, Card? nextCard)
     {
         if (proposal.Value == "correct")
         {
-            var points = proposal.SubjectTeamId == match.CurrentTeamId ? 3 : 2;
+            var points = Points(match, proposal.SubjectTeamId);
             Engine.AddScore(match, proposal.SubjectTeamId, points, "Risposta corretta concordata", actorId, isResult: true);
             Engine.Close(match, "correct", now);
             return;

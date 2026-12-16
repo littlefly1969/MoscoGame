@@ -8,7 +8,7 @@ export const initialPolicies: GamePolicies = {
   overrides: {},
 };
 
-const publicGames = (Object.keys(games) as Game[]).filter(id => games[id].public);
+const publicGames = (Object.keys(games) as Game[]).filter(id => games[id].public && id !== 'order');
 
 function Setting({ label, max, value, change }: {
   label: string; max: number; value: number; change: (value: number) => void;
@@ -70,7 +70,8 @@ export function PolicyEditor({ game, seconds, value, change }: {
         <p className="hint">Dopo un errore la squadra perde punti e salta le prossime riaperture delle prenotazioni. Imposta un valore a zero per disattivarlo. Le modifiche si salvano all’avvio della prova.</p>
       </div>
     </details>
-    {games[game].public && <p className="hint policy-status">
+    {game === 'order' && <p className="hint policy-status">Metti in ordine: 3 punti per ogni soluzione esatta; nessuna penalità o finestra di prenotazione.</p>}
+    {games[game].public && game !== 'order' && <p className="hint policy-status">
       <strong>{games[game].title}</strong> · {current.penaltyPoints ? '−' + current.penaltyPoints + ' pt' : 'Nessuna penalità in punti'} · {current.skipWindows
         ? 'Salta ' + current.skipWindows + (current.skipWindows === 1 ? ' finestra' : ' finestre') : 'Nessun salto'}
       {Number.isFinite(seconds) && <><br />{game === 'morph'

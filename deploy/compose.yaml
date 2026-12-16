@@ -1,7 +1,7 @@
 name: moscogame-server
 services:
   database:
-    image: postgres:18
+    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     command: ["postgres", "-c", "listen_addresses=127.0.0.1"]
     environment:
       POSTGRES_DB: mosco
@@ -44,6 +44,26 @@ services:
       timeout: 2s
       retries: 12
     restart: unless-stopped
+  faces:
+    image: ${MOSCO_IMAGE:?Usare bash run.sh}
+    entrypoint: ["/opt/faces/bin/python", "-I", "/opt/faces/faces_service.py"]
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,noexec,nosuid,nodev,size=16m
+    volumes:
+      - faces-socket:/run/mosco-faces
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    mem_limit: 512m
+    pids_limit: 32
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD-SHELL", "test -S /run/mosco-faces/faces.sock"]
+      interval: 3s
+      timeout: 2s
+      retries: 12
+    restart: unless-stopped
   game:
     extends:
       file: transport-${MOSCO_TRANSPORT:-tls}.yaml
@@ -52,6 +72,7 @@ services:
     network_mode: service:database
     volumes:
       - plan-socket:/run/mosco-ai:ro
+      - faces-socket:/run/mosco-faces:ro
     depends_on:
       database:
         condition: service_healthy
@@ -59,10 +80,15 @@ services:
     environment:
       ASPNETCORE_HTTP_PORTS: ""
       MOSCO_PLAN_SOCKET: /run/mosco-ai/plan.sock
+      MOSCO_FACES_SOCKET: /run/mosco-faces/faces.sock
       ConnectionStrings__Postgres: "Host=127.0.0.1;Database=mosco;Username=mosco;Password=${DB_PASSWORD};SSL Mode=Disable;GSS Encryption Mode=Disable"
       AllowedHosts: "${GAME_HOST:?Missing host}"
       MOSCO_KNOWN_PROXIES: "${MOSCO_NET:-172.30.78}.1,127.0.0.1"
       MOSCO_INVITE_ONLY: "true"
+      MOSCO_PORTRAIT_MAX_OWNER: "${MOSCO_PORTRAIT_MAX_OWNER:-300}"
+      MOSCO_PORTRAIT_MAX_TOTAL: "${MOSCO_PORTRAIT_MAX_TOTAL:-3000}"
+      MOSCO_PORTRAIT_OWNER_MIB: "${MOSCO_PORTRAIT_OWNER_MIB:-128}"
+      MOSCO_PORTRAIT_TOTAL_MIB: "${MOSCO_PORTRAIT_TOTAL_MIB:-1024}"
       MOSCO_FINISHED_DAYS: "${MOSCO_FINISHED_DAYS:-0}"
       MOSCO_AI_DAILY_REQUESTS: "${MOSCO_AI_DAILY_REQUESTS:-40}"
       MOSCO_AI_ENABLED: "${MOSCO_AI_ENABLED:-false}"
@@ -81,6 +107,7 @@ networks:
         - subnet: "${MOSCO_NET:-172.30.78}.0/24"
           gateway: "${MOSCO_NET:-172.30.78}.1"
 volumes:
+  faces-socket:
   plan-socket:
   plan-data:
   plan-key:

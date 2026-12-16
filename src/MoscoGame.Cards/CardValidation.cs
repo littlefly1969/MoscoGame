@@ -48,8 +48,15 @@ internal static class CardValidation
         var forbidden = CleanList(input.Forbidden, 5, 64, "parole vietate");
         var variants = CleanList(input.Variants, 12, 160, "varianti");
         var frames = input.Frames?.ToList() ?? [];
+        var items = CleanList(input.Items, 5, game == "person" ? 240 : 100, "elementi");
+        var credit = input.PhotoCredit;
+        if (credit != null)
+        {
+            if (game != "zoom") throw new InvalidOperationException("La provenienza fotografica appartiene solo allo Zoom.");
+            credit = PartyGameRules.ValidateCredit(credit);
+        }
 
-        if (game is "words" or "draw")
+        if (game is "words" or "draw" or "mime")
         {
             if (answer.Length == 0)
                 answer = Clean(prompt, 160, "soggetto");
@@ -59,6 +66,10 @@ internal static class CardValidation
                 throw new InvalidOperationException("Per questa prova testo e risposta devono indicare lo stesso soggetto.");
         }
 
+        if (game == "guillotine") prompt = PartyGameRules.GuillotinePrompt;
+        if (game == "person") prompt = PartyGameRules.PersonPrompt;
+        if (game == "zoom") prompt = PartyGameRules.ZoomPrompt;
+        if (game == "order" && answer.Length == 0) answer = PartyGameRules.OrderAnswer(items);
         if (game == "morph" && prompt.Length == 0)
             prompt = "Che cosa sta apparendo?";
 
@@ -114,15 +125,15 @@ internal static class CardValidation
             throw new InvalidOperationException("Le parole vietate appartengono solo alla prova Parole vietate.");
         }
 
-        if (game == "morph")
+        if (game is "morph" or "zoom")
         {
             if (frames.Count is < 4 or > 12)
                 throw new InvalidOperationException("Una trasformazione deve contenere da 4 a 12 fotogrammi.");
             foreach (var frame in frames)
             {
-                if (trustedSvg && frame?.StartsWith(TrustedSvgPrefix, StringComparison.Ordinal) == true)
+                if (game == "morph" && trustedSvg && frame?.StartsWith(TrustedSvgPrefix, StringComparison.Ordinal) == true)
                     continue;
-                ValidatePngFrame(frame);
+                ValidatePngFrame(frame, game == "zoom");
             }
             if (frames.Distinct(StringComparer.Ordinal).Count() < 3)
                 throw new InvalidOperationException("Una trasformazione deve contenere almeno tre fotogrammi diversi.");
@@ -132,7 +143,7 @@ internal static class CardValidation
             throw new InvalidOperationException("I fotogrammi appartengono solo alla prova Trasformazione.");
         }
 
-        return new Card
+        var result = new Card
         {
             Id = input.Id ?? "",
             Game = game,
@@ -141,8 +152,10 @@ internal static class CardValidation
             Explanation = explanation,
             Forbidden = forbidden,
             Variants = variants.Where(variant => Normalize(variant) != Normalize(answer)).ToList(),
-            Frames = frames
+            Frames = frames, Items = items, PhotoCredit = credit
         };
+        PartyGameRules.Validate(result);
+        return result;
     }
 
     internal static string Game(string? game) => game?.Trim().ToLowerInvariant() switch
@@ -153,6 +166,11 @@ internal static class CardValidation
         "morph" => "morph",
         "lips" => "lips",
         "discover" => "discover",
+        "guillotine" => "guillotine",
+        "zoom" => "zoom",
+        "mime" => "mime",
+        "person" => "person",
+        "order" => "order",
         _ => throw new InvalidOperationException("Tipo di prova sconosciuto.")
     };
 
@@ -165,12 +183,13 @@ internal static class CardValidation
         Explanation = card.Explanation,
         Forbidden = [.. card.Forbidden],
         Variants = [.. card.Variants],
-        Frames = [.. card.Frames]
+        Frames = [.. card.Frames],
+        Items = [.. card.Items], PhotoCredit = card.PhotoCredit
     };
 
     internal static string Fingerprint(Card card)
     {
-        var content = card.Game == "quiz" ? card.Prompt : card.Answer;
+        var content = card.Game == "quiz" ? card.Prompt : card.Game == "order" ? PartyGameRules.OrderKey(card) : card.Answer;
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{card.Game}:{Normalize(content)}")));
     }
 
@@ -220,7 +239,7 @@ internal static class CardValidation
         left.Length >= 4 && left.Length == right.Length && !left.Contains(' ') && !right.Contains(' ') &&
         "aeiou".Contains(left[^1]) && "aeiou".Contains(right[^1]) && left[..^1] == right[..^1];
 
-    private static void ValidatePngFrame(string? frame)
+    private static void ValidatePngFrame(string? frame, bool strictChunks)
     {
         if (frame?.StartsWith(PngPrefix, StringComparison.Ordinal) != true ||
             frame.Length > PngPrefix.Length + (MaximumFrameBytes + 2) / 3 * 4)
@@ -228,11 +247,11 @@ internal static class CardValidation
 
         var data = new byte[MaximumFrameBytes];
         if (!Convert.TryFromBase64Chars(frame.AsSpan(PngPrefix.Length), data, out var length) ||
-            !IsPng(data.AsSpan(0, length)))
+            !IsPng(data.AsSpan(0, length), strictChunks))
             throw new InvalidOperationException("Fotogramma PNG non valido. Usa immagini statiche fino a 1024 × 1024 pixel.");
     }
 
-    private static bool IsPng(ReadOnlySpan<byte> data)
+    private static bool IsPng(ReadOnlySpan<byte> data, bool strictChunks)
     {
         if (data.Length < 45 || !data[..8].SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ||
             BinaryPrimitives.ReadUInt32BigEndian(data[8..]) != 13 || !data[12..16].SequenceEqual("IHDR"u8))
@@ -266,6 +285,16 @@ internal static class CardValidation
 
             var type = typeAndData[..4];
             var content = typeAndData[4..];
+            // New Zoom media must not carry hidden text, EXIF, profiles or unknown chunks.
+            // Accept only the standard raster chunks and bounded color/transparency settings.
+            if (strictChunks && !type.SequenceEqual("IHDR"u8) && !type.SequenceEqual("PLTE"u8)
+                && !type.SequenceEqual("IDAT"u8) && !type.SequenceEqual("IEND"u8)
+                && !(type.SequenceEqual("tRNS"u8) && chunkLength is > 0 and <= 256)
+                && !(type.SequenceEqual("sRGB"u8) && chunkLength == 1)
+                && !(type.SequenceEqual("gAMA"u8) && chunkLength == 4)
+                && !(type.SequenceEqual("cHRM"u8) && chunkLength == 32)
+                && !(type.SequenceEqual("pHYs"u8) && chunkLength == 9))
+                return false;
             if (type.SequenceEqual("IDAT"u8))
             {
                 if (imageDataEnded || color == 3 && !hasPalette)

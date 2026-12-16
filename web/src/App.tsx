@@ -1,4 +1,4 @@
-import { ArrowDownRight, ArrowLeft, ArrowRight, Gamepad2, LogOut, Monitor, Plus, Radio, Settings2 } from 'lucide-react';
+import { ArrowDownRight, ArrowLeft, ArrowRight, Gamepad2, LogOut, Monitor, Plus, Radio, Settings2, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { api, ApiError, message, type Identity, type RoomSummary, type RoomView } from './api';
 import { CardLibrary } from './Organizer';
@@ -79,7 +79,7 @@ function Landing({ enter, busy, navigate, error }: {
         <HeroArt />
       </section>
       <section className="home-games" aria-labelledby="game-title">
-        <h2 id="game-title">Sette modi di giocare</h2>
+        <h2 id="game-title">Dodici modi di giocare</h2>
         <div className="game-gallery">
           {Object.values(games).map(({ title, description, color, Icon }) =>
             <article key={title} className={`game-tile tile-${color}`}>
@@ -213,14 +213,21 @@ function Invitations() {
   </section>;
 }
 
-function Dashboard({ user, navigate, enter, entryBusy, entryError }: {
-  user: Identity; navigate: Navigate; enter: (code: string) => void; entryBusy: boolean; entryError: string;
+function Dashboard({ user, navigate, enter, entryBusy, entryError, onDeleted }: {
+  user: Identity; navigate: Navigate; enter: (code: string) => void; entryBusy: boolean; entryError: string; onDeleted: () => void;
 }) {
   const [rooms, setRooms] = useState<RoomSummary[] | null>(null);
   const [roomName, setRoomName] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
+  const [filter, setFilter] = useState<'all' | 'owned' | 'joined'>('all');
+  const [password, setPassword] = useState('');
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [accountError, setAccountError] = useState('');
+  const visibleRooms = rooms?.filter(room => filter === 'all' || (filter === 'owned') === (room.ownerId === user.id));
 
   useEffect(() => {
     const scope = new AbortController();
@@ -233,6 +240,36 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError }: {
     window.addEventListener('focus', update);
     return () => { scope.abort(); window.removeEventListener('focus', update); };
   }, []);
+
+  const removeRoom = async (room: RoomSummary) => {
+    if (busy || deleting) return;
+    if (!window.confirm('Eliminare definitivamente «' + room.name + '»? Punteggi, partecipanti, inviti e immagini con ambito partita saranno cancellati. Le risorse personali saranno conservate.')) return;
+    setDeleting(room.id);
+    setError('');
+    setNotice('');
+    try {
+      await api<void>('/api/rooms/' + encodeURIComponent(room.id) + '?revision=' + room.revision,
+        undefined, undefined, 'DELETE');
+      setRooms(old => old?.filter(item => item.id !== room.id) ?? []);
+      setNotice('Partita eliminata.');
+    } catch (issue) {
+      setError(message(issue));
+      try { setRooms(await api<RoomSummary[]>('/api/rooms')); } catch { /* Keep current list. */ }
+    } finally { setDeleting(null); }
+  };
+
+  const removeAccount = async (event: FormEvent) => {
+    event.preventDefault();
+    if (accountBusy || !window.confirm('Eliminare definitivamente il tuo account MoscoGame e le risorse personali? L’operazione è irreversibile.')) return;
+    setAccountBusy(true);
+    setAccountError('');
+    try {
+      await api('/api/account/delete', {password});
+      setPassword('');
+      onDeleted();
+    } catch (issue) { setAccountError(message(issue)); setPassword(''); }
+    finally { setAccountBusy(false); }
+  };
 
   const create = async (event: FormEvent) => {
     event.preventDefault();
@@ -256,21 +293,30 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError }: {
           <Gamepad2 size={18} aria-hidden="true" />Catalogo carte
         </button>
       </div>
-      <Resources rooms={(rooms ?? []).filter(r => r.ownerId === user.id && r.phase !== 'finished')} />
-      {libraryOpen && <CardLibrary />}
       <div className="dashboard-grid">
         <section className="sheet rooms-sheet" aria-labelledby="rooms-title">
-          <h2 id="rooms-title">Stanze</h2>
+          <h2 id="rooms-title">Gestione partite</h2>
+          <label>Mostra<select value={filter} onChange={event => setFilter(event.target.value as typeof filter)}>
+            <option value="all">Tutte le partite</option>
+            <option value="owned">Organizzate da me</option>
+            <option value="joined">A cui partecipo</option>
+          </select></label>
           {error && <Notice error>{error}</Notice>}
+          {notice && <Notice>{notice}</Notice>}
           {!rooms && !error && <Loading label="Recupero delle partite…" />}
-          {rooms?.length === 0 && <p className="empty-copy">Le partite che crei o a cui partecipi appariranno qui.</p>}
+          {visibleRooms?.length === 0 && <p className="empty-copy">Nessuna partita in questa sezione.</p>}
           <ul className="room-list">
-            {rooms?.map(room => <li key={room.id}>
+            {visibleRooms?.map(room => <li key={room.id} className="managed-room">
               <Link to={`/stanza/${room.id}`} navigate={navigate}>
                 <span className="room-icon"><Radio aria-hidden="true" size={22} /></span>
                 <span><strong>{room.name}</strong><small>{room.ownerId === user.id ? 'Organizzatore' : 'Partecipante'}</small></span>
                 <span className="phase-label">{phaseLabel[room.phase]}</span><ArrowRight aria-hidden="true" size={20} />
               </Link>
+              {room.ownerId === user.id && <button type="button" className="button button-outline button-small room-delete"
+                disabled={!!deleting || busy || !['lobby','suspended','finished','roundEnd'].includes(room.phase)}
+                title={['lobby','suspended','finished','roundEnd'].includes(room.phase) ? 'Elimina definitivamente' : 'Sospendi o termina la partita prima'}
+                onClick={() => void removeRoom(room)}><Trash2 size={16} aria-hidden="true" />
+                {deleting === room.id ? 'Eliminazione…' : 'Elimina'}</button>}
             </li>)}
           </ul>
         </section>
@@ -290,6 +336,19 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError }: {
           {user.canInvite && <Invitations />}
         </aside>
       </div>
+      <Resources rooms={(rooms ?? []).filter(r => r.ownerId === user.id && r.phase !== 'finished')} />
+      {libraryOpen && <CardLibrary />}
+      <details className="sheet">
+        <summary>Account e dati personali</summary>
+        <p>Per eliminare il tuo account devi prima cancellare le partite che gestisci, chiedere la cancellazione di quelle altrui a cui hai partecipato e revocare ChatGPT ed Echo (anche presso i rispettivi fornitori). I backup seguono la politica di conservazione del server.</p>
+        <form className="stack" onSubmit={removeAccount}>
+          <label>Password attuale<input type="password" autoComplete="current-password" minLength={12} maxLength={128}
+            required value={password} onChange={event => setPassword(event.target.value)} /></label>
+          {accountError && <Notice error>{accountError}</Notice>}
+          <button type="submit" className="button button-danger" disabled={accountBusy || !password}>
+            {accountBusy ? 'Eliminazione…' : 'Elimina il mio account'}</button>
+        </form>
+      </details>
     </main>
   );
 }
@@ -441,7 +500,7 @@ function GameApp() {
       content = <Room guest={guest} key={match[1]} id={match[1]} onBack={() => navigate(guest ? '/' : '/regia')}
         onSignIn={() => { setUser(null); navigate(guest ? '/' : `/accesso?room=${match[1]}`); }} />;
     } else {
-      content = <Dashboard user={user} navigate={navigate} enter={enter} entryBusy={entryBusy} entryError={entryError} />;
+      content = <Dashboard user={user} navigate={navigate} enter={enter} entryBusy={entryBusy} entryError={entryError} onDeleted={() => { setUser(null); navigate('/'); }} />;
     }
   }
 

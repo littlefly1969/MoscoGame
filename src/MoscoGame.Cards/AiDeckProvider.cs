@@ -39,6 +39,21 @@ internal sealed class AiDeckProvider(HttpClient http)
             using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeoutSource.CancelAfter(TimeSpan.FromSeconds(timeout));
             var token = timeoutSource.Token;
+            if (game is "guillotine" or "person" or "mime" or "order" or "zoom")
+            {
+                string Input(string? draft) => JsonSerializer.Serialize(new { game, topic, difficulty = difficulty ?? 2,
+                    audience = "famiglia", adultsOnly = false, explicitContent = false,
+                    instructions = PlanCards.DefaultInstructions(game), draft });
+                var (draft, firstUsage) = await RequestAsync(PlanCards.GenerationPrompt(game), Input(null), token);
+                var (review, secondUsage) = await RequestAsync(PlanCards.ReviewPrompt(game), Input(draft), token);
+                using var reviewed = JsonDocument.Parse(review, new JsonDocumentOptions { MaxDepth = 12 });
+                var root = reviewed.RootElement;
+                if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("valid", out var accepted)
+                    || accepted.ValueKind != JsonValueKind.True || !root.TryGetProperty("card", out var complete))
+                    throw new InvalidOperationException("La revisione automatica ha respinto la carta AI.");
+                var result = PlanCards.Parse(game, complete.GetRawText());
+                return new Generation(result, endpoint.Host, model, MergeUsage(firstUsage, secondUsage));
+            }
             var input = JsonSerializer.Serialize(new { game, topic, difficulty, language = "it", audience = "famiglia" });
             var (candidate, generationUsage) = await RequestAsync(CardPrompts.GenerationPrompt(game), input, token);
             using var candidateJson = JsonDocument.Parse(candidate, new JsonDocumentOptions { MaxDepth = 8 });

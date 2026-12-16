@@ -1,7 +1,7 @@
 import { HubConnectionBuilder } from '@microsoft/signalr';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-export type Game = 'quiz' | 'words' | 'draw' | 'morph' | 'lips' | 'discover' | 'music';
+export type Game = 'quiz' | 'words' | 'draw' | 'morph' | 'lips' | 'discover' | 'music' | 'guillotine' | 'zoom' | 'mime' | 'person' | 'order';
 export type Phase = 'lobby' | 'playing' | 'answering' | 'verdict' | 'ready' | 'paused'
   | 'pauseVote' | 'finished' | 'suspended' | 'roundEnd' | 'musicStart' | 'musicResume' | 'musicPause';
 export type Point = number[];
@@ -13,8 +13,9 @@ export type RoomSummary = { id: string; name: string; phase: Phase; revision: nu
 export type Identity = { id: string; name: string; role: 'user' | 'tv' | 'guest'; canInvite?: boolean; persistent?: boolean; roomId?: string };
 export type Team = { id: string; name: string; officialId: string; score: number };
 export type Member = { id: string; name: string; teamId: string };
-export type Card = { id: string; game: Game; prompt: string; answer: string; forbidden: string[]; frames: string[]; variants?: string[]; explanation?: string };
-export type CardView = { maskedWords: string[]; prompt: string; answer: string; forbidden: string[]; frame: string; frameIndex: number; explanation?: string };
+export type PhotoCredit = { pageId: number; title: string; author: string; license: string };
+export type Card = { photoCredit?: PhotoCredit | null; id: string; game: Game; prompt: string; answer: string; forbidden: string[]; frames: string[]; items?: string[]; variants?: string[]; explanation?: string };
+export type CardView = { photoCredit?: PhotoCredit | null; maskedWords: string[]; items?: string[]; prompt: string; answer: string; forbidden: string[]; frame: string; frameIndex: number; explanation?: string };
 export type Verdict = { version: number; teamId: string; subjectTeamId: string; value: 'correct' | 'wrong'; contested: boolean };
 export type Vote = { teamId: string; reason: string; yesTeamIds: string[]; noTeamIds: string[] };
 export type ScoreMove = {
@@ -56,7 +57,7 @@ export type Move = {
   skip?: boolean;
   policies?: GamePolicies;
   portraits?: boolean; portraitScope?: PortraitScope; category?: string; maskId?: string; portraitConsent?: boolean;
-  generate?: boolean; provider?: 'chatgpt'; profile?: GenerationProfile; musicConsent?: boolean;
+  personArchive?: boolean; generate?: boolean; provider?: 'chatgpt'; profile?: GenerationProfile; musicConsent?: boolean;
   cardId?: string;
   playerId?: string;
   rules?: VisibilityRule[];
@@ -69,13 +70,15 @@ export type RoomView = RoomSummary & {
   generationProfile?: GenerationProfile; generationResult?: GenerationResult;
   viewerId: string; game: Game | ''; teams: Team[]; members: Member[]; teamId: string;
   currentTeamId: string; executorId: string; answerTeamId: string; window: string;
-  windowNumber: number; eligibleTeamIds: string[]; remainingMs: number; responseRemainingMs: number;
+  windowNumber: number; eligibleTeamIds: string[];
+  simultaneous?: boolean; hasSubmitted?: boolean; submittedCount?: number;
+  simultaneousResults?: { teamId: string; submitted: boolean; correct: boolean }[]; remainingMs: number; responseRemainingMs: number;
   remainingPasses: number; turn: number; round: number; rounds: number; moves: ScoreMove[];
   roundOutcome?: 'correct' | 'wrong' | 'timeout' | 'cancelled' | ''; winners: string[]; actions: Action[]; card: CardView | null; lastCard: CardView | null;
   strokes: Stroke[]; submission: string; timedOut: boolean; answerMatches: boolean | null;
   canProposeCorrect: boolean; proposal: Verdict | null; pauseVote: Vote | null; cancelVote: Vote | null; resumeTeamIds: string[];
   visibilityVersion?: number; visibilityProfiles?: { game: Game; version: number; rules: VisibilityRule[] }[];
-  isOwner: boolean; code: string; serverNow: string; deviceTeams: string[];
+  isOwner: boolean; code: string; serverNow: string; deviceTeams: string[]; activeDeviceTeams?: string[];
   controllers?: { id: string; name: string; roomId: string; roomName: string; teamId: string; online: boolean }[];
 };
 
@@ -90,7 +93,7 @@ export function message(error: unknown) {
   return error instanceof ApiError ? error.message : 'Connessione interrotta. Riprova tra poco.';
 }
 
-export async function api<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+export async function api<T>(path: string, body?: unknown, signal?: AbortSignal, method?: 'DELETE'): Promise<T> {
   const request = new AbortController();
   const close = () => request.abort();
   if (signal?.aborted) close();
@@ -100,8 +103,8 @@ export async function api<T>(path: string, body?: unknown, signal?: AbortSignal)
   const timeout = window.setTimeout(close, generating ? 110000 : 15000);
   try {
     const response = await fetch(path, {
-      method: body === undefined ? 'GET' : 'POST',
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json', 'X-Mosco': '1' },
+      method: method ?? (body === undefined ? 'GET' : 'POST'),
+      headers: method === 'DELETE' ? { 'X-Mosco': '1' } : body === undefined ? undefined : { 'Content-Type': 'application/json', 'X-Mosco': '1' },
       body: body === undefined ? undefined : JSON.stringify(body),
       credentials: 'same-origin',
       cache: 'no-store',
@@ -186,7 +189,7 @@ export function useRoom(id: string, television = false) {
       fetching = false;
       if (scope.signal.aborted) return;
       const view = current.current;
-      const progressive = (view?.game === 'morph' || view?.game === 'discover') && view.phase === 'playing';
+      const progressive = !!view && ['morph', 'discover', 'zoom', 'person'].includes(view.game) && view.phase === 'playing';
       const interval = progressive ? Math.max(100, (view.remainingMs % 1000 || 1000) + 35)
         : view?.phase.startsWith('music') ? 1000 : television ? 2000 : 5000;
       // Reread eligibility and the booking token at the server's final phase boundary.
@@ -230,7 +233,7 @@ export function useRoom(id: string, television = false) {
     setError('');
     try {
       update(await api<RoomView>(`/api/rooms/${encodeURIComponent(id)}/moves`, {
-        ...move, revision: view.revision, requestId: requestId(),
+        ...move, revision: view.revision, window: view.window, requestId: requestId(),
       }, signal));
       return true;
     } catch (issue) {

@@ -32,7 +32,7 @@ export function EchoRemote({rooms,roomId}: {rooms?: RoomSummary[]; roomId?: stri
 
   const send = async (path: string,body: object) => {
     if (busy) return;
-    if (path.endsWith('/revoke') && !confirm('Revocare il telecomando? Il brano in ascolto potrebbe continuare.')) return;
+    if (path.endsWith('/revoke') && !confirm('Revocare il telecomando MoscoGame? Il brano in ascolto potrebbe continuare. Rimuovi anche il profilo sul server e l’autorizzazione del dispositivo in Amazon.')) return;
     setBusy(true); setError(''); setNotice('');
     try {
       const result = await api<Ticket>('/api/echo' + path,body);
@@ -55,7 +55,7 @@ export function EchoRemote({rooms,roomId}: {rooms?: RoomSummary[]; roomId?: stri
         <small>Scade dopo dieci minuti. Inseriscilo solo nel terminale del tuo server. Non condividerlo.</small>
         <button className="button button-plain button-small" onClick={()=>setCode(undefined)}>Nascondi codice</button>
       </div>}
-      <p className="hint">Sperimentale. Richiede il servizio personale sul tuo server e un accesso Amazon tramite libreria non ufficiale. <a className="inline-link" href="https://github.com/littlefly1969/MoscoGame/blob/main/tools/alexa/SERVER.md" target="_blank" rel="noopener noreferrer">Configurazione e rischi</a></p>
+      <p className="hint">Sperimentale. La credenziale Amazon è ampia e non limitata all’Echo: un amministratore dell’host può accedervi. Il protocollo non ufficiale può diventare incompatibile o essere bloccato. Revoca anche il dispositivo in Amazon. <a className="inline-link" href="https://github.com/littlefly1969/MoscoGame/blob/main/tools/alexa/SERVER.md" target="_blank" rel="noopener noreferrer">Configurazione e rischi</a></p>
     </>}
     {devices.map(d=><div className="stack" key={d.id}>
       <strong>{d.name} · {d.expired ? 'Codice scaduto' : d.pending ? 'In attesa' : d.online ? 'Online' : 'Offline'}</strong>
@@ -68,7 +68,7 @@ export function EchoRemote({rooms,roomId}: {rooms?: RoomSummary[]; roomId?: stri
       {!d.pending && !roomId && <details className="sheet">
         <summary>Brani per la prova · {d.songs ? d.songs.split('\n').length : 0}</summary>
         <div className="stack">
-          <p>Uso personale sperimentale. Verifica che il tuo servizio consenta l’uso previsto. Alexa può annunciare il titolo o non trovare la versione esatta.</p>
+          <p>Uso personale sperimentale. Il server conserva una credenziale Amazon ampia, non limitata ai comandi Echo. Chi amministra l’host può accedervi; Amazon può interrompere o bloccare il protocollo non ufficiale. Revocare anche presso Amazon. Alexa può annunciare il titolo o non trovare la versione esatta.</p>
           <label>Un brano per riga, fino a 100
             <textarea rows={6} placeholder="Titolo - Artista" disabled={busy || d.playing}
               value={draft[d.id] ?? d.songs} onChange={event=>setDraft({...draft,[d.id]:event.target.value})} />

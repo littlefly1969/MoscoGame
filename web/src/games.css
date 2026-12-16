@@ -110,3 +110,35 @@
   .game-select { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+
+/* Structured party rounds: responsive and remote-friendly, no inline styles. */
+.party-clues, .party-options, .party-order-list, .party-results { list-style: none; padding: 0; margin: 0; display: grid; gap: .65rem; }
+.party-clues { grid-template-columns: repeat(auto-fit,minmax(min(100%, 11rem),1fr)); }
+.party-clues li, .party-options li, .party-order-list li, .party-results li { border: 1px solid currentColor; border-radius: .75rem; padding: .7rem .85rem; overflow-wrap: anywhere; }
+.party-clues li { font-size: clamp(1.05rem,2.4vw,2rem); font-weight: 650; }
+.party-options { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.party-options li { font-size: clamp(1rem,2vw,1.55rem); }
+.party-order-list li { display: flex; align-items: center; gap: .5rem; }
+.party-order-list li > strong { flex: 1; min-width: 0; }
+.party-order-list .button { min-width: 44px; min-height: 44px; }
+.party-admin-summary { border: 1px solid currentColor; border-radius: .75rem; padding: .8rem 1rem; }
+.party-admin-summary p { margin: .3rem 0 0; }
+.party-results li { display:flex; justify-content:space-between; align-items:center; gap:1rem; }
+.party-progress { font-weight: 650; margin: .75rem 0; }
+.party-order-list button:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+@media (max-width: 440px) { .party-options { grid-template-columns: 1fr; } }
+
+.zoom-photo-editor .photo-source-preview { width: min(100%, 34rem); height: auto; aspect-ratio: 4 / 3; object-fit: contain; border-radius: .75rem; background: #19273b; }
+.zoom-photo-editor .photo-candidates { display: grid; gap: .65rem; list-style: none; padding: 0; margin: 0; }
+.zoom-photo-editor .photo-candidates li { border: 1px solid var(--line); padding: .8rem; border-radius: .75rem; overflow-wrap: anywhere; }
+.zoom-photo-editor .photo-candidates .button { margin-top: .5rem; }
+.photo-credit { font-size: .85rem; overflow-wrap: anywhere; }
+.photo-credit a { text-decoration: underline; text-underline-offset: .15em; }
+.zoom-photo-editor .photo-frame-preview { display: grid; grid-template-columns: repeat(auto-fit,minmax(7rem,1fr)); gap: .65rem; }
+.zoom-photo-editor .photo-frame-preview figure { margin: 0; min-width: 0; }
+.zoom-photo-editor .photo-frame-preview img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; border-radius: .5rem; }
+.zoom-photo-editor input[type=range] { width: 100%; }
+
+.person-clues { grid-template-columns: 1fr; }
+.person-clues li { font-size: clamp(1rem, 1.65vw, 1.55rem); }
+.person-clues li.long-clue { font-size: clamp(.95rem, 1.25vw, 1.2rem); line-height: 1.3; }

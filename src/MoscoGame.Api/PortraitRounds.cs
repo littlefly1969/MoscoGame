@@ -74,14 +74,17 @@ public sealed partial class Rooms
             Dictionary<string,byte[]> images;
             await using (var db=await pool.OpenConnectionAsync(ct))
             {
-                images=(await db.Rows("SELECT id,pixels FROM portraits WHERE id IN ($1,$2) AND active",
-                    r=>(Id:r.GetString(0),Pixels:r.GetFieldValue<byte[]>(1)),cast.Mask.Id,selected.Id))
+                images=(await db.Rows("SELECT id,pixels,compressed FROM portraits WHERE id IN ($1,$2) AND active",
+                    r=>(Id:r.GetString(0),Pixels:UnpackPortrait(r.GetFieldValue<byte[]>(1),r.GetBoolean(2))),cast.Mask.Id,selected.Id))
                     .ToDictionary(p=>p.Id,p=>p.Pixels);
             }
             if (images.Count!=2) throw Fault.Stale();
             var frames=await Task.Run(()=>PortraitRenderer.Render(images[cast.Mask.Id],cast.Mask.Info.Points,
                 images[selected.Id],selected.Info.Points,count,ct),ct);
             var card=selected.AsCard();
+            card.Explanation+=" · Elaborazione Morphing";
+            var maskCredit=string.Join(" · ",new[]{cast.Mask.Info.Source,cast.Mask.Info.License}.Where(s=>s.Length>0));
+            if (maskCredit.Length>0) card.Explanation+= " · Maschera: "+maskCredit;
             card.Frames=frames.Select(_=>"portrait:"+Identity.Id()).ToList();
             return (new(new(profile,source,[]),card),new(cast.Mask.Id,selected.Id,frames));
         }

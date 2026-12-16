@@ -27,8 +27,13 @@ public sealed class RequestLimits : IDisposable
         var (group,max) = ctx.Request.Path.Value?.TrimEnd('/').ToLowerInvariant() switch
         {
             "/api/generate" => ("generate",12),
+            "/api/zoom/photos/search" or "/api/zoom/photos/select" => ("zoom-photo",12),
             "/api/enter" => ("enter",60),
-            _ => ("session",6000)
+            "/api/account/delete" => ("delete-account",5),
+            "/api/me" => ("session-poll",240),
+            _ when (ctx.Request.Path.StartsWithSegments("/api/rooms") && !HttpMethods.IsDelete(ctx.Request.Method)) ||
+                ctx.Request.Path.StartsWithSegments("/hub") => ("game",3000),
+            _ => ("administration",300)
         };
         limits.Check(group+":"+digest,max);
     }

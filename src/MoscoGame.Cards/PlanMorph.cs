@@ -19,7 +19,7 @@ internal static class PlanMorph
     private static InvalidOperationException Invalid() =>
         new("Le forme della trasformazione non sono valide o non producono una figura riconoscibile.");
 
-    internal static List<string> Render(JsonElement data)
+    internal static List<string> Render(JsonElement data, bool zoom = false)
     {
         if (data.ValueKind != JsonValueKind.Array || data.GetArrayLength() is < 4 or > 24)
             throw Invalid();
@@ -47,9 +47,28 @@ internal static class PlanMorph
         {
             double t = i / 9.0;
             t = t * t * (3 - 2 * t);
-            frames.Add(Encode(i == 9 ? final : Paint(shapes, t), t, shapes));
+            if (zoom)
+                frames.Add(Encode(i == 9 ? final : Crop(final, shapes[^1], t), 1, shapes));
+            else frames.Add(Encode(i == 9 ? final : Paint(shapes, t), t, shapes));
         }
         return frames;
+    }
+
+    // Each stage contains only a resampled crop, not the full image hidden with CSS.
+    private static byte[] Crop(byte[] final, Shape detail, double t)
+    {
+        double magnification = 1 + 4 * (1 - t);
+        double w = Width / magnification, h = Height / magnification;
+        double cx = detail.X + (Width / 2.0 - detail.X) * t;
+        double cy = detail.Y + (Height / 2.0 - detail.Y) * t;
+        double left = Math.Clamp(cx - w / 2, 0, Width - w);
+        double top = Math.Clamp(cy - h / 2, 0, Height - h);
+        var pixels = new byte[Width * Height];
+        for (int y = 0; y < Height; y++)
+            for (int x = 0; x < Width; x++)
+                pixels[y * Width + x] = final[Math.Min(Height - 1, (int)(top + y * h / Height)) * Width
+                    + Math.Min(Width - 1, (int)(left + x * w / Width))];
+        return pixels;
     }
 
     private static byte[] Paint(List<Shape> shapes, double t)

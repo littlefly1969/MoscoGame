@@ -26,8 +26,13 @@ public static partial class Engine
             Window = match.Window, WindowNumber = match.WindowNumber,
             Policies = CopyPolicies(match.Policies), FinalPhase = match.FinalPhase, FinalSeconds = match.FinalSeconds,
             FrameCount = FrameCount(match), SkipRemaining = VisibleSkips(match),
-            EligibleTeamIds = match.Phase == "playing" && IsPublic(match)
+            EligibleTeamIds = match.Phase == "playing" && IsPublic(match) && !IsSimultaneousGame(match.Game)
                 ? match.Teams.Where(team => CanBuzz(match, team.Id)).Select(team => team.Id).ToList() : [],
+            Simultaneous = IsSimultaneousGame(match.Game),
+            HasSubmitted = teamId.Length > 0 && match.SimultaneousAnswers.ContainsKey(teamId),
+            SubmittedCount = match.SimultaneousAnswers.Count,
+            SimultaneousResults = IsClosed(match.Phase) && match.RoundOutcome != "cancelled" && IsSimultaneousGame(match.Game)
+                ? ProjectSimultaneous(match, (SimultaneousModule)Module(match.Game)) : [],
             RemainingMs = Milliseconds(remainingTotal), ResponseRemainingMs = Milliseconds(CurrentResponse(match, now)),
             RemainingPasses = match.RemainingPasses, Turn = match.Turn, Rounds = match.Rounds,
             Round = match.Turn > 0 ? (match.Turn - 1) / match.Teams.Count + 1 : 0,
@@ -151,7 +156,11 @@ public static partial class Engine
         // A pause cannot be rejected or scored while silence is unconfirmed.
         if (match.Phase == "musicPause" && match.PauseVote is not null) return;
         var subject = teamId == SubjectTeamId(match);
-        if (match.Phase == "playing" && IsPublic(match) && CanBuzz(match, teamId))
+        if (match.Phase == "playing" && IsSimultaneousGame(match.Game))
+        {
+            if (!match.SimultaneousAnswers.ContainsKey(teamId)) actions.Add("submit");
+        }
+        else if (match.Phase == "playing" && IsPublic(match) && CanBuzz(match, teamId))
         {
             actions.Add("buzz");
         }
@@ -239,7 +248,12 @@ public static partial class Engine
         bool Show(string content) => Allows(match, content, phase, actorId, teamId);
         var frameIndex = -1;
         var frame = "";
-        if (match.Game == "morph" && card.Frames.Count > 0 && Show("frame"))
+        if (match.Game == "zoom" && card.Frames.Count > 0 && Show("frame"))
+        {
+            frameIndex = phase == "closed" ? card.Frames.Count - 1 : PartyGameRules.RevealCount(card.Frames.Count, match.InitialTotalTicks, totalTicks) - 1;
+            frame = card.Frames[frameIndex];
+        }
+        else if (match.Game == "morph" && card.Frames.Count > 0 && Show("frame"))
         {
             var elapsedSeconds = Math.Max(0, match.InitialTotalTicks - totalTicks) / TimeSpan.TicksPerSecond;
             var count = FrameCount(match);
@@ -257,11 +271,15 @@ public static partial class Engine
         {
             // A drawing or word prompt can itself be the secret.
             Prompt = promptVisible ? card.Prompt : "",
+            Items = card.Game == "order" ? [.. match.OrderOptions] : !promptVisible ? [] : card.Game == "person" && phase != "closed"
+                ? card.Items.Take(PartyGameRules.RevealCount(card.Items.Count, match.InitialTotalTicks, totalTicks)).ToList()
+                : [.. card.Items],
             MaskedWords = card.Game == "discover" && promptVisible
                 ? DiscoverModule.Board(card.Answer, match.Turn, match.InitialTotalTicks, totalTicks, answerVisible) : [],
             Answer = answerVisible ? card.Answer : "",
             Variants = answerVisible ? [.. card.Variants] : [],
             Explanation = answerVisible ? card.Explanation : "",
+            PhotoCredit = answerVisible ? card.PhotoCredit : null,
             Forbidden = Show("forbidden") ? [.. card.Forbidden] : [],
             Frame = frame, FrameIndex = frameIndex,
         };
@@ -269,6 +287,9 @@ public static partial class Engine
 
     private static bool Allows(Match match, string content, string phase, string actorId, string teamId)
     {
+        if (match.Game == "order" && content == "prompt") return true;
+        if (match.Game == "mime" && phase != "closed" && (content is "answer" or "prompt"))
+            return match.ExecutorId.Length > 0 && actorId == match.ExecutorId;
         if (content == "answer" && phase != "closed" && IsPublic(match))
         {
             return false;
@@ -302,6 +323,8 @@ public static partial class Engine
             "Il profilo contiene un contenuto, una fase o un destinatario non valido.");
         Require(!module.Public || move.Rules.All(rule => rule.Content != "answer" || rule.Phase == "closed"),
             "Nelle prove pubbliche la soluzione è disponibile solo dopo la chiusura.");
+        Require(module.Key != "mime" || move.Rules.All(rule => (rule.Content is not ("answer" or "prompt")) || rule.Phase == "closed" || rule.Audience == "executor"),
+            "Nel Mimo il soggetto è visibile soltanto all’esecutore prima della chiusura.");
         var current = match.VisibilityProfiles.Find(profile => profile.Game == module.Key);
         var updated = new GameVisibility { Game = module.Key, Version = (current?.Version ?? 1) + 1, Rules = move.Rules };
         match.VisibilityProfiles.RemoveAll(profile => profile.Game == module.Key);

@@ -10,6 +10,25 @@
 
 Le figure illustrate, le figure geometriche create con ChatGPT e le sequenze PNG importate rimangono utilizzabili. Per queste sorgenti il motore distribuisce i fotogrammi già disponibili sui secondi selezionati. La sorgente **Volti** calcola ogni singolo passaggio dalle due immagini.
 
+## Preparare un lotto di personaggi
+
+1. Apri **Regia → Le mie risorse → ChatGPT personale** e controlla che il collegamento sia online. Il profilo sul server continua a lavorare con il browser e il PC spenti. Se usi il connettore locale, aggiornalo e tienilo acceso.
+2. In **Gestione personaggi** indica il numero di approvazioni desiderate (da 1 a 200, predefinito 100). Scegli archivio personale o, per i gestori abilitati, globale. Puoi scegliere un modello fra quelli del collegamento sul server. Il connettore locale usa il proprio modello.
+3. Imposta pubblico, difficoltà del volto da 1 a 5 o mista, categoria, epoca, nazionalità e richieste libere. Puoi modificare anche le istruzioni di base. **Prepara il lotto** avvia il lavoro. Per una prima verifica usa un lotto da due carte.
+4. Scegli una proposta dal menu. Esamina le foto, visita la fonte e verifica identità, autore e licenza. Il punteggio stima la qualità per il ritaglio. Puoi richiedere altre foto o caricarne una. Correggi i punti, prova la trasformazione con la maschera di esempio o una tua maschera e verifica biografia, risposte e indizi. Il mento è stimato. Il riconoscimento automatico della persona non viene eseguito.
+5. **Salva dati in bozza** mantiene le correzioni testuali. Se cambi nome riparte la ricerca. Salva prima di rimandare una proposta o cambiare scheda. Foto locali e ritocchi al ritaglio vengono inviati solo per l’anteprima e l’approvazione. La conferma dei diritti si applica al singolo ritratto. **Approva e continua** o Ctrl/⌘ + Invio pubblica la carta in una transazione. **Rimanda** sposta la proposta in fondo e **Scarta e sostituisci** ne richiede una nuova. L’obiettivo conta solo le approvazioni.
+6. In **Schede approvate** puoi rivedere e correggere descrizione e indizi. Il nome identifica il gruppo di fotografie. Aggiungi eventuali altre foto dall’archivio con quel nome e quella visibilità. Il Morphing estrae una fotografia per nome. I cinque indizi, dal più difficile al più facile, restano riservati al futuro gioco degli indizi. Non vengono distribuiti ai giocatori.
+
+### Come funziona la coda
+
+PostgreSQL conserva un lotto attivo per organizzatore, le proposte, le alternative e lo stato di revisione. Puoi sospendere e riprendere il lavoro. La sospensione non interrompe una chiamata esterna già partita. Dopo il riavvio il server riprende dalla prima operazione non salvata, che può comportare una nuova chiamata. Annullando elimini solo le schede in sospeso e scartate. Le approvazioni restano valide.
+
+Il piano ChatGPT personale produce e rivede fino a quattro schede per volta con due chiamate distinte. Riceve i criteri e fino a 200 nomi recenti dello stesso organizzatore da escludere. Non riceve foto o credenziali del gioco. Il server confronta i nomi normalizzati con l’archivio e le proposte del lotto. Pseudonimi e omonimie richiedono un controllo umano. Dopo tre gruppi di soli doppioni o un errore del connettore il lotto si sospende. Riprendi dopo avere verificato il piano. I criteri restano fissi per il lotto.
+
+Per ogni nome il servizio interroga Wikimedia Commons, esamina fino a dieci risultati per pagina e conserva al massimo cinque ritagli. La ricerca successiva passa alla pagina seguente. In assenza di nuovi risultati restano disponibili le alternative precedenti. Il filtro considera CC BY, CC BY-SA, CC0 e pubblico dominio con metadati idonei. Controlla comunque sulla pagina di origine le condizioni di uso e attribuzione. La foto scelta conserva i campi fonte e licenza. Le altre sono eliminate all’approvazione o allo scarto.
+
+L’immagine Docker include Python, OpenCV e YuNet con verifica SHA-256. Per il recupero servono HTTPS in uscita verso commons.wikimedia.org e upload.wikimedia.org. In esecuzione diretta senza l’ambiente /opt/faces dell’immagine Docker la scheda resta disponibile per il caricamento manuale. Aggiorna insieme i servizi game e ai. La migrazione è automatica. Anche i ritagli in attesa occupano spazio nei backup.
+
 ## Archivio e importazione
 
 | Ambito | Chi carica | Dove si usa |
@@ -18,7 +37,7 @@ Le figure illustrate, le figure geometriche create con ChatGPT e le sequenze PNG
 | Personale | Organizzatore | Le sue partite |
 | Di partita | Proprietario della partita | Solo quella partita |
 
-Maschere e ritratti si possono disattivare o eliminare. La modifica vale per le prove future. Una prova già avviata mantiene i fotogrammi necessari per sospensione e ripristino. Le immagini sono fornite dall’organizzatore. Nessun servizio esterno scarica fotografie. Il catalogo fotografico è inizialmente vuoto.
+Maschere e ritratti si possono disattivare o eliminare. La modifica vale per le prove future. Una prova già avviata mantiene i fotogrammi necessari per sospensione e ripristino. Puoi caricare le immagini manualmente oppure preparare proposte con Gestione personaggi. Il catalogo fotografico è inizialmente vuoto.
 
 Si possono selezionare insieme fino a 25 immagini (JPEG, PNG o WebP, massimo 15 MB ciascuna e 100 MB totali) e un file JSON opzionale con le relative schede. L’organizzatore controlla ogni ritaglio e conferma la destinazione. Il seguente esempio descrive due file locali.
 
@@ -62,3 +81,11 @@ La migrazione è automatica. Il normale backup PostgreSQL comprende i ritagli no
 Il server usa una deformazione geometrica con cinque riferimenti mobili, otto ancoraggi del contorno e campionamento bilineare. Limita la preparazione a due sequenze concorrenti. Salva i PNG in una tabella separata e consegna soltanto il fotogramma visibile. A fine prova elimina le immagini intermedie. La sequenza successiva sostituisce quella precedente. Il tempo di preparazione dipende dalle foto e dal processore.
 
 I test automatici usano immagini sintetiche per verificare gli estremi pixel per pixel, la visibilità, i permessi, la prenotazione, le penalità, il finale, la selezione simulata e la riserva. Per il collaudo dell’installazione verifica anche due ritratti autorizzati sulla TV fisica, la qualità delle transizioni e il tempo di preparazione con più partite attive.
+
+### Conservazione, quote e diritti delle immagini
+
+I nuovi ritratti sono memorizzati con compressione zlib senza perdita quando riduce la dimensione; quelli già presenti restano leggibili nel formato RGB originale. Limiti predefiniti: 300 ritratti e 128 MiB per proprietario, 3000 ritratti e 1024 MiB complessivi, configurabili con `MOSCO_PORTRAIT_MAX_OWNER`, `MOSCO_PORTRAIT_OWNER_MIB`, `MOSCO_PORTRAIT_MAX_TOTAL`, `MOSCO_PORTRAIT_TOTAL_MIB`. Le quote sono applicate anche all'approvazione dei lotti. I candidati temporanei hanno ulteriori limiti di 128 MiB per proprietario e 512 MiB globali. I fotogrammi e il resto del database occupano ulteriore spazio: monitorare il disco e prevedere margine per WAL e backup. Nessun ritratto già salvato viene eliminato per rientrare nella quota.
+
+Le immagini con ambito **partita** vengono eliminate definitivamente insieme alla stanza, anche dalla pulizia automatica. Per tenere un'immagine oltre la partita, caricarla nell'archivio personale prima di eliminare la stanza. Il gestore può eliminare o disattivare le proprie immagini. Le copie nei backup seguono la politica di conservazione dell'installazione.
+
+Prima di approvare una foto verificare la licenza, l'attribuzione, i diritti della persona ritratta e i vincoli sull'uso previsto. I ritagli e le trasformazioni da immagini CC BY-SA devono mantenere la licenza compatibile e indicare le modifiche, gli autori e le fonti. Scegliere una maschera con licenza compatibile. Le informazioni inserite in archivio vengono mostrate con la soluzione, non durante la prova; non equivalgono a una verifica legale automatica. Per foto globali non pubblicare immagini di cui non si dispone dei diritti.

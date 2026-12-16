@@ -21,7 +21,8 @@ async function smoke() {
     return p;
   };
   const button = (p,name) => p.getByRole('button', {name,exact:true}).click();
-  const base = behindProxy ? 'https://game.test' : 'https://localhost:8443';
+  const proxyPort = process.env.MOSCO_PROXY_PORT || '443';
+  const base = behindProxy ? 'https://game.test' + (proxyPort === '443' ? '' : ':' + proxyPort) : 'https://localhost:8443';
   let invite = process.env.MOSCO_MANAGER_INVITE;
   const register = async p => {
     await button(p,'Prima volta? Registrati');
@@ -66,6 +67,7 @@ async function smoke() {
       // before OAuth, without opening a browser on any third-party origin.
       const resources = host.getByText('Le mie risorse', {exact:true});
       await resources.click();
+      await host.getByRole('navigation', {name:'Risorse della regia'}).getByRole('button',{name:'ChatGPT personale',exact:true}).click();
       const [issue] = await Promise.all([
         host.waitForResponse(r=>r.url().endsWith('/api/chat/server/link')),
         button(host,'Collega sul server')
@@ -85,6 +87,7 @@ async function smoke() {
       await button(host,'Revoca collegamento');
       await host.getByRole('button',{name:'Collega sul server',exact:true}).waitFor();
       // Pair a mock personal device without ever opening the Amazon login flow.
+      await host.getByRole('navigation', {name:'Risorse della regia'}).getByRole('button',{name:'Telecomando Echo',exact:true}).click();
       await host.getByLabel('Nome Echo',{exact:true}).fill('Test salotto');
       await button(host,'Associa Echo');
       const code=await host.getByLabel('Codice monouso Echo',{exact:true}).inputValue();
@@ -133,6 +136,32 @@ async function smoke() {
       invite = await host.getByLabel('Invito monouso').inputValue();
       await button(host,'Nascondi invito');
     } else await register(host);
+    if (!behindProxy) {
+      // Local photograph workflow, no external calls or browser navigation.
+      await button(host,'Catalogo carte');
+      await button(host,'Foto per Zoom');
+      const photo = await host.evaluate(() => {
+        const c = document.createElement('canvas'); c.width = 320; c.height = 240;
+        const x = c.getContext('2d');
+        x.fillStyle = '#234058'; x.fillRect(0,0,320,240);
+        x.fillStyle = '#fa6957'; x.fillRect(70,50,180,120);
+        x.fillStyle = '#ffc843'; x.beginPath(); x.arc(145,115,40,0,Math.PI*2); x.fill();
+        x.fillStyle = '#2c8456'; x.fillRect(174,157,48,42);
+        return c.toDataURL('image/png').split(',')[1];
+      });
+      await host.getByLabel('Oppure carica una fotografia locale').setInputFiles({
+        name: 'test.png', mimeType:'image/png', buffer:Buffer.from(photo,'base64')
+      });
+      await host.getByAltText('Fotografia selezionata').waitFor();
+      await host.getByLabel('Soluzione',{exact:true}).fill('Test fotografico');
+      await button(host,'Prepara anteprima Zoom');
+      await host.getByAltText('Ritaglio 8',{exact:true}).waitFor();
+      await check(host,'zoom-photo-editor');
+      await host.getByRole('checkbox',{name:/Confermo che la soluzione/}).check();
+      await button(host,'Approva e salva fotografia');
+      await host.getByText('Carta aggiunta al catalogo.',{exact:true}).waitFor();
+      await button(host,'Catalogo carte');
+    }
     await host.getByLabel('Nome della partita').fill('Sabato tra amici');
     await button(host,'Crea partita');
     const code = await host.locator('.invite-code').innerText();
@@ -189,6 +218,28 @@ async function smoke() {
     if (behindProxy) {
       assert.equal(live.size,3,'Expected SignalR over WSS for all three clients');
       console.log('OK: Three SignalR WebSockets across the configured proxy chain.');
+    }
+    if (!behindProxy) {
+      await host.locator('.game-option').filter({hasText:'Metti in ordine'}).click();
+      await button(host,'Avvia la prova');
+      await phone.getByRole('heading',{name:'Il tuo ordine'}).waitFor();
+      await tv.getByRole('list',{name:'Elementi da ordinare'}).waitFor();
+      await check(phone,'order-phone'); await check(tv,'order-tv');
+      await phone.locator('.party-order-list button:not([disabled])').first().click();
+      await button(phone,'Conferma ordine definitivo');
+      await phone.getByRole('heading',{name:'Risposta ricevuta'}).waitFor();
+      await tv.getByText('1 / 2 squadre hanno consegnato.',{exact:true}).waitFor();
+      await button(host,'Conferma ordine definitivo');
+      await tv.getByRole('region',{name:'Risultati delle squadre'}).waitFor();
+      await host.locator('.game-option').filter({hasText:'Ghigliottina'}).click();
+      await button(host,'Avvia la prova');
+      await tv.getByRole('list',{name:'Indizi visibili'}).waitFor();
+      await check(tv,'ghigliottina-tv');
+      await button(phone,'Prenota');
+      await phone.getByLabel('Soluzione').fill('Tentativo');
+      await button(phone,'Conferma risposta');
+      await button(host,'Proponi successo');
+      await button(phone,'Accetta');
     }
     await host.locator('.game-option').filter({hasText:'Scova la parola'}).click();
     await host.getByLabel('Durata (s)').fill('24');

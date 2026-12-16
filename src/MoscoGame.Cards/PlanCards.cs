@@ -9,12 +9,18 @@ public static class PlanCards
     // Only this editorial layer is editable. Format, privacy and age constraints are constant.
     public static string DefaultInstructions(string game) => game switch
     {
+        "guillotine" => "Trova un collegamento naturale e univoco fra cinque parole italiane, con spiegazione per ciascuna associazione.",
+        "person" => "Scegli un personaggio storico o pubblico noto. Usa cinque fatti verificabili, dal meno rivelatore al più riconoscibile. Non inventare biografie o dati privati.",
+        "mime" => "Scegli un’azione concreta, una professione o un animale riconoscibile con il corpo, senza parole, oggetti o azioni pericolose.",
+        "order" => "Scegli quattro elementi con un ordine oggettivo, un solo criterio e nessuna parità. Verifica valori o date e spiegali.",
+        "zoom" => "Illustra un oggetto, animale o vegetale originale e riconoscibile, con dettagli distintivi che funzionano anche in un ritaglio ingrandito.",
         "quiz" => "Proponi una domanda breve che si possa discutere in squadra. Alterna cultura generale e ragionamento. Preferisci fatti verificabili senza conoscere la data di oggi. Spiega perché la risposta è corretta.",
         "words" => "Scegli una parola concreta che la platea conosca bene. Vieta i cinque suggerimenti più spontanei, variando tra funzione, forma, luogo e associazioni. Deve restare almeno una strada per descriverla.",
         "draw" => "Scegli una scena o un oggetto riconoscibile in pochi tratti sul telefono. Evita concetti astratti e soggetti che richiedono lettere o numeri. Indica al revisore quali dettagli distinguono il soggetto.",
         "lips" => "Scrivi una frase naturale che si possa articolare in silenzio. Combina vocali diverse con consonanti ben visibili, come p, b, m e f. Evita scioglilingua e ambiguità fonetiche.",
         "discover" => "Crea una breve frase con un'immagine mentale nitida e un indizio suggestivo. Alterna espressioni quotidiane e piccole scene inattese. L'indizio deve aiutare senza rendere la soluzione ovvia.",
         "morph" => "Disegna un oggetto o animale originale e riconoscibile dalla sagoma. Metti il corpo al centro e disegna i particolari distintivi per ultimi. Usa colori contrastanti e lascia un margine attorno al soggetto.",
+        "people" => "Scegli personalità pubbliche riconoscibili in Italia con fotografie reperibili. Alterna generi, periodi e ambiti in base alla richiesta.",
         "portrait" => "Scegli un nome dell'archivio in base alla platea e al tema. Per una prova facile privilegia un riferimento familiare al pubblico. Per una difficile preferisci un nome meno immediato ma pertinente.",
         "music" => "Scegli un brano riconoscibile per la generazione e i gusti indicati. Per una prova facile preferisci titoli noti e brevi. Per una difficile privilegia brani meno scontati, senza richiedere il nome dell'artista.",
         _ => throw Invalid()
@@ -51,6 +57,23 @@ public static class PlanCards
 
     private static string Format(string game)
     {
+        if (game == "people")
+            return """
+                Prepara esattamente count personaggi famosi reali distinti, ignora i nomi in exclude
+                (escludi anche pseudonimi e varianti delle stesse persone). Non scegliere privati.
+                Formato {"people":[{"name":"Nome Cognome","aliases":["Cognome"],"category":"Cinema",
+                "nationality":"Italiana","era":"Anni 90","difficulty":2,"profession":"Attore",
+                "birthYear":1960,"biography":"...","works":["..."],"facts":["..."],
+                "clues":["...","...","...","...","..."]}]}.
+                Campi brevi entro 80 caratteri. Da 0 a 8 alias non ambigui senza punto e virgola.
+                Usa la difficoltà del volto da 1 (facilissimo) a 5 (molto difficile) indicata in topic,
+                varia se mista. Anno intero o null se incerto. Biografia entro 600 caratteri, 0-5 opere
+                o risultati entro 160 ciascuno, 1-4 curiosità verificabili entro 240 ciascuna.
+                Per il futuro gioco degli indizi scrivi cinque frasi diverse, dalla più difficile alla
+                più facile, ciascuna entro 240 caratteri. Mai nome, cognome o alias negli indizi.
+                Verifica fatti e indizi in revisione. Evita dettagli incerti, sensibili e informazioni
+                che invecchiano rapidamente. Non cercare immagini. Rispetta tutti i limiti anche in revisione.
+                """;
         if (game == "portrait")
             return """
                 La carta ha esclusivamente il formato {"choiceId":"id"} con un id copiato esattamente da
@@ -70,6 +93,19 @@ public static class PlanCards
                 Non inventare titoli, non trascrivere testi e non produrre audio o comandi. Se nessuna scelta
                 è adatta alla platea restituisci {"valid":false}.
                 """;
+        if (game == "zoom")
+            return """
+                Crea una scena illustrata originale riconoscibile. Formato esatto: game ("zoom"), answer (nome
+                italiano del soggetto, massimo 160 caratteri), variants (fino a 5 sinonimi brevi), shapes
+                (4–24 forme) e nessun altro campo. Ogni forma è un array di sette interi [tipo,colore,x,y,larghezza,altezza,angolo].
+                Tela 320×260, origine in alto a sinistra. Tipo 0 ellisse, 1 rettangolo, 2 triangolo con punta in alto.
+                Colori: 0 blu notte, 1 giallo, 2 rosso corallo, 3 bianco, 4 verde, 5 azzurro, 6 arancione,
+                7 lilla, 8 rosa, 9 marrone. Centro x 0..319, y 0..259, larghezza 3..300, altezza 3..240,
+                angolo -180..180. Disegna dal fondo al primo piano; l’ultima forma individua un piccolo dettaglio
+                distintivo da cui partirà lo zoom. Almeno tre colori visibili, soggetto inquadrato interamente.
+                Niente testo, loghi, persone reali, link, codice, immagini o SVG. Il server produrrà i ritagli PNG.
+                In revisione verifica che la composizione rappresenti davvero il soggetto e sia riconoscibile.
+                """;
         if (game == "morph")
             return """
                 La carta ha solo i campi game ("morph"), answer (nome italiano del soggetto, massimo 160
@@ -85,8 +121,19 @@ public static class PlanCards
                 di ritagli e almeno tre colori visibili. La figura finale deve suggerire chiaramente answer.
                 Il motore genera i fotogrammi. Non inserire immagini, SVG o dati codificati.
                 """;
+        if (game is "guillotine" or "person" or "order")
+        {
+            var rule = game switch
+            {
+                "guillotine" => "In items scrivi esattamente cinque singole parole distinte (massimo 40 caratteri, niente spazi). In answer scrivi la parola comune, in explanation le cinque associazioni idiomatiche; rifiuta alternative plausibili o collegamenti forzati. Prompt fisso: Trova la parola che collega i cinque indizi.",
+                "person" => "In items scrivi esattamente cinque indizi fattuali distinti (massimo 100 caratteri ciascuno), dal più difficile al più facile. In answer scrivi il nome pubblico di un personaggio realmente esistito o vivente noto; usa solo fatti pubblici, stabili e verificabili. In variants aggiungi solo nomi equivalenti non ambigui. Nessun nome o cognome negli indizi. In explanation spiega i fatti, correggi errori e incertezze. Prompt fisso: Chi è il personaggio?",
+                _ => "In prompt indica un criterio oggettivo e la direzione (crescente, decrescente o cronologica). In items inserisci esattamente quattro etichette distinte, massimo 32 caratteri, NELL’ORDINE CORRETTO; non scrivere valori o date nelle etichette. In answer ripeti gli elementi separati esattamente da spazio, freccia →, spazio. In explanation riporta valori o date che dimostrano l’ordine univoco. Lascia variants vuoto. Evita stime, classifiche variabili e parità."
+            };
+            return $"Restituisci una sola carta con i campi game (\"{game}\"), prompt (max 500), answer (max 160), items (array di stringhe), variants (max 12), forbidden (array vuoto), explanation (max 1000). {rule}";
+        }
         var specific = game switch
         {
+            "mime" => "Scrivi lo stesso soggetto in prompt e answer. Scegli un’azione, mestiere o animale facile da mimare senza suoni, parole, oggetti o gesti rischiosi. In explanation indica la regola del mimo. Lascia forbidden vuoto.",
             "quiz" => "In prompt poni una sola domanda univoca senza suggerire la risposta. In explanation fornisci una giustificazione verificabile. Verifica dati e calcoli. Se la risposta è un numero considera anche la grafia in lettere tra le varianti.",
             "words" => "Scrivi lo stesso soggetto in prompt e answer. Fornisci in forbidden esattamente cinque parole distinte e pertinenti (massimo 64 caratteri ciascuna). Escludi il soggetto, sue componenti e flessioni. Lascia explanation vuota.",
             "draw" => "Scrivi lo stesso soggetto in prompt e answer. In explanation indica due elementi riconoscibili del disegno. Verifica che il soggetto si possa disegnare senza lettere e senza cifre.",
@@ -158,27 +205,28 @@ public static class PlanCards
             var answer = Required(value, "answer");
             foreach (var field in value.EnumerateObject())
             {
-                if (field.Name == "shapes" && game == "morph") continue;
-                if (field.Name == "variants" || (field.Name == "forbidden" && game != "morph"))
+                if (field.Name == "shapes" && (game is "morph" or "zoom")) continue;
+                if (field.Name == "variants" || (field.Name == "forbidden" && game is not ("morph" or "zoom"))
+                    || (field.Name == "items" && game is ("guillotine" or "person" or "order")))
                 {
                     if (field.Value.ValueKind != JsonValueKind.Array) throw Invalid();
                     foreach (var item in field.Value.EnumerateArray()) VerifyText(item);
                     continue;
                 }
                 if (field.Name is "answer" or "game") continue;
-                if (game == "morph" || field.Name is not ("language" or "prompt" or "explanation")) throw Invalid();
+                if (game is ("morph" or "zoom") || field.Name is not ("language" or "prompt" or "explanation")) throw Invalid();
                 var text = VerifyText(field.Value);
                 if (field.Name == "language" && text != "it") throw Invalid();
             }
 
-            if (game == "morph")
+            if (game is "morph" or "zoom")
             {
                 if (!value.TryGetProperty("shapes", out var shapes)) throw Invalid();
                 var variants = value.TryGetProperty("variants", out var alternatives)
                     ? alternatives.EnumerateArray().Select(VerifyText).ToList() : new List<string>();
                 if (answer.Length > 160 || variants.Count > 5) throw Invalid();
                 var card = new Card { Id = Guid.NewGuid().ToString(), Game = game, Answer = answer,
-                    Variants = variants, Frames = PlanMorph.Render(shapes) };
+                    Variants = variants, Frames = PlanMorph.Render(shapes, zoom: game == "zoom") };
                 return CardValidation.Validate(card);
             }
 

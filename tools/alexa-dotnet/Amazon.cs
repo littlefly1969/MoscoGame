@@ -121,7 +121,8 @@ internal sealed class Amazon : IDisposable
     private readonly HttpClient auth;
     private readonly Func<CookieContainer?,HttpClient> factory;
     private HttpClient? runtime;
-    private CookieContainer? jar;
+    private const string RegionalHost = "https://eu-api-alexa.amazon.it";
+    private string? apiHost;
     private DateTimeOffset refreshed;
     private string csrf = "";
     private readonly SemaphoreSlim mutex = new(1,1);
@@ -148,7 +149,18 @@ internal sealed class Amazon : IDisposable
     internal static async Task<JsonElement> Send(HttpClient http, HttpRequestMessage request, string stage, CancellationToken ct)
     {
         using var response = await http.SendAsync(request, ct);
-        if (!response.IsSuccessStatusCode) throw new AlexaFailure(stage, (int)response.StatusCode);
+        if (!response.IsSuccessStatusCode)
+        {
+            // 404 does not necessarily mean a retired route. Never echo the body or request URI.
+            if (response.StatusCode == HttpStatusCode.NotFound && request.RequestUri?.AbsolutePath == "/api/np/command"
+                && response.Content.Headers.ContentLength is > 0 and <= 16384)
+            {
+                var error = await response.Content.ReadAsStringAsync(ct);
+                if (error.Contains("UnsupportedProvider",StringComparison.OrdinalIgnoreCase))
+                    stage += " · sorgente non controllabile (UnsupportedProvider)";
+            }
+            throw new AlexaFailure(stage, (int)response.StatusCode);
+        }
         var body = await response.Content.ReadAsStringAsync(ct);
         try { return J.Parse(body); } catch (JsonException) { throw new AlexaFailure(stage + ": risposta non JSON"); }
     }
@@ -159,6 +171,42 @@ internal sealed class Amazon : IDisposable
         ["di.os.version"]="18.3.1", ["source_token_type"]="refresh_token",
         ["source_token"]=credentials.RefreshToken, ["requested_token_type"]=type
     };
+    // Match the website API advertised for this marketplace. Only literal HTTPS
+    // origins are permitted. Never use an arbitrary URL or move cookies to another market.
+    private async Task<string> Discover(HttpClient client,string token,CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(3));
+        using var request = new HttpRequestMessage(HttpMethod.Get,Host+"/api/endpoints");
+        WebsiteHeaders(request,token);
+        try
+        {
+            var info=await Send(client,request,"configurazione Alexa",limit.Token);
+            var declared=info.Str("websiteApiUrl");
+            if (info.Str("retailDomain") is "" or "amazon.it")
+            {
+                if (declared==RegionalHost || declared==RegionalHost+"/") return RegionalHost;
+                if (declared==Host || declared==Host+"/") return Host;
+            }
+            Console.Error.WriteLine("Alexa: indirizzo API non riconosciuto, mantengo il sito italiano.");
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested &&
+            ex is AlexaFailure or HttpRequestException or OperationCanceledException)
+        {
+            Console.Error.WriteLine("Alexa: configurazione regionale non disponibile, mantengo il sito italiano.");
+        }
+        ct.ThrowIfCancellationRequested();
+        return Host;
+    }
+
+    private void WebsiteHeaders(HttpRequestMessage req,string token)
+    {
+        req.Headers.TryAddWithoutValidation("csrf",token);
+        req.Headers.TryAddWithoutValidation("Origin",Host);
+        req.Headers.Referrer=new Uri(Host+"/spa/index.html");
+        req.Headers.Accept.ParseAdd("application/json");
+    }
+
     private async Task Refresh(CancellationToken ct)
     {
         // Exchange directly for the local marketplace; never persist transient cookies.
@@ -187,14 +235,18 @@ internal sealed class Amazon : IDisposable
             freshCsrf = freshJar.GetCookies(root)["csrf"]?.Value ?? "";
         }
         if (freshCsrf.Length == 0) throw new AlexaFailure("CSRF Amazon mancante");
-        runtime?.Dispose();
-        // Scope the operational jar to the Alexa host and omit tracking/preference cookies.
+        var selected=await Discover(provisional,freshCsrf,ct);
+        freshCsrf=freshJar.GetCookies(root)["csrf"]?.Value ?? freshCsrf;
+        var target=new Uri(selected);
+        // Keep only the selected host's operational cookies. The refresh token stays with auth.
         var operational=new CookieContainer();
         foreach (Cookie cookie in freshJar.GetCookies(root))
             if (Regex.IsMatch(cookie.Name,@"^(session-id|session-id-time|session-token|ubid-.+|x-.+|at-.+|sess-at-.+|csrf|frc|map-md)$"))
-                operational.Add(root,new Cookie(cookie.Name,cookie.Value,"/"){Secure=true});
-        jar = operational; csrf = freshCsrf; runtime = factory(jar); refreshed = DateTimeOffset.UtcNow;
-        Console.WriteLine("Sessione Amazon: cookie e CSRF disponibili.");
+                operational.Add(target,new Cookie(cookie.Name,cookie.Value,"/"){Secure=true});
+        var next=factory(operational);
+        runtime?.Dispose();
+        apiHost=selected; csrf=freshCsrf; runtime=next; refreshed=DateTimeOffset.UtcNow;
+        Console.WriteLine("Sessione Amazon pronta. API Alexa: "+target.Host);
     }
     internal async Task<JsonElement> Request(string path, CancellationToken ct, object? body = null, bool providers = false)
     {
@@ -203,13 +255,21 @@ internal sealed class Amazon : IDisposable
         {
             if (runtime == null || DateTimeOffset.UtcNow - refreshed >= TimeSpan.FromHours(12))
                 await Refresh(ct);
-            using var req = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post, Host + path);
-            req.Headers.TryAddWithoutValidation("csrf",csrf);
-            req.Headers.TryAddWithoutValidation("Origin",Host);
-            req.Headers.Referrer = new Uri(Host + "/spa/index.html");
+            using var req = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post, apiHost + path);
+            WebsiteHeaders(req,csrf);
             if (providers) req.Headers.TryAddWithoutValidation("Routines-Version","3.0.264101");
-            if (body != null) req.Content = JsonContent.Create(body);
-            try { return await Send(runtime!,req,"operazione Alexa",ct); }
+            if (body != null) req.Content = new StringContent(JsonSerializer.Serialize(body),Encoding.UTF8,"application/json");
+            var stage=req.RequestUri!.AbsolutePath switch
+            {
+                "/api/devices-v2/device" => "elenco dispositivi Alexa",
+                "/api/np/player" => "stato lettore Alexa",
+                "/api/np/command" => "comando lettore Alexa",
+                "/api/behaviors/entities" => "servizi musicali Alexa",
+                "/api/behaviors/operation/validate" => "validazione brano Alexa",
+                "/api/behaviors/preview" => "avvio brano Alexa",
+                _ => "operazione Alexa"
+            };
+            try { return await Send(runtime!,req,stage,ct); }
             catch (AlexaFailure e) when (e.Status is 401 or 403)
             {
                 refreshed = DateTimeOffset.MinValue;
@@ -228,7 +288,7 @@ internal sealed class Amazon : IDisposable
             .Where(d=>d.Serial.Length>0 && d.Type.Length>0 && d.Owner.Length>0).ToArray();
     }
     private static string DeviceQuery(Device d) => "deviceSerialNumber=" + Uri.EscapeDataString(d.Serial) + "&deviceType=" + Uri.EscapeDataString(d.Type);
-    internal Task<JsonElement> Player(Device d, CancellationToken ct) => Request("/api/np/player?" + DeviceQuery(d) + "&screenWidth=1392",ct);
+    internal Task<JsonElement> Player(Device d, CancellationToken ct) => Request("/api/np/player?" + DeviceQuery(d) + "&screenWidth=1392&_=" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),ct);
     internal Task<JsonElement> Command(Device d, string command, CancellationToken ct)
     {
         var type = command switch { "play"=>"PlayCommand","pause"=>"PauseCommand",

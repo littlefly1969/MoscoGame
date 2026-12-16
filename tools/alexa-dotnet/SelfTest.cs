@@ -35,6 +35,10 @@ internal static class SelfTest
         Check(Program.LostPlayback(5000,true,"listen|a","listen"));
         Check(!Program.LostPlayback(5000,true,"listen|a","stop"));
         Check(!Program.LostPlayback(5000,true,"listen|a","idle"));
+        Check(Program.PlaybackStatus(J.Parse("""{"playerInfo":{"isPlayingInGroup":true}}""")).Contains("gruppo"));
+        Check(Program.PlaybackStatus(J.Parse("""{"playerInfo":{"state":"PLAYING","provider":{"providerName":"Amazon Music"}}}"""))=="Echo: in riproduzione · Amazon Music");
+        Check(Program.PlaybackStatus(J.Parse("""{"playerInfo":{"state":"PAUSED","provider":{"providerName":"private"}}}"""))=="Echo: in pausa · altra sorgente o sconosciuta");
+        Check(Program.PlaybackStatus(J.Parse("{}")).Contains("nessun lettore"));
         await Protocol();
         Console.WriteLine("Self-test Alexa .NET: OK");
     }
@@ -68,8 +72,9 @@ internal static class SelfTest
         var credentials=await flow.Register(http,redirect,ct);
         Assert(credentials.RefreshToken=="fake-token"&&credentials.Marketplace=="amazon.it");
         try{await flow.Register(http,redirect,ct);throw new Exception("Expected replay rejection");}catch(AlexaFailure){}
-        var sequenceCalls=0;var commands=0;var exchanges=0;var paused=false;
-        using var amazon=new Amazon(credentials,_=>new HttpClient(new Fake(async request=>{
+        await TestDiscovery(credentials);
+        var sequenceCalls=0;var commands=0;var exchanges=0;var discovery=0;var paused=false;
+        using var amazon=new Amazon(credentials,jar=>new HttpClient(new Fake(async request=>{
             var uri=request.RequestUri!;
             if(uri.AbsolutePath=="/ap/exchangetoken/cookies")
             {
@@ -79,7 +84,17 @@ internal static class SelfTest
                 Assert(form.Contains("domain=.amazon.it")&&form.Contains("source_token=fake-token"));
                 return Reply("""{"response":{"tokens":{"cookies":{".amazon.it":[{"Name":"csrf","Value":"test-csrf"},{"Name":"session-id","Value":"test-session"}]}}}}""");
             }
-            Assert(uri.Host=="alexa.amazon.it"&&request.Headers.GetValues("csrf").Single()=="test-csrf");
+            Assert(request.Headers.GetValues("csrf").Single()=="test-csrf");
+            Assert(request.Headers.GetValues("Origin").Single()=="https://alexa.amazon.it");
+            if(uri.AbsolutePath=="/api/endpoints")
+            {
+                discovery++;
+                Assert(request.Method==HttpMethod.Get && uri.Host=="alexa.amazon.it");
+                return Reply("""{"retailDomain":"amazon.it","websiteApiUrl":"https://eu-api-alexa.amazon.it/"}""");
+            }
+            Assert(uri.Host=="eu-api-alexa.amazon.it" && uri.Scheme=="https");
+            Assert(jar!.GetCookies(uri)["session-id"]?.Value=="test-session");
+            Assert(jar.GetCookies(new Uri("https://www.amazon.it")).Count==0);
             if(uri.AbsolutePath=="/api/devices-v2/device")
                 return Reply("""{"devices":[{"serialNumber":"echo","deviceType":"type","deviceOwnerCustomerId":"owner","accountName":"Salotto","online":true,"deviceFamily":"ECHO"}]}""");
             if(uri.AbsolutePath=="/api/behaviors/entities")
@@ -101,7 +116,7 @@ internal static class SelfTest
         var device=(await amazon.Devices(ct)).Single();
         await amazon.Play(device,new Song("Title","Artist",5000),ct);
         await amazon.Command(device,"pause",ct);
-        Assert(sequenceCalls==1&&commands==1&&exchanges==1);
+        Assert(sequenceCalls==1&&commands==1&&exchanges==1&&discovery==1);
         var player=new Player(amazon,device);
         var song=new Song("Title","Artist",5000);
         Assert((await player.Apply("play","round",song,0,ct))?.state=="playing");
@@ -111,5 +126,55 @@ internal static class SelfTest
         Assert(commands==2);
         Assert((await player.Apply("play","next",song,0,ct))?.state=="playing");
         Assert((await player.Apply("stop","next",song,0,ct))?.state=="stopped" && !player.Active);
+    }
+
+    private static async Task TestDiscovery(Credentials credentials)
+    {
+        const string site="alexa.amazon.it";
+        const string region="eu-api-alexa.amazon.it";
+        foreach (var (url,market,expected) in new[]
+        {
+            ("https://"+region,"amazon.it",region),
+            ("https://"+site,"amazon.it",site),
+            ("https://"+region+".example.org","amazon.it",site),
+            ("https://"+region+"@example.org","amazon.it",site),
+            ("http://"+region,"amazon.it",site),
+            ("https://"+region+"/unexpected","amazon.it",site),
+            ("https://"+region,"amazon.com",site),
+            ("","amazon.it",site)
+        })
+        {
+            int posts=0,reads=0;
+            using var api=new Amazon(credentials,jar=>new HttpClient(new Fake(async request=>
+            {
+                var uri=request.RequestUri!;
+                if(uri.AbsolutePath=="/ap/exchangetoken/cookies")
+                    return Reply("""{"response":{"tokens":{"cookies":{".amazon.it":[{"Name":"csrf","Value":"simulated"}]}}}}""");
+                if(uri.AbsolutePath=="/api/endpoints")
+                {
+                    reads++;
+                    Assert(uri.Host==site && request.Method==HttpMethod.Get);
+                    return url=="" ? Reply("{}",HttpStatusCode.NotFound) :
+                        Reply(JsonSerializer.Serialize(new {websiteApiUrl=url, retailDomain=market}));
+                }
+                Assert(uri.Host==expected && uri.AbsolutePath=="/api/np/command");
+                Assert(uri.Query=="?deviceSerialNumber=echo&deviceType=type");
+                Assert(request.Method==HttpMethod.Post && jar!.GetCookies(uri)["csrf"]?.Value=="simulated");
+                var body=J.Parse(await request.Content!.ReadAsStringAsync());
+                Assert(body.Str("type")=="NextCommand");
+                posts++;
+                return Reply("""{"error":"UnsupportedProvider","message":"private-value"}""",HttpStatusCode.NotFound);
+            })));
+            try
+            {
+                await api.Command(new Device("echo","type","owner","name"),"next",CancellationToken.None);
+                throw new Exception("Expected 404");
+            }
+            catch(AlexaFailure ex)
+            {
+                Assert(ex.Status==404 && ex.Stage.Contains("UnsupportedProvider") && !ex.Stage.Contains("private-value"));
+                Assert(posts==1 && reads==1);
+            }
+        }
     }
 }

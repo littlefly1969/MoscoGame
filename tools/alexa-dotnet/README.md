@@ -24,6 +24,21 @@ verify play, reservation/pause, resume, stop, disconnection, restart and revocat
 Never enable this on the production setup before that acceptance test.
 Use stop/forget and the legacy connector to roll back. Profiles are intentionally incompatible.
 
+## Italian playback and command errors
+
+At session startup and refresh the worker reads `/api/endpoints` on the Italian Alexa site.
+It accepts only the exact HTTPS website API origins for `alexa.amazon.it` and
+`eu-api-alexa.amazon.it`. If discovery fails or declares a different marketplace or
+unknown URL, the worker keeps the Italian site. It never follows redirects or replays
+a command against another host after a 404.
+
+For a previously paired Echo, run `bash deploy/echo-native.sh start salotto` after
+updating the image. No new enrollment is needed if the profile is valid. Check the
+API hostname in the startup log and try pause on an active Amazon Music stream on the
+selected speaker. A reported `UnsupportedProvider` warrants checking the playback
+source and the selected output device in the Alexa app. Share only the operation,
+host and status, never the login URL or credentials.
+
 ## Validation
 ```sh
 dotnet run --project tools/alexa-dotnet -- self-test

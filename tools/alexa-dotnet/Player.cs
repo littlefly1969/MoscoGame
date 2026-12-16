@@ -24,13 +24,15 @@ internal sealed record Song(string Title,string Artist,int DurationMs)
 internal sealed record Snapshot(string Title,string Artist,string Id,string Queue,string Provider,
     string State,int Duration,int Position,bool Muted)
 {
+    internal static bool IsAmazonMusic(string provider)=>
+        Regex.IsMatch(provider,@"^(?:amazon(?:[ ._-]*music)?(?:[ ._-]*(?:unlimited|prime))?|prime[ ._-]*music|cloud[ ._-]*player|amzn[ ._-]*music)$",RegexOptions.IgnoreCase);
     internal static Snapshot From(JsonElement j)
     {
         var p=j.Get("playerInfo"); var state=p.Str("state");
         if (state is not ("PLAYING" or "PAUSED") || p.True("isPlayingInGroup") || p.True("isPlayingInLemur")
             || p.Str("playingInLemurId").Length>0 || p.True("isLiveStream")) throw new AlexaFailure("Echo non in riproduzione individuale");
         var provider=p.Get("provider").Str("providerName");
-        if (!Regex.IsMatch(provider,@"^(?:amazon(?:[ ._-]*music)?(?:[ ._-]*(?:unlimited|prime))?|prime[ ._-]*music|cloud[ ._-]*player|amzn[ ._-]*music)$",RegexOptions.IgnoreCase))
+        if (!IsAmazonMusic(provider))
             throw new AlexaFailure("sorgente musicale non riconosciuta");
         var progress=p.Get("progress"); var duration=Ms(progress.Get("mediaLength")); var position=Ms(progress.Get("mediaProgress"));
         var title=p.Get("infoText").Str("title"); var artist=p.Get("infoText").Str("subText1"); var id=p.Str("mediaId");

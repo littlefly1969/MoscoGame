@@ -96,6 +96,24 @@ internal static class Program
         active && elapsed>4500 && command is not ("stop" or "idle") &&
         previous?.StartsWith("play|",StringComparison.Ordinal)!=true;
 
+    // Inspect only fixed state flags. Do not log account, device or track metadata.
+    internal static string PlaybackStatus(JsonElement response)
+    {
+        var p=response.Get("playerInfo");
+        if(p.True("isPlayingInGroup") || p.True("isPlayingInLemur") || p.Str("playingInLemurId").Length>0)
+            return "Echo: riproduzione di gruppo";
+        if(p.True("isLiveStream"))return "Echo: flusso in diretta";
+        var state=p.Str("state") switch
+        {
+            "PLAYING" => "in riproduzione",
+            "PAUSED" => "in pausa",
+            _ => null
+        };
+        if(state==null)return "Echo: nessun lettore attivo rilevato";
+        var provider=p.Get("provider").Str("providerName");
+        return "Echo: "+state+" · "+(Snapshot.IsAmazonMusic(provider) ? "Amazon Music" : "altra sorgente o sconosciuta");
+    }
+
     private static async Task Serve(string origin,Storage storage,CancellationToken ct)
     {
         var profile=storage.Read();
@@ -217,6 +235,15 @@ internal static class Program
                                 await amazon.Command(device,action,signal);
                                 accepted=true;
                             }
+                        }
+                        catch(AlexaFailure e) when(e.Status==404 && !signal.IsCancellationRequested)
+                        {
+                            Report(e);
+                            // A failed manual command is never repeated or acknowledged as accepted.
+                            using var check=CancellationTokenSource.CreateLinkedTokenSource(signal);
+                            check.CancelAfter(1400);
+                            try { Console.Error.WriteLine(PlaybackStatus(await amazon.Player(device,check.Token))); }
+                            catch(Exception read) when(!signal.IsCancellationRequested){Report(read);}
                         }
                         catch(Exception e) when(!signal.IsCancellationRequested){Report(e);}
                         finally{gate.Release();}

@@ -1,0 +1,70 @@
+// Disposable real PostgreSQL, fake local connector and synthetic portrait.
+const { chromium } = require('playwright');
+const { randomUUID } = require('node:crypto');
+const assert = require('node:assert/strict');
+
+async function run() {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH || undefined});
+  const baseURL = 'https://localhost:8443';
+  const page = await browser.newPage({baseURL, ignoreHTTPSErrors:true,viewport:{width:390,height:844}});
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.setDefaultTimeout(20000);
+  const post = async (path, data, token) => {
+    const headers = {'X-Mosco':'1'};
+    if (token) headers.Authorization = 'Bearer '+token;
+    const r = await page.request.post(path,{data,headers});
+    assert.ok(r.ok(),path+' '+r.status());
+    return r.json();
+  };
+  const button = name => page.getByRole('button',{name,exact:true});
+  async function open() {
+    await page.goto('/regia');
+    await page.getByText('Le mie risorse',{exact:true}).click();
+    await page.getByText('Gestione personaggi',{exact:true}).click();
+  }
+  try {
+    await post('/api/register',{name:'Prova-'+randomUUID().slice(0,8),password:randomUUID()});
+    const {token} = await post('/api/chat/link',{});
+    const model = 'simulato';
+    const poll = () => post('/api/chat/poll',{protocol:2,model},token);
+    await poll();
+    await open();
+    await page.getByLabel('Carte da approvare').fill('1');
+    await button('Prepara il lotto').click();
+    let job;
+    for (let i=0; i<80 && !job; i++) {
+      job=(await poll()).job;
+      if (!job) await page.waitForTimeout(100);
+    }
+    assert.equal(job.game,'people');
+    const person = {name:'Stella Verde',aliases:['Verde'],category:'Cinema',nationality:'Italia',
+      era:'Anni 90',difficulty:2,profession:'Attrice',birthYear:1971,biography:'Prova',works:[],
+      facts:['Curiosità'],clues:['Primo','Secondo','Terzo','Quarto','Quinto']};
+    await post('/api/chat/result',{id:job.id,reviewed:true,model,card:{people:[person]}},token);
+    await open();
+    await page.getByLabel('Carica una foto').waitFor();
+    const image = await page.evaluate(() => {
+      const canvas=document.createElement('canvas');
+      canvas.width=canvas.height=480;
+      const ctx=canvas.getContext('2d');
+      ctx.fillStyle='#17548a';
+      ctx.fillRect(0,0,480,480);
+      return canvas.toDataURL().split(',')[1];
+    });
+    await page.getByLabel('Carica una foto').setInputFiles({name:'prova.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')});
+    await page.getByText(/5 indizi ·/).click();
+    await page.getByLabel('Indizio 1').fill('Una nuova frase');
+    await button('Prova il Morphing').click();
+    await page.getByAltText('Anteprima del Morphing').waitFor();
+    assert.ok(await button('Approva e continua').isDisabled());
+    await page.getByLabel(/Ho il consenso/).check();
+    await button('Approva e continua').click();
+    await page.getByText(/Lotto completato/).waitFor();
+    const items = (await (await page.request.get('/api/portraits')).json()).items;
+    assert.equal(items[0].name,person.name);
+    assert.deepEqual(errors,[]);
+    console.log('OK: mobile review, page reload, corrections, preview, consent and publication.');
+  } finally { await browser.close(); }
+}
+run().catch(e=>{ console.error(e); process.exitCode=1; });

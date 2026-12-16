@@ -62,6 +62,15 @@ public sealed partial class Rooms
 
     private async Task<object> AddPortrait(Actor actor,PortraitUpload input)
     {
+        await using var db=await pool.OpenConnectionAsync();
+        await using var tx=await db.BeginTransactionAsync();
+        var result=await InsertPortrait(db,actor,input);
+        await tx.CommitAsync();
+        return new {result.Id};
+    }
+
+    private static async Task<(string Id,string Person)> InsertPortrait(NpgsqlConnection db,Actor actor,PortraitUpload input)
+    {
         if (actor.Role!="user" || (input.Scope=="global" && !actor.CanInvite)) throw Fault.Denied();
         static bool Label(string? s,int max=80) => s!=null && s.Length<=max && !s.Any(char.IsControl);
         if (!input.Consent || input.Rgb is not {Length:480*480*3} || !ValidPoints(input.Points))
@@ -80,8 +89,6 @@ public sealed partial class Rooms
         var fingerprint=Convert.ToHexString(SHA256.HashData(input.Rgb));
         var person=Identity.Hash($"{actor.Id}:{input.Scope}:{input.RoomId}:{input.Mask}:{name.ToUpperInvariant()}");
         var id=Identity.Id();
-        await using var db=await pool.OpenConnectionAsync();
-        await using var tx=await db.BeginTransactionAsync();
         await db.Exec("SELECT id FROM accounts WHERE id=$1 FOR UPDATE",actor.Id);
         if (input.Scope=="room") await Identity.RequireOwner(db,input.RoomId,actor);
         if (await db.Exec("""
@@ -92,8 +99,7 @@ public sealed partial class Rooms
             """,id,actor.Id,input.Scope,input.RoomId,person,input.Mask,input.Active,
             JsonSerializer.Serialize(metadata,Db.Json),fingerprint,input.Rgb)!=1)
             throw new Fault(409,"Foto già presente in questo archivio o limite di 3000 immagini raggiunto.");
-        await tx.CommitAsync();
-        return new {id};
+        return (id,person);
     }
 
     private async Task<object> ChangePortrait(Actor actor,string id,PortraitStatus? status)

@@ -60,6 +60,7 @@ builder.Services.AddSingleton<CommonsPhotos>();
 builder.Services.AddSingleton<Recovery>();
 builder.Services.AddHostedService(sp=>sp.GetRequiredService<Recovery>());
 builder.Services.AddHostedService<ClockWorker>();
+builder.Services.AddHostedService<PersonWorker>();
 builder.Services.AddSignalR(o=>o.MaximumReceiveMessageSize=4096);
 builder.Services.AddRateLimiter(options =>
 {
@@ -171,6 +172,7 @@ app.UseStaticFiles();
 app.MapGet("/health",()=>Results.Ok(new {status="ok"}));
 app.MapHub<GameHub>("/hub");
 Rooms.MapPlayers(app);
+Rooms.MapPeople(app);
 EchoRemote.Map(app);
 ChatLink.Map(app);
 Identity.Map(app);

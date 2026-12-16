@@ -70,6 +70,8 @@ def run(case):
 
     expect(worker.request("POST", "/api/chat/link", {}), 401)
     expect(worker.request("GET", "/api/chat/settings"), 401)
+    expect(worker.request("POST", "/api/chat/test", {}), 401)
+    expect(owner.request("POST", "/api/chat/test", {}), 403)
     expect(generate(provider="api"), 400)
     expect(generate(), 403)
     # A server ticket only starts one owner's browser flow. It cannot poll jobs,
@@ -145,7 +147,39 @@ def run(case):
     case.assertEqual(settings(owner)["profile"], PROFILE)
     case.assertNotEqual(settings(other)["instructions"]["quiz"], GUIDANCE)
 
+    # Synthetic test shares the real connector without persisting or returning its card.
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        tester = case.register()
+        probe_link = Connector(case, tester)
+        case.assertIsNone(probe_link.poll())
+        report = {"model": MODEL, "stage": "done", "reason": "ok",
+                  "generationMs": 37, "reviewMs": 14, "totalMs": 60}
+        future = pool.submit(tester.request, "POST", "/api/chat/test", {})
+        probe = probe_link.claim(future, "quiz")
+        case.assertEqual(probe["topic"], "Calcolo elementare")
+        case.assertNotIn(GUIDANCE, probe["instructions"])
+        case.assertIsNone(foreign.poll())
+        probe_link.call("result", {"id": probe["id"], "card": QUIZ, "model": MODEL,
+                                  "reviewed": True, "report": report})
+        result = expect(future.result())
+        case.assertEqual(result["source"], "chatgpt")
+        case.assertEqual(result["report"]["generationMs"], 37)
+        case.assertNotIn("cinque", json.dumps(result))
+        case.assertEqual(expect(tester.request("GET", "/api/cards")), [])
+        failed = {**report, "stage": "review", "reason": "http",
+                  "httpStatus": 400, "providerCode": "unsupported_model"}
+        for code in ("unsupported_model", "private-untrusted-text"):
+            future = pool.submit(tester.request, "POST", "/api/chat/test", {})
+            probe = probe_link.claim(future, "quiz")
+            probe_link.call("result", {"id": probe["id"], "card": None, "model": MODEL,
+                                      "report": {**failed, "providerCode": code}})
+            result = expect(future.result(), 503)
+            case.assertNotIn("private-untrusted-text", json.dumps(result))
+            if code == "unsupported_model":
+                case.assertEqual(result["report"]["httpStatus"], 400)
+                case.assertIn("CHAT_REVIEW_HTTP", result["error"])
+            else:
+                case.assertNotIn("report", result)
         future = pool.submit(generate, profile=PROFILE)
         job = connector.claim(future, "quiz")
         check_job(job, PROFILE)
@@ -172,10 +206,12 @@ def run(case):
         # A failed review can trigger the approved catalog, never the draft.
         future = pool.submit(generate, profile={**PROFILE, "fallback": True})
         failed_job = connector.claim(future, "quiz")
-        connector.result(failed_job, None, reviewed=False)
+        connector.call("result", {"id": failed_job["id"], "card": None, "model": MODEL, "report": failed})
         recovered = expect(future.result())
         case.assertEqual(recovered["generationResult"]["source"], "fallback")
         case.assertTrue(recovered["answer"])
+        case.assertEqual(recovered["generationResult"]["report"]["stage"], "review")
+        case.assertIn("unsupported_model", recovered["generationResult"]["message"])
         connector.result(failed_job, QUIZ, 409)
 
         # The connector supplies a recipe only. The server produces and validates the images.

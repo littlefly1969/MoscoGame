@@ -33,7 +33,7 @@ public sealed class ServerPlans : IDisposable
     }
 
     private static Fault Offline()=>new(503,"Servizio ChatGPT del server non disponibile.");
-    private sealed record Problem(string Error);
+    private sealed record Problem(string Error, PlanReport? Report=null);
     internal async Task<T> Call<T>(string action,object input,CancellationToken ct=default) where T:class
     {
         if (http==null) throw Offline();
@@ -46,7 +46,7 @@ public sealed class ServerPlans : IDisposable
             {
                 var problem=await response.Content.ReadFromJsonAsync<Problem>(timeout.Token);
                 if (problem==null) throw Offline();
-                throw new Fault((int)response.StatusCode,problem.Error);
+                throw new Fault((int)response.StatusCode,problem.Error) { Report=problem.Report };
             }
             return await response.Content.ReadFromJsonAsync<T>(timeout.Token)??throw Offline();
         }
@@ -68,7 +68,7 @@ public sealed partial class ChatLink
     private sealed record AuthorizationStart(string Url,string Name);
     private sealed record AuthorizationEnd(bool Linked,string Model,string? RetryTicket=null);
     private sealed record Removed(bool Revoked);
-    private sealed record ServerResult(JsonElement Card,string Model,bool Reviewed);
+    private sealed record ServerResult(JsonElement Card,string Model,bool Reviewed,PlanReport? Report=null);
     private static bool IsServer(string? digest)=>digest?.StartsWith("server:",StringComparison.Ordinal)==true;
     private static string Binding(Actor actor,string digest)=>Identity.Hash(actor.Id+":"+digest);
 
@@ -132,9 +132,12 @@ public sealed partial class ChatLink
                 job.Instructions,job.Choices,job.People}},ct);
         if (!result.Reviewed || await Digest(actor)!=digest)
             throw new Fault(503,"Collegamento ChatGPT cambiato o verifica non completata.");
-        try { return ValidateResult(job.Game,job.Choices,result.Card,result.Model,job.People); }
+        try { return ValidateResult(job.Game,job.Choices,result.Card,result.Model,job.People) with { Report=result.Report }; }
         catch (Exception ex) when (ex is InvalidOperationException or JsonException or ArgumentException or FormatException)
-        { throw new Fault(503,"La carta verificata non è valida."); }
+        {
+            throw new Fault(503,"La regia ha respinto la carta dopo la revisione (CHAT_VALIDATE_INVALID).")
+            { Report=result.Report is {} trace ? trace with {Stage="validate",Reason="invalid"} : null };
+        }
     }
 
     private static string ServerToken(HttpContext c)
@@ -148,6 +151,16 @@ public sealed partial class ChatLink
 
     private static void MapServer(WebApplication app)
     {
+        // Fixed, harmless quiz. Use the actual connector, both calls and the normal
+        // game validator. Never consult a reserve, create a room or save the card.
+        app.MapPost("/api/chat/test",async (HttpContext c,Identity auth,ChatLink link)=>
+        {
+            var actor=await auth.Authenticate(c);
+            var result=await link.Generate(actor,"quiz",new PartyProfile("Calcolo elementare",1,Fallback:false),
+                PlanCards.DefaultInstructions("quiz"),[],c.RequestAborted);
+            return new { source="chatgpt", result.Model, result.Report,
+                message="Domanda generata, revisionata e convalidata. Carta di prova scartata." };
+        });
         app.MapGet("/api/chat/models",async (HttpContext c,Identity auth,ChatLink link,ServerPlans plans)=>
         {
             var actor=await auth.Authenticate(c);

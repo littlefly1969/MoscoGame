@@ -73,7 +73,7 @@ builder.Services.AddRateLimiter(options =>
             "/api/seat/recover" or "/api/login" or "/api/register" or "/api/tv/pair" or "/api/account/delete" => ("auth",60),
             "/api/guest" => ("guest",120),
             "/api/enter" => ("enter",180),
-            "/api/generate" => ("generate",120),
+            "/api/generate" or "/api/chat/test" => ("generate",120),
             "/api/zoom/photos/search" or "/api/zoom/photos/select" => ("zoom-photo",60),
             "/api/chat/server/link" or "/api/chat/server/start" or "/api/chat/server/finish" => ("pair",90),
             "/api/device" => ("device",36000),
@@ -163,7 +163,9 @@ app.Use(async (ctx,next) =>
         };
         if (fault.Status==500) app.Logger.LogError(ex,"Richiesta non completata {Trace}",ctx.TraceIdentifier);
         ctx.Response.StatusCode=fault.Status;
-        await ctx.Response.WriteAsJsonAsync(new {error=fault.Message});
+        if (fault.Report is {} report)
+            await ctx.Response.WriteAsJsonAsync(new {error=fault.Message,report});
+        else await ctx.Response.WriteAsJsonAsync(new {error=fault.Message});
     }
 });
 app.UseRateLimiter();

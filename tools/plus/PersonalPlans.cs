@@ -163,6 +163,28 @@ internal sealed class PersonalPlans(PlanVault vault, OpenAiPlan plan)
         if (saved!=null) await plan.RevokeAsync(saved.Session);
     }
 
+    private async Task<SavedPlan> Refresh(string binding, SavedPlan saved, PlanTrace trace)
+    {
+        trace.Model = saved.Model;
+        trace.Begin("renew");
+        // Finish token rotation even if the caller disconnects.
+        using var renewal = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var session = await plan.RenewIfDueAsync(saved.Session, renewal.Token);
+        if (session == saved.Session) return saved;
+        var updated = saved with { Session = session };
+        vault.Update(binding, updated);
+        return updated;
+    }
+
+    private PlanError Failure(string binding, PlanTrace trace, Exception error)
+    {
+        var report = trace.Finish(error);
+        // A permission/region refusal is not proof of an expired login.
+        if (report.Reason == "login" && vault.Find(binding) is {} current)
+            vault.Update(binding, current with { NeedsLogin = true });
+        return new PlanError(503, report.Describe(), report);
+    }
+
     internal async Task<string[]> Models(string binding,CancellationToken ct)
     {
         var owner=Account(binding);
@@ -172,19 +194,22 @@ internal sealed class PersonalPlans(PlanVault vault, OpenAiPlan plan)
             if (!owner.Exclusive.Wait(0)) throw Busy();
             owner.Active=stop=CancellationTokenSource.CreateLinkedTokenSource(ct);
         }
+        var trace = new PlanTrace();
         try
         {
             var saved=vault.Find(binding);
             if (saved==null || saved.NeedsLogin) throw LoginNeeded();
-            using var renewal=new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            var session=await plan.RenewIfDueAsync(saved.Session,renewal.Token);
-            if (session!=saved.Session) vault.Update(binding,saved with {Session=session});
-            return await plan.SupportedModels(session,stop.Token);
+            var updated = await Refresh(binding,saved,trace);
+            trace.Begin("models");
+            return await plan.SupportedModels(updated.Session,stop.Token);
         }
+        catch (Exception ex) when (ex is not PlanError && !ct.IsCancellationRequested)
+        { throw Failure(binding, trace, ex); }
         finally { Release(owner,stop); }
     }
 
-    internal async Task<(JsonElement Card,string Model)> Generate(string binding,PlanJob job,CancellationToken ct)
+    internal async Task<(JsonElement Card,string Model,MoscoGame.Cards.PlanReport Report)> Generate(
+        string binding,PlanJob job,CancellationToken ct)
     {
         var owner=Account(binding);
         CancellationTokenSource stop;
@@ -193,47 +218,29 @@ internal sealed class PersonalPlans(PlanVault vault, OpenAiPlan plan)
             if (!owner.Exclusive.Wait(0)) throw Busy();
             owner.Active=stop=CancellationTokenSource.CreateLinkedTokenSource(ct);
         }
+        var trace = new PlanTrace();
         try
         {
             stop.CancelAfter(TimeSpan.FromSeconds(85));
             job.Validate();
             var saved=vault.Find(binding);
             if (saved==null || saved.NeedsLogin) throw LoginNeeded();
-            try
+            var updated = await Refresh(binding,saved,trace);
+            trace.Begin("models");
+            if (updated.Session != saved.Session)
             {
-                // Token rotation must finish even when a browser request is cancelled.
-                // Persist the replacement before model discovery or either inference.
-                using var renewal=new CancellationTokenSource(TimeSpan.FromSeconds(15));
-                var session=await plan.RenewIfDueAsync(saved.Session,renewal.Token);
-                if (session!=saved.Session)
-                {
-                    saved=saved with {Session=session};
-                    vault.Update(binding,saved);
-                    var model=await plan.SelectModelAsync(session,null,stop.Token);
-                    if (model!=saved.Model) vault.Update(binding,saved=saved with { Model=model });
-                }
-                var selected=job.People?.Model is {Length:>0} requested
-                    ? await plan.SelectModelAsync(session,requested,stop.Token) : saved.Model;
-                var card=await CardDraft.GenerateAsync(plan,session,selected,job,Json,stop.Token);
-                stop.Token.ThrowIfCancellationRequested();
-                return (card,selected);
+                var model=await plan.SelectModelAsync(updated.Session,null,stop.Token);
+                if (model!=updated.Model) vault.Update(binding,updated=updated with { Model=model });
             }
-            catch (OpenAiPlan.RenewalRejected)
-            {
-                vault.Update(binding,saved with {NeedsLogin=true});
-                throw LoginNeeded();
-            }
-            catch (OpenAiPlan.OpenAiHttpException ex) when (ex.Status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden ||
-                ex.Code is "invalid_grant" or "invalid_client" or "invalid_token")
-            {
-                vault.Update(binding,saved with {NeedsLogin=true});
-                throw LoginNeeded();
-            }
-            catch (OpenAiPlan.OpenAiHttpException ex) when (ex.Status==HttpStatusCode.TooManyRequests)
-            {
-                throw new PlanError(503,"Limite ChatGPT raggiunto. Controlla la quota del tuo piano.");
-            }
+            var selected=job.People?.Model is {Length:>0} requested
+                ? await plan.SelectModelAsync(updated.Session,requested,stop.Token) : updated.Model;
+            trace.Model = selected;
+            var card=await CardDraft.GenerateAsync(plan,updated.Session,selected,job,Json,stop.Token,trace:trace);
+            stop.Token.ThrowIfCancellationRequested();
+            return (card,selected,trace.Finish());
         }
+        catch (Exception ex) when (ex is not PlanError && !ct.IsCancellationRequested)
+        { throw Failure(binding, trace, ex); }
         finally { Release(owner,stop); }
     }
 }

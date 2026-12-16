@@ -305,7 +305,7 @@ internal sealed partial class OpenAiPlan(HttpClient http)
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
         await RequireSuccessAsync(response, "Generazione", deadline.Token);
         if (!string.Equals(response.Content.Headers.ContentType?.MediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("OpenAI non ha restituito un flusso di eventi.");
+            throw new PlanFailure("stream", "OpenAI non ha restituito un flusso di eventi.");
 
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(deadline.Token), Encoding.UTF8);
         var content = new StringBuilder();
@@ -315,7 +315,7 @@ internal sealed partial class OpenAiPlan(HttpClient http)
         {
             characters += line.Length;
             if (characters > JsonLimit || content.Length > 16 * 1024)
-                throw new InvalidOperationException("La risposta ChatGPT supera la dimensione prevista.");
+                throw new PlanFailure("size", "La risposta ChatGPT supera la dimensione prevista.");
             if (line.StartsWith("data:", StringComparison.Ordinal))
             {
                 if (eventData.Length > 0)
@@ -339,14 +339,20 @@ internal sealed partial class OpenAiPlan(HttpClient http)
                 case "response.completed":
                     if (content.Length > 0)
                         return content.ToString();
-                    throw new InvalidOperationException("ChatGPT ha completato la richiesta senza una carta.");
+                    throw new PlanFailure("empty", "ChatGPT ha completato la richiesta senza una carta.");
                 case "response.failed":
                 case "response.incomplete":
                 case "error":
-                    throw new InvalidOperationException("ChatGPT non ha completato la risposta.");
+                    var failure = item.RootElement;
+                    if (failure.TryGetProperty("response", out var nested) && nested.ValueKind == JsonValueKind.Object)
+                        failure = nested;
+                    var code = failure.TryGetProperty("error", out var err) ? String(err,"code") : String(failure,"code");
+                    if (code == null && failure.TryGetProperty("incomplete_details", out var why))
+                        code = String(why,"reason");
+                    throw new PlanFailure("incomplete", "ChatGPT non ha completato la risposta.", code);
             }
         }
-        throw new InvalidOperationException("Il flusso ChatGPT è terminato prima della conferma di completamento.");
+        throw new PlanFailure("incomplete", "Il flusso ChatGPT è terminato prima della conferma di completamento.");
     }
 
     internal async Task RevokeAsync(Session session)
@@ -385,7 +391,7 @@ internal sealed partial class OpenAiPlan(HttpClient http)
         return await ReadContentAsync(response, ct);
     }
 
-    private sealed class ReplyTooLarge() : InvalidOperationException("La risposta OpenAI supera la dimensione prevista.");
+    internal sealed class ReplyTooLarge() : InvalidOperationException("La risposta OpenAI supera la dimensione prevista.");
 
     private static async Task<JsonDocument> ReadContentAsync(HttpResponseMessage response, CancellationToken ct,
         int limit = JsonLimit)

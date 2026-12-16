@@ -100,6 +100,55 @@ internal static partial class SelfTest
             PrepareCard();
             var generated=await api.Generate(second,job,ct);
             Check(generated.Card.GetProperty("answer").GetString()=="cinque","Solo il token del secondo organizzatore");
+            Check(generated.Report.Matches(generated.Model,true), "Tempi di generazione e revisione");
+            var beforeTest=provider.Responses;
+            Check((await api.Models(second,ct)).Contains(generated.Model) && provider.Responses==beforeTest,
+                "Controllo modelli senza inferenza");
+            async Task CheckFailure(string stage,string reason,string? code=null)
+            {
+                try { await api.Generate(second,job,ct); }
+                catch (PlanError ex) when (ex.Status==503 && ex.Report is {} report)
+                {
+                    Check(report.Stage==stage && report.Reason==reason && report.ProviderCode==code &&
+                        report.Matches(generated.Model,false) && ex.Message==report.Describe() &&
+                        !ex.Message.Contains("private") && !ex.Message.Contains("cinque"),"Diagnosi "+stage+" "+reason);
+                    return;
+                }
+                throw new InvalidOperationException("Errore di generazione non classificato");
+            }
+            provider.NextReply=new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.BadRequest)
+            {
+                Content=new StringContent("""{"error":{"code":"unsupported_model","message":"private"}}""")
+            };
+            await CheckFailure("generate","http","unsupported_model");
+            provider.NextReply=new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.Forbidden)
+            {
+                Content=new StringContent("""{"error":{"code":"private"}}""")
+            };
+            await CheckFailure("generate","access");
+            Check(api.GetStatus(second).Online,"Un rifiuto di accesso non cancella la sessione");
+            provider.NextReply=new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content=new StringContent("data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"rate_limit_exceeded\"}}}\n\n",
+                    Encoding.UTF8,"text/event-stream")
+            };
+            await CheckFailure("generate","quota","rate_limit_exceeded");
+            await CheckFailure("generate","incomplete");
+            provider.Outputs.Enqueue(Candidate);
+            await CheckFailure("review","incomplete");
+            foreach (var (review,reason) in new[] {
+                ("private","json"), ("""{"valid":false}""","rejected"), ("""{"valid":true}""","format"),
+                ("""{"valid":true,"card":{"game":"quiz","answer":"private"}}""","invalid") })
+            {
+                provider.Outputs.Enqueue(Candidate);
+                provider.Outputs.Enqueue(review);
+                await CheckFailure("validate",reason);
+            }
+            var trace=new PlanTrace { Model=generated.Model };
+            trace.Begin("generate");
+            var timeout=trace.Finish(new OperationCanceledException());
+            Check(timeout.Reason=="timeout" && timeout.GenerationMs!=null && timeout.ReviewMs==null,
+                "Timeout distinto dalla revisione mai eseguita");
             provider.ExpectedBearer="updated";
             PrepareCard();
             await api.Generate(first,job,ct);

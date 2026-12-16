@@ -1,13 +1,13 @@
 import { PersonBatches } from './PersonBatches';
 import { EchoRemote } from './EchoRemote';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Cable, CircuitBoard, Sparkles } from 'lucide-react';
-import { api, message, type RoomSummary, type RoomView } from './api';
+import { api, ApiError, message, type GenerationResult, type PlanReport, type RoomSummary, type RoomView } from './api';
 import { Notice } from './ui';
 import { PortraitArchive } from './PortraitArchive';
 import { Players } from './Players';
 import { Screens } from './Screens';
-import { GenerationPreferences, linkLabel, type LinkStatus } from './Generation';
+import { GenerationPreferences, TraceSteps, linkLabel, type LinkStatus } from './Generation';
 
 type Controller = NonNullable<RoomView['controllers']>[number];
 
@@ -40,13 +40,18 @@ function ServerCode({ value, close }: { value: string; close: () => void }) {
   </div>;
 }
 
+type Diagnostic = { ok: boolean; title: string; detail: string; at: string; report?: PlanReport | null };
+
 function PersonalChat() {
   const [status, setStatus] = useState<LinkStatus>();
   const [code, setCode] = useState<Code>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [checkError, setCheckError] = useState('');
-  const [revision, setRevision] = useState(0);
+  const [probe, setProbe] = useState<'status' | 'test'>();
+  const [diagnostic, setDiagnostic] = useState<Diagnostic>();
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
   const server = !!status?.server;
   const local = !!status?.linked && !server;
   const pending = server && !!status?.pending;
@@ -78,7 +83,50 @@ function PersonalChat() {
     };
     void check();
     return () => { scope.abort(); window.clearTimeout(timer); };
-  }, [busy, revision, pending]);
+  }, [busy, pending]);
+
+  const checkChat = async (test: boolean) => {
+    if (busy || active.current) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    active.current = controller;
+    setBusy(true);
+    setProbe(test ? 'test' : 'status');
+    setError('');
+    setCheckError('');
+    setDiagnostic(undefined);
+    const show = (ok: boolean, title: string, detail: string, report?: PlanReport | null) => {
+      if (!signal.aborted) setDiagnostic({ ok, title, detail, report, at: new Date().toLocaleTimeString('it-IT') });
+    };
+    try {
+      if (test) {
+        const result = await api<GenerationResult>('/api/chat/test', {}, signal);
+        if (result.source !== 'chatgpt') throw new Error();
+        show(true, 'Test completo superato', result.model + ' · ' + result.message, result.report);
+      } else {
+        const current = await api<LinkStatus>('/api/chat', undefined, signal);
+        if (signal.aborted) return;
+        setStatus(current);
+        if (current.server && current.online) {
+          const models = await api<string[]>('/api/chat/models', undefined, signal);
+          const found = !!current.model && models.includes(current.model);
+          show(found, found ? 'OpenAI raggiungibile' : 'Modello assente dal catalogo',
+            models.length + ' modelli disponibili. ' + (found
+              ? 'Il modello selezionato è presente. Per verificare la generazione esegui il test completo.'
+              : 'Il modello salvato non compare tra quelli disponibili per questo account.'));
+        } else if (current.online && current.compatible !== false) {
+          show(true, 'Connettore sul PC raggiungibile', 'Per verificare OpenAI esegui il test completo.');
+        } else show(false, 'Collegamento non pronto', linkLabel(current));
+      }
+    } catch (issue) {
+      show(false, test ? 'Test completo non riuscito' : 'Verifica non riuscita',
+        message(issue), issue instanceof ApiError ? issue.report : undefined);
+    } finally {
+      active.current = null;
+      setProbe(undefined);
+      setBusy(false);
+    }
+  };
 
   const update = async (action: 'link' | 'server/link' | 'revoke') => {
     if (busy || !status) return;
@@ -89,6 +137,7 @@ function PersonalChat() {
     setError('');
     setCheckError('');
     setCode(undefined);
+    setDiagnostic(undefined);
     try {
       if (action === 'revoke') {
         await api('/api/chat/revoke', {});
@@ -128,7 +177,7 @@ function PersonalChat() {
       </button>
     </>}
     {code?.server && <ServerCode value={code.value} close={() => setCode(undefined)} />}
-    {server && status?.online && <p className="hint">Il server è pronto. Puoi chiudere il terminale e usare la regia anche dal telefono.</p>}
+    {server && status?.online && <p className="hint">Il profilo è salvato. «Controlla stato» interroga OpenAI senza generare carte.</p>}
     {status?.unavailable && <p className="gen-alert">Verifica il servizio AI sul server e riprova.</p>}
     {status && !server && (offerServer
       ? <details className="gen-local"><summary>Usa il connettore sul PC</summary><div className="stack">{localControls}</div></details>
@@ -136,13 +185,30 @@ function PersonalChat() {
     {(local || server) && <p className="hint">Per cambiare account o modalità revoca prima il collegamento attuale.</p>}
     {(error || checkError) && <Notice error>{error || checkError}</Notice>}
     <div className="button-row">
-      <button className="button button-outline button-small" disabled={busy} onClick={() => {
-        setError('');
-        setRevision(old => old + 1);
-      }}>Controlla stato</button>
+      <button className="button button-outline button-small" disabled={busy} onClick={() => void checkChat(false)}>
+        {probe === 'status' ? 'Verifica in corso…' : 'Controlla stato'}</button>
       {(local || server) && <button className="button button-plain button-small" disabled={busy}
         onClick={() => void update('revoke')}>Revoca collegamento</button>}
     </div>
+    {status?.online && status.compatible !== false && <div className="gen-test stack">
+      <strong>Prova di generazione</strong>
+      <p className="hint">Fino a due richieste sul tuo piano per una domanda di calcolo e la sua revisione.
+        Nessun salvataggio della carta, nessuna partita e nessun catalogo di riserva.</p>
+      <div className="button-row">
+        <button className="button button-primary button-small" disabled={busy} onClick={() => void checkChat(true)}>
+          {probe === 'test' ? 'Test in corso…' : 'Test completo ChatGPT'}</button>
+        {probe === 'test' && <button className="button button-plain button-small" onClick={() => {
+          active.current?.abort();
+          setError('Test interrotto. Le richieste già inviate possono consumare quota.');
+        }}>Interrompi</button>}
+      </div>
+    </div>}
+    {diagnostic && <div className={'gen-result' + (diagnostic.ok ? '' : ' gen-backup')} role="status">
+      <div><strong>{diagnostic.title} · {diagnostic.at}</strong>
+        <p>{!diagnostic.ok && diagnostic.report?.model && diagnostic.report.model + ' · '}{diagnostic.detail}</p>
+        {diagnostic.report && <TraceSteps report={diagnostic.report} />}
+      </div>
+    </div>}
     <GenerationPreferences />
   </section>;
 }

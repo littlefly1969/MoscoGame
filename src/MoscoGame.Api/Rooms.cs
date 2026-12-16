@@ -338,8 +338,9 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             {
                 card = await ReservePerson(db,m,m.OwnerId,deck.Profile);
                 if (card!=null)
-                    deck=deck with { Result=new(info.PersonArchive?"archive":"fallback",
-                        "Indizi dall’archivio dei personaggi approvati.","",!info.PersonArchive) };
+                    deck=deck with { Result=info.PersonArchive
+                        ? new("archive","Indizi dall’archivio dei personaggi approvati.","",false)
+                        : deck.Result! with { Message=deck.Result.Message+" Indizi dall’archivio dei personaggi approvati." } };
                 else if (info.PersonArchive)
                 {
                     if (!deck.Profile.Fallback) throw Fault.Invalid("Nessun personaggio approvato e ancora disponibile.");

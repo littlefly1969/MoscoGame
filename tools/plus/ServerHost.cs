@@ -44,7 +44,9 @@ internal static class ServerHost
                 // Never relay provider errors, OAuth responses, credentials or card text to logs.
                 var problem=ex as PlanError??new PlanError(503,"Operazione ChatGPT non riuscita. Controlla il piano e riprova.");
                 ctx.Response.StatusCode=problem.Status;
-                await ctx.Response.WriteAsJsonAsync(new {error=problem.Message});
+                if (problem.Report is {} report)
+                    Console.Error.WriteLine($"{report.Describe()} {report.TotalMs} ms");
+                await ctx.Response.WriteAsJsonAsync(new {error=problem.Message,report=problem.Report});
             }
         });
         app.MapPost("/models",(Binding body,CancellationToken ct)=>plans.Models(body.Id,ct));
@@ -64,8 +66,8 @@ internal static class ServerHost
         });
         app.MapPost("/generate",async (Generate body,CancellationToken ct)=>
         {
-            var (card,model)=await plans.Generate(body.Id,body.Job,ct);
-            return new {card,model,reviewed=true};
+            var (card,model,report)=await plans.Generate(body.Id,body.Job,ct);
+            return new {card,model,reviewed=true,report};
         });
         await app.StartAsync();
         File.SetUnixFileMode(path,UnixFileMode.UserRead|UnixFileMode.UserWrite);

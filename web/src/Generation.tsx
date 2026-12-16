@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { CheckCircle2, Database, RotateCcw, Sparkles } from 'lucide-react';
-import { api, message, type Game, type GenerationProfile, type GenerationResult } from './api';
+import { api, message, type Game, type GenerationProfile, type GenerationResult, type PlanReport } from './api';
 import { Notice } from './ui';
 import { games } from './visuals';
 import './generation.css';
@@ -42,7 +42,7 @@ export function linkLabel(status: LinkStatus) {
     if (status.pending) return 'Server · autorizzazione in attesa';
     if (status.needsLogin) return 'Server · rinnova l’accesso a ChatGPT';
     if (!status.online) return 'Server · collegamento offline';
-    return status.model ? 'Server online · ' + status.model : 'Server online';
+    return status.model ? 'Profilo sul server · ' + status.model : 'Profilo sul server';
   }
   if (!status.linked) return 'Da collegare';
   if (!status.online) return 'Collegato · connettore offline';
@@ -197,6 +197,27 @@ export function GenerationPanel({ game, profile, change, instructions, portraits
   </section>;
 }
 
+function duration(ms: number) {
+  return ms < 1000 ? ms + ' ms' : (ms / 1000).toLocaleString('it-IT', { maximumFractionDigits: 2 }) + ' s';
+}
+
+export function TraceSteps({ report }: { report: PlanReport }) {
+  const { stage, reason, totalMs } = report;
+  const rows = [
+    ['Generazione', 'generate', report.generationMs],
+    ['Revisione', 'review', report.reviewMs],
+  ] as const;
+  return <dl className="gen-trace">
+    {rows.map(([label, key, time]) => <div key={key}>
+      <dt>{label}</dt>
+      <dd>{time == null ? 'Non eseguita' :
+        (stage === key ? 'Interrotta' : key === 'review' && reason === 'rejected' ? 'Respinta' : 'Completata') + ' · ' + duration(time)}</dd>
+    </div>)}
+    <div><dt>Controllo carta</dt><dd>{stage === 'done' ? 'Superato' : stage === 'validate' ? 'Fallito' : 'Non eseguito'}</dd></div>
+    <div><dt>Tempo totale</dt><dd>{duration(totalMs)}</dd></div>
+  </dl>;
+}
+
 export function GenerationBadge({ result }: { result?: GenerationResult }) {
   if (!result || !['chatgpt', 'fallback', 'archive'].includes(result.source)) return null;
   const fallback = result.source === 'fallback';
@@ -206,6 +227,10 @@ export function GenerationBadge({ result }: { result?: GenerationResult }) {
       <strong>{fallback ? 'Catalogo di riserva' : result.source === 'archive' ? 'Archivio approvato' : 'ChatGPT · verifica completata'}</strong>
       {result.model && <span> · {result.model}</span>}
       {result.message && <p>{result.message}</p>}
+      {result.report && <details className="gen-detail">
+        <summary>Diagnostica ChatGPT</summary>
+        <TraceSteps report={result.report} />
+      </details>}
     </div>
   </div>;
 }

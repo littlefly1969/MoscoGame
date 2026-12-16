@@ -22,9 +22,22 @@ RUN dotnet restore src/MoscoGame.Api --locked-mode && \
     dotnet publish tools/alexa-dotnet -c Release -o /echo-native && \
     dotnet /echo-native/MoscoGame.Alexa.dll self-test
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble AS faces
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble AS noble
+# An archive sync can temporarily leave Python packages in the index but missing from the pool.
+COPY <<'EOF' /tmp/install-ubuntu.sh
+set -eu
+if ! apt-get update --error-on=any || ! apt-get install -y --no-install-recommends "$@"; then
+    snapshot=$(date -u -d '6 hours ago' +%Y%m%dT%H%M%SZ)
+    echo "Retrying with Ubuntu snapshot $snapshot"
+    apt-get update --error-on=any --snapshot "$snapshot"
+    apt-get install --snapshot "$snapshot" -y --no-install-recommends "$@"
+fi
+rm -rf /var/lib/apt/lists/* /tmp/install-ubuntu.sh
+EOF
+
+FROM noble AS faces
 COPY src/MoscoGame.Api/faces-requirements.txt /tmp/faces-requirements.txt
-RUN apt-get update && apt-get install -y --no-install-recommends python3-venv curl libglib2.0-0t64 libgomp1 && rm -rf /var/lib/apt/lists/* && \
+RUN sh /tmp/install-ubuntu.sh python3-venv curl libglib2.0-0t64 libgomp1 && \
     python3 -m venv /opt/faces && /opt/faces/bin/pip install --only-binary=:all: --no-cache-dir --require-hashes -r /tmp/faces-requirements.txt
 ARG ZOO=48b10fa505aeb51fbd127fc60a5c660040e823b7
 RUN curl -fsSL --retry 3 "https://media.githubusercontent.com/media/opencv/opencv_zoo/$ZOO/models/face_detection_yunet/face_detection_yunet_2023mar.onnx" -o /opt/faces/yunet.onnx && \
@@ -33,8 +46,8 @@ RUN curl -fsSL --retry 3 "https://media.githubusercontent.com/media/opencv/openc
 COPY src/MoscoGame.Api/search.py src/MoscoGame.Api/check_search.py src/MoscoGame.Api/faces_service.py /opt/faces/
 RUN /opt/faces/bin/python -I /opt/faces/search.py --check
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble
-RUN apt-get update && apt-get install -y --no-install-recommends python3 libglib2.0-0t64 libgomp1 && rm -rf /var/lib/apt/lists/*
+FROM noble
+RUN sh /tmp/install-ubuntu.sh python3 libglib2.0-0t64 libgomp1
 COPY --from=faces /opt/faces /opt/faces
 RUN /opt/faces/bin/python -I /opt/faces/search.py --check && /opt/faces/bin/python -I /opt/faces/check_search.py
 LABEL org.opencontainers.image.source="https://github.com/littlefly1969/MoscoGame"

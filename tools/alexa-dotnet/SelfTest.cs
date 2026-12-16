@@ -22,11 +22,27 @@ internal static class SelfTest
         Reject(()=>Song.From(J.Parse("""{"title":"https://example.com","artist":"X","durationMs":1000}"""),false));
         var s=Snapshot.From(J.Parse("""{"playerInfo":{"state":"PLAYING","provider":{"providerName":"Amazon Music"},"progress":{"mediaLength":180,"mediaProgress":1.5},"infoText":{"title":"Café","subText1":"Artist"},"mediaId":"x","queueId":"q","volume":{"volume":20}}}"""));
         Check(s.Position==1500&&s.Duration==180000&&new Song("Cafe","Artist",5000).Matches(s));
+        var outputs=Amazon.AudioDevices(J.Parse("""
+            {"devices":[
+                {"deviceFamily":"ECHO","online":true,"serialNumber":"solo","accountName":"Dot","deviceType":"t1","deviceOwnerCustomerId":"owner"},
+                {"deviceFamily":"WHA","online":true,"serialNumber":"group","accountName":"Cinema","deviceType":"t2","deviceOwnerCustomerId":"owner"},
+                {"deviceFamily":"WHA","online":false,"serialNumber":"off","accountName":"Off","deviceType":"t3","deviceOwnerCustomerId":"owner"},
+                {"deviceFamily":"OTHER","online":true,"serialNumber":"other","accountName":"Other","deviceType":"t4","deviceOwnerCustomerId":"owner"}
+            ]}
+            """));
+        Check(outputs.Length==2 && !outputs[0].Group && outputs[1].Group);
+        var grouped=J.Parse("""{"playerInfo":{"state":"PLAYING","playingInLemurId":"group","provider":{"providerName":"Amazon Music"},"progress":{"mediaLength":180,"mediaProgress":1},"infoText":{"title":"Title","subText1":"Artist"},"mediaId":"x"}}""");
+        Reject(()=>Snapshot.From(grouped,outputs[0]));
+        Reject(()=>Snapshot.From(grouped,outputs[1] with {Serial="another"}));
+        Check(Snapshot.From(grouped,outputs[1]).State=="PLAYING");
         var tmp=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
         try{
             var storage=new Storage(Path.Combine(tmp,"data"),Path.Combine(tmp,"key"));
             var profile=new Profile("https://example.com",new string('a',43),"echo",new("fake-refresh","serial","amazon.com","amazon.it"));
             storage.Save(profile);Check(storage.Read()==profile);
+            var selected=profile with { DeviceSerial=outputs[1].Serial,Group=true };
+            storage.Save(selected);
+            Check(storage.Read()==selected && storage.Read().Registration==profile.Registration);
             var path=Path.Combine(tmp,"data","native-profile.bin");var bytes=File.ReadAllBytes(path);
             bytes[^1]^=1;File.WriteAllBytes(path,bytes);
             try{storage.Read();throw new Exception("Expected authentication failure");}catch(CryptographicException){}
@@ -158,7 +174,7 @@ internal static class SelfTest
                         Reply(JsonSerializer.Serialize(new {websiteApiUrl=url, retailDomain=market}));
                 }
                 Assert(uri.Host==expected && uri.AbsolutePath=="/api/np/command");
-                Assert(uri.Query=="?deviceSerialNumber=echo&deviceType=type");
+                Assert(uri.Query=="?deviceSerialNumber=group&deviceType=groupType");
                 Assert(request.Method==HttpMethod.Post && jar!.GetCookies(uri)["csrf"]?.Value=="simulated");
                 var body=J.Parse(await request.Content!.ReadAsStringAsync());
                 Assert(body.Str("type")=="NextCommand");
@@ -167,7 +183,7 @@ internal static class SelfTest
             })));
             try
             {
-                await api.Command(new Device("echo","type","owner","name"),"next",CancellationToken.None);
+                await api.Command(new Device("group","groupType","owner","name",true),"next",CancellationToken.None);
                 throw new Exception("Expected 404");
             }
             catch(AlexaFailure ex)

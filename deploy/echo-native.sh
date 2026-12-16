@@ -4,9 +4,13 @@ set -euo pipefail
 cd "$(dirname "$0")"
 action=${1:-}
 alias_name=${2:-}
-[[ $alias_name =~ ^[a-z][a-z0-9-]{0,30}$ ]] || { echo 'Uso: bash deploy/echo-native.sh pair|start|status|stop|forget salotto' >&2; exit 2; }
+[[ $alias_name =~ ^[a-z][a-z0-9-]{0,30}$ ]] || { echo 'Uso: bash deploy/echo-native.sh pair|select|start|status|stop|forget salotto' >&2; exit 2; }
 host=$(sed -n 's/^GAME_HOST=//p' .env)
 image=$(sed -n 's/^MOSCO_IMAGE=//p' .env)
+if [[ -n ${MOSCO_ECHO_IMAGE:-} ]]; then
+    [[ $MOSCO_ECHO_IMAGE =~ ^ghcr.io/littlefly1969/moscogame@sha256:[0-9a-f]{64}$ ]] || exit 2
+    image=$MOSCO_ECHO_IMAGE
+fi
 [[ $host =~ ^[a-zA-Z0-9.-]+$ && $image =~ ^ghcr.io/littlefly1969/moscogame(@sha256:[0-9a-f]{64}|:sha-[0-9a-f]{40})$ ]] || exit 2
 name="moscogame-echo-native-$alias_name"
 data="$name-profile"
@@ -29,7 +33,7 @@ remove_container() {
     fi
 }
 case "$action" in
-    pair|start)
+    pair|select|start)
         if docker container inspect "moscogame-echo-$alias_name" >/dev/null 2>&1; then
             echo 'Ferma il precedente servizio Node e verifica che nessun altro servizio usi questo Echo.' >&2; exit 3
         fi
@@ -37,8 +41,17 @@ case "$action" in
             docker run --rm -it --name "$name-login" "${options[@]}" "$image" MoscoGame.Alexa.dll pair "https://$host"
         else
             docker run --rm "${options[@]}" "$image" MoscoGame.Alexa.dll has-profile
+            if [[ $action == select && ( ! -t 0 || ! -t 1 ) ]]; then
+                echo "Seleziona l'uscita da un terminale interattivo." >&2; exit 2
+            fi
             remove_container
+            selection=0
+            if [[ $action == select ]]; then
+                docker run --rm -it --name "$name-login" "${options[@]}" "$image" MoscoGame.Alexa.dll select "https://$host" || selection=$?
+                if ((selection)); then echo "Selezione non riuscita. Riavvio con il profilo salvato." >&2; fi
+            fi
             docker run -d --restart unless-stopped --name "$name" "${options[@]}" "$image" MoscoGame.Alexa.dll serve "https://$host"
+            exit "$selection"
         fi
         ;;
     status) docker inspect --format '{{.State.Status}}' "$name"; docker logs --tail 15 "$name" ;;

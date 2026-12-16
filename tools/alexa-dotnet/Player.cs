@@ -26,11 +26,15 @@ internal sealed record Snapshot(string Title,string Artist,string Id,string Queu
 {
     internal static bool IsAmazonMusic(string provider)=>
         Regex.IsMatch(provider,@"^(?:amazon(?:[ ._-]*music)?(?:[ ._-]*(?:unlimited|prime))?|prime[ ._-]*music|cloud[ ._-]*player|amzn[ ._-]*music)$",RegexOptions.IgnoreCase);
-    internal static Snapshot From(JsonElement j)
+    internal static Snapshot From(JsonElement j,Device? output=null)
     {
         var p=j.Get("playerInfo"); var state=p.Str("state");
-        if (state is not ("PLAYING" or "PAUSED") || p.True("isPlayingInGroup") || p.True("isPlayingInLemur")
-            || p.Str("playingInLemurId").Length>0 || p.True("isLiveStream")) throw new AlexaFailure("Echo non in riproduzione individuale");
+        var group=p.Str("playingInLemurId");
+        var grouped=p.True("isPlayingInGroup") || p.True("isPlayingInLemur") || group.Length>0;
+        if (grouped && (output is not {Group:true} || (group.Length>0 && group!=output.Serial)))
+            throw new AlexaFailure("gruppo diverso dall'uscita selezionata");
+        if (state is not ("PLAYING" or "PAUSED") || p.True("isLiveStream"))
+            throw new AlexaFailure("stato musicale non utilizzabile");
         var provider=p.Get("provider").Str("providerName");
         if (!IsAmazonMusic(provider))
             throw new AlexaFailure("sorgente musicale non riconosciuta");
@@ -62,7 +66,7 @@ internal sealed class Player(Amazon amazon,Device device)
     {
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(1300);
-        return Snapshot.From(await amazon.Player(device,limit.Token));
+        return Snapshot.From(await amazon.Player(device,limit.Token),device);
     }
     private async Task Command(string command,CancellationToken ct)
     {

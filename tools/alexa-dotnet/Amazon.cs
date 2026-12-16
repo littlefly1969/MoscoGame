@@ -32,7 +32,7 @@ internal static class J
     }
 }
 internal sealed record Credentials(string RefreshToken, string Serial, string AuthDomain, string Marketplace);
-internal sealed record Device(string Serial, string Type, string Owner, string Name);
+internal sealed record Device(string Serial, string Type, string Owner, string Name, bool Group=false);
 internal sealed class Enrollment
 {
     internal const string AppVersion = "2.2.651540.0";
@@ -279,14 +279,26 @@ internal sealed class Amazon : IDisposable
         }
         finally { mutex.Release(); }
     }
-    internal async Task<Device[]> Devices(CancellationToken ct)
+    internal static Device[] AudioDevices(JsonElement result)
     {
-        var result = await Request("/api/devices-v2/device?cached=false",ct);
-        return result.Get("devices").Items().Where(d=>d.True("online") &&
-            d.Str("deviceFamily") is "ECHO" or "KNIGHT" or "ROOK" or "ALEXA_VOICE_ENABLED")
-            .Select(d=>new Device(d.Str("serialNumber"),d.Str("deviceType"),d.Str("deviceOwnerCustomerId"),d.Str("accountName")))
-            .Where(d=>d.Serial.Length>0 && d.Type.Length>0 && d.Owner.Length>0).ToArray();
+        var devices=new List<Device>();
+        foreach(var d in result.Get("devices").Items())
+        {
+            if (!d.True("online")) continue;
+            var family=d.Str("deviceFamily");
+            var group=family=="WHA" || d.Get("clusterMembers").Items().Any();
+            if (!group && family is not ("ECHO" or "KNIGHT" or "ROOK" or "ALEXA_VOICE_ENABLED")) continue;
+            var device=new Device(d.Str("serialNumber"),d.Str("deviceType"),d.Str("deviceOwnerCustomerId"),
+                d.Str("accountName"),group);
+            if(device.Serial.Length>0 && device.Type.Length>0 && device.Owner.Length>0 && device.Name.Length>0)
+                devices.Add(device);
+        }
+        // Never pick an ambiguous serial or silently switch to another member of a group.
+        return devices.GroupBy(d=>d.Serial).Where(g=>g.Count()==1).Select(g=>g.Single()).ToArray();
     }
+    internal async Task<Device[]> Devices(CancellationToken ct) =>
+        AudioDevices(await Request("/api/devices-v2/device?cached=false",ct));
+
     private static string DeviceQuery(Device d) => "deviceSerialNumber=" + Uri.EscapeDataString(d.Serial) + "&deviceType=" + Uri.EscapeDataString(d.Type);
     internal Task<JsonElement> Player(Device d, CancellationToken ct) => Request("/api/np/player?" + DeviceQuery(d) + "&screenWidth=1392&_=" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),ct);
     internal Task<JsonElement> Command(Device d, string command, CancellationToken ct)

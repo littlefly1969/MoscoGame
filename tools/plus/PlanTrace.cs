@@ -4,9 +4,10 @@ using MoscoGame.Cards;
 
 namespace MoscoGame.Plus;
 
-internal sealed class PlanFailure(string reason, string message, string? code = null)
+internal sealed class PlanFailure(string reason, string message, string? code = null, int? httpStatus = null)
     : InvalidOperationException(message)
 {
+    internal int? HttpStatus { get; } = httpStatus;
     internal string Reason { get; } = reason;
     internal string? Code { get; } = PlanReport.KnownCode(code);
 }
@@ -36,7 +37,7 @@ internal sealed class PlanTrace
         Begin("done");
         var http = error as OpenAiPlan.OpenAiHttpException;
         var code = PlanReport.KnownCode(http?.Code ?? (error as PlanFailure)?.Code);
-        var status = http == null ? (int?)null : (int)http.Status;
+        var status = http == null ? (error as PlanFailure)?.HttpStatus : (int)http.Status;
         var reason = error switch
         {
             null => "ok",

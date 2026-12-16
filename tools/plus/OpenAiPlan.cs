@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -296,63 +295,17 @@ internal sealed partial class OpenAiPlan(HttpClient http)
         deadline.CancelAfter(TimeSpan.FromSeconds(75));
         using var request = Authorized(HttpMethod.Post, Resource + "/responses", session);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
-        request.Content = JsonContent.Create(new
+        // The JSON body is small. Send a known Content-Length, also over HTTP/1.1.
+        request.Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(new
         {
             model, instructions,
             input = new[] { new { role = "user", content = user } },
             store = false, stream = true
-        });
+        }));
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
         await RequireSuccessAsync(response, "Generazione", deadline.Token);
-        if (!string.Equals(response.Content.Headers.ContentType?.MediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase))
-            throw new PlanFailure("stream", "OpenAI non ha restituito un flusso di eventi.");
-
-        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(deadline.Token), Encoding.UTF8);
-        var content = new StringBuilder();
-        var eventData = new StringBuilder();
-        var characters = 0;
-        while (await reader.ReadLineAsync(deadline.Token) is { } line)
-        {
-            characters += line.Length;
-            if (characters > JsonLimit || content.Length > 16 * 1024)
-                throw new PlanFailure("size", "La risposta ChatGPT supera la dimensione prevista.");
-            if (line.StartsWith("data:", StringComparison.Ordinal))
-            {
-                if (eventData.Length > 0)
-                    eventData.Append('\n');
-                eventData.Append(line.AsSpan(line.Length > 5 && line[5] == ' ' ? 6 : 5));
-                continue;
-            }
-            if (line.Length != 0 || eventData.Length == 0)
-                continue;
-
-            var data = eventData.ToString();
-            if (data == "[DONE]")
-                break;
-            using var item = JsonDocument.Parse(data, new JsonDocumentOptions { MaxDepth = 24 });
-            eventData.Clear();
-            switch (String(item.RootElement, "type"))
-            {
-                case "response.output_text.delta":
-                    content.Append(String(item.RootElement, "delta"));
-                    break;
-                case "response.completed":
-                    if (content.Length > 0)
-                        return content.ToString();
-                    throw new PlanFailure("empty", "ChatGPT ha completato la richiesta senza una carta.");
-                case "response.failed":
-                case "response.incomplete":
-                case "error":
-                    var failure = item.RootElement;
-                    if (failure.TryGetProperty("response", out var nested) && nested.ValueKind == JsonValueKind.Object)
-                        failure = nested;
-                    var code = failure.TryGetProperty("error", out var err) ? String(err,"code") : String(failure,"code");
-                    if (code == null && failure.TryGetProperty("incomplete_details", out var why))
-                        code = String(why,"reason");
-                    throw new PlanFailure("incomplete", "ChatGPT non ha completato la risposta.", code);
-            }
-        }
-        throw new PlanFailure("incomplete", "Il flusso ChatGPT è terminato prima della conferma di completamento.");
+        return await ReadInferenceAsync(response, deadline.Token);
     }
 
     internal async Task RevokeAsync(Session session)

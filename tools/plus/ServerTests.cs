@@ -104,13 +104,14 @@ internal static partial class SelfTest
             var beforeTest=provider.Responses;
             Check((await api.Models(second,ct)).Contains(generated.Model) && provider.Responses==beforeTest,
                 "Controllo modelli senza inferenza");
-            async Task CheckFailure(string stage,string reason,string? code=null)
+            async Task CheckFailure(string stage,string reason,string? code=null,int? status=null)
             {
                 try { await api.Generate(second,job,ct); }
                 catch (PlanError ex) when (ex.Status==503 && ex.Report is {} report)
                 {
                     Check(report.Stage==stage && report.Reason==reason && report.ProviderCode==code &&
                         report.Matches(generated.Model,false) && ex.Message==report.Describe() &&
+                        (status==null || (report.HttpStatus==status && ex.Message.Contains($"HTTP {status}"))) &&
                         !ex.Message.Contains("private") && !ex.Message.Contains("cinque"),"Diagnosi "+stage+" "+reason);
                     return;
                 }
@@ -132,7 +133,46 @@ internal static partial class SelfTest
                 Content=new StringContent("data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"rate_limit_exceeded\"}}}\n\n",
                     Encoding.UTF8,"text/event-stream")
             };
-            await CheckFailure("generate","quota","rate_limit_exceeded");
+            await CheckFailure("generate","quota","rate_limit_exceeded",200);
+
+            void Reply(string body,string? type)
+            {
+                var content=new StringContent(body,Encoding.UTF8,type ?? "text/plain");
+                if (type==null) content.Headers.ContentType=null;
+                provider.NextReply=new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content=content };
+            }
+            var delta="data: "+System.Text.Json.JsonSerializer.Serialize(new { type="response.output_text.delta",
+                delta=Candidate })+"\r\n\r\n";
+            var done="data: {\"type\":\"response.completed\"}\r\n\r\n";
+            foreach (var type in new string?[] { null,"application/json","application/octet-stream","text/plain" })
+            {
+                var count=provider.Responses;
+                Reply(": keep-alive\r\nevent: response.output_text.delta\r\n"+delta+done,type);
+                provider.Outputs.Enqueue("{\"valid\":true,\"card\":"+Candidate+"}");
+                var accepted=await api.Generate(second,job,ct);
+                Check(accepted.Card.GetProperty("answer").GetString()=="cinque" && provider.Responses==count+2 &&
+                    accepted.Report.Matches(generated.Model,true),"Eventi completi con intestazione assente o errata");
+            }
+            var attempts=provider.Responses;
+            Reply(" \n<html>private</html>","text/html");
+            await CheckFailure("generate","stream_html",status:200);
+            Reply("",null);
+            await CheckFailure("generate","stream_empty",status:200);
+            Reply("private","text/plain");
+            await CheckFailure("generate","stream",status:200);
+            Reply(Candidate,"application/json");
+            await CheckFailure("generate","stream_json",status:200);
+            Reply("{\n\"error\":{\"code\":\"unsupported_model\",\"message\":\"private\"}\n}","application/json");
+            await CheckFailure("generate","stream_error","unsupported_model",200);
+            Reply("""{"error":{"code":"private"}}""","text/event-stream");
+            await CheckFailure("generate","stream_error",status:200);
+            Reply(delta+"data: [DONE]\n\n","text/plain");
+            await CheckFailure("generate","incomplete",status:200);
+            Reply(delta+"data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"rate_limit_exceeded\"}}}\n\n"+done,null);
+            await CheckFailure("generate","quota","rate_limit_exceeded",200);
+            Reply(new string('x',262145),"text/plain");
+            await CheckFailure("generate","size");
+            Check(provider.Responses==attempts+9 && provider.Outputs.Count==0,"Nessun nuovo tentativo o revisione dopo un errore");
             await CheckFailure("generate","incomplete");
             provider.Outputs.Enqueue(Candidate);
             await CheckFailure("review","incomplete");

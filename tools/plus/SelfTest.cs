@@ -326,6 +326,9 @@ internal static partial class SelfTest
                         .Select(slug => new { visibility = slug == "gpt-7" ? "hidden" : "list", slug, display_name = slug }) });
                 case "POST " + Resource + "/responses":
                     CheckBearer(request);
+                    Check(request.Content?.Headers.ContentType?.ToString() == "application/json" &&
+                        request.Content.Headers.ContentLength is > 0 &&
+                        request.Headers.Accept.Any(x => x.MediaType == "text/event-stream"), "Invio JSON con lunghezza nota");
                     using (var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct)))
                     {
                         var input = body.RootElement;

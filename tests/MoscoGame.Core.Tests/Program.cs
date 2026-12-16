@@ -830,7 +830,8 @@ static void PartyRounds()
     var zoom = new TestRoom();
     var frames = Enumerable.Range(0, 10).Select(n => "data:image/png;base64," + new string((char)('A' + n), 36)).ToList();
     zoom.Start("zoom", 0, seconds: 30, card: new Card { Id = "zoom-test", Game = "zoom",
-        Prompt = PartyGameRules.ZoomPrompt, Answer = "Razzo", Frames = frames });
+        Prompt = PartyGameRules.ZoomPrompt, Answer = "Razzo", Frames = frames,
+        PhotoCredit = new PhotoCredit(42, "File:Razzo.jpg", "Autore", "CC BY 4.0") });
     Equal(frames[0], zoom.View("tv", 0).Card!.Frame);
     Equal(frames[2], zoom.View("tv", 6).Card!.Frame);
     zoom.Send("p1", "buzz", 6);
@@ -839,6 +840,12 @@ static void PartyRounds()
     Equal(frames[2], frozen.Card!.Frame);
     True(!JsonSerializer.Serialize(frozen).Contains(frames[9]));
     Equal("", frozen.Card.Answer);
+    True(frozen.Card.PhotoCredit is null);
+    True(!JsonSerializer.Serialize(frozen).Contains("Razzo.jpg"));
+    zoom.Send("p1", "submit", 11, value: "Razzo");
+    zoom.Send("p0", "propose", 12, value: "correct");
+    zoom.Send("p1", "accept", 13);
+    Equal(42, zoom.View("tv", 13).Card!.PhotoCredit!.PageId);
 
     var mime = new TestRoom();
     MustReject(() => mime.Start("mime", 0));

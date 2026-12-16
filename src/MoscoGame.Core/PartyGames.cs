@@ -18,8 +18,24 @@ public static class PartyGameRules
     public static string OrderKey(Card card) => string.Join(" | ",
         card.Items.Select(AnswerMatching.Normalize).OrderBy(s => s, StringComparer.Ordinal));
 
+    public static PhotoCredit ValidateCredit(PhotoCredit credit)
+    {
+        static bool Safe(string? s, int max) => !string.IsNullOrWhiteSpace(s) && s.Length <= max
+            && !s.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format)
+            && !s.Contains('<') && !s.Contains('>') && !s.Contains("://");
+        if (credit.PageId <= 0 || !Safe(credit.Title,200) || !Safe(credit.Author,200)
+            || credit.License is not ("CC0" or "Public domain" or "CC BY 4.0" or "CC BY-SA 4.0" or "CC BY 3.0" or "CC BY-SA 3.0"))
+            throw new InvalidOperationException("Attribuzione Wikimedia non valida o licenza non supportata.");
+        return credit;
+    }
+
     public static void Validate(Card card)
     {
+        if (card.PhotoCredit != null)
+        {
+            if (card.Game != "zoom") throw Invalid();
+            ValidateCredit(card.PhotoCredit);
+        }
         if (card.Items is null || card.Items.Count > 5 || card.Items.Any(s => string.IsNullOrWhiteSpace(s)
             || s.Length > 100 || s.Any(char.IsControl))) throw Invalid();
         if (card.Game is "guillotine" or "person" or "order" or "mime" or "zoom")

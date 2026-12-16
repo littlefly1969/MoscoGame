@@ -133,6 +133,32 @@ async function smoke() {
       invite = await host.getByLabel('Invito monouso').inputValue();
       await button(host,'Nascondi invito');
     } else await register(host);
+    if (!behindProxy) {
+      // Local photograph workflow, no external calls or browser navigation.
+      await button(host,'Catalogo carte');
+      await button(host,'Foto per Zoom');
+      const photo = await host.evaluate(() => {
+        const c = document.createElement('canvas'); c.width = 320; c.height = 240;
+        const x = c.getContext('2d');
+        x.fillStyle = '#234058'; x.fillRect(0,0,320,240);
+        x.fillStyle = '#fa6957'; x.fillRect(70,50,180,120);
+        x.fillStyle = '#ffc843'; x.beginPath(); x.arc(145,115,40,0,Math.PI*2); x.fill();
+        x.fillStyle = '#2c8456'; x.fillRect(174,157,48,42);
+        return c.toDataURL('image/png').split(',')[1];
+      });
+      await host.getByLabel('Oppure carica una fotografia locale').setInputFiles({
+        name: 'test.png', mimeType:'image/png', buffer:Buffer.from(photo,'base64')
+      });
+      await host.getByAltText('Fotografia selezionata').waitFor();
+      await host.getByLabel('Soluzione',{exact:true}).fill('Test fotografico');
+      await button(host,'Prepara anteprima Zoom');
+      await host.getByAltText('Ritaglio 8',{exact:true}).waitFor();
+      await check(host,'zoom-photo-editor');
+      await host.getByRole('checkbox',{name:/Confermo che la soluzione/}).check();
+      await button(host,'Approva e salva fotografia');
+      await host.getByText('Carta aggiunta al catalogo.',{exact:true}).waitFor();
+      await button(host,'Catalogo carte');
+    }
     await host.getByLabel('Nome della partita').fill('Sabato tra amici');
     await button(host,'Crea partita');
     const code = await host.locator('.invite-code').innerText();

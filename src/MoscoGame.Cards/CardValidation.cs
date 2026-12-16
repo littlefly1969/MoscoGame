@@ -53,7 +53,7 @@ internal static class CardValidation
         if (credit != null)
         {
             if (game != "zoom") throw new InvalidOperationException("La provenienza fotografica appartiene solo allo Zoom.");
-            credit = CommonsPhotos.ValidateCredit(credit);
+            credit = PartyGameRules.ValidateCredit(credit);
         }
 
         if (game is "words" or "draw" or "mime")

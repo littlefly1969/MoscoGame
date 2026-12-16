@@ -25,17 +25,6 @@ public sealed class CommonsPhotos(HttpClient http)
         return string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     }
 
-    public static PhotoCredit ValidateCredit(PhotoCredit credit)
-    {
-        static bool Safe(string? s, int max) => !string.IsNullOrWhiteSpace(s) && s.Length <= max
-            && !s.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format)
-            && !s.Contains('<') && !s.Contains('>') && !s.Contains("://");
-        if (credit.PageId <= 0 || !Safe(credit.Title,200) || !Safe(credit.Author,200)
-            || credit.License is not ("CC0" or "Public domain" or "CC BY 4.0" or "CC BY-SA 4.0" or "CC BY 3.0" or "CC BY-SA 3.0"))
-            throw new InvalidOperationException("Attribuzione Wikimedia non valida o licenza non supportata.");
-        return credit;
-    }
-
     public async Task<PhotoCredit[]> Search(string? input, CancellationToken ct)
     {
         var query = SearchTerm(input);
@@ -125,7 +114,7 @@ public sealed class CommonsPhotos(HttpClient http)
                 || !Thumbnail(Text(info,"thumburl"),out var uri))continue;
             try
             {
-                var credit=ValidateCredit(new PhotoCredit(Number(page,"pageid"),Text(page,"title"),
+                var credit=PartyGameRules.ValidateCredit(new PhotoCredit(Number(page,"pageid"),Text(page,"title"),
                     Metadata(meta,"Artist"),Metadata(meta,"LicenseShortName")));
                 if(!list.Any(c=>c.Credit.PageId==credit.PageId))list.Add(new(credit,uri,type));
             }

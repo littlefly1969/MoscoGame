@@ -101,6 +101,55 @@ async function smoke() {
       await host.getByLabel('Un brano per riga, fino a 100').fill('Nuvole - Gruppo Test');
       await button(host,'Salva brani');
       await host.getByText('Brani per la prova · 1',{exact:true}).waitFor();
+      const echoList = '**/api/echo';
+      const echoCommand = '**/api/echo/*/command';
+      const events=[];
+      const simulated=await host.evaluate(async()=>await (await fetch('/api/echo')).json());
+      simulated[0].online=true;
+      simulated[0].tracks.push({id:'extra',title:'Luna',artist:'Sole'});
+      simulated[0].songs+='\nLuna - Sole';
+      await host.route(echoList,route=>route.fulfill({json:simulated}));
+      const testKey=randomUUID().replaceAll('-','');
+      await host.route(echoCommand,async route=>{
+        const body=route.request().postDataJSON();
+        events.push(body);
+        const outputs=[{key:testKey,name:'Cinema',current:false,group:true}];
+        await route.fulfill({json:{accepted:true,outputs,session:testKey,waiting:false,
+          remainingMs:body.action==='track'?1600:90000}});
+      });
+      await button(host,'Aggiorna Echo');
+      await host.getByText('Brani per la prova · 2',{exact:true}).waitFor();
+      await button(host,'Cambia uscita');
+      await host.getByLabel('Echo o gruppo online').selectOption({label:'Cinema · gruppo'});
+      await host.getByText('I comandi raggiungeranno tutti gli altoparlanti del gruppo.').waitFor();
+      assert.equal(events.length,1);
+      await button(host,'Conferma Cinema · gruppo');
+      await host.getByText(/Uscita salvata/).waitFor();
+      assert.deepEqual(events[1],{action:'select',outputKey:testKey,confirm:true});
+      await button(host,'Riproduci Nuvole di Gruppo Test');
+      await host.getByText('Riproduzione verificata · Nuvole — Gruppo Test').waitFor();
+      await button(host,'Successivo in lista');
+      await host.getByText('Riproduzione verificata · Luna — Sole').waitFor();
+      assert.equal(events[2].action,'track');
+      assert.notEqual(events[2].trackId,events[3].trackId);
+      assert.equal(events[3].action,'track');
+      await button(host,'Precedente in lista');
+      await host.getByText('Riproduzione verificata · Nuvole — Gruppo Test').waitFor();
+      assert.equal(events[2].trackId,events[4].trackId);
+      await Promise.all([
+        host.waitForResponse(r=>r.url().endsWith('/command') && r.request().postDataJSON().action==='advance'),
+        button(host,'Mescola e riproduci')
+      ]);
+      assert.equal(events[6].after,testKey);
+      assert.notEqual(events[5].trackId,events[6].trackId);
+      await button(host,'Pausa audio');
+      await host.getByText(/Comando accettato da Alexa/).waitFor();
+      assert.equal(events[7].action,'pause');
+      await host.setViewportSize({width:390,height:844});
+      await check(host,'echo-list');
+      await host.setViewportSize({width:1280,height:800});
+      await host.unroute(echoCommand);
+      await host.unroute(echoList);
       host.once('dialog',dialog=>dialog.accept());
       await button(host,'Revoca Echo');
       await host.getByRole('button',{name:'Revoca Echo'}).waitFor({state:'detached'});

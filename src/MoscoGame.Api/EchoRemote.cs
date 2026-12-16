@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Npgsql;
 
 namespace MoscoGame.Api;
@@ -8,13 +9,16 @@ internal static class EchoRemote
     internal sealed record Register(string Name);
     internal sealed record Playlist(string Songs);
     internal sealed record Assign(string RoomId);
-    internal sealed record Command(string Action);
-    internal sealed record Receipt(string RequestId,bool Accepted);
-    private sealed record Work(string RequestId,string Action);
+    internal sealed record Command(string Action,string? TrackId=null,string? After=null,string? OutputKey=null,bool Confirm=false);
+    internal sealed record Output(string Key,string Name,bool Group,bool Current);
+    internal sealed record Receipt(string RequestId,bool Accepted,string? Code=null,int RemainingMs=0,Output[]? Outputs=null);
+    private sealed record Entry(string Id,string Title,string Artist);
+    private sealed record Selection(string Title,string Artist,int DurationMs=1);
+    private sealed record Work(string RequestId,string Action,Selection? Song,string? After,string? OutputKey);
     private sealed class Channel
     {
         internal TaskCompletionSource<Work>? Listening;
-        internal TaskCompletionSource<bool>? Result;
+        internal TaskCompletionSource<Receipt>? Result;
         internal string? Request;
     }
     private static readonly Lock Gate=new();
@@ -68,11 +72,40 @@ internal static class EchoRemote
         }
     }
 
-    private static async Task<object> Send(string id,Command input,CancellationToken ct)
+    // Serialize a manual request with game acquisition, without blocking the player's heartbeats.
+    internal static async Task Reserve(NpgsqlConnection db,string id)
     {
-        if (input.Action is not ("play" or "pause" or "next" or "previous"))
-            throw Fault.Invalid("Comando audio non valido.");
-        var response=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if(await db.Scalar("SELECT 'ok'::text WHERE pg_try_advisory_xact_lock(hashtextextended($1, 8471))",id)==null)
+            throw new Fault(409,"Comando Echo in corso. Attendi la conferma prima di riprovare.");
+    }
+
+    private static string Failure(string? code) => code switch
+    {
+        "outputs" => "Impossibile leggere le uscite Alexa. Controlla la sessione Amazon.",
+        "stale" => "Uscita scaduta, modificata o offline. Riapri Cambia uscita.",
+        "unavailable" => "Uscita non disponibile. Seleziona un Echo online con Cambia uscita.",
+        "storage" => "Salvataggio non riuscito. Verifica il volume del profilo Echo.",
+        "busy" => "Echo impegnato nella prova. Riprova quando è libero.",
+        "provider" => "Amazon Music non disponibile. Controlla il servizio musicale dell’account Alexa.",
+        "search" => "Alexa non ha convalidato la ricerca. Controlla titolo e artista.",
+        "launch" => "Alexa ha rifiutato l’avvio del brano. Controlla l’uscita e il servizio musicale.",
+        "auth" => "Sessione Amazon rifiutata. Verifica il collegamento Echo.",
+        "group" => "L’audio è su un altro gruppo. Verifica l’uscita selezionata.",
+        "different" => "Alexa sta riproducendo un altro titolo o artista. Controlla la versione su Amazon Music.",
+        "muted" => "Volume a zero o audio disattivato. Controlla il volume dell’Echo.",
+        "source" => "La sorgente attiva non è Amazon Music.",
+        "metadata" => "Alexa non ha fornito tutti i dati del brano. Verifica la riproduzione nell’app.",
+        "state" => "Alexa non ha confermato la riproduzione. Controlla lo stato del lettore.",
+        "restart" => "Il brano è già in corso. Alexa non ha confermato un nuovo avvio.",
+        "changed" => "Sequenza interrotta. Il lettore è in pausa o il brano è cambiato.",
+        "timeout" => "Tempo scaduto. Verifica l’audio sull’Echo prima di riprovare.",
+        "network" => "Connessione ad Alexa interrotta. Verifica l’audio prima di riprovare.",
+        _ => "Comando non confermato. Controlla l’Echo."
+    };
+
+    private static async Task<object> Send(string id,Command input,Selection? song,CancellationToken ct)
+    {
+        var response=new TaskCompletionSource<Receipt>(TaskCreationOptions.RunContinuationsAsynchronously);
         Channel channel;
         lock(Gate)
         {
@@ -81,14 +114,30 @@ internal static class EchoRemote
             channel=current;
             channel.Result=response;
             channel.Request=Identity.Id();
-            channel.Listening.TrySetResult(new(channel.Request,input.Action));
+            channel.Listening.TrySetResult(new(channel.Request,input.Action,song,input.After,input.OutputKey));
             channel.Listening=null;
         }
         try
         {
-            var accepted=await response.Task.WaitAsync(TimeSpan.FromSeconds(9),ct);
-            if (!accepted) throw new Fault(503,"Comando non confermato. Controlla l’Echo.");
-            return new {accepted};
+            var result=await response.Task.WaitAsync(TimeSpan.FromSeconds(song==null?9:13),ct);
+            if (!result.Accepted)
+                throw new Fault(503,result.Code==null && input.Action is ("outputs" or "select" or "track" or "advance")
+                    ? "Aggiorna il connettore Echo .NET per usare questa funzione." : Failure(result.Code));
+            if (input.Action=="outputs")
+            {
+                if(result.Code!="outputs" || result.Outputs is not {Length: <=128} outputs ||
+                    outputs.Any(x=>x==null || !Guid.TryParseExact(x.Key,"N",out _) ||
+                        x.Name is not {Length: >0 and <=80} || x.Name.Any(char.IsControl)))
+                    throw new Fault(503,"Elenco delle uscite non valido. Aggiorna il connettore Echo.");
+                return new {accepted=true,outputs};
+            }
+            if (input.Action=="select" && result.Code!="selected")
+                throw new Fault(503,"Cambio non confermato. Aggiorna le uscite.");
+            if (song==null) return new {accepted=true};
+            bool waiting=input.Action=="advance" && result.Code=="waiting";
+            if ((!waiting && result.Code!="verified") || result.RemainingMs is <1 or >3600000)
+                throw new Fault(503,"Il connettore non ha verificato il brano. Controlla la versione del servizio Echo.");
+            return new {accepted=true,waiting,session=waiting?input.After:result.RequestId,remainingMs=result.RemainingMs};
         }
         catch(TimeoutException) { throw new Fault(504,"Esito sconosciuto. Controlla l’Echo prima di riprovare."); }
         finally
@@ -105,11 +154,14 @@ internal static class EchoRemote
             await using var db=await pool.OpenConnectionAsync();
             return await db.Rows("""
                 SELECT e.id,e.name,coalesce(e.room_id,''),e.expires IS NOT NULL,coalesce(e.expires<=now(),false),
-                    p.room_id IS NOT NULL,coalesce((SELECT string_agg((s->>'title')||' - '||(s->>'artist'),chr(10) ORDER BY n)
-                        FROM jsonb_array_elements(p.tracks) WITH ORDINALITY AS t(s,n)),'')
+                    p.room_id IS NOT NULL,coalesce(p.tracks,'[]'::jsonb)::text
                 FROM echo_remotes e LEFT JOIN music_players p ON p.id=e.id WHERE e.owner_id=$1 ORDER BY e.name
-                """,r=>new {id=r.GetString(0),name=r.GetString(1),roomId=r.GetString(2),
-                    pending=r.GetBoolean(3),expired=r.GetBoolean(4),playing=r.GetBoolean(5),songs=r.GetString(6),online=Online(r.GetString(0))},owner.Id);
+                """,r=>{
+                    var tracks=JsonSerializer.Deserialize<Entry[]>(r.GetString(6),Db.Json) ?? [];
+                    return new {id=r.GetString(0),name=r.GetString(1),roomId=r.GetString(2),
+                    pending=r.GetBoolean(3),expired=r.GetBoolean(4),playing=r.GetBoolean(5),tracks,
+                    songs=string.Join("\n",tracks.Select(t=>t.Title+" - "+t.Artist)),online=Online(r.GetString(0))};
+                },owner.Id);
         });
         app.MapPost("/api/echo",async (Register input,HttpContext c,Identity auth,NpgsqlDataSource pool)=>{
             var owner=await auth.Authenticate(c);
@@ -159,7 +211,7 @@ internal static class EchoRemote
                 if (!Channels.TryGetValue(id,out var ch) || ch.Request!=input.RequestId || ch.Result==null)
                     throw Fault.Stale();
                 Channels.Remove(id);
-                ch.Result.TrySetResult(input.Accepted);
+                ch.Result.TrySetResult(input);
             }
             return new {ok=true};
         });
@@ -190,10 +242,34 @@ internal static class EchoRemote
         });
         app.MapPost("/api/echo/{id}/command",async (string id,Command input,HttpContext c,Identity auth,NpgsqlDataSource pool)=>{
             var owner=await auth.Authenticate(c);
-            await using (var db=await pool.OpenConnectionAsync())
-                if (await db.Scalar("SELECT e.id FROM echo_remotes e JOIN music_players p ON p.id=e.id WHERE e.id=$1 AND e.owner_id=$2 AND p.room_id IS NULL",
-                    id,owner.Id)==null) throw Fault.Denied();
-            return await Send(id,input,c.RequestAborted);
+            await using var db=await pool.OpenConnectionAsync(c.RequestAborted);
+            await using var tx=await db.BeginTransactionAsync(c.RequestAborted);
+            await Reserve(db,id);
+            var catalog=await db.Scalar("""
+                SELECT p.tracks::text FROM echo_remotes e JOIN music_players p ON p.id=e.id
+                WHERE e.id=$1 AND e.owner_id=$2 AND p.room_id IS NULL
+                """,id,owner.Id) ?? throw Fault.Denied();
+            Selection? song=null;
+            if(input.Action=="select")
+            {
+                if(!input.Confirm || !Guid.TryParseExact(input.OutputKey,"N",out _) || input.TrackId!=null || input.After!=null)
+                    throw Fault.Invalid("Seleziona e conferma un’uscita disponibile.");
+            }
+            else if(input.OutputKey!=null || input.Confirm)throw Fault.Invalid("Comando audio non valido.");
+            else if(input.Action is "track" or "advance")
+            {
+                if(string.IsNullOrEmpty(input.TrackId) ||
+                    (input.Action=="advance" ? input.After?.Length!=32 : input.After!=null))
+                    throw Fault.Invalid("Selezione del brano non valida.");
+                var track=JsonSerializer.Deserialize<Entry[]>(catalog,Db.Json)?.FirstOrDefault(t=>t.Id==input.TrackId)
+                    ?? throw new Fault(409,"Brano non presente nella lista salvata. Aggiorna Echo.");
+                song=new(track.Title,track.Artist);
+            }
+            else if(input.Action is not ("outputs" or "play" or "pause" or "next" or "previous") || input.TrackId!=null || input.After!=null)
+                throw Fault.Invalid("Comando audio non valido.");
+            var response=await Send(id,input,song,c.RequestAborted);
+            await tx.CommitAsync();
+            return response;
         });
         app.MapPost("/api/echo/{id}/assign",async (string id,Assign input,HttpContext c,Identity auth,NpgsqlDataSource pool)=>{
             var owner=await auth.Authenticate(c);
@@ -218,7 +294,7 @@ internal static class EchoRemote
                 if (Channels.Remove(id,out var ch))
                 {
                     ch.Listening?.TrySetException(Fault.Unauthorized());
-                    ch.Result?.TrySetResult(false);
+                    ch.Result?.TrySetResult(new("",false));
                 }
             }
             return new {revoked=true};

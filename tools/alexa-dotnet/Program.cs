@@ -43,9 +43,36 @@ internal sealed class Regia : IDisposable
     }
     public void Dispose()=>http.Dispose();
 }
+internal sealed record AudioOutput(string Key,string Name,bool Group,bool Current);
+internal sealed class OutputPicker
+{
+    private readonly Dictionary<string,Device> options=new();
+    private long expires;
+    internal void Clear()=>options.Clear();
+    internal AudioOutput[] List(Device[] devices,Profile profile)
+    {
+        Clear();
+        expires=Environment.TickCount64+120000;
+        return devices.Take(128).Select(d=>{
+            var key=Guid.NewGuid().ToString("N");
+            options.Add(key,d);
+            return new AudioOutput(key,Program.Clean(d.Name),d.Group,
+                d.Serial==profile.DeviceSerial && d.Group==profile.Group);
+        }).ToArray();
+    }
+    internal Device Take(string key,Device[] online)
+    {
+        var option=options.GetValueOrDefault(key);
+        Clear();
+        if(option==null || Environment.TickCount64>=expires || !online.Contains(option))
+            throw new AlexaFailure("uscita scaduta");
+        return option;
+    }
+}
+
 internal static class Program
 {
-    private static string Clean(string s)=>new(s.Where(c=>!char.IsControl(c)&&char.GetUnicodeCategory(c)!=System.Globalization.UnicodeCategory.Format).Take(80).ToArray());
+    internal static string Clean(string s)=>new(s.Where(c=>!char.IsControl(c)&&char.GetUnicodeCategory(c)!=System.Globalization.UnicodeCategory.Format).Take(80).ToArray());
     private static string Secret(string prompt)
     {
         Console.WriteLine(prompt);
@@ -68,7 +95,7 @@ internal static class Program
         var owner=await regia.Post(false,"identify",ct);
         Console.WriteLine("Regia "+origin+" · "+Clean(owner.Str("owner"))+" · "+Clean(owner.Str("name")));
         Console.WriteLine("Accesso sperimentale non ufficiale. Il refresh token può dare accesso alla sessione Amazon, non soltanto all’Echo. Chi amministra l’host può accedervi. Amazon può bloccare il protocollo. Usa soltanto il tuo account e rimuovi il dispositivo registrato in Amazon per revocarlo.");
-        Console.WriteLine("Conferma con SI");
+        Console.WriteLine("Il proprietario del telecomando può vedere e scegliere anche gli altri Echo e gruppi online di questo account dalla regia. Conferma con SI");
         if(Console.ReadLine()?.Trim()!="SI")return;
         Console.WriteLine("Dominio login: Invio = amazon.com; IT = amazon.it (marketplace sempre italiano).");
         var enrollment=new Enrollment(Console.ReadLine()?.Trim()=="IT"?"amazon.it":"amazon.com");
@@ -151,15 +178,18 @@ internal static class Program
         if(origin!=profile.Origin)throw new AlexaFailure("origine profilo non corrispondente");
         using var regia=new Regia(origin,profile.Token);
         using var amazon=new Amazon(profile.Registration);
-        var device=(await amazon.Devices(ct)).SingleOrDefault(x=>x.Serial==profile.DeviceSerial && x.Group==profile.Group)
-            ??throw new AlexaFailure("Echo associato non disponibile");
-        var player=new Player(amazon,device);
+        var picker=new OutputPicker();
+        var device=(await amazon.Devices(ct)).SingleOrDefault(x=>x.Serial==profile.DeviceSerial && x.Group==profile.Group);
+        if(device==null)Console.Error.WriteLine("Uscita non disponibile. Scegli un Echo online dalla regia.");
+        var player=device==null?null:new Player(amazon,device);
+        var audition=device==null?null:new Audition(amazon,device);
         using var gate=new SemaphoreSlim(1,1);
         using var linked=CancellationTokenSource.CreateLinkedTokenSource(ct);
         var signal=linked.Token;
         Console.WriteLine("Telecomando .NET pronto. Nessuna porta di ascolto.");
         async Task SafeSilence()
         {
+            if(player==null)return;
             using var cleanup=new CancellationTokenSource(TimeSpan.FromSeconds(12));
             try{await player.Silence(cleanup.Token);}
             catch{Console.Error.WriteLine("Pausa non confermata: ferma Echo manualmente.");}
@@ -172,6 +202,7 @@ internal static class Program
             {
                 try
                 {
+                    if(player==null){await Task.Delay(750,signal);continue;}
                     var cmd=await regia.Post(true,"poll",signal);
                     var command=cmd.Str("command");
                     await gate.WaitAsync(signal);
@@ -188,6 +219,8 @@ internal static class Program
                         }
                         else
                         {
+                            picker.Clear();
+                            audition?.Reset();
                             var activity=cmd.Str("activity");var window=cmd.Str("window");var trackId=cmd.Str("trackId");
                             var pos=cmd.Int("positionMs");
                             if(activity.Length==0||window.Length==0||trackId.Length==0||pos<0||pos>3600000)throw new AlexaFailure("comando regia non valido");
@@ -235,7 +268,7 @@ internal static class Program
                     await gate.WaitAsync(signal);
                     try
                     {
-                        if(player.Active)
+                        if(player?.Active==true)
                         {
                             await SafeSilence();
                             // A failed stop needs another verification, never a cached failed ack.
@@ -257,29 +290,78 @@ internal static class Program
                     var job=result.Get("job");var requestId=job.Str("requestId");var action=job.Str("action");
                     if(!Regex.IsMatch(requestId,"^[a-f0-9]{32}$"))continue;
                     var accepted=false;
+                    var code="busy";
+                    AudioOutput[]? outputs=null;
+                    int remainingMs=0;
                     if(await gate.WaitAsync(0,signal))
                     {
                         try
                         {
-                            if(!player.Active&&action is "play" or "pause" or "next" or "previous")
+                            if(player?.Active==true)code="busy";
+                            else if(action is "outputs" or "select")
                             {
+                                using var timeout=CancellationTokenSource.CreateLinkedTokenSource(signal);
+                                timeout.CancelAfter(6000);
+                                var devices=await amazon.Devices(timeout.Token);
+                                if(action=="outputs")
+                                {
+                                    outputs=picker.List(devices,profile);
+                                    code="outputs";
+                                }
+                                else
+                                {
+                                    var next=picker.Take(job.Str("outputKey"),devices);
+                                    var updated=profile with {DeviceSerial=next.Serial,Group=next.Group};
+                                    storage.Save(updated);
+                                    profile=updated;
+                                    device=next;
+                                    player=new Player(amazon,next);
+                                    audition=new Audition(amazon,next);
+                                    code="selected";
+                                }
+                                accepted=true;
+                            }
+                            else if(device==null || audition==null)code="unavailable";
+                            else if(action is "track" or "advance")
+                            {
+                                var song=Song.From(job.Get("song"),false);
+                                (code,remainingMs)=await audition.Start(requestId,song,
+                                    action=="advance"?job.Str("after"):null,signal);
+                                accepted=true;
+                            }
+                            else if(action is "play" or "pause" or "next" or "previous")
+                            {
+                                audition.Reset();
                                 await amazon.Command(device,action,signal);
+                                code="accepted";
                                 accepted=true;
                             }
                         }
-                        catch(AlexaFailure e) when(e.Status==404 && !signal.IsCancellationRequested)
+                        catch(AlexaFailure e) when(e.Status==404 && device!=null && action is ("play" or "pause" or "next" or "previous") && !signal.IsCancellationRequested)
                         {
                             Report(e);
+                            code="rejected";
                             // A failed manual command is never repeated or acknowledged as accepted.
                             using var check=CancellationTokenSource.CreateLinkedTokenSource(signal);
                             check.CancelAfter(1400);
                             try { Console.Error.WriteLine(PlaybackStatus(await amazon.Player(device,check.Token))); }
                             catch(Exception read) when(!signal.IsCancellationRequested){Report(read);}
                         }
-                        catch(Exception e) when(!signal.IsCancellationRequested){Report(e);}
+                        catch(Exception e) when(!signal.IsCancellationRequested)
+                        {
+                            Report(e);
+                            code=action switch
+                            {
+                                "track" or "advance" => Audition.Diagnostic(e),
+                                "select" when e is AlexaFailure { Stage:"uscita scaduta" } => "stale",
+                                "select" when e is IOException or UnauthorizedAccessException => "storage",
+                                "select" or "outputs" => "outputs",
+                                _ => "rejected"
+                            };
+                        }
                         finally{gate.Release();}
                     }
-                    await regia.Post(false,"ack",signal,new{requestId,accepted});
+                    await regia.Post(false,"ack",signal,new{requestId,accepted,code,remainingMs,outputs});
                 }
                 catch(Revoked){throw;}
                 catch(Exception e) when(!signal.IsCancellationRequested){Report(e);await Task.Delay(3500,signal);}
@@ -312,7 +394,12 @@ internal static class Program
             System.Runtime.InteropServices.PosixSignal.SIGTERM,c=>{c.Cancel=true;cts.Cancel();}):null;
         try
         {
-            if(args is ["self-test"]){await SelfTest.Run();return 0;}
+            if(args is ["self-test"])
+            {
+                // The offline test uses synthetic inputs. Keep production diagnostics redacted.
+                try { await SelfTest.Run();return 0; }
+                catch(Exception error){Console.Error.WriteLine(error.StackTrace);throw;}
+            }
             var storage=new Storage("/var/lib/echo-profile","/var/lib/echo-key");
             if(args is ["has-profile"])return storage.Exists?0:1;
             if(args is ["forget-local"]){storage.Erase();Console.WriteLine("Profilo locale eliminato; verifica la revoca del dispositivo nel tuo account Amazon.");return 0;}

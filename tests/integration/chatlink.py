@@ -41,8 +41,8 @@ class Connector:
                 self.case.assertTrue(job["id"])
                 return job
             if future.done():
-                future.result()  # Propagate any assertion from the background request.
-                raise AssertionError("Generation ended before claim")
+                response = future.result()  # Propagate failures without exposing a response body.
+                raise AssertionError(f"Generation ended before claim: {game}, HTTP {response.status}")
             time.sleep(.025)
         raise AssertionError("Missing card request")
 
@@ -204,20 +204,32 @@ def run(case):
                                 [0, 3, 195, 94, 55, 45, 0], [0, 3, 160, 126, 44, 55, 0],
                                 [0, 1, 160, 95, 40, 40, 0]]}
         }
+        # Separate account to exercise all new card types within the production
+        # limit of 12 preview requests/minute. Never relax the real rate limiter.
+        party_owner = case.register()
+        party_connector = Connector(case, party_owner)
+        case.assertIsNone(party_connector.poll())
+        def generate_party(**extra):
+            return party_owner.request("POST", "/api/generate", {**payload, **extra})
         for game, card in party_cards.items():
-            future = pool.submit(generate, game=game, profile=PROFILE)
-            connector.result(connector.claim(future, game), card)
+            future = pool.submit(generate_party, game=game, profile=PROFILE)
+            party_connector.result(party_connector.claim(future, game), card)
             preview = expect(future.result())
             case.assertEqual(preview["game"], game)
             case.assertEqual(preview["answer"], card["answer"])
             case.assertEqual(preview["generationResult"]["source"], "chatgpt")
             if game == "zoom":
                 case.assertGreaterEqual(len(set(preview["frames"])), 3)
-            future = pool.submit(generate, game=game, profile={**PROFILE, "fallback": True})
-            connector.result(connector.claim(future, game), None, reviewed=False)
+            future = pool.submit(generate_party, game=game, profile={**PROFILE, "fallback": True})
+            party_connector.result(party_connector.claim(future, game), None, reviewed=False)
             backup = expect(future.result())
             case.assertEqual(backup["game"], game)
             case.assertEqual(backup["generationResult"]["source"], "fallback")
+        expect(party_owner.request("POST", "/api/chat/revoke", {}))
+        # Ten valid calls plus two invalid requests exhaust the fixed window.
+        expect(generate_party(game="invalid"), 400)
+        expect(generate_party(game="invalid"), 400)
+        expect(generate_party(game="invalid"), 429)
 
         room, _ = case.teams(owner, [[owner], [other]])
         tv = case.pair_tv(owner, room)

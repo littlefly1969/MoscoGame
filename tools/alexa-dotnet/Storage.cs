@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 namespace MoscoGame.Alexa;
 
-internal sealed record Profile(string Origin, string Token, string DeviceSerial, Credentials Registration);
+internal sealed record Profile(string Origin, string Token, string DeviceSerial, Credentials Registration, bool Group=false);
 internal sealed class Storage(string folder, string keys)
 {
     private string PathName => Path.Combine(folder,"native-profile.bin");

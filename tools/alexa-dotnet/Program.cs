@@ -80,21 +80,70 @@ internal static class Program
         var credentials=await enrollment.Register(http,redirect,ct);
         Console.WriteLine("Registrazione Amazon confermata.");
         using var amazon=new Amazon(credentials);
-        var devices=await amazon.Devices(ct);
-        if(devices.Length==0)throw new AlexaFailure("nessun Echo compatibile online");
-        for(var i=0;i<devices.Length;i++)Console.WriteLine((i+1)+" "+Clean(devices[i].Name));
-        Console.WriteLine("Numero Echo dedicato:");
-        if(!int.TryParse(Console.ReadLine(),out var index)||index<1||index>devices.Length)throw new AlexaFailure("Echo non valido");
+        var selected=Choose(await amazon.Devices(ct),null)??throw new AlexaFailure("associazione annullata");
         var activated=await regia.Post(false,"activate",ct);
         var token=activated.Str("token");
         using var validation=new Regia(origin,token);
-        storage.Save(new(origin,token,devices[index-1].Serial,credentials));
+        storage.Save(new(origin,token,selected.Serial,credentials,selected.Group));
         Console.WriteLine("Echo associato. Avvia il servizio.");
     }
+    private static Device? Choose(Device[] devices,Profile? current)
+    {
+        if(devices.Length==0)throw new AlexaFailure("nessun Echo compatibile online");
+        for(var i=0;i<devices.Length;i++)
+        {
+            var d=devices[i];
+            var marker=current!=null && current.DeviceSerial==d.Serial && current.Group==d.Group ? " (attuale)" : "";
+            Console.WriteLine($"{i+1} {Clean(d.Name)}{(d.Group?" [gruppo]":"")}{marker}");
+        }
+        Console.WriteLine("Numero dell'uscita audio. Invio annulla la scelta.");
+        var answer=Console.ReadLine();
+        if(string.IsNullOrWhiteSpace(answer))return null;
+        if(!int.TryParse(answer,out var index)||index<1||index>devices.Length)
+            throw new AlexaFailure("numero uscita non valido");
+        var selected=devices[index-1];
+        if(!selected.Group && current==null)return selected;
+        if(selected.Group)
+            Console.WriteLine("I comandi agiranno su tutto il gruppo. Sceglilo solo se dedicato alla partita.");
+        Console.WriteLine("Confermi "+Clean(selected.Name)+" come uscita del telecomando? Digita SI");
+        return Console.ReadLine()?.Trim()=="SI"?selected:null;
+    }
+
+    private static async Task SelectOutput(string origin,Storage storage,CancellationToken ct)
+    {
+        if(Console.IsInputRedirected || Console.IsOutputRedirected)throw new AlexaFailure("serve un terminale interattivo");
+        var profile=storage.Read();
+        if(origin!=profile.Origin)throw new AlexaFailure("origine profilo non corrispondente");
+        using var amazon=new Amazon(profile.Registration);
+        var selected=Choose(await amazon.Devices(ct),profile);
+        if(selected==null){Console.WriteLine("Uscita invariata.");return;}
+        ct.ThrowIfCancellationRequested();
+        storage.Save(profile with { DeviceSerial=selected.Serial, Group=selected.Group });
+        Console.WriteLine("Uscita salvata sul profilo esistente.");
+    }
+
     // A gap can invalidate playback, but must never prevent a subsequent stop.
     internal static bool LostPlayback(long elapsed,bool active,string? previous,string command) =>
         active && elapsed>4500 && command is not ("stop" or "idle") &&
         previous?.StartsWith("play|",StringComparison.Ordinal)!=true;
+
+    // Inspect only fixed state flags. Do not log account, device or track metadata.
+    internal static string PlaybackStatus(JsonElement response)
+    {
+        var p=response.Get("playerInfo");
+        if(p.True("isPlayingInGroup") || p.True("isPlayingInLemur") || p.Str("playingInLemurId").Length>0)
+            return "Echo: riproduzione di gruppo";
+        if(p.True("isLiveStream"))return "Echo: flusso in diretta";
+        var state=p.Str("state") switch
+        {
+            "PLAYING" => "in riproduzione",
+            "PAUSED" => "in pausa",
+            _ => null
+        };
+        if(state==null)return "Echo: nessun lettore attivo rilevato";
+        var provider=p.Get("provider").Str("providerName");
+        return "Echo: "+state+" · "+(Snapshot.IsAmazonMusic(provider) ? "Amazon Music" : "altra sorgente o sconosciuta");
+    }
 
     private static async Task Serve(string origin,Storage storage,CancellationToken ct)
     {
@@ -102,7 +151,7 @@ internal static class Program
         if(origin!=profile.Origin)throw new AlexaFailure("origine profilo non corrispondente");
         using var regia=new Regia(origin,profile.Token);
         using var amazon=new Amazon(profile.Registration);
-        var device=(await amazon.Devices(ct)).SingleOrDefault(x=>x.Serial==profile.DeviceSerial)
+        var device=(await amazon.Devices(ct)).SingleOrDefault(x=>x.Serial==profile.DeviceSerial && x.Group==profile.Group)
             ??throw new AlexaFailure("Echo associato non disponibile");
         var player=new Player(amazon,device);
         using var gate=new SemaphoreSlim(1,1);
@@ -218,6 +267,15 @@ internal static class Program
                                 accepted=true;
                             }
                         }
+                        catch(AlexaFailure e) when(e.Status==404 && !signal.IsCancellationRequested)
+                        {
+                            Report(e);
+                            // A failed manual command is never repeated or acknowledged as accepted.
+                            using var check=CancellationTokenSource.CreateLinkedTokenSource(signal);
+                            check.CancelAfter(1400);
+                            try { Console.Error.WriteLine(PlaybackStatus(await amazon.Player(device,check.Token))); }
+                            catch(Exception read) when(!signal.IsCancellationRequested){Report(read);}
+                        }
                         catch(Exception e) when(!signal.IsCancellationRequested){Report(e);}
                         finally{gate.Release();}
                     }
@@ -258,9 +316,10 @@ internal static class Program
             var storage=new Storage("/var/lib/echo-profile","/var/lib/echo-key");
             if(args is ["has-profile"])return storage.Exists?0:1;
             if(args is ["forget-local"]){storage.Erase();Console.WriteLine("Profilo locale eliminato; verifica la revoca del dispositivo nel tuo account Amazon.");return 0;}
-            if(args is not [var action,var url])throw new AlexaFailure("uso: pair|serve https://regia");
+            if(args is not [var action,var url])throw new AlexaFailure("uso: pair|select|serve https://regia");
             var origin=Regia.Origin(url);
             if(action=="pair")await Pair(origin,storage,cts.Token);
+            else if(action=="select")await SelectOutput(origin,storage,cts.Token);
             else if(action=="serve")await Serve(origin,storage,cts.Token);
             else throw new AlexaFailure("azione non valida");
             return 0;

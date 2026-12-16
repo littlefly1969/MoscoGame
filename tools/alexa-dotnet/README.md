@@ -24,6 +24,38 @@ verify play, reservation/pause, resume, stop, disconnection, restart and revocat
 Never enable this on the production setup before that acceptance test.
 Use stop/forget and the legacy connector to roll back. Profiles are intentionally incompatible.
 
+## Selecting a speaker or an audio group
+
+With no game running, use an interactive SSH terminal on the server and run
+`bash deploy/echo-native.sh select salotto`. The command stops that worker, lists
+online audio devices and groups Amazon exposes, and restarts the worker after the
+selection. Enter the number and confirm with `SI`. An empty answer keeps the current
+selection. The encrypted profile keeps its existing registration and MoscoGame pairing.
+An optional `MOSCO_ECHO_IMAGE` overrides the game image only for this invocation and
+must pin the MoscoGame GHCR image by SHA-256. Keep the same override for subsequent
+`select` or `start` calls until the main deployment is updated.
+
+Try an individual Echo first. For a home theater, explicitly select the group marked
+`[gruppo]` if available. All speakers in that group may play. No automatic redirection
+from a speaker to its group is performed. When Amazon provides a group identifier
+during a round it must match the selected group. A group that is absent from the device
+list or lacks playback metadata may be usable only via the Alexa app.
+
+## Italian playback and command errors
+
+At session startup and refresh the worker reads `/api/endpoints` on the Italian Alexa site.
+It accepts only the exact HTTPS website API origins for `alexa.amazon.it` and
+`eu-api-alexa.amazon.it`. If discovery fails or declares a different marketplace or
+unknown URL, the worker keeps the Italian site. It never follows redirects or replays
+a command against another host after a 404.
+
+For a previously paired Echo, run `bash deploy/echo-native.sh start salotto` after
+updating the image. No new enrollment is needed if the profile is valid. Check the
+API hostname in the startup log and try pause on an active Amazon Music stream on the
+selected speaker. A reported `UnsupportedProvider` warrants checking the playback
+source and the selected output device in the Alexa app. Share only the operation,
+host and status, never the login URL or credentials.
+
 ## Validation
 ```sh
 dotnet run --project tools/alexa-dotnet -- self-test

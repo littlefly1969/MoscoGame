@@ -124,7 +124,7 @@ public sealed partial class Rooms
         }
         var packed=PackPortrait(input.Rgb);
         // All insertions share a transaction-level lock; simultaneous owners cannot exceed the global quota.
-        await db.Exec("SELECT pg_advisory_xact_lock(46732492)");
+        await db.Exec("SELECT pg_advisory_xact_lock(46732494)");
         var usage=(await db.Rows("""
             SELECT count(*) FILTER(WHERE owner_id=$1),count(*),
                 coalesce(sum(octet_length(pixels)) FILTER(WHERE owner_id=$1),0),

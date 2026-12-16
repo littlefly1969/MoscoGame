@@ -557,6 +557,38 @@ class MoscoGameIntegration(unittest.TestCase):
         self.assertEqual(closed["phase"], "roundEnd")
         self.assertEqual([entry["amount"] for entry in closed["moves"]], [-1, 3])
 
+    def test_board_without_director(self):
+        room, teams = self.teams(self.host, [[self.host], [self.bruno]])
+        tv = self.pair_tv(self.host, room)
+        config = dict(weights={"order": 1}, interval=2, countdown=1, confirmation="all")
+        room = self.move(self.host, self.room_view(self.host, room["id"]), "board",
+                         board=config, rounds=1, generate=True)
+        def wait(phase):
+            end = time.monotonic() + 12
+            while time.monotonic() < end:
+                view = self.room_view(tv, room["id"])
+                if view["phase"] == phase:
+                    return view
+                time.sleep(.15)
+            self.fail(f"Expected {phase}, got {view['phase']}")
+        for i, official in enumerate((self.host, self.bruno)):
+            view = wait("boardReady")
+            self.assertEqual(view["currentTeamId"], teams[i])
+            self.assertNotIn("schedule", view["board"])
+            self.assertNotIn("payload", view)
+            self.assertIsNone(view["card"])
+            self.assertIsNone(view["lastCard"])
+            self.move(self.bruno if i == 0 else self.host, view, "confirmReady", status=403)
+            countdown = self.move(official, view, "confirmReady")
+            self.assertEqual(countdown["phase"], "countdown")
+            self.assertIsNone(countdown["card"])
+            view = wait("playing")
+            self.assertEqual(len(view["board"]["history"]), i + 1)
+            self.assertEqual(len(view["card"]["items"]), 4)
+            for actor in (self.host, self.bruno):
+                view = self.move(actor, view, "submit", value="1,2,3,4", window=view["window"])
+            self.assertEqual(view["phase"], "finished" if i else "roundEnd")
+
     def test_words_roles_and_unanimous_cancellation(self):
         room, (team_a, _, _) = self.teams(
             self.host, [[self.host, self.alba], [self.bruno, self.guest], [self.carla]]
@@ -922,10 +954,19 @@ class MoscoGameIntegration(unittest.TestCase):
         self.assertEqual(suspended["phase"], "suspended")
         running, _ = self.teams(owner, [[owner], [opponent]])
         running = self.start(owner, running, "quiz", seconds=90)
+        automatic, _ = self.teams(owner, [[owner], [opponent]])
+        automatic = self.move(owner, automatic, "board", rounds=2,
+                              board={"weights":{"quiz":1},"confirmation":"auto","countdown":1})
+        deadline = time.monotonic() + 10
+        while automatic["phase"] != "playing" and time.monotonic() < deadline:
+            time.sleep(.15)
+            automatic = self.room_view(owner, automatic["id"])
+        self.assertEqual(automatic["phase"], "playing")
         with path.open("x", encoding="utf-8") as file:
             json.dump(
                 {"baseUrl": self.base_url, "ownerTeam": owner_team,
-                 "running": running["id"], "view": self.checkpoint_fields(suspended)},
+                 "running": running["id"], "automatic": automatic["id"],
+                 "board": automatic["board"], "view": self.checkpoint_fields(suspended)},
                 file,
                 indent=2,
             )
@@ -935,6 +976,13 @@ class MoscoGameIntegration(unittest.TestCase):
         self.assertEqual(checkpoint["baseUrl"], self.base_url)
         owner = self.browser()
         self.expect(owner.request("POST", "/api/login", credentials))
+        board = self.room_view(owner, checkpoint["automatic"])
+        self.assertEqual(board["phase"], "suspended")
+        self.assertEqual(board["board"], checkpoint["board"])
+        board = self.move(owner, board, "restore")
+        self.assertEqual(board["phase"], "playing")
+        self.assertEqual(board["turn"], 1)
+        self.assertEqual(board["board"], checkpoint["board"])
         technical = self.room_view(owner, checkpoint["running"])
         self.assertEqual(technical["phase"], "suspended")
         self.assertGreater(technical["remainingMs"], 0)

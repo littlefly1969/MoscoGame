@@ -42,11 +42,13 @@ internal sealed class WordsModule() : GameModule("words", 60, 10)
 
     public override void Accept(Match match, Proposal proposal, string actorId, DateTimeOffset now, Card? nextCard)
     {
-        var selected = Engine.SelectNextWord(match, nextCard);
+        var time = Engine.HasWordTime(match,now);
+        var selected = time ? Engine.SelectNextWord(match, nextCard) : null;
         var correct = proposal.Value == "correct";
         Engine.AddScore(match, proposal.SubjectTeamId, correct ? 1 : -1,
             correct ? "Parola indovinata" : "Violazione concordata", actorId, isResult: true);
-        Engine.NextWord(match, now, selected);
+        if (time) Engine.NextWord(match, now, selected);
+        else Engine.Close(match,"timeLimit",now);
     }
 }
 

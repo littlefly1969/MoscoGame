@@ -204,6 +204,7 @@ async function smoke() {
     await tv.locator('.tv-game .invite-qr').waitFor();
     assert.equal(await tv.locator('.invite-code').innerText(),code);
     await check(tv,'lobby-tv');
+    await host.getByLabel('Modalità di gioco').selectOption('manual');
     await button(host,'Avvia la partita');
     await phone.locator('.buzzer').waitFor();
     await tv.getByText(/In gioco/).first().waitFor();

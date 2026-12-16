@@ -37,6 +37,10 @@ public static partial class Engine
             case "join": Join(match, actorId, actorName, move.TeamId); break;
             case "official": TransferOfficial(match, actorId, move); break;
             case "policies": ConfigurePolicies(match, ValidatePolicies(move.Policies)); break;
+            case "board": ConfigureBoard(match,move,now); break;
+            case "changeExecutor": ChangeExecutor(match,move.MemberId); break;
+            case "confirmReady": Countdown(match,now); break;
+            case "retryBoard": Retry(match,now); break;
             case "start": Start(match, move, now, card); break;
             case "finish": SetPhase(match, "finished", now); break;
             case "buzz": Buzz(match, teamId, now); break;
@@ -313,6 +317,7 @@ public static partial class Engine
 
     private static void Pass(Match match, DateTimeOffset now, Card? nextCard)
     {
+        if (!HasWordTime(match,now)) { Close(match,"timeout",now); return; }
         var selected = SelectNextWord(match, nextCard);
         match.RemainingPasses--;
         NextWord(match, now, selected);
@@ -411,6 +416,7 @@ public static partial class Engine
     internal static void Close(Match match, string outcome, DateTimeOffset now)
     {
         match.RoundOutcome = outcome;
+        if (match.Board is {} board) board.Due=now.AddSeconds(board.Options.Interval);
         match.ResumeTeamIds.Clear();
         match.PauseResumeTeamIds.Clear();
         match.PauseVote = null;

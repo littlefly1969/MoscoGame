@@ -60,6 +60,7 @@ builder.Services.AddSingleton<CommonsPhotos>();
 builder.Services.AddSingleton<Recovery>();
 builder.Services.AddHostedService(sp=>sp.GetRequiredService<Recovery>());
 builder.Services.AddHostedService<ClockWorker>();
+builder.Services.AddHostedService<BoardWorker>();
 builder.Services.AddHostedService<PersonWorker>();
 builder.Services.AddSignalR(o=>o.MaximumReceiveMessageSize=4096);
 builder.Services.AddRateLimiter(options =>
@@ -69,7 +70,7 @@ builder.Services.AddRateLimiter(options =>
         var path = c.Request.Path.Value?.TrimEnd('/').ToLowerInvariant();
         var (group, permits) = path switch
         {
-            "/api/login" or "/api/register" or "/api/tv/pair" or "/api/account/delete" => ("auth",60),
+            "/api/seat/recover" or "/api/login" or "/api/register" or "/api/tv/pair" or "/api/account/delete" => ("auth",60),
             "/api/guest" => ("guest",120),
             "/api/enter" => ("enter",180),
             "/api/generate" => ("generate",120),

@@ -8,7 +8,11 @@ using System.Text.RegularExpressions;
 
 namespace MoscoGame.Api;
 
-public record Actor(string Id, string Name, string Role, string RoomId, bool CanInvite = false, bool Persistent = false);
+public record Actor(string Id, string Name, string Role, string RoomId, bool CanInvite = false, bool Persistent = false)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal string SessionKey { get; init; } = "";
+}
 public record Login(string Name, string Password, string? Invite = null);
 public record DeleteAccount(string Password);
 public record PairCode(string Code);
@@ -46,7 +50,7 @@ public sealed partial class Identity(NpgsqlDataSource pool, IConfiguration confi
         if (user.Role == "tv" && !allowTv || user.Role == "guest" && !allowGuest) throw Fault.Denied();
         if (user.Persistent && ctx.Request.Path == "/api/me" && !ctx.Response.HasStarted)
             await RefreshScreen(ctx,db,token,digest);
-        return user;
+        return user with {SessionKey=digest};
     }
 
     internal static async Task Access(NpgsqlConnection db, Actor actor, string room)
@@ -183,6 +187,8 @@ public sealed partial class Identity(NpgsqlDataSource pool, IConfiguration confi
         });
         app.MapPost("/api/register", (HttpContext c, Login body, Identity auth) => auth.SignIn(c,body,true));
         app.MapPost("/api/login", (HttpContext c, Login body, Identity auth) => auth.SignIn(c,body,false));
+        app.MapPost("/api/seat/code", (HttpContext c,Identity auth) => auth.MakeSeatCode(c));
+        app.MapPost("/api/seat/recover", (HttpContext c,PairCode input,Identity auth) => auth.RecoverSeat(c,input));
         app.MapPost("/api/guest", (HttpContext c, GuestLogin body, Identity auth) => auth.JoinGuest(c,body));
         app.MapPost("/api/account/delete", (HttpContext c, DeleteAccount body, Identity auth) => auth.RemoveAccount(c,body));
         app.MapGet("/api/me", (HttpContext c, Identity auth) => auth.Authenticate(c,allowTv:true,allowGuest:true));

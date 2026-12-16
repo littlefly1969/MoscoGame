@@ -73,6 +73,7 @@ public sealed partial class Rooms
                 var team = match.Teams.Find(t=>t.OfficialId == session.Guest);
                 if (team != null)
                     team.OfficialId = match.Members.Find(m=>m.TeamId == team.Id)?.Id ?? "";
+                await db.Exec("DELETE FROM seat_codes WHERE guest_id=$1",session.Guest);
                 await db.Exec("DELETE FROM sessions WHERE digest=$1",digest);
                 await Commit(db,tx,match,session.Guest,"leave",Identity.Id());
                 return;

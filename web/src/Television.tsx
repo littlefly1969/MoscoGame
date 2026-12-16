@@ -1,4 +1,5 @@
 import { ArrowRight, Link2Off, Maximize, Monitor, Radio, RotateCw, Trophy, Volume2, VolumeX, Zap } from 'lucide-react';
+import { isPreparing } from './Board';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, message, useRoom, type Identity } from './api';
 import { ConsultationPanel, RoundStage, Scoreboard, Winners } from './Room';
@@ -213,7 +214,7 @@ function TvRoom({ roomId, unlink, persistent }: { roomId: string; unlink: () => 
     <main className="tv-game">
       <div className="tv-room-heading">
         <div><h1>{room.name}</h1>
-          <span><Radio size={20} aria-hidden="true" />{phaseLabel[room.phase]}{room.turn > 0 && ` · Giro ${room.round}/${room.rounds}`}</span>
+          <span><Radio size={20} aria-hidden="true" />{phaseLabel[room.phase]}{!isPreparing(room) && room.turn > 0 && ` · Giro ${room.round}/${room.rounds}`}</span>
         </div>
         <div className="button-row">
           <FinalSound turn={room.turn} active={!!room.finalPhase && room.phase === 'playing' && link === 'connected'} />

@@ -93,6 +93,7 @@ async function song() {
     await host.getByLabel('Codice visualizzato sulla TV').fill(await tv.locator('.tv-code').innerText());
     await button(host, 'Associa TV').click();
     await tv.locator('.tv-game .invite-qr').waitFor();
+    await host.getByLabel('Modalità di gioco').selectOption('manual');
     await host.locator('.game-option').filter({ hasText: 'Indovina la canzone' }).click();
     await host.getByLabel('Lettore audio').selectOption({ label: 'Salotto · 1 brano' });
     await button(host, 'Avvia la partita').click();

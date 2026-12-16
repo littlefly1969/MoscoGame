@@ -148,7 +148,7 @@ public sealed partial class Rooms
         if (await db.Scalar("SELECT id FROM rooms WHERE id=$1 AND tv_seen>clock_timestamp()-interval '7 seconds'",m.Id)==null)
             throw Fault.Invalid("Collega la TV prima della prova musicale.");
         var catalog=await db.Scalar("""
-            SELECT tracks::text FROM music_players WHERE id=$1 AND owner_id=$2 AND room_id IS NULL
+            SELECT tracks::text FROM music_players WHERE id=$1 AND owner_id=$2 AND (room_id IS NULL OR room_id=$3)
               AND seen>clock_timestamp()-interval '5 seconds'
               AND NOT EXISTS (SELECT 1 FROM echo_remotes WHERE id=$1 AND room_id IS DISTINCT FROM $3)
             """,id,m.OwnerId,m.Id) ?? throw new Fault(409,"Lettore occupato o scollegato.");
@@ -190,7 +190,7 @@ public sealed partial class Rooms
         return m.MusicPosition+(int)(Math.Max(0,elapsed)/TimeSpan.TicksPerMillisecond);
     }
 
-    private static bool Monitoring(Match m) => m.Game=="music" && m.Phase is not ("suspended" or "finished" or "roundEnd");
+    private static bool Monitoring(Match m) => m.Game=="music" && !Engine.BetweenTurns(m.Phase) && m.Phase is not ("suspended" or "finished" or "roundEnd");
 
     private static async Task<bool> Advance(NpgsqlConnection db,Match m,DateTimeOffset now)
     {

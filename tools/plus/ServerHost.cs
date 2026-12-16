@@ -55,8 +55,8 @@ internal static class ServerHost
             var (url,name)=plans.Begin(body.Token,body.Port);
             return new {url,name};
         });
-        app.MapPost("/finish",async (Finish body,CancellationToken ct)=>
-            new {linked=true,model=await plans.Finish(body.Token,body.State,body.Code,body.ClientId,ct)});
+        app.MapPost("/finish",(Finish body,CancellationToken ct)=>
+            plans.Finish(body.Token,body.State,body.Code,body.ClientId,ct));
         app.MapPost("/revoke",async (Binding body,CancellationToken ct)=>
         {
             await plans.Revoke(body.Id,ct);

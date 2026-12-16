@@ -89,6 +89,7 @@ internal static partial class SelfTest
             Check(session.Refresh == "rotated" && session.Access == "updated", "Rinnovo OAuth e rotazione");
             await openAi.RevokeAsync(session);
 
+            provider.ExpectedRevocation = Refresh;
             provider.AllowPlan = false;
             await RejectAsync(() => openAi.SignInAsync(profile, consent: true, ct, CompleteInBrowser), "piano ChatGPT non è autorizzato");
             Check(provider.ExchangeAttempts == 3 && provider.Responses == 26 && provider.Revocations == 2,
@@ -271,6 +272,9 @@ internal static partial class SelfTest
         private string challenge = "";
         internal string ExpectedBearer { get; set; } = Access;
         internal bool AllowPlan { get; set; } = true;
+        internal string ExpectedRevocation { get; set; } = "rotated";
+        internal bool RejectGrant { get; set; }
+        internal int CatalogPadding { get; set; }
         internal int ExchangeAttempts { get; private set; }
         internal int Responses => Inputs.Count;
         internal List<(string Instructions, string Input)> Inputs { get; } = [];
@@ -310,14 +314,14 @@ internal static partial class SelfTest
                         tokenForm["resource"] == Resource && !tokenForm.ContainsKey("client_secret"), "Scambio del codice");
                     Check(challenge == OpenAiPlan.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(tokenForm["code_verifier"].ToString()))),
                         "Verifica PKCE");
-                    if (ExchangeAttempts == 1)
+                    if (ExchangeAttempts == 1 || RejectGrant)
                         return new HttpResponseMessage(HttpStatusCode.BadRequest)
                             { Content = JsonContent.Create(new { error = "invalid_grant" }) };
                     return Json(new { id_token = CreateIdToken(), access_token = Access, refresh_token = Refresh,
                         token_type = "Bearer", scope = AllowPlan ? Scope : "openid profile email offline_access" });
                 case "GET " + Resource + "/models":
                     CheckBearer(request);
-                    return Json(new { models = new[] { "gpt-7","gpt-8-mini","gpt-6.9","gpt-6.10","gpt-6.10-pro","gpt-8-image" }
+                    return Json(new { metadata = new string('x', CatalogPadding), models = new[] { "gpt-7","gpt-8-mini","gpt-6.9","gpt-6.10","gpt-6.10-pro","gpt-8-image" }
                         .Select(slug => new { visibility = slug == "gpt-7" ? "hidden" : "list", slug, display_name = slug }) });
                 case "POST " + Resource + "/responses":
                     CheckBearer(request);
@@ -332,7 +336,7 @@ internal static partial class SelfTest
                     return Outputs.TryDequeue(out var output) ? Events(output, completed: true) : Events(Candidate, completed: false);
                 case "POST " + Issuer + "/api/accounts/oauth/revoke":
                     var revokeForm = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(ct));
-                    Check(revokeForm["client_id"] == ClientId && revokeForm["token"] == (AllowPlan ? "rotated" : Refresh) &&
+                    Check(revokeForm["client_id"] == ClientId && revokeForm["token"] == ExpectedRevocation &&
                         revokeForm["token_type_hint"] == "refresh_token", "Revoca della sessione");
                     Revocations++;
                     return new HttpResponseMessage(HttpStatusCode.OK);

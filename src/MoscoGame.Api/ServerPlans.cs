@@ -66,7 +66,7 @@ public sealed partial class ChatLink
     private sealed record ServerStatus(bool Pending,bool NeedsLogin,bool Online,string Model);
     private sealed record Ticket(string Token);
     private sealed record AuthorizationStart(string Url,string Name);
-    private sealed record AuthorizationEnd(bool Linked,string Model);
+    private sealed record AuthorizationEnd(bool Linked,string Model,string? RetryTicket=null);
     private sealed record Removed(bool Revoked);
     private sealed record ServerResult(JsonElement Card,string Model,bool Reviewed);
     private static bool IsServer(string? digest)=>digest?.StartsWith("server:",StringComparison.Ordinal)==true;

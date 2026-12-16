@@ -8,7 +8,8 @@ namespace MoscoGame.Plus;
 internal sealed class PersonalPlans(PlanVault vault, OpenAiPlan plan)
 {
     internal sealed record Status(bool Pending,bool NeedsLogin,bool Online,string Model);
-    private sealed record Ticket(string Binding,string Name,DateTimeOffset Until,OpenAiPlan.Challenge? Login=null);
+    private sealed record Ticket(string Binding,string Name,DateTimeOffset Until,OpenAiPlan.Challenge? Login=null,string? RetryClient=null);
+    internal sealed record Completion(bool Linked,string Model,string? RetryTicket=null);
     private sealed class Owner
     {
         internal readonly SemaphoreSlim Exclusive=new(1,1);
@@ -72,13 +73,13 @@ internal sealed class PersonalPlans(PlanVault vault, OpenAiPlan plan)
             if (!tickets.TryGetValue(digest,out var ticket) || ticket.Login!=null ||
                 ticket.Until<=DateTimeOffset.UtcNow) throw Expired();
             if (port is <1024 or >65535) throw new PlanError(400,"Porta locale non valida.");
-            var login=OpenAiPlan.BeginServerLogin(vault.HostId,port,vault.Find(ticket.Binding)?.Session.Client);
+            var login=OpenAiPlan.BeginServerLogin(vault.HostId,port,ticket.RetryClient??vault.Find(ticket.Binding)?.Session.Client);
             tickets[digest]=ticket with { Login=login };
             return (login.Url,ticket.Name);
         }
     }
 
-    internal async Task<string> Finish(string token,string state,string code,string clientId,CancellationToken ct)
+    internal async Task<Completion> Finish(string token,string state,string code,string clientId,CancellationToken ct)
     {
         Ticket ticket;
         Owner owner;
@@ -95,16 +96,40 @@ internal sealed class PersonalPlans(PlanVault vault, OpenAiPlan plan)
         try
         {
             stop.CancelAfter(TimeSpan.FromSeconds(45));
-            var (session,subject)=await plan.FinishServerLogin(ticket.Login!,state,code,clientId,stop.Token);
+            OpenAiPlan.Session session;
+            string subject;
+            try
+            {
+                (session,subject)=await plan.FinishServerLogin(ticket.Login!,state,code,clientId,stop.Token);
+            }
+            catch (PlanError ex) when (ex.Message=="CHAT_TOKEN_GRANT" && ticket.RetryClient==null)
+            {
+                // A failed exchange consumes both codes. Bind one new ticket to the
+                // same owner and issued client, without extending the original deadline.
+                lock (gate)
+                {
+                    stop.Token.ThrowIfCancellationRequested();
+                    if (ticket.Until<=DateTimeOffset.UtcNow || tickets.Count>=512) throw;
+                    var retry=OpenAiPlan.Encode(RandomNumberGenerator.GetBytes(32));
+                    tickets[Digest(retry)]=ticket with { Login=null, RetryClient=clientId };
+                    return new(false,"",retry);
+                }
+            }
+            var stage="MODELS";
             try
             {
                 var model=await plan.SelectModelAsync(session,null,stop.Token);
                 stop.Token.ThrowIfCancellationRequested();
+                stage="SAVE";
                 vault.Update(ticket.Binding,new(subject,session,model));
-                return model;
+                return new(true,model);
             }
             catch (PlanError) { throw; } // Never revoke a registration already owned by another user.
-            catch { await plan.RevokeAsync(session); throw; }
+            catch (Exception ex)
+            {
+                await plan.RevokeAsync(session);
+                throw OpenAiPlan.PairFailure(stage,ex);
+            }
         }
         finally { Release(owner,stop); }
     }

@@ -55,6 +55,49 @@ internal sealed record Snapshot(string Title,string Artist,string Id,string Queu
     internal bool Same(Snapshot s)=>Id==s.Id&&Queue==s.Queue&&Provider==s.Provider&&Title==s.Title&&Artist==s.Artist&&Duration==s.Duration;
 }
 internal sealed record Outcome(string state,int positionMs);
+// Allow the provider to replace stale metadata without issuing another play command.
+// Both the game and manual auditions get the full confirmation window after submission.
+internal static class EchoStart
+{
+    internal const int ConfirmationSeconds=15;
+    internal const int SubmitSeconds=6;
+
+    internal static async Task<Snapshot> Start(Amazon amazon,Device device,Song song,
+        Func<CancellationToken,Task<Snapshot>> read,Action<Snapshot,long> verify,CancellationToken ct)
+    {
+        using(var send=CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            send.CancelAfter(TimeSpan.FromSeconds(SubmitSeconds));
+            await amazon.Play(device,song,send.Token);
+        }
+        var clock=Stopwatch.StartNew();
+        using var confirmation=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        confirmation.CancelAfter(TimeSpan.FromSeconds(ConfirmationSeconds));
+        AlexaFailure? last=null;
+        try
+        {
+            while(true)
+            {
+                try
+                {
+                    var current=await read(confirmation.Token);
+                    confirmation.Token.ThrowIfCancellationRequested();
+                    verify(current,clock.ElapsedMilliseconds);
+                    return current;
+                }
+                catch(AlexaFailure e) when(e.Status==null){last=e;}
+                catch(OperationCanceledException) when(!confirmation.IsCancellationRequested){last=null;}
+                // Prompt feedback initially, then reduce status traffic during a slow start.
+                await Task.Delay(clock.ElapsedMilliseconds<2000 ? 230 : 600,confirmation.Token);
+            }
+        }
+        catch(OperationCanceledException) when(!ct.IsCancellationRequested && last!=null)
+        {
+            throw last;
+        }
+    }
+}
+
 internal sealed class Player(Amazon amazon,Device device)
 {
     private Song? song;
@@ -109,24 +152,14 @@ internal sealed class Player(Amazon amazon,Device device)
         {
             if(Active||position!=0)throw new AlexaFailure("Echo già occupato");
             song=requested;activity=id;
-            using(var limit=CancellationTokenSource.CreateLinkedTokenSource(ct))
-            {
-                limit.CancelAfter(5000);
-                await amazon.Play(device,requested,limit.Token);
-            }
-            var clock=Stopwatch.StartNew();
-            do{
-                Snapshot? current=null;
-                try{current=await Read(ct);}catch(AlexaFailure){}catch(OperationCanceledException)when(!ct.IsCancellationRequested){}
-                if(current is {State:"PLAYING"} && requested.Matches(current))
-                {
-                    if(current.Muted||current.Position>2000||current.Duration-current.Position<requested.DurationMs)
-                        throw new AlexaFailure("inizio o durata brano non confermati");
-                    track=current;return new("playing",current.Position);
-                }
-                await Task.Delay(175,ct);
-            }while(clock.ElapsedMilliseconds<5250);
-            throw new AlexaFailure("brano non confermato");
+            var current=await EchoStart.Start(amazon,device,requested,Read,(candidate,_)=>{
+                if(candidate.State!="PLAYING" || !requested.Matches(candidate))
+                    throw new AlexaFailure("brano non confermato");
+            },ct);
+            if(current.Muted || current.Position>2000 || current.Duration-current.Position<requested.DurationMs)
+                throw new AlexaFailure("inizio o durata brano non confermati");
+            track=current;
+            return new("playing",current.Position);
         }
         if(!Active)
         {
@@ -221,7 +254,7 @@ internal sealed class Audition(Amazon amazon,Device device)
     internal async Task<(string Code,int RemainingMs)> Start(string request,Song song,string? after,CancellationToken ct)
     {
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(11000);
+        limit.CancelAfter(TimeSpan.FromSeconds(EchoStart.SubmitSeconds+EchoStart.ConfirmationSeconds+4));
         if(after!=null)
         {
             if(after!=session || recording==null)throw new AlexaFailure("sequenza interrotta");
@@ -233,22 +266,9 @@ internal sealed class Audition(Amazon amazon,Device device)
             await Task.Delay(remaining,limit.Token);
         }
         Reset();
-        // Submit the search once. The player may still report the previous title
-        // for a few seconds. Only the read-only status call is retried.
-        await amazon.Play(device,song,limit.Token);
-        var clock=Stopwatch.StartNew();
-        while(true)
-        {
-            try
-            {
-                var current=await Read(limit.Token);
-                Verify(song,current,clock.ElapsedMilliseconds);
-                recording=current;session=request;
-                return ("verified",current.Duration-current.Position);
-            }
-            catch(AlexaFailure e) when(e.Status==null && clock.ElapsedMilliseconds<4800) { }
-            catch(OperationCanceledException) when(!limit.IsCancellationRequested && clock.ElapsedMilliseconds<4800) { }
-            await Task.Delay(330,limit.Token);
-        }
+        var current=await EchoStart.Start(amazon,device,song,Read,
+            (candidate,elapsed)=>Verify(song,candidate,elapsed),limit.Token);
+        recording=current;session=request;
+        return ("verified",current.Duration-current.Position);
     }
 }

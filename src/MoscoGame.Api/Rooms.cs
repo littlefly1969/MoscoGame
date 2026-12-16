@@ -34,10 +34,15 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         if (Engine.UntilFinalTicks(m) is long untilFinal) ticks=Math.Min(ticks,untilFinal);
         var due = m.ClockStartedAt?.AddTicks(ticks);
         if (!Monitoring(m)) return due;
-        var check = DateTimeOffset.UtcNow.AddSeconds(1);
+        var now = DateTimeOffset.UtcNow;
+        var check = now.AddSeconds(1);
         if (m.MusicPendingSince is {} pending)
         {
-            var deadline = pending.AddSeconds(m.Phase=="musicPause" ? 2 : 8);
+            // Check the earlier local deadline once. Advance resolves the player type.
+            // Avoid requeuing an expired local deadline for a still-pending Echo.
+            var deadline = pending.AddSeconds(MusicDeadlineSeconds(m.Phase,false));
+            if (deadline<=now && m.Phase=="musicStart")
+                deadline=pending.AddSeconds(MusicDeadlineSeconds(m.Phase,true));
             if (deadline<check) check=deadline;
         }
         return due<check ? due : check;

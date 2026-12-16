@@ -193,17 +193,27 @@ public sealed partial class Rooms
 
     private static bool Monitoring(Match m) => m.Game=="music" && !Engine.BetweenTurns(m.Phase) && m.Phase is not ("suspended" or "finished" or "roundEnd");
 
+    // Allow time for the request, Alexa's 15 s confirmation and delivery of the ack.
+    // The usual liveness checks continue to apply during musicStart.
+    private static int MusicDeadlineSeconds(string phase,bool echo) => phase switch
+    {
+        "musicPause" => 2,
+        "musicStart" when echo => 25,
+        _ => 8
+    };
+
     private static async Task<bool> Advance(NpgsqlConnection db,Match m,DateTimeOffset now)
     {
         if (Monitoring(m))
         {
-            if (m.MusicPendingSince is {} since && now>=since.AddSeconds(m.Phase=="musicPause" ? 2 : 8))
-                return Engine.HoldMusic(m,m.Window,now);
             var heartbeat = (await db.Rows("""
-                SELECT p.seen,coalesce(r.tv_seen>clock_timestamp()-interval '7 seconds',false)
+                SELECT p.seen,coalesce(r.tv_seen>clock_timestamp()-interval '7 seconds',false),
+                       EXISTS(SELECT 1 FROM echo_remotes WHERE id=p.id)
                 FROM music_players p JOIN rooms r ON r.id=p.room_id WHERE p.id=$1 AND r.id=$2
-                """,r=>new { Seen=r.GetFieldValue<DateTimeOffset>(0), Display=r.GetBoolean(1) },
+                """,r=>new { Seen=r.GetFieldValue<DateTimeOffset>(0), Display=r.GetBoolean(1), Echo=r.GetBoolean(2) },
                 m.MusicPlayer,m.Id)).SingleOrDefault();
+            if(m.MusicPendingSince is {} since && now>=since.AddSeconds(MusicDeadlineSeconds(m.Phase,heartbeat?.Echo==true)))
+                return Engine.HoldMusic(m,m.Window,now);
             // The interval spent detecting an unplugged player is not listening time.
             if (heartbeat != null && heartbeat.Seen.AddSeconds(5)<=now)
                 return Engine.HoldMusic(m,m.Window,heartbeat.Seen);

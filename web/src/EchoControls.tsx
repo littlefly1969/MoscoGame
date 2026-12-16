@@ -87,7 +87,7 @@ export function EchoControls({ id, online, tracks, disabled, dirty }: Props) {
 
   const play = (next: Queue, after?: string) => {
     const track = next.order[next.index];
-    void execute(after ? 'Verifico il passaggio al prossimo brano…' : 'Cerco e verifico '+track.title+'…',async signal=>{
+    void execute(after ? 'Verifico il passaggio al prossimo brano…' : 'Cerco '+track.title+'… Dopo l’avvio attendo fino a 15 secondi per la conferma.',async signal=>{
       const result = await api<Playback>(path,{action:after?'advance':'track',trackId:track.id,after},signal);
       if (signal.aborted) return;
       const more = next.continuous && next.index+1 < next.order.length;

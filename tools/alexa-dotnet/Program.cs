@@ -172,6 +172,42 @@ internal static class Program
         return "Echo: "+state+" · "+(Snapshot.IsAmazonMusic(provider) ? "Amazon Music" : "altra sorgente o sconosciuta");
     }
 
+    // Keep the five-second liveness check in force while Alexa is starting.
+    // These are regia heartbeats only. Never dispatch a second player command.
+    internal static async Task<Outcome?> StartWithHeartbeat(
+        Func<CancellationToken,Task<Outcome?>> start,Func<CancellationToken,Task<bool>> stillRequested,CancellationToken ct)
+    {
+        using var lifetime=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var token=lifetime.Token;
+        async Task Watch()
+        {
+            while(true)
+            {
+                await Task.Delay(1500,token);
+                if(!await stillRequested(token))
+                    throw new AlexaFailure("avvio annullato dalla regia");
+            }
+        }
+        var playback=start(token);
+        var watch=Watch();
+        try
+        {
+            if(await Task.WhenAny(playback,watch)==watch)await watch;
+            return await playback;
+        }
+        finally
+        {
+            // Join both operations before the device gate can be released.
+            lifetime.Cancel();
+            try { await Task.WhenAll(playback,watch); }
+            catch(Exception) when(lifetime.IsCancellationRequested) { } // Winner propagated above.
+        }
+    }
+
+    internal static bool SameStart(JsonElement next,string activity,string window,string trackId) =>
+        next.Str("command")=="play" && next.Str("activity")==activity &&
+        next.Str("window")==window && next.Str("trackId")==trackId;
+
     private static async Task Serve(string origin,Storage storage,CancellationToken ct)
     {
         var profile=storage.Read();
@@ -205,7 +241,12 @@ internal static class Program
                     if(player==null){await Task.Delay(750,signal);continue;}
                     var cmd=await regia.Post(true,"poll",signal);
                     var command=cmd.Str("command");
-                    await gate.WaitAsync(signal);
+                    // During a long manual audition keep reporting idle availability.
+                    if(command=="idle")
+                    {
+                        if(!await gate.WaitAsync(0,signal)){await Task.Delay(600,signal);continue;}
+                    }
+                    else await gate.WaitAsync(signal);
                     try
                     {
                         var gap=poll.ElapsedMilliseconds;
@@ -235,7 +276,13 @@ internal static class Program
                                     if(!repeated||outcome==null)
                                     {
                                         previous=key;outcome=null;
-                                        outcome=await player.Apply(command,activity,song,pos,signal);
+                                        var target=player;
+                                        outcome=command=="play"
+                                            ? await StartWithHeartbeat(
+                                                token=>target.Apply(command,activity,song,pos,token),
+                                                async token=>SameStart(await regia.Post(true,"poll",token),activity,window,trackId),
+                                                signal)
+                                            : await target.Apply(command,activity,song,pos,signal);
                                     }
                                 }
                                 catch(Exception e) when(e is not Revoked&&!signal.IsCancellationRequested)

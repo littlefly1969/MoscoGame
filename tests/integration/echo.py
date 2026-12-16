@@ -66,15 +66,18 @@ def run(case):
         expect(owner.request("POST",url+"/command",{"action":"track"}),400)
         expect(owner.request("POST",url+"/command",{**play,"trackId":"removed"}),409)
 
-        def exchange(request,reply,status=200):
+        def exchange(request,reply,status=200,delay=0):
             listener=pool.submit(post,"listen")
             observe()
-            result=pool.submit(owner.request,"POST",url+"/command",request)
+            result=pool.submit(owner.request,"POST",url+"/command",request,timeout=34)
             work=listener.result()["job"]
             case.assertEqual(work["action"],request["action"])
+            if delay:
+                time.sleep(delay)
             post("ack",200,{"requestId":work["requestId"],**reply})
             return work,expect(result.result(),status)
-        job,verified=exchange(play,{"accepted":True,"code":"verified","remainingMs":63000})
+        # Cross the old 13-second transport deadline without a second command.
+        job,verified=exchange(play,{"accepted":True,"code":"verified","remainingMs":63000},delay=14)
         case.assertEqual(job["song"]["title"],"Notte")
         case.assertEqual(job["song"]["artist"],"Alba")
         case.assertEqual(verified["session"],job["requestId"])
@@ -131,7 +134,20 @@ def run(case):
         case.assertEqual(msg["song"]["title"],"Cielo blu")
         ack={field:msg[field] for field in ("trackId","window","activity","positionMs")}
         audio("ack",{**ack,"state":state})
+    # During Echo startup the display and connector remain live, but the
+    # listening clock must not run even after the old eight-second deadline.
+    initial=audio("poll",{})
+    for _ in range(6):
+        time.sleep(1.5)
+        pending=audio("poll",{})
+        case.assertEqual(pending["command"],"play")
+        case.assertEqual(pending["window"],initial["window"])
+        screen=case.room_view(tv,game["id"])
+        case.assertEqual(screen["phase"],"musicStart")
+        case.assertEqual(screen["remainingMs"],30000)
+        case.assertNotIn("Cielo blu",str(screen))
     confirm("play","playing")
+    case.assertEqual(case.room_view(owner,game["id"])["phase"],"playing")
     case.assertNotIn("Cielo blu",str(case.room_view(tv,game["id"])))
     case.move(stranger,case.room_view(stranger,game["id"]),"buzz")
     confirm("pause","paused")

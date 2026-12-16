@@ -109,6 +109,7 @@ internal static class SelfTest
         Assert(credentials.RefreshToken=="fake-token"&&credentials.Marketplace=="amazon.it");
         try{await flow.Register(http,redirect,ct);throw new Exception("Expected replay rejection");}catch(AlexaFailure){}
         await TestDiscovery(credentials);
+        long staleUntil=0;
         var sequenceCalls=0;var commands=0;var exchanges=0;var discovery=0;var paused=false;var seconds=1;
         using var amazon=new Amazon(credentials,jar=>new HttpClient(new Fake(async request=>{
             var uri=request.RequestUri!;
@@ -138,7 +139,7 @@ internal static class SelfTest
             if(uri.AbsolutePath=="/api/np/player")
                 return Reply(JsonSerializer.Serialize(new {playerInfo=new {state=paused?"PAUSED":"PLAYING",
                     provider=new {providerName="Amazon Music"},progress=new {mediaLength=180,mediaProgress=seconds},
-                    infoText=new {title="Title",subText1="Artist"},mediaId="song",queueId="queue",volume=new {volume=20}}}));
+                    infoText=new {title=Environment.TickCount64<staleUntil?"Last song":"Title",subText1="Artist"},mediaId="song",queueId="queue",volume=new {volume=20}}}));
             var body=J.Parse(await request.Content!.ReadAsStringAsync());
             if(uri.AbsolutePath=="/api/behaviors/operation/validate")
             {
@@ -177,6 +178,37 @@ internal static class SelfTest
         try{await audition.Start("third",song,"first",ct);throw new Exception("Replayed advance");}
         catch(AlexaFailure ex){Assert(Audition.Diagnostic(ex)=="changed");}
         Assert(sequenceCalls==before+2 && !player.Active);
+
+        // Alexa reports the previous title longer than either old retry window.
+        staleUntil=Environment.TickCount64+6200;
+        Assert(await audition.Start("slow",song,null,ct)==("verified",179000));
+        Assert(sequenceCalls==before+3);
+        staleUntil=Environment.TickCount64+6200;
+        int heartbeats=0;
+        var started=await Program.StartWithHeartbeat(
+            token=>player.Apply("play","slow-round",song,0,token),
+            _=>Task.FromResult(++heartbeats>0),ct);
+        Assert(started?.state=="playing" && heartbeats>=2 && sequenceCalls==before+4);
+        await player.ReleaseIdle(ct);
+
+        var same=J.Parse("""{"command":"play","activity":"a","window":"w","trackId":"t"}""");
+        Assert(Program.SameStart(same,"a","w","t"));
+        Assert(!Program.SameStart(same,"a","next","t"));
+        Assert(!Program.SameStart(same,"b","w","t"));
+        Assert(!Program.SameStart(same,"a","w","next"));
+        Assert(!Program.SameStart(J.Parse("""{"command":"stop","activity":"a","window":"w","trackId":"t"}"""),"a","w","t"));
+        var cancelled=false;
+        try
+        {
+            await Program.StartWithHeartbeat(async token=>{
+                try { await Task.Delay(Timeout.Infinite,token); }
+                finally { cancelled=token.IsCancellationRequested; }
+                return null;
+            },_=>Task.FromResult(false),ct);
+            throw new Exception("Stale start accepted");
+        }
+        catch(AlexaFailure ex){Assert(cancelled && ex.Stage=="avvio annullato dalla regia");}
+        Assert(EchoStart.ConfirmationSeconds==15);
     }
 
     private static async Task TestDiscovery(Credentials credentials)

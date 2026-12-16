@@ -107,7 +107,10 @@ export async function api<T>(path: string, body?: unknown, signal?: AbortSignal,
   signal?.addEventListener('abort', close, { once: true });
   const generating = path === '/api/generate' || (typeof body === 'object' && body !== null &&
     (('generate' in body && body.generate === true) || ('portraits' in body && body.portraits === true)));
-  const timeout = window.setTimeout(close, generating ? 110000 : 15000);
+  const echoSong = path.startsWith('/api/echo/') && path.endsWith('/command') &&
+    typeof body === 'object' && body !== null && 'action' in body &&
+    (body.action === 'track' || body.action === 'advance');
+  const timeout = window.setTimeout(close, generating ? 110000 : echoSong ? 32000 : 15000);
   try {
     const response = await fetch(path, {
       method: method ?? (body === undefined ? 'GET' : 'POST'),

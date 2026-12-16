@@ -119,7 +119,8 @@ internal static class EchoRemote
         }
         try
         {
-            var result=await response.Task.WaitAsync(TimeSpan.FromSeconds(song==null?9:13),ct);
+            // Native worker: up to 4 s for transition, 6 s for search, 15 s for confirmation.
+            var result=await response.Task.WaitAsync(TimeSpan.FromSeconds(song==null?9:28),ct);
             if (!result.Accepted)
                 throw new Fault(503,result.Code==null && input.Action is ("outputs" or "select" or "track" or "advance")
                     ? "Aggiorna il connettore Echo .NET per usare questa funzione." : Failure(result.Code));

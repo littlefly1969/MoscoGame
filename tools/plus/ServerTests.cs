@@ -11,8 +11,8 @@ internal static partial class SelfTest
     private static async Task TestPeopleStreamAsync(PersonalPlans api, string binding,
         SimulatedOpenAi provider, CancellationToken ct)
     {
-        static string[] Items(int count, int length) =>
-            Enumerable.Range(1,count).Select(i => i.ToString().PadRight(length,'a')).ToArray();
+        static string[] Items(int count, int length, char fill = 'a') =>
+            Enumerable.Range(1,count).Select(i => i.ToString().PadRight(length,fill)).ToArray();
         var before = provider.Responses;
         int filled = 0;
         foreach (var count in new[] { 4, 4, 2 })
@@ -21,7 +21,7 @@ internal static partial class SelfTest
             var job = PlanJob.Local("people","Teatro") with { People = request };
             var people = Enumerable.Range(filled, count).Select(i =>
                 new PersonSheet($"Interprete {i}", Items(8,80), "Teatro", "Italia", "Oggi", 3, "Attore",
-                    1970, new string('è',600), Items(5,160), Items(4,240), Items(5,240))).ToArray();
+                    1970, new string('è',600), Items(5,160), Items(4,240), Items(5,240,'ò'))).ToArray();
             var card = JsonSerializer.Serialize(new { people }, JsonSerializerOptions.Web);
             Check(card.Length > PlanCards.MaxCardChars, "Schede oltre il limite di una carta");
             // Split the text into small deltas, as in a real stream with per-token metadata.

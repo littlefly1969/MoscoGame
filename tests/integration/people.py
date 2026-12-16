@@ -114,6 +114,7 @@ def exercise(case):
             time.sleep(.1)
         case.assertEqual(job["people"]["count"], 4)
         sheets = [{**item["sheet"], "name":f"Proposta {i}", "biography":"è"*600,
+                   "aliases":[str(n)+"a"*79 for n in range(8)],
                    "works":[str(n)+"x"*158 for n in range(5)],
                    "facts":[str(n)+"x"*238 for n in range(4)],
                    "clues":[str(n)+"y"*238 for n in range(5)]} for i in range(4)]

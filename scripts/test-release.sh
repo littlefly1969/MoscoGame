@@ -49,7 +49,7 @@ const vault=storage("/tmp","/tmp");
 vault.save({device:"test"});
 if(vault.read().device!=="test") process.exit(1);
 vault.erase();'
-(cd deploy && docker compose exec -T game sh -ec 'test -S "$MOSCO_PLAN_SOCKET"')
+(cd deploy && docker compose exec -T game sh -ec 'test -S "$MOSCO_PLAN_SOCKET"; test -S "$MOSCO_FACES_SOCKET"')
 # Kestrel must never treat an unmarked HTTP request as an HTTPS session.
 for scheme in '' http 'http, https'; do
     code=$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' -H "X-Forwarded-Proto: $scheme" \
@@ -83,6 +83,10 @@ play() {
 }
 echo 'Public HTTPS on Apache, HTTP on the private network'
 play
+# An intentionally non-secret marker must never be logged as a query or header.
+curl --noproxy '*' --resolve game.test:443:127.0.0.1 --cacert "$tmp/edge/fullchain.pem"     --fail 'https://game.test/health?mosco-ci-secret-marker=1' >/dev/null
+docker exec mosco-ci-apache sh -ec 'grep -F "/health" /var/log/moscogame-apache-access.log; ! grep -F mosco-ci-secret-marker /var/log/moscogame-apache-access.log'
+docker exec mosco-ci-nginx sh -ec 'grep -F "/health" /var/log/nginx/moscogame-access.log; ! grep -F mosco-ci-secret-marker /var/log/nginx/moscogame-access.log' 
 
 # Move TLS to Nginx without changing the app or database.
 docker rm -f mosco-ci-apache mosco-ci-nginx

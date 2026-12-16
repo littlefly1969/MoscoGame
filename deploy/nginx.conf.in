@@ -3,9 +3,10 @@ map $http_upgrade $mosco_connection {
     default close;
     websocket upgrade;
 }
+log_format mosco_safe '$remote_addr $time_iso8601 $request_method $uri $status $body_bytes_sent $request_time';
 server {
 @LISTENER@
-    access_log off;
+    access_log /var/log/nginx/moscogame-access.log mosco_safe;
     client_max_body_size 1m;
 
     location / {

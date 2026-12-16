@@ -128,3 +128,29 @@ Il comando della prima versione con `--apache` da solo, senza `--nginx`, mantien
 I certificati interni durano 365 giorni. Prima della scadenza rieseguire `prepare.py` con gli stessi argomenti e `--renew`, reinstallare i file Nginx e i certificati come al punto 3 della guida del profilo cifrato e ricreare il servizio con `docker compose -f deploy/compose.yaml up -d --force-recreate --no-deps --no-build game`. La CA interna dura 10 anni e va ruotata su entrambi i server con anticipo. Il certificato pubblico di Apache segue un rinnovo indipendente.
 
 Riferimenti tecnici · [Porte Docker](https://docs.docker.com/engine/network/port-publishing/) · [Proxy in ASP.NET Core](https://learn.microsoft.com/aspnet/core/host-and-deploy/proxy-load-balancer) · [Apache proxy e WebSocket](https://httpd.apache.org/docs/2.4/mod/mod_proxy.html) · [Apache TLS](https://httpd.apache.org/docs/2.4/mod/mod_ssl.html) · [Nginx WebSocket](https://nginx.org/en/docs/http/websocket.html) · [Verifica TLS upstream](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_ssl_verify)
+
+### Hardening del profilo Internet
+
+PostgreSQL 18 è fissato al digest dell'indice multiarch ufficiale, identico nelle prove CI e nei due Compose. Per aggiornarlo, modificare deliberatamente i tre riferimenti in un solo commit e verificare migrazione, avvio e ripristino prima del rilascio. Non cambiare major version senza un piano di migrazione.
+
+Gli access log MoscoGame registrano IP, orario, metodo, percorso senza query string, esito, dimensione e durata. Non registrano cookie, header Authorization, corpo delle richieste o query. Apache usa `/var/log/moscogame-apache-access.log`; Nginx usa `/var/log/nginx/moscogame-access.log`. Installare e verificare la rotazione sui server che ospitano i proxy, ad esempio in `/etc/logrotate.d/moscogame-apache` (Ubuntu):
+
+```
+/var/log/moscogame-apache-access.log {
+    daily
+    rotate 7
+    missingok
+    notifempty
+    compress
+    delaycompress
+    create 0640 root adm
+    sharedscripts
+    postrotate
+        systemctl reload apache2
+    endscript
+}
+```
+
+Per Nginx verificare che la regola distribuita dal pacchetto includa `/var/log/nginx/*.log`; mantenere sette rotazioni giornaliere e riaprire i file con il meccanismo della distribuzione. Evitare regole sovrapposte. Proteggere i log anche da utenti non amministratori. I log contengono indirizzi IP; limitare la conservazione ai fini di sicurezza e verificare la politica dei backup. Anche i log di errore degli altri proxy vanno controllati.
+
+`faces` è un servizio isolato con filesystem in sola lettura, socket Unix dedicato, memoria, CPU e numero di processi limitati; non monta database, segreti o socket dei connettori. Il database ascolta soltanto sul loopback del suo namespace di rete. Per compatibilità con il rilascio a immagine singola i binari Python restano nell'immagine, ma l'API non li esegue. Le wheel sono fissate per hash. Se il servizio foto è assente, l'archivio e il caricamento manuale continuano a funzionare.

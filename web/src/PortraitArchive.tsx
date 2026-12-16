@@ -17,7 +17,7 @@ type Entry = Info & {
   aliases: string[]; active: boolean; scope: Scope; roomId: string; points: number[][];
   id: string; personId: string; mine: boolean;
 };
-type Listing = { canPublish: boolean; items: Entry[] };
+type Listing = { canPublish: boolean; items: Entry[]; usage?: { count: number; bytes: number; maxCount: number; maxBytes: number } };
 export type Draft = Info & { file: File; points: number[][]; aliases: string };
 type Crop = { zoom: number; x: number; y: number };
 const center = { zoom: 1, x: 0, y: 0 };
@@ -418,6 +418,7 @@ export function Editor({ review, draft, count, roomId, canPublish, onSave, skip,
           onChange={event => setConsent(event.target.checked)} />
           {scope === 'global' ? 'Ho il consenso e i diritti per condividere questa immagine con tutti gli organizzatori.'
             : 'Ho il consenso e i diritti per usare questa immagine nelle partite indicate.'}</label>
+        <p className="hint">Per foto di persone reali verifica anche i diritti della persona ritratta; rispetta autore, fonte, licenza e condizioni sulle opere derivate. Le immagini con ambito partita sono cancellate insieme alla stanza.</p>
         {invalid && <Notice error>{invalid}</Notice>}
         <button type="button" className="button button-primary" ref={approve} disabled={!image || !!invalid || !consent}
           onClick={() => void save()}><Save size={18} />{busy ? 'Salvataggio…' : review ? 'Approva e continua' : 'Salva immagine'}</button>
@@ -520,6 +521,8 @@ function Archive({ roomId }: { roomId?: string }) {
       {queue.length > 1 && <button className="button button-plain button-small" type="button" disabled={busy}
         onClick={() => setQueue([])}>Chiudi importazione</button>}
     </>}
+    {inventory?.usage && <p className="hint">Le mie immagini: {inventory.usage.count}/{inventory.usage.maxCount} ·
+      {' '}{(inventory.usage.bytes / 1048576).toFixed(1)} / {(inventory.usage.maxBytes / 1048576).toFixed(0)} MiB (limite globale server applicabile).</p>}
     <div className="portrait-heading">
       <strong>Archivio · {items.length}</strong>
       <button type="button" className="button button-small button-plain" disabled={busy}

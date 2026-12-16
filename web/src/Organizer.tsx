@@ -509,6 +509,12 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
         </form>
         <h3>Pulsanti ESP32</h3>
         <p className="hint">Registra ogni scheda una volta. Dopo 25 secondi senza segnale, il telefono ufficiale diventa il pulsante di riserva. Le associazioni temporanee precedenti richiedono lo scollegamento manuale.</p>
+        {room.teams.length > 0 && <ul className="stack">
+          {room.teams.map(team => <li key={team.id}><strong>{team.name}</strong> · {
+            (room.activeDeviceTeams ?? room.deviceTeams).includes(team.id) ? 'ESP32 attivo' :
+            room.deviceTeams.includes(team.id) ? 'ESP32 offline — telefono ufficiale attivo' : 'Telefono ufficiale'
+          }</li>)}
+        </ul>}
         <form className="compact-form" onSubmit={registerController}>
           <label>Nome del nuovo pulsante<input maxLength={32} required value={controllerName}
             placeholder="Es. Pulsante rosso" onChange={event => setControllerName(event.target.value)} /></label>

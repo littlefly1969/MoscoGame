@@ -252,7 +252,7 @@ public static partial class Engine
         Require(card.Game == module.Key && !string.IsNullOrWhiteSpace(card.Id) && card.Id.Length <= 128,
             "La carta selezionata non appartiene a questo gioco.");
         Require(card.Prompt is { Length: <= 1200 } && card.Answer is { Length: <= 300 } && !string.IsNullOrWhiteSpace(card.Answer)
-            && card.Explanation is { Length: <= 1200 } && card.Variants is { Count: <= 30 }
+            && card.Explanation != null && card.Explanation.Length <= (card.Game=="morph" ? 1300 : 1200) && card.Variants is { Count: <= 30 }
             && card.Variants.All(variant => variant is { Length: > 0 and <= 300 }), "La carta contiene testo mancante o troppo lungo.");
         Require(CardAvailable(match, card), "Questa carta è già stata usata nella partita.");
         Require(card.Forbidden is { Count: <= 20 } && card.Forbidden.All(word => word is { Length: > 0 and <= 100 }), "L'elenco delle parole vietate non è valido.");

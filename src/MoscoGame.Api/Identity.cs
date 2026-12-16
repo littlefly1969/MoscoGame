@@ -10,6 +10,7 @@ namespace MoscoGame.Api;
 
 public record Actor(string Id, string Name, string Role, string RoomId, bool CanInvite = false, bool Persistent = false);
 public record Login(string Name, string Password, string? Invite = null);
+public record DeleteAccount(string Password);
 public record PairCode(string Code);
 public record PairSecret(string Secret);
 
@@ -127,6 +128,32 @@ public sealed partial class Identity(NpgsqlDataSource pool, IConfiguration confi
         return await Issue(ctx,db,tx,new Actor(id,name,"user","",canInvite));
     }
 
+    private async Task<IResult> RemoveAccount(HttpContext ctx, DeleteAccount input)
+    {
+        var actor=await Authenticate(ctx);
+        if (input.Password is not {Length: >=12 and <=128}) throw Fault.Invalid("Inserisci la password attuale.");
+        await using var db=await pool.OpenConnectionAsync();
+        await using var tx=await db.BeginTransactionAsync();
+        var credentials=(await db.Rows("SELECT normalized,hash FROM accounts WHERE id=$1 FOR UPDATE",
+            r=>(Name:r.GetString(0),Hash:r.GetString(1)),actor.Id)).SingleOrDefault();
+        if (credentials.Hash==null || Hasher.VerifyHashedPassword(credentials.Name,credentials.Hash,input.Password)
+            == PasswordVerificationResult.Failed) throw Fault.Unauthorized();
+        // Other owners' historical game state contains participant names and scores.
+        if (await db.Scalar("SELECT room_id FROM participants WHERE user_id=$1 LIMIT 1",actor.Id)!=null ||
+            await db.Scalar("SELECT id FROM rooms WHERE owner_id=$1 LIMIT 1",actor.Id)!=null)
+            throw new Fault(409,"Elimina le tue partite e chiedi agli altri organizzatori di eliminare quelle a cui hai partecipato.");
+        if (await db.Scalar("SELECT owner_id FROM chat_links WHERE owner_id=$1",actor.Id)!=null ||
+            await db.Scalar("SELECT id FROM echo_remotes WHERE owner_id=$1 LIMIT 1",actor.Id)!=null)
+            throw new Fault(409,"Revoca prima ChatGPT ed Echo; elimina anche le sessioni dei servizi esterni dai rispettivi account.");
+        await db.Exec("DELETE FROM sessions WHERE user_id=$1",actor.Id);
+        await db.Exec("DELETE FROM cards WHERE owner_id=$1",actor.Id);
+        await db.Exec("DELETE FROM generation_usage WHERE account_id=$1",actor.Id);
+        if (await db.Exec("DELETE FROM accounts WHERE id=$1",actor.Id)!=1) throw Fault.Denied();
+        await tx.CommitAsync();
+        ctx.Response.Cookies.Delete(Cookie,new CookieOptions {Path="/",Secure=true,HttpOnly=true});
+        return Results.NoContent();
+    }
+
     public static void Map(WebApplication app)
     {
         MapScreens(app);
@@ -157,6 +184,7 @@ public sealed partial class Identity(NpgsqlDataSource pool, IConfiguration confi
         app.MapPost("/api/register", (HttpContext c, Login body, Identity auth) => auth.SignIn(c,body,true));
         app.MapPost("/api/login", (HttpContext c, Login body, Identity auth) => auth.SignIn(c,body,false));
         app.MapPost("/api/guest", (HttpContext c, GuestLogin body, Identity auth) => auth.JoinGuest(c,body));
+        app.MapPost("/api/account/delete", (HttpContext c, DeleteAccount body, Identity auth) => auth.RemoveAccount(c,body));
         app.MapGet("/api/me", (HttpContext c, Identity auth) => auth.Authenticate(c,allowTv:true,allowGuest:true));
         app.MapPost("/api/logout", async (HttpContext c, NpgsqlDataSource pool, Rooms rooms) =>
         {

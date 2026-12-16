@@ -54,7 +54,7 @@ public sealed class CommonsPhotos(HttpClient http)
 
     private static async Task<T> Limited<T>(Func<CancellationToken,Task<T>> action,CancellationToken ct)
     {
-        if (!await Capacity.WaitAsync(0,ct))
+        if (!await Capacity.WaitAsync(TimeSpan.FromSeconds(2),ct))
             throw new InvalidOperationException("Ricerca immagini occupata. Usa un file locale o riprova.");
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromSeconds(10));

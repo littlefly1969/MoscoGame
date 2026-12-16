@@ -181,6 +181,24 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 revision=r.GetInt64(3),ownerId=r.GetString(4)},actor.Id);
     }
 
+    internal async Task DeleteRoom(string id,long revision,Actor actor)
+    {
+        if (actor.Role!="user") throw Fault.Denied();
+        await using var db=await pool.OpenConnectionAsync();
+        await using var tx=await db.BeginTransactionAsync();
+        // Serialize deletion with moves, admission, clocks and audio acknowledgements.
+        var m=await Load(db,id,true);
+        if (m.OwnerId!=actor.Id) throw Fault.Denied();
+        if (m.Revision!=revision) throw Fault.Stale();
+        if (m.Phase is not ("lobby" or "suspended" or "finished" or "roundEnd"))
+            throw new Fault(409,"Sospendi o termina la partita prima di eliminarla.");
+        await RequireReleased(db,id);
+        await db.Exec("DELETE FROM rooms WHERE id=$1 AND owner_id=$2",id,actor.Id);
+        await tx.CommitAsync();
+        try { await hub.Clients.Group(id).SendAsync("Changed",m.Revision+1); }
+        catch (Exception ex) { logger.LogWarning(ex,"Notifica cancellazione non recapitata."); }
+    }
+
     private static void CheckId(string? key)
     {
         if (key is not {Length: >= 8 and <= 80} ||

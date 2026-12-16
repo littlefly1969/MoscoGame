@@ -277,6 +277,12 @@ details > summary::marker { color: var(--lilac); }
 .dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 1rem; }
 .rooms-sheet .notice, .room-shell > .notice { margin-bottom: .85rem; }
 .room-list { display: grid; gap: .45rem; }
+.managed-room { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; align-items: center; }
+.room-delete { color: var(--coral); }
+@media (max-width: 600px) {
+  .managed-room { grid-template-columns: minmax(0, 1fr); }
+  .room-delete { justify-self: end; }
+}
 .room-list a {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr) max-content max-content;
@@ -715,3 +721,9 @@ details > summary::marker { color: var(--lilac); }
 .resource-grid > * { min-width: 0; border-top: 1px solid var(--line); padding-top: 1rem; overflow-wrap: anywhere; }
 .resource-grid code { padding: .7rem; font-size: .88rem; background: var(--ink); border-radius: .6rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .resource-grid h3 > svg { color: var(--lilac); }
+
+.resource-layout-review { display: grid; grid-template-columns: minmax(9rem, 14rem) minmax(0, 1fr); gap: 1rem; margin-top: 1rem; }
+.resource-menu-review { display: flex; flex-direction: column; gap: .45rem; align-items: stretch; }
+.resource-menu-review .button { justify-content: flex-start; text-align: left; }
+.resource-panel-review { min-width: 0; }
+@media (max-width: 680px) { .resource-layout-review { grid-template-columns: 1fr; } .resource-menu-review { flex-direction: row; flex-wrap: wrap; } }

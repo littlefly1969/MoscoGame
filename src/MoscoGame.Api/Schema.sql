@@ -120,6 +120,18 @@ CREATE TABLE IF NOT EXISTS portraits (
     metadata jsonb NOT NULL, fingerprint text NOT NULL, pixels bytea NOT NULL,
     CHECK ((scope='room')=(room_id IS NOT NULL)), CHECK(octet_length(pixels)=691200)
 );
+-- Existing rows are raw RGB; new rows may use lossless zlib. Preserve old data.
+ALTER TABLE portraits ADD COLUMN IF NOT EXISTS compressed boolean NOT NULL DEFAULT false;
+ALTER TABLE portraits DROP CONSTRAINT IF EXISTS portraits_pixels_check;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='portraits'::regclass
+        AND conname='portrait_storage_size') THEN
+        ALTER TABLE portraits ADD CONSTRAINT portrait_storage_size CHECK (
+            (NOT compressed AND octet_length(pixels)=691200) OR
+            (compressed AND octet_length(pixels) BETWEEN 1 AND 691199));
+    END IF;
+END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS portrait_image ON portraits(owner_id,scope,coalesce(room_id,''),fingerprint);
 CREATE INDEX IF NOT EXISTS portrait_owner ON portraits(owner_id,room_id);
 CREATE INDEX IF NOT EXISTS shared_portraits ON portraits(scope) WHERE scope='global';

@@ -60,7 +60,7 @@ def candidates(name, page):
         source = "https://commons.wikimedia.org/wiki/Special:PermanentLink/" + str(item.get("lastrevid", ""))
         if not item.get("lastrevid"):
             source = "https://commons.wikimedia.org/?curid=" + str(int(item["pageid"]))
-        license_text = " · ".join(filter(None, (license_name, author, field("LicenseUrl"), "Ritaglio adattato")))
+        license_text = " · ".join(filter(None, (license_name, author, field("LicenseUrl"), "Ritaglio adattato; stessa licenza")))
         if len(license_text) <= 300:
             yield info.get("thumburl") or info["url"], source, license_text
 

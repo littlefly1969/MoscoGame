@@ -184,7 +184,7 @@ public sealed partial class Rooms
               note=CASE WHEN $3='search' THEN '' ELSE note END
             WHERE id=$1 AND revision=$2
             """,id,input.Revision,next,sheet==null?"":Encode(sheet),input.Action,sheet?.Name!=row.name)!=1) throw Changed();
-        if (next is "approved" or "rejected" || next=="search" && sheet?.Name!=row.name)
+        if (next is "approved" or "rejected" or "search")
             await db.Exec("DELETE FROM person_photos WHERE draft_id=$1",id);
         if (next=="approved")
             await db.Exec("""
@@ -249,9 +249,9 @@ public sealed partial class Rooms
         {
             await using var db=await pool.OpenConnectionAsync(ct);
             var mask=(await db.Rows("""
-                SELECT pixels,metadata::text FROM portraits WHERE id=$1 AND mask AND active
+                SELECT pixels,metadata::text,compressed FROM portraits WHERE id=$1 AND mask AND active
                 AND (scope='global' OR (owner_id=$2 AND scope='private'))
-                """,r=>new {rgb=r.GetFieldValue<byte[]>(0),info=Decode<PortraitInfo>(r.GetString(1))},
+                """,r=>new {rgb=UnpackPortrait(r.GetFieldValue<byte[]>(0),r.GetBoolean(2)),info=Decode<PortraitInfo>(r.GetString(1))},
                 input.MaskId,actor.Id)).SingleOrDefault()??throw Fault.Denied();
             source=mask.rgb;
             points=mask.info.Points;

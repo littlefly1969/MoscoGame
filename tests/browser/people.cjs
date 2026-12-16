@@ -21,6 +21,7 @@ async function run() {
   async function open() {
     await page.goto('/regia');
     await page.getByText('Le mie risorse',{exact:true}).click();
+    await page.getByRole('navigation', {name:'Risorse della regia'}).getByRole('button',{name:'Lotti personaggi',exact:true}).click();
     await page.getByText('Gestione personaggi',{exact:true}).click();
   }
   try {

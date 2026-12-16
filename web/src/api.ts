@@ -93,7 +93,7 @@ export function message(error: unknown) {
   return error instanceof ApiError ? error.message : 'Connessione interrotta. Riprova tra poco.';
 }
 
-export async function api<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+export async function api<T>(path: string, body?: unknown, signal?: AbortSignal, method?: 'DELETE'): Promise<T> {
   const request = new AbortController();
   const close = () => request.abort();
   if (signal?.aborted) close();
@@ -103,8 +103,8 @@ export async function api<T>(path: string, body?: unknown, signal?: AbortSignal)
   const timeout = window.setTimeout(close, generating ? 110000 : 15000);
   try {
     const response = await fetch(path, {
-      method: body === undefined ? 'GET' : 'POST',
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json', 'X-Mosco': '1' },
+      method: method ?? (body === undefined ? 'GET' : 'POST'),
+      headers: method === 'DELETE' ? { 'X-Mosco': '1' } : body === undefined ? undefined : { 'Content-Type': 'application/json', 'X-Mosco': '1' },
       body: body === undefined ? undefined : JSON.stringify(body),
       credentials: 'same-origin',
       cache: 'no-store',

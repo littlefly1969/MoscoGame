@@ -41,7 +41,7 @@ for _ in {1..100}; do if [[ -S "$MOSCO_PLAN_SOCKET" ]]; then break; fi; sleep .1
 export MOSCO_KNOWN_PROXIES=''
 start_api
 suite
-for check in echo guests screens chatlink song portraits people; do
+for check in echo guests screens chatlink song portraits people management; do
   python3 -B "tests/integration/$check.py" --ca-file "$tmp/localhost.pem"
 done
 suite --prepare-checkpoint "$tmp/checkpoint.json"

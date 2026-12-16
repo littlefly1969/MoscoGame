@@ -59,6 +59,7 @@ async function song() {
     await host.getByLabel('Password').fill(randomUUID());
     await button(host, 'Registrati').click();
     await host.getByText('Le mie risorse', { exact: true }).click();
+    await host.getByRole('navigation', {name:'Risorse della regia'}).getByRole('button',{name:'Lettori audio',exact:true}).click();
     await host.getByLabel('Nome del lettore').fill('Salotto');
     await button(host, 'Registra lettore').click();
     const token = await host.getByLabel('Codice del lettore').inputValue();

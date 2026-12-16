@@ -198,18 +198,33 @@ function Controllers() {
   </section>;
 }
 
+const resourceSections = [
+  { id: 'tv', label: 'TV' }, { id: 'buttons', label: 'Pulsanti ESP32' },
+  { id: 'echo', label: 'Telecomando Echo' }, { id: 'audio', label: 'Lettori audio' },
+  { id: 'chat', label: 'ChatGPT personale' }, { id: 'portraits', label: 'Archivio volti e maschere' },
+  { id: 'people', label: 'Lotti personaggi' }
+] as const;
+type ResourceSection = typeof resourceSections[number]['id'];
+
 export function Resources({rooms}: {rooms: RoomSummary[]}) {
   const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState<ResourceSection>('tv');
   return <details className="sheet resources" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary><Cable size={21} aria-hidden="true" />Le mie risorse</summary>
-    {open && <div className="resource-grid">
-      <div className="stack"><Screens /></div>
-      <Players />
-      <EchoRemote rooms={rooms} />
-      <PersonBatches />
-      <PortraitArchive />
-      <Controllers />
-      <PersonalChat />
+    {open && <div className="resource-layout-review">
+      <nav className="resource-menu-review" aria-label="Risorse della regia">
+        {resourceSections.map(item => <button type="button" className={'button button-small ' + (selected === item.id ? 'button-primary' : 'button-outline')}
+          key={item.id} aria-pressed={selected === item.id} onClick={() => setSelected(item.id)}>{item.label}</button>)}
+      </nav>
+      <section className="resource-panel-review" aria-label={resourceSections.find(item => item.id === selected)?.label}>
+        {selected === 'tv' && <Screens />}
+        {selected === 'buttons' && <Controllers />}
+        {selected === 'echo' && <EchoRemote rooms={rooms} />}
+        {selected === 'audio' && <Players />}
+        {selected === 'chat' && <PersonalChat />}
+        {selected === 'portraits' && <PortraitArchive />}
+        {selected === 'people' && <PersonBatches />}
+      </section>
     </div>}
   </details>;
 }

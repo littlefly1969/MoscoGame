@@ -66,6 +66,7 @@ async function smoke() {
       // before OAuth, without opening a browser on any third-party origin.
       const resources = host.getByText('Le mie risorse', {exact:true});
       await resources.click();
+      await host.getByRole('navigation', {name:'Risorse della regia'}).getByRole('button',{name:'ChatGPT personale',exact:true}).click();
       const [issue] = await Promise.all([
         host.waitForResponse(r=>r.url().endsWith('/api/chat/server/link')),
         button(host,'Collega sul server')
@@ -85,6 +86,7 @@ async function smoke() {
       await button(host,'Revoca collegamento');
       await host.getByRole('button',{name:'Collega sul server',exact:true}).waitFor();
       // Pair a mock personal device without ever opening the Amazon login flow.
+      await host.getByRole('navigation', {name:'Risorse della regia'}).getByRole('button',{name:'Telecomando Echo',exact:true}).click();
       await host.getByLabel('Nome Echo',{exact:true}).fill('Test salotto');
       await button(host,'Associa Echo');
       const code=await host.getByLabel('Codice monouso Echo',{exact:true}).inputValue();

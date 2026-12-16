@@ -60,7 +60,7 @@ export function Winners({ room }: { room: RoomView }) {
       <h2>{winners.length > 1 ? 'Parità!' : winners.length === 1 ? 'Vince' : 'Partita conclusa'}</h2>
       {winners.length > 0 && <p>{winners.join(' · ')}</p>}
       {room.card?.answer && <span>Ultima soluzione · <strong>{room.card.answer}</strong>
-        {room.game === 'music' && room.card.explanation && <> · {room.card.explanation}</>}</span>}
+        {(room.game === 'music' || room.game === 'morph') && room.card.explanation && <> · {room.card.explanation}</>}</span>}
       {room.card?.photoCredit && <PhotoCreditLine credit={room.card.photoCredit} />}
       {room.simultaneous && <SimultaneousResults room={room} />}
     </section>

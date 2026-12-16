@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.IO.Compression;
 using System.Text.Json;
 using MoscoGame.Core;
 using Npgsql;
@@ -49,10 +50,36 @@ public sealed partial class Rooms
             JsonSerializer.Deserialize<PortraitInfo>(r.GetString(7),Db.Json)!),actor.Id,room);
     }
 
+    private int PortraitOwnerMax => Math.Clamp(config.GetValue("MOSCO_PORTRAIT_MAX_OWNER",300),1,3000);
+    private int PortraitTotalMax => Math.Clamp(config.GetValue("MOSCO_PORTRAIT_MAX_TOTAL",3000),1,30000);
+    private long PortraitOwnerBytes => (long)Math.Clamp(config.GetValue("MOSCO_PORTRAIT_OWNER_MIB",128),1,2048)*1024*1024;
+    private long PortraitTotalBytes => (long)Math.Clamp(config.GetValue("MOSCO_PORTRAIT_TOTAL_MIB",1024),1,16384)*1024*1024;
+
+    private static (byte[] Bytes,bool Compressed) PackPortrait(byte[] rgb)
+    {
+        using var buffer=new MemoryStream();
+        using (var zip=new ZLibStream(buffer,CompressionLevel.Fastest,true)) zip.Write(rgb);
+        return buffer.Length<rgb.Length ? (buffer.ToArray(),true) : (rgb,false);
+    }
+
+    private static byte[] UnpackPortrait(byte[] bytes,bool compressed)
+    {
+        if (!compressed) return bytes;
+        using var input=new MemoryStream(bytes,false);
+        using var zip=new ZLibStream(input,CompressionMode.Decompress);
+        var rgb=new byte[480*480*3];
+        zip.ReadExactly(rgb);
+        if (zip.ReadByte()!=-1) throw new InvalidDataException("Ritratto non valido.");
+        return rgb;
+    }
+
     private async Task<object> ListPortraits(Actor actor,string room)
     {
         await using var db=await pool.OpenConnectionAsync();
-        return new { canPublish=actor.CanInvite,items=(await VisiblePortraits(db,actor,room)).Select(p=>p.Summary()) };
+        var usage=(await db.Rows("SELECT count(*),coalesce(sum(octet_length(pixels)),0) FROM portraits WHERE owner_id=$1",
+            r=>new {count=r.GetInt64(0),bytes=r.GetInt64(1)},actor.Id)).Single();
+        return new { canPublish=actor.CanInvite,items=(await VisiblePortraits(db,actor,room)).Select(p=>p.Summary()),
+            usage=new {usage.count,usage.bytes,maxCount=PortraitOwnerMax,maxBytes=PortraitOwnerBytes} };
     }
 
     private static bool ValidPoints(int[][]? pts) => pts is { Length:5 } &&
@@ -69,7 +96,7 @@ public sealed partial class Rooms
         return new {result.Id};
     }
 
-    private static async Task<(string Id,string Person)> InsertPortrait(NpgsqlConnection db,Actor actor,PortraitUpload input)
+    private async Task<(string Id,string Person)> InsertPortrait(NpgsqlConnection db,Actor actor,PortraitUpload input)
     {
         if (actor.Role!="user" || (input.Scope=="global" && !actor.CanInvite)) throw Fault.Denied();
         static bool Label(string? s,int max=80) => s!=null && s.Length<=max && !s.Any(char.IsControl);
@@ -90,15 +117,29 @@ public sealed partial class Rooms
         var person=Identity.Hash($"{actor.Id}:{input.Scope}:{input.RoomId}:{input.Mask}:{name.ToUpperInvariant()}");
         var id=Identity.Id();
         await db.Exec("SELECT id FROM accounts WHERE id=$1 FOR UPDATE",actor.Id);
-        if (input.Scope=="room") await Identity.RequireOwner(db,input.RoomId,actor);
+        if (input.Scope=="room")
+        {
+            if (await db.Scalar("SELECT id FROM rooms WHERE id=$1 AND owner_id=$2 FOR UPDATE",input.RoomId,actor.Id)==null)
+                throw Fault.Denied();
+        }
+        var packed=PackPortrait(input.Rgb);
+        // All insertions share a transaction-level lock; simultaneous owners cannot exceed the global quota.
+        await db.Exec("SELECT pg_advisory_xact_lock(46732492)");
+        var usage=(await db.Rows("""
+            SELECT count(*) FILTER(WHERE owner_id=$1),count(*),
+                coalesce(sum(octet_length(pixels)) FILTER(WHERE owner_id=$1),0),
+                coalesce(sum(octet_length(pixels)),0) FROM portraits
+            """,r=>(Own:r.GetInt64(0),Total:r.GetInt64(1),OwnBytes:r.GetInt64(2),TotalBytes:r.GetInt64(3)),actor.Id)).Single();
+        if (usage.Own>=PortraitOwnerMax || usage.Total>=PortraitTotalMax ||
+            usage.OwnBytes+packed.Bytes.Length>PortraitOwnerBytes || usage.TotalBytes+packed.Bytes.Length>PortraitTotalBytes)
+            throw new Fault(429,"Quota archivio immagini raggiunta. Elimina foto non più necessarie o contatta il gestore.");
         if (await db.Exec("""
-            INSERT INTO portraits(id,owner_id,scope,room_id,person_id,mask,active,metadata,fingerprint,pixels)
-            SELECT $1,$2,$3,NULLIF($4,''),$5,$6,$7,$8::jsonb,$9,$10
-            WHERE (SELECT count(*) FROM portraits WHERE owner_id=$2)<3000
+            INSERT INTO portraits(id,owner_id,scope,room_id,person_id,mask,active,metadata,fingerprint,pixels,compressed)
+            VALUES($1,$2,$3,NULLIF($4,''),$5,$6,$7,$8::jsonb,$9,$10,$11)
             ON CONFLICT DO NOTHING
             """,id,actor.Id,input.Scope,input.RoomId,person,input.Mask,input.Active,
-            JsonSerializer.Serialize(metadata,Db.Json),fingerprint,input.Rgb)!=1)
-            throw new Fault(409,"Foto già presente in questo archivio o limite di 3000 immagini raggiunto.");
+            JsonSerializer.Serialize(metadata,Db.Json),fingerprint,packed.Bytes,packed.Compressed)!=1)
+            throw new Fault(409,"Foto già presente in questo archivio.");
         return (id,person);
     }
 

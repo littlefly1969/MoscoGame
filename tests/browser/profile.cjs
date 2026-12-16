@@ -34,7 +34,8 @@ async function profile() {
     await host.getByText('Le mie risorse', { exact: true }).click();
     const settings = host.locator('.resources');
     // Real canvas upload, generated locally without reference images or external traffic.
-    await settings.getByText('Archivio volti e maschere', { exact: true }).click();
+    await settings.getByRole('navigation', {name:'Risorse della regia'}).getByRole('button',{name:'Archivio volti e maschere',exact:true}).click();
+    await settings.locator('.portrait-archive').getByText('Archivio volti e maschere', { exact: true }).click();
     const images = await host.evaluate(() => [false, true].map(reversed => {
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 480;
@@ -58,7 +59,7 @@ async function profile() {
       await button(archive, 'Salva immagine').click();
       await archive.getByText(name, { exact: true }).first().waitFor();
     }
-    await settings.getByText('Archivio volti e maschere', { exact: true }).click();
+    await settings.getByRole('navigation', {name:'Risorse della regia'}).getByRole('button',{name:'ChatGPT personale',exact:true}).click();
     await settings.getByText('Preferenze e istruzioni', { exact: true }).click();
     await settings.getByLabel('Gioco da personalizzare').selectOption('quiz');
     await settings.getByLabel('Istruzioni del gioco').fill(guidance);

@@ -19,6 +19,11 @@ public sealed partial class Rooms
             await rooms.Preferences(await auth.Authenticate(c),input));
         app.MapGet("/api/rooms", async (HttpContext c, Identity auth, Rooms rooms) =>
             await rooms.List(await auth.Authenticate(c)));
+        app.MapDelete("/api/rooms/{id}", async (string id, long revision, HttpContext c, Identity auth, Rooms rooms) =>
+        {
+            await rooms.DeleteRoom(id,revision,await auth.Authenticate(c));
+            return Results.NoContent();
+        });
         app.MapPost("/api/rooms", async (RoomName body, HttpContext c, Identity auth, Rooms rooms) =>
             await rooms.Create(body,await auth.Authenticate(c)));
         app.MapPost("/api/enter", async (PairCode body, HttpContext c, Identity auth, Rooms rooms) =>

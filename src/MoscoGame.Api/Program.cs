@@ -69,14 +69,20 @@ builder.Services.AddRateLimiter(options =>
         var path = c.Request.Path.Value?.TrimEnd('/').ToLowerInvariant();
         var (group, permits) = path switch
         {
-            "/api/login" or "/api/register" or "/api/tv/pair" => ("auth",60),
+            "/api/login" or "/api/register" or "/api/tv/pair" or "/api/account/delete" => ("auth",60),
             "/api/guest" => ("guest",120),
             "/api/enter" => ("enter",180),
             "/api/generate" => ("generate",120),
             "/api/zoom/photos/search" or "/api/zoom/photos/select" => ("zoom-photo",60),
             "/api/chat/server/link" or "/api/chat/server/start" or "/api/chat/server/finish" => ("pair",90),
             "/api/device" => ("device",36000),
-            _ => ("general",24000)
+            "/api/me" or "/api/tv/check" => ("session-poll",1800),
+            _ when path!=null && (path.StartsWith("/hub") || path.StartsWith("/api/rooms/") && !HttpMethods.IsDelete(c.Request.Method)
+                || path.StartsWith("/api/audio/") || path.StartsWith("/api/player/") ||
+                (path is "/api/echo/listen" or "/api/echo/ack" or "/api/echo/identify") || path.StartsWith("/api/chat/poll") ||
+                path.StartsWith("/api/chat/result")) => ("realtime",12000),
+            _ when path!=null && path.StartsWith("/api/") => ("administration",600),
+            _ => ("general",1200)
         };
         return RateLimitPartition.GetFixedWindowLimiter($"{c.Connection.RemoteIpAddress}:{group}",_ =>
             new FixedWindowRateLimiterOptions {PermitLimit=permits,Window=TimeSpan.FromMinutes(1)});

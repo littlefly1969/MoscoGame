@@ -1,4 +1,5 @@
-using System.Diagnostics;
+using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using MoscoGame.Cards;
 using Npgsql;
@@ -9,11 +10,14 @@ namespace MoscoGame.Api;
 // No SQL connection, session cookie or OpenAI credential is carried into the image process.
 internal sealed class PersonWorker(Rooms rooms,ILogger<PersonWorker> log):BackgroundService
 {
-    protected override async Task ExecuteAsync(CancellationToken ct)
+    protected override Task ExecuteAsync(CancellationToken ct) =>
+        Task.WhenAll(RunLane(false,ct),RunLane(true,ct));
+
+    private async Task RunLane(bool photos,CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
-            try { await rooms.PrepareNextPerson(ct); }
+            try { await rooms.PrepareNextPerson(photos,ct); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
             catch (Exception ex) { log.LogError("Coda personaggi non disponibile ({Error})",ex.GetType().Name); }
             await Task.Delay(TimeSpan.FromSeconds(2),ct);
@@ -28,7 +32,7 @@ public sealed partial class Rooms
     private sealed record CandidateInfo(string Source,string License,int Score,int[][] Points,string Warning);
     private sealed record PhotoResult(CandidateInfo Info,byte[] Jpeg);
 
-    internal async Task PrepareNextPerson(CancellationToken ct)
+    internal async Task PrepareNextPerson(bool photos,CancellationToken ct)
     {
         BatchTask task;
         ImageTask? image=null;
@@ -44,11 +48,11 @@ public sealed partial class Rooms
                         count(*) FILTER(WHERE state='search')::int AS waiting
                     FROM person_drafts WHERE batch_id=b.id
                 ) counts
-                WHERE b.state='running' AND (counts.filled<b.target OR counts.waiting>0)
+                WHERE b.state='running' AND (($1 AND counts.waiting>0) OR (NOT $1 AND counts.waiting=0 AND counts.filled<b.target))
                 ORDER BY b.turn_at LIMIT 1
                 """,r=>new BatchTask(r.GetString(0),new Actor(r.GetString(1),r.GetString(2),"user","",
                     config.GetValue("MOSCO_INVITE_ONLY",false) && r.GetBoolean(3)),Decode<BatchOptions>(r.GetString(4)),
-                    r.GetInt32(5),r.GetInt32(6)));
+                    r.GetInt32(5),r.GetInt32(6)),photos);
             if (tasks.Count==0) return;
             task=tasks[0];
             await db.Exec("UPDATE person_batches SET turn_at=now() WHERE id=$1",task.Id);
@@ -109,27 +113,27 @@ public sealed partial class Rooms
         }
     }
 
-    private static async Task<PhotoResult[]> Acquire(ImageTask image,CancellationToken ct)
+    private async Task<PhotoResult[]> Acquire(ImageTask image,CancellationToken ct)
     {
-        var info=new ProcessStartInfo("/opt/faces/bin/python") {RedirectStandardInput=true,
-            RedirectStandardOutput=true,RedirectStandardError=true,UseShellExecute=false};
-        info.ArgumentList.Add("-I");
-        info.ArgumentList.Add("/opt/faces/search.py");
-        info.Environment.Clear();
-        info.Environment["OPENBLAS_NUM_THREADS"]="1";
-        info.Environment["OPENCV_IO_MAX_IMAGE_PIXELS"]="16000000";
-        using var process=Process.Start(info)??throw new InvalidOperationException();
+        if (config["MOSCO_FACES_SOCKET"] is not {Length:>0} path)
+            throw new InvalidOperationException("Servizio foto non configurato.");
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(70));
-        using var registration=timeout.Token.Register(()=>{try{process.Kill();}catch(InvalidOperationException){}});
-        await process.StandardInput.WriteLineAsync(Encode(new {image.Name,image.Page}));
-        process.StandardInput.Close();
-        var errors=process.StandardError.ReadToEndAsync(timeout.Token);
-        var output=await process.StandardOutput.ReadToEndAsync(timeout.Token);
-        await process.WaitForExitAsync(timeout.Token);
-        await errors;
-        if (process.ExitCode!=0) throw new InvalidOperationException();
-        return Decode<PhotoResult[]>(output);
+        timeout.CancelAfter(TimeSpan.FromSeconds(75));
+        using var socket=new Socket(AddressFamily.Unix,SocketType.Stream,ProtocolType.Unspecified);
+        await socket.ConnectAsync(new UnixDomainSocketEndPoint(path),timeout.Token);
+        using var stream=new NetworkStream(socket,false);
+        var request=Encoding.UTF8.GetBytes(Encode(new {image.Name,image.Page})+"\n");
+        await stream.WriteAsync(request,timeout.Token);
+        using var output=new MemoryStream();
+        var buffer=new byte[16384];
+        while (true)
+        {
+            var n=await stream.ReadAsync(buffer,timeout.Token);
+            if (n==0) break;
+            if (output.Length+n>4*1024*1024) throw new InvalidDataException("Risposta foto troppo grande.");
+            output.Write(buffer,0,n);
+        }
+        return Decode<PhotoResult[]>(Encoding.UTF8.GetString(output.ToArray()));
     }
 
     private async Task SearchPhotos(string batch,ImageTask image,CancellationToken ct)
@@ -152,10 +156,22 @@ public sealed partial class Rooms
         if (valid.Count>0)
         {
             await db.Exec("DELETE FROM person_photos WHERE draft_id=$1",image.Id);
+            await db.Exec("SELECT pg_advisory_xact_lock(46732493)");
+            var usage=(await db.Rows("""
+                SELECT coalesce(sum(octet_length(p.jpeg)),0),
+                    coalesce(sum(octet_length(p.jpeg)) FILTER(WHERE b.owner_id=(SELECT owner_id FROM person_batches WHERE id=$1)),0)
+                FROM person_photos p JOIN person_drafts d ON d.id=p.draft_id JOIN person_batches b ON b.id=d.batch_id
+                """,r=>(Total:r.GetInt64(0),Own:r.GetInt64(1)),batch)).Single();
+            var size=valid.Sum(p=>(long)p.Jpeg.Length);
+            if (usage.Total+size>512L*1024*1024 || usage.Own+size>128L*1024*1024)
+            {
+                valid.Clear();
+                message="Quota foto temporanee raggiunta. Approva o scarta le foto già in attesa, poi riprova.";
+            }
             foreach (var photo in valid)
                 await db.Exec("INSERT INTO person_photos VALUES($1,$2,$3::jsonb,$4)",
                     Identity.Id(),image.Id,Encode(photo.Info),photo.Jpeg);
-            message=valid[0].Info.Warning;
+            if (valid.Count>0) message=valid[0].Info.Warning;
         }
         var state=valid.Count==0?"missing":message==""?"ready":"manual";
         await db.Exec("UPDATE person_drafts SET state=$2,note=$3,revision=revision+1 WHERE id=$1",image.Id,state,message);

@@ -57,6 +57,7 @@ internal sealed class PlanTrace
         if (code is "subscription_sharing_usage_limit_exceeded" or "rate_limit_exceeded") reason = "quota";
         if (phase == "renew" && code is ("invalid_grant" or "invalid_refresh_token" or "token_expired" or
             "refresh_token_expired" or "refresh_token_invalidated" or "refresh_token_reused")) reason = "login";
-        return new(Model, error == null ? "done" : phase, reason, generation, review, started, status, code);
+        return new(Model, error == null ? "done" : phase, reason, generation, review, started, status, code)
+        { Issue = (error as PersonValidationException)?.Issue };
     }
 }

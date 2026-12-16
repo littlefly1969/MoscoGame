@@ -97,7 +97,14 @@ public sealed partial class Rooms
                     """,Identity.Id(),task.Id,Encode(options.Difficulty==0?person:person with {Difficulty=options.Difficulty}),result.Model);
                 added++;
             }
-            await db.Exec("""
+            if (result.Skipped is {Length:>0} rejected)
+            {
+                var details=string.Join(". ",rejected.Select(s=>s.Describe()));
+                var reason=$"Ho salvato {added} nuove bozze del gruppo. {details}. " +
+                    "Premi Riprendi per preparare solo le schede mancanti (CHAT_VALIDATE_INVALID).";
+                await db.Exec("UPDATE person_batches SET state='paused',reason=$2 WHERE id=$1",task.Id,reason);
+            }
+            else await db.Exec("""
                 UPDATE person_batches SET attempts=CASE WHEN $2 THEN 0 ELSE attempts+1 END,
                 state=CASE WHEN NOT $2 AND attempts>=2 THEN 'paused' ELSE state END,
                 reason=CASE WHEN NOT $2 AND attempts>=2 THEN 'Tre risposte con soli duplicati. Controlla i criteri prima di riprendere.' ELSE '' END

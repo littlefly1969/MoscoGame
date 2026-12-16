@@ -50,6 +50,55 @@ internal static partial class SelfTest
             "Dieci personaggi in tre gruppi senza chiamate extra");
     }
 
+    private static async Task TestPersonChecks(PersonalPlans api, string binding,
+        SimulatedOpenAi provider, CancellationToken ct)
+    {
+        var request=new PeopleRequest(2,[],"");
+        var job=PlanJob.Local("people","Sport") with { People=request };
+        var first=new PersonSheet("Marco Rossi",["Rossi"],"Sport","Italia","Oggi",2,"Atleta",
+            1970,"Biografia",[],["Un primato"],["Nel prossimo turno","Due","Tre","Quattro","Cinque"]);
+        first.Validate(); // "prossimo" contains "rossi" but never reveals the answer.
+        var second=first with { Name="Stella Verde", Aliases=["Verde"] };
+        var bad=second with { Clues=["Uno","Due","La parola VÉRDE!","Quattro","Cinque"] };
+        string Batch(params PersonSheet[] people) => JsonSerializer.Serialize(new { people },JsonSerializerOptions.Web);
+        void Pair(string draft,string review)
+        {
+            provider.Outputs.Enqueue(draft);
+            provider.Outputs.Enqueue("{\"valid\":true,\"card\":"+review+"}");
+        }
+        var before=provider.Responses;
+        Pair(Batch(first,bad),Batch(first,second));
+        var fixedResult=await api.Generate(binding,job,ct);
+        using var review=JsonDocument.Parse(provider.Inputs[^1].Input);
+        var hints=review.RootElement.GetProperty("validation");
+        Check(hints.GetArrayLength()==1 && hints[0].GetString()!.Contains("Scheda 2") &&
+            hints[0].GetString()!.Contains("indizio 3") && !hints[0].GetString()!.Contains("Verde") &&
+            PersonSheet.ReadDelivery(fixedResult.Card,request).People.Length==2,"Correzione mirata del secondo personaggio");
+
+        Pair("bozza incompleta",Batch(first,bad));
+        var partialResult=await api.Generate(binding,job,ct);
+        var partial=PersonSheet.ReadDelivery(partialResult.Card,request);
+        Check(partial.People.Single().Name==first.Name && partial.Skipped.Single()==new PersonIssue(2,"reveal",3) &&
+            !partialResult.Card.GetRawText().Contains("Verde"),"Consegna solo le schede valide");
+
+        Pair(Batch(first),Batch(first with { Facts=[] },bad));
+        try { await api.Generate(binding,job,ct); throw new InvalidOperationException("Schede errate accettate"); }
+        catch (PlanError error) when (error.Report is {} report)
+        {
+            Check(report.Matches(fixedResult.Model,false) && report.Issue==new PersonIssue(1,"facts") &&
+                error.Message.Contains("curiosità") && !error.Message.Contains(first.Name) &&
+                !(report with {Issue=new PersonIssue(2,"private")}).Matches(fixedResult.Model,false),
+                "Diagnosi circoscritta a posizione e regola");
+        }
+        Check(provider.Responses==before+6,"Nessun tentativo aggiuntivo per i personaggi");
+        using var missing=JsonDocument.Parse(Batch(first));
+        try { PersonSheet.ReadDelivery(missing.RootElement,request); throw new Exception("Gruppo incompleto accettato"); }
+        catch (PersonValidationException e) when (e.Issue.Rule=="count") { }
+        using var forged=JsonDocument.Parse("""{"people":[],"skipped":[{"sheet":9,"rule":"private"}]}""");
+        try { PersonSheet.ReadDelivery(forged.RootElement,request); throw new Exception("Scarto non verificato"); }
+        catch (PersonValidationException e) when (e.Issue.Rule=="count") { }
+    }
+
     private static async Task TestServerAsync(OpenAiPlan plan,SimulatedOpenAi provider,string root,CancellationToken ct)
     {
         var data=Directory.CreateDirectory(Path.Combine(root,"vault")).FullName;
@@ -238,6 +287,7 @@ internal static partial class SelfTest
                 await CheckFailure("validate",reason);
             }
             await TestPeopleStreamAsync(api, second, provider, ct);
+            await TestPersonChecks(api, second, provider, ct);
             var trace=new PlanTrace { Model=generated.Model };
             trace.Begin("generate");
             var timeout=trace.Finish(new OperationCanceledException());

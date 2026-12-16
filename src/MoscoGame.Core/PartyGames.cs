@@ -11,6 +11,21 @@ public static class PartyGameRules
     }
 
     public const string GuillotinePrompt = "Trova la parola che collega i cinque indizi.";
+    private static IEnumerable<string> Solutions(string answer, IEnumerable<string> variants, bool person)
+    {
+        var solutions = variants.Prepend(answer).Select(AnswerMatching.Normalize).Where(s => s.Length > 0);
+        return person ? solutions.Concat(AnswerMatching.Normalize(answer).Split(' ').Where(s => s.Length >= 4)) : solutions;
+    }
+
+    private static bool ContainsSolution(string normalized, string solution) =>
+        (" " + normalized + " ").Contains(" " + solution + " ", StringComparison.Ordinal);
+
+    public static bool RevealsPerson(string clue, string answer, IEnumerable<string> aliases)
+    {
+        var text = AnswerMatching.Normalize(clue);
+        return Solutions(answer, aliases, true).Any(s => ContainsSolution(text, s));
+    }
+
     public const string PersonPrompt = "Chi è il personaggio?";
     public const string ZoomPrompt = "Che cosa stai osservando?";
 
@@ -56,10 +71,8 @@ public static class PartyGameRules
                 if (items.Length != 5 || card.Prompt != (card.Game == "person" ? PersonPrompt : GuillotinePrompt) || string.IsNullOrWhiteSpace(card.Explanation)
                     || (card.Game == "guillotine" && card.Items.Any(s => s.Length > 40 || s.Any(char.IsWhiteSpace))))
                     throw Invalid();
-                var solutions = card.Variants.Prepend(card.Answer).Select(AnswerMatching.Normalize).Where(s => s.Length > 0);
-                if (card.Game == "person") solutions = solutions.Concat(AnswerMatching.Normalize(card.Answer).Split(' ').Where(s => s.Length >= 4));
-                foreach (var solution in solutions)
-                    if (items.Append(AnswerMatching.Normalize(card.Prompt)).Any(s => (" " + s + " ").Contains(" " + solution + " ", StringComparison.Ordinal)))
+                foreach (var solution in Solutions(card.Answer, card.Variants, card.Game == "person"))
+                    if (items.Append(AnswerMatching.Normalize(card.Prompt)).Any(s => ContainsSolution(s, solution)))
                         throw new InvalidOperationException("Un indizio rivela la soluzione.");
                 break;
             case "order":

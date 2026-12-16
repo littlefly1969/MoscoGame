@@ -37,6 +37,8 @@ Un HTTP 2xx conferma la ricezione di una risposta. La generazione richiede event
 
 Per i personaggi si preparano fino a quattro schede per volta. Bozza e revisione hanno ciascuna un limite di 131.072 caratteri, comprese le sequenze di escape JSON. Per le altre prove restano 16.384 caratteri. `TEXT_SIZE` indica testo troppo lungo, `EVENT_SIZE` un singolo evento troppo grande, `STREAM_SIZE` il superamento del limite complessivo del flusso. Il comando **Riprendi** sul lotto in pausa conserva le schede già preparate e richiede quelle mancanti.
 
+Per i lotti, il revisore riceve gli errori locali della bozza nella seconda chiamata. Se la revisione contiene il numero previsto di schede ma alcune sono incompatibili, il server salva quelle valide e sospende il lotto. La regia mostra la posizione nel gruppo, il campo e, quando disponibile, il numero dell’indizio. **Riprendi** richiede le sole schede mancanti. Una risposta con numero di schede errato o interamente invalida viene respinta. I messaggi di diagnosi non contengono nomi né testi delle schede.
+
 Per segnalare un problema bastano fase, modello, tempi e codice `CHAT_…`, con l’eventuale stato HTTP e il codice riconosciuto del servizio. I codici `GENERATE` e `REVIEW` distinguono le due richieste. `VALIDATE_REJECTED` indica una bocciatura esplicita, `VALIDATE_JSON` una risposta illeggibile e `VALIDATE_INVALID` una carta incompatibile. Un errore di accesso HTTP 403 non implica da solo una sessione scaduta. Non condividere token, link di accesso o log completi. Il servizio non ritenta automaticamente una generazione.
 
 ## Alternativa sul PC con .NET 10

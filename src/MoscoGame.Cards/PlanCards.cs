@@ -77,6 +77,11 @@ public static class PlanCards
                 o risultati entro 160 ciascuno, 1-4 curiosità verificabili entro 240 ciascuna.
                 Per il futuro gioco degli indizi scrivi cinque frasi diverse, dalla più difficile alla
                 più facile, ciascuna entro 240 caratteri. Mai nome, cognome o alias negli indizi.
+                Usa sempre array JSON per aliases, works, facts e clues, anche quando vuoti. Niente
+                duplicati o righe multiple nei campi. Ogni indizio deve evitare anche singole parole
+                del nome di almeno quattro caratteri. In revisione applica i controlli in validation
+                alla scheda indicata, contando a partire da 1. Correggi o sostituisci le schede errate,
+                ricontrolla tutte le altre e restituisci sempre il gruppo completo senza validation.
                 Verifica fatti e indizi in revisione. Evita dettagli incerti, sensibili e informazioni
                 che invecchiano rapidamente. Non cercare immagini. Rispetta tutti i limiti anche in revisione.
                 """;

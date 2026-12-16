@@ -5,6 +5,8 @@ namespace MoscoGame.Cards;
 public sealed record PlanReport(string Model, string Stage, string Reason,
     long? GenerationMs, long? ReviewMs, long TotalMs, int? HttpStatus = null, string? ProviderCode = null)
 {
+    public PersonIssue? Issue { get; init; }
+
     public static string? KnownCode(string? code) => code switch
     {
         "subscription_sharing_usage_limit_exceeded" or "subscription_sharing_user_not_eligible" or
@@ -23,6 +25,7 @@ public sealed record PlanReport(string Model, string Stage, string Reason,
     // The local connector is outside the trust boundary. Ignore invalid diagnostics,
     // never use telemetry as proof of a successful generation.
     public bool Matches(string model, bool success) =>
+        (Issue == null || !success && Stage == "validate" && Reason == "invalid" && Issue.IsValid()) &&
         Model == model && TotalMs is >= 0 and <= 120000 &&
         GenerationMs is not < 0 && ReviewMs is not < 0 &&
         (GenerationMs ?? 0) <= TotalMs && (ReviewMs ?? 0) <= TotalMs - (GenerationMs ?? 0) &&
@@ -64,6 +67,7 @@ public sealed record PlanReport(string Model, string Stage, string Reason,
             "empty" => "risposta vuota",
             "incomplete" => "risposta interrotta o incompleta", "rejected" => "carta respinta dal revisore",
             "format" => "la revisione non contiene una carta completa",
+            "invalid" when Issue?.IsValid()==true => Issue.Describe(),
             "invalid" => "dati incompatibili con le regole della prova",
             _ => "operazione non riuscita"
         };

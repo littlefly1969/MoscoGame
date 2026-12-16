@@ -28,6 +28,8 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
     // Share the indexed due queue between game clocks and player liveness.
     private static DateTimeOffset? NextCheck(Match m)
     {
+        if (m.Board!=null && m.CancelVote==null && m.Phase is "countdown" or "preparing" or "roundEnd")
+            return m.Board.Due;
         var ticks = m.Phase == "answering" ? m.ResponseTicks : m.TotalTicks;
         if (Engine.UntilFinalTicks(m) is long untilFinal) ticks=Math.Min(ticks,untilFinal);
         var due = m.ClockStartedAt?.AddTicks(ticks);
@@ -49,6 +51,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         await db.Exec("""
             UPDATE rooms SET state=$2::jsonb, updated=now(), due=$3::timestamptz WHERE id=$1
             """,m.Id,JsonSerializer.Serialize(m,Db.Json),(object?)due ?? DBNull.Value);
+        await QueueTurn(db,m);
         if (m.Phase is "finished" or "roundEnd" && m.Game=="morph" &&
             m.Card?.Frames.FirstOrDefault()?.StartsWith("portrait:",StringComparison.Ordinal)==true)
         {
@@ -72,9 +75,9 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         await using var db = await pool.OpenConnectionAsync();
         await using var tx = await db.BeginTransactionAsync();
         var m = await Load(db,id,true);
-        if (await Advance(db,m,DateTimeOffset.UtcNow))
+        if (await BoardTick(db,tx,m,DateTimeOffset.UtcNow) || await Advance(db,m,DateTimeOffset.UtcNow))
             await Commit(db,tx,m,"system","tick",Identity.Id());
-        else if (Monitoring(m))
+        else if (Monitoring(m) && !Engine.BetweenTurns(m.Phase))
         {
             await db.Exec("UPDATE rooms SET due=$2 WHERE id=$1",id,NextCheck(m)!.Value);
             await tx.CommitAsync();
@@ -340,14 +343,15 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 now=DateTimeOffset.UtcNow;
             }
         }
-        else if (move.Type=="restore" && m.Game=="music" && m.SuspendedPhase!="roundEnd")
+        else if (move.Type=="restore" && !Engine.BetweenTurns(m.SuspendedPhase) && m.Game=="music" && m.SuspendedPhase!="roundEnd")
         {
             await RequireReleased(db,m.Id);
             await Acquire(db,m,m.MusicPlayer,0,true);
         }
-        else if (m.Game=="words" && move.Type is "pass" or "accept") card = await NextWord(db,m);
+        else if (m.Game=="words" && Engine.HasWordTime(m,now) && move.Type is "pass" or "accept") card = await NextWord(db,m);
         try { Engine.Apply(m,actor.Id,actor.Name,move,now,card); }
         catch (InvalidOperationException ex) { throw Fault.Invalid(ex.Message); }
+        if(move.Type=="board") await BeginBoard(db,m,move,info);
         await Commit(db,tx,m,actor.Id,move.Type,info.RequestId);
     }
 

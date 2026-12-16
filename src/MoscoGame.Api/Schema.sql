@@ -177,3 +177,15 @@ CREATE TABLE IF NOT EXISTS people (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS public_person ON people(name_key) WHERE scope='global';
 CREATE UNIQUE INDEX IF NOT EXISTS owner_person ON people(owner_id,name_key);
+
+-- One private, replaceable prefetch slot per room. Never joined by View.
+CREATE TABLE IF NOT EXISTS board_jobs (
+    room_id text PRIMARY KEY REFERENCES rooms ON DELETE CASCADE,
+    slot int NOT NULL, game text NOT NULL, ticket text NOT NULL, payload jsonb,
+    queued timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS pending_board ON board_jobs(queued) WHERE payload IS NULL;
+CREATE TABLE IF NOT EXISTS seat_codes (
+    digest text PRIMARY KEY, room_id text NOT NULL REFERENCES rooms ON DELETE CASCADE,
+    guest_id text UNIQUE NOT NULL, expires timestamptz NOT NULL
+);

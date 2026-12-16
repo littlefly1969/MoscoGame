@@ -190,7 +190,7 @@ public sealed partial class Rooms
         return m.MusicPosition+(int)(Math.Max(0,elapsed)/TimeSpan.TicksPerMillisecond);
     }
 
-    private static bool Monitoring(Match m) => m.Game=="music" && m.Phase is not ("suspended" or "finished" or "roundEnd");
+    private static bool Monitoring(Match m) => m.Game=="music" && !Engine.BetweenTurns(m.Phase) && m.Phase is not ("suspended" or "finished" or "roundEnd");
 
     private static async Task<bool> Advance(NpgsqlConnection db,Match m,DateTimeOffset now)
     {

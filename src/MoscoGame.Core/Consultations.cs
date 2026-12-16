@@ -113,6 +113,8 @@ public static partial class Engine
     {
         var phase = match.SuspendedPhase;
         match.SuspendedPhase = "";
+        if(match.Board is {} board && board.Due!=null)
+            board.Due=now.AddSeconds(phase=="countdown" ? board.Options.Countdown : board.Options.Interval);
         SetPhase(match, phase, now);
     }
 }

@@ -17,7 +17,7 @@ internal sealed class MusicModule() : ProgressiveModule("music", 30, 12)
     // clock, including restore and the end of a voted pause, go through here.
     internal static string Barrier(string previous, string target) => (previous, target) switch
     {
-        ("lobby" or "roundEnd", "playing") => "musicStart",
+        ("lobby" or "roundEnd" or "countdown", "playing") => "musicStart",
         ("musicStart" or "musicResume", "playing") => "playing",
         (_, "playing") => "musicResume",
         ("playing", "pauseVote") => "musicPause",

@@ -60,6 +60,7 @@ builder.Services.AddSingleton<CommonsPhotos>();
 builder.Services.AddSingleton<Recovery>();
 builder.Services.AddHostedService(sp=>sp.GetRequiredService<Recovery>());
 builder.Services.AddHostedService<ClockWorker>();
+builder.Services.AddHostedService<BoardWorker>();
 builder.Services.AddHostedService<PersonWorker>();
 builder.Services.AddSignalR(o=>o.MaximumReceiveMessageSize=4096);
 builder.Services.AddRateLimiter(options =>

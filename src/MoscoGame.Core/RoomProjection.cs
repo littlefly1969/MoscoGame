@@ -16,8 +16,14 @@ public static partial class Engine
             resumeVotes = match.PauseResumeTeamIds;
         }
 
+        // Do not turn the last, unanswered draw into a public solution at expiry.
+        var recap = match.Game=="words" && phase=="closed" && match.RoundOutcome=="timeout";
+        var visibleCard = match.RoundOutcome=="cancelled" ? null : recap ? match.LastCard : match.Card;
         return new RoomView
         {
+            Board = match.Board is {} b ? new BoardView(b.Options,[..b.History],
+                b.Due is {} due && match.Phase!="suspended" && match.CancelVote==null && match.Phase!="finished"
+                    ? (int)Math.Clamp((due-now).TotalMilliseconds,0,60000) : null,b.Notice) : null,
             Id = match.Id, Name = match.Name, OwnerId = match.OwnerId, ViewerId = actorId,
             Phase = match.Phase, Game = match.Game, Revision = match.Revision, TeamId = teamId,
             Teams = match.Teams.Select(CopyTeam).ToList(),
@@ -39,8 +45,8 @@ public static partial class Engine
             Moves = match.Moves.Select(CopyScoreMove).ToList(),
             Winners = Winners(match), RoundOutcome = match.RoundOutcome, Actions = actions,
             CanProposeCorrect = actions.Contains("propose") && Module(match.Game).CanCredit(match),
-            Card = ProjectCard(match, match.Card, phase, actorId, teamId, remainingTotal),
-            LastCard = ProjectCard(match, match.LastCard, "closed", actorId, teamId, remainingTotal),
+            Card = ProjectCard(match, visibleCard, phase, actorId, teamId, remainingTotal),
+            LastCard = phase=="closed" ? null : ProjectCard(match, match.LastCard, "closed", actorId, teamId, remainingTotal),
             Strokes = Allows(match, "drawing", phase, actorId, teamId)
                 ? match.Strokes.Select(stroke => stroke.Select(point => point.ToList()).ToList()).ToList() : [],
             Submission = showSubmission ? match.Submission : "", AnswerMatches = showSubmission ? match.AnswerMatches : null,
@@ -74,7 +80,7 @@ public static partial class Engine
         {
             // Teams can abandon a broken audio activity unanimously without a
             // working provider. Preserve any interrupted pause vote for restore.
-            if (match.Game != "music" || IsClosed(match.SuspendedPhase)) return owner ? ["restore"] : [];
+            if (match.Game != "music" || BetweenTurns(match.SuspendedPhase) || IsClosed(match.SuspendedPhase)) return owner ? ["restore"] : [];
             if (match.CancelVote is { } cancellation)
                 return official && !cancellation.YesTeamIds.Contains(teamId) ? ["yes", "no"] : [];
             List<string> suspended = owner ? ["restore"] : [];
@@ -88,6 +94,15 @@ public static partial class Engine
             AddOwnerActions(match, actions);
         }
 
+        if (BetweenTurns(match.Phase))
+        {
+            if (owner) actions.Add("finish");
+            if (match.Phase=="boardBlocked" && (owner || official)) actions.Add("retryBoard");
+            if (match.Phase=="boardReady" && (match.ExecutorId.Length>0
+                ? actorId==match.ExecutorId : official && teamId==match.CurrentTeamId))
+                actions.Add("confirmReady");
+            return actions;
+        }
         if (match.Phase == "lobby")
         {
             actions.Add("join");
@@ -142,12 +157,13 @@ public static partial class Engine
 
             if (match.Teams.Count >= 2 && match.Teams.All(team => team.OfficialId.Length > 0))
             {
-                actions.AddRange(["start", "policies"]);
+                actions.AddRange(["start", "board", "policies"]);
             }
         }
         else if (match.Phase == "roundEnd" && match.CancelVote is null)
         {
-            actions.AddRange(["start", "policies", "finish"]);
+            if(match.Board==null) actions.AddRange(["start", "policies"]);
+            actions.Add("finish");
         }
     }
 

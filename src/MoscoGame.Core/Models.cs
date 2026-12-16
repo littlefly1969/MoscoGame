@@ -31,6 +31,7 @@ public sealed class Member
 
 public sealed class Match
 {
+    public BoardState? Board { get; set; }
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string OwnerId { get; set; } = "";
@@ -97,6 +98,7 @@ public sealed class Match
 
 public sealed class Move
 {
+    public BoardOptions? Board { get; set; }
     public PublicPolicies? Policies { get; set; }
     public string Type { get; set; } = "";
     public string TeamId { get; set; } = "";
@@ -171,6 +173,7 @@ public sealed class ScoreMove
 
 public sealed class RoomView
 {
+    public BoardView? Board { get; set; }
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string OwnerId { get; set; } = "";

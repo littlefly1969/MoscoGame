@@ -8,6 +8,7 @@ import { GenerationBadge } from './Generation';
 import { InvitePanel, OfficialPanel, OrganizerPanel, StartPanel } from './Organizer';
 import { Loading, Notice, phaseLabel } from './ui';
 import { games, TeamMark } from './visuals';
+import { PhotoCreditLine } from './ZoomPhotoEditor';
 import { OrderConsole, PartyStage, SimultaneousResults } from './PartyGames';
 
 type Controls = { room: RoomView; send: (move: Move) => Promise<boolean>; disabled: boolean };
@@ -60,6 +61,7 @@ export function Winners({ room }: { room: RoomView }) {
       {winners.length > 0 && <p>{winners.join(' · ')}</p>}
       {room.card?.answer && <span>Ultima soluzione · <strong>{room.card.answer}</strong>
         {room.game === 'music' && room.card.explanation && <> · {room.card.explanation}</>}</span>}
+      {room.card?.photoCredit && <PhotoCreditLine credit={room.card.photoCredit} />}
       {room.simultaneous && <SimultaneousResults room={room} />}
     </section>
   );
@@ -213,6 +215,7 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
         {closed && secret && <div className="solution">
           <span>Soluzione</span><strong>{secret}</strong>
           {card?.explanation && <p>{card.explanation}</p>}
+          {card?.photoCredit && <PhotoCreditLine credit={card.photoCredit} />}
         </div>}
         {room.game === 'words' && !closed && room.lastCard?.answer && <p className="hint">
           Carta precedente <strong>{room.lastCard.answer}</strong>

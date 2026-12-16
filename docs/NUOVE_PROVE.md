@@ -30,3 +30,17 @@ in immagini o metadati. I dati dei giocatori non vengono inviati al generatore.
 
 Controlli: test Core, Cards, integrazione HTTP, connettore simulato, Playwright e pipeline esistente.
 Un collaudo con ESP32 fisico, Amazon Silk e account ChatGPT reale rimane necessario prima del rilascio operativo.
+
+
+## Zoom fotografico
+Da **Catalogo carte → Foto per Zoom** cerca un oggetto su Wikimedia Commons oppure carica un JPEG/PNG di cui hai i diritti.
+Da una carta Zoom generata da ChatGPT puoi anche avviare la ricerca con il soggetto già compilato. La ricerca è esplicita,
+non trasmette dati della partita. Il server accetta solo termini testuali o ID numerici, non URL arbitrari; risolve le foto
+tramite API Commons e accetta solo JPEG/PNG con licenze selezionate e attribuzione. Nessun redirect o cookie, limiti su
+dimensioni, byte, frequenza, concorrenza e tempo di richiesta. La disponibilità del provider non è necessaria per giocare.
+
+L'organizzatore sceglie la fotografia, il punto di partenza e la soluzione, controlla otto ritagli PNG, quindi approva e salva.
+La preparazione avviene nel browser, senza conservare sul server l'originale: solo la sequenza validata e i crediti.
+Il server non invia titolo, autore o pagina Commons durante la prova, ma li mostra insieme alla soluzione alla chiusura.
+Il gioco resta utilizzabile con le illustrazioni AI e il catalogo locale anche senza fotografie o collegamento Internet.
+Verifica pertinenza, diritti e attribuzione prima di approvare; per immagini CC BY-SA i ritagli mantengono la stessa licenza.

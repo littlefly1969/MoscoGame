@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, message, type Card, type Game, type GenerationProfile, type GenerationResult, type Move, type RoomView, type Team, type VisibilityRule } from './api';
 import { getCode, makeQr, Notice } from './ui';
 import { games } from './visuals';
+import { PhotoCreditLine, ZoomPhotoEditor } from './ZoomPhotoEditor';
 import { PolicyEditor, initialPolicies } from './GamePolicies';
 import { PortraitArchive } from './PortraitArchive';
 import { PortraitSource, usePortraitSource } from './PortraitSource';
@@ -30,7 +31,7 @@ export function CardLibrary() {
   const [draft, setDraft] = useState<GenerationProfile>();
   const [game, setGame] = useState<Game>('quiz');
   const [filter, setFilter] = useState<Game | ''>('');
-  const [mode, setMode] = useState<'list' | 'import' | 'generate'>('list');
+  const [mode, setMode] = useState<'list' | 'import' | 'generate' | 'photo'>('list');
   const { settings, error: settingsError, retry } = useChatSettings(mode === 'generate');
   const profile = draft ?? settings?.profile;
   const [error, setError] = useState('');
@@ -78,6 +79,7 @@ export function CardLibrary() {
         <div className="button-row" aria-label="Azioni del catalogo">
           <button className="button button-outline button-small" disabled={busy} aria-pressed={mode === 'list'} onClick={() => setMode('list')}>Catalogo</button>
           <button className="button button-outline button-small" disabled={busy} aria-pressed={mode === 'import'} onClick={() => setMode('import')}>Importa JSON</button>
+          <button className="button button-outline button-small" disabled={busy} aria-pressed={mode === 'photo'} onClick={() => { setPreview(null); setMode('photo'); }}>Foto per Zoom</button>
           <button className="button button-outline button-small" disabled={busy} aria-pressed={mode === 'generate'} onClick={() => setMode('generate')}><Sparkles size={16} aria-hidden="true" />Genera</button>
         </div>
       </div>
@@ -109,6 +111,8 @@ export function CardLibrary() {
         <label>Oppure incolla una carta<textarea name="source" rows={5} placeholder={'{"game":"quiz","prompt":"…","answer":"…"}'} /></label>
         <button className="button button-primary" disabled={busy}>Importa carta</button>
       </form>}
+      {mode === 'photo' && <ZoomPhotoEditor key={preview?.id || 'new-photo'} initialAnswer={preview?.game === 'zoom' ? preview.answer : ''}
+        disabled={busy} onSave={card => run(() => save(card))} />}
       {mode === 'generate' && <>
         {settingsError && <div className="button-row">
           <Notice error>{settingsError}</Notice>
@@ -146,6 +150,8 @@ export function CardLibrary() {
           {preview.variants?.length ? <p><strong>Altre risposte</strong> · {preview.variants.join(', ')}</p> : null}
           {preview.forbidden?.length > 0 && <p><strong>Parole vietate</strong> · {preview.forbidden.join(', ')}</p>}
           {preview.explanation && <p>{preview.explanation}</p>}
+          {preview.photoCredit && <PhotoCreditLine credit={preview.photoCredit} />}
+          {preview.game === 'zoom' && <button className="button button-outline" disabled={busy} onClick={() => setMode('photo')}>Cerca una fotografia per questo soggetto</button>}
           {preview.frames?.some(frame => frame.startsWith('data:image/svg+xml'))
             ? <p className="hint">Questa sequenza è già presente nel catalogo di base.</p>
             : <button className="button button-primary" disabled={busy} onClick={() => void run(() => save(preview))}>Approva e salva</button>}

@@ -127,3 +127,14 @@
 .party-progress { font-weight: 650; margin: .75rem 0; }
 .party-order-list button:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
 @media (max-width: 440px) { .party-options { grid-template-columns: 1fr; } }
+
+.zoom-photo-editor .photo-source-preview { width: min(100%, 34rem); height: auto; aspect-ratio: 4 / 3; object-fit: contain; border-radius: .75rem; background: #19273b; }
+.zoom-photo-editor .photo-candidates { display: grid; gap: .65rem; list-style: none; padding: 0; margin: 0; }
+.zoom-photo-editor .photo-candidates li { border: 1px solid var(--line); padding: .8rem; border-radius: .75rem; overflow-wrap: anywhere; }
+.zoom-photo-editor .photo-candidates .button { margin-top: .5rem; }
+.photo-credit { font-size: .85rem; overflow-wrap: anywhere; }
+.photo-credit a { text-decoration: underline; text-underline-offset: .15em; }
+.zoom-photo-editor .photo-frame-preview { display: grid; grid-template-columns: repeat(auto-fit,minmax(7rem,1fr)); gap: .65rem; }
+.zoom-photo-editor .photo-frame-preview figure { margin: 0; min-width: 0; }
+.zoom-photo-editor .photo-frame-preview img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; border-radius: .5rem; }
+.zoom-photo-editor input[type=range] { width: 100%; }

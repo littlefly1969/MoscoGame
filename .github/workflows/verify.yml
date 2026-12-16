@@ -44,17 +44,24 @@ jobs:
   platform:
     runs-on: ubuntu-latest
     timeout-minutes: 18
-    services:
-      db:
-        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
-        env:
-          POSTGRES_PASSWORD: disposable-local-ci
-          POSTGRES_DB: test
-        ports: ['127.0.0.1:5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U postgres -d test"
-          --health-interval 5s --health-timeout 3s --health-retries 12
     steps:
+      - name: Start the disposable database
+        run: |
+          image=postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+          if ! docker pull "$image"; then
+            # Public images only. A shared Docker Hub login can be rate limited.
+            export DOCKER_CONFIG="$RUNNER_TEMP/public-docker"
+            mkdir -p "$DOCKER_CONFIG"
+            echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
+            docker pull "$image"
+          fi
+          docker run -d --name mosco-test-db -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_PASSWORD=disposable-local-ci -e POSTGRES_DB=test "$image"
+          for i in {1..12}; do
+            if docker exec mosco-test-db pg_isready -h 127.0.0.1 -U postgres -d test; then exit 0; fi
+            sleep 5
+          done
+          exit 1
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -146,14 +153,20 @@ jobs:
   controller:
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    container: espressif/idf:v5.5.3
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - working-directory: firmware
-        shell: bash
+      - name: Build firmware in ESP-IDF
         run: |
+          image=espressif/idf:v5.5.3@sha256:8ccd4d2ce413889c6c2bba57e986c670302094efb91c913c6091152e317a7805
+          if ! docker pull "$image"; then
+            export DOCKER_CONFIG="$RUNNER_TEMP/public-docker"
+            mkdir -p "$DOCKER_CONFIG"
+            docker pull "$image"
+          fi
+          docker run --rm -i -v "$PWD:/project" -w /project/firmware \
+            -e GITHUB_EVENT_NAME --entrypoint bash "$image" -eo pipefail -s <<'BUILD'
           . "$IDF_PATH/export.sh"
           idf.py set-target esp32
           idf.py build
@@ -161,6 +174,7 @@ jobs:
             openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=TestCA -keyout /tmp/ca.key -out main/mosco_ca.pem
             idf.py -DMOSCO_PRIVATE_CA=ON build
           fi
+          BUILD
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:

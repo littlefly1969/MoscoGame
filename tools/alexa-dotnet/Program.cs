@@ -394,7 +394,12 @@ internal static class Program
             System.Runtime.InteropServices.PosixSignal.SIGTERM,c=>{c.Cancel=true;cts.Cancel();}):null;
         try
         {
-            if(args is ["self-test"]){await SelfTest.Run();return 0;}
+            if(args is ["self-test"])
+            {
+                // The offline test uses synthetic inputs. Keep production diagnostics redacted.
+                try { await SelfTest.Run();return 0; }
+                catch(Exception error){Console.Error.WriteLine(error.StackTrace);throw;}
+            }
             var storage=new Storage("/var/lib/echo-profile","/var/lib/echo-key");
             if(args is ["has-profile"])return storage.Exists?0:1;
             if(args is ["forget-local"]){storage.Erase();Console.WriteLine("Profilo locale eliminato; verifica la revoca del dispositivo nel tuo account Amazon.");return 0;}

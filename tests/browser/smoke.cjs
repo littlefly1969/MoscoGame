@@ -136,8 +136,10 @@ async function smoke() {
       await button(host,'Precedente in lista');
       await host.getByText('Riproduzione verificata · Nuvole — Gruppo Test').waitFor();
       assert.equal(events[2].trackId,events[4].trackId);
-      await button(host,'Mescola e riproduci');
-      await host.waitForResponse(r=>r.url().endsWith('/command') && r.request().postDataJSON().action==='advance');
+      await Promise.all([
+        host.waitForResponse(r=>r.url().endsWith('/command') && r.request().postDataJSON().action==='advance'),
+        button(host,'Mescola e riproduci')
+      ]);
       assert.equal(events[6].after,testKey);
       assert.notEqual(events[5].trackId,events[6].trackId);
       await button(host,'Pausa audio');

@@ -38,9 +38,10 @@ internal static class SelfTest
         var tmp=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
         try{
             var storage=new Storage(Path.Combine(tmp,"data"),Path.Combine(tmp,"key"));
-            var profile=new Profile("https://example.com",new string('a',43),"echo",new("fake-refresh","serial","amazon.com","amazon.it"));
+            var profile=new Profile("https://example.com",new string('a',43),outputs[0].Serial,new("fake-refresh","serial","amazon.com","amazon.it"));
             storage.Save(profile);Check(storage.Read()==profile);
             var menu=new OutputPicker();
+            Check(menu.List(outputs,profile with {DeviceSerial="offline"}).All(i=>!i.Current));
             var items=menu.List(outputs,profile);
             Check(items[1].Group && !items[1].Current && items[0].Current);
             Check(items.All(i=>Guid.TryParseExact(i.Key,"N",out _)));

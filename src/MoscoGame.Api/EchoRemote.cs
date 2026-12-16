@@ -211,7 +211,7 @@ internal static class EchoRemote
                 if (!Channels.TryGetValue(id,out var ch) || ch.Request!=input.RequestId || ch.Result==null)
                     throw Fault.Stale();
                 Channels.Remove(id);
-                ch.Result.TrySetResult(input.Accepted);
+                ch.Result.TrySetResult(input);
             }
             return new {ok=true};
         });

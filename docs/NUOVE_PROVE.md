@@ -44,3 +44,6 @@ La preparazione avviene nel browser, senza conservare sul server l'originale: so
 Il server non invia titolo, autore o pagina Commons durante la prova, ma li mostra insieme alla soluzione alla chiusura.
 Il gioco resta utilizzabile con le illustrazioni AI e il catalogo locale anche senza fotografie o collegamento Internet.
 Verifica pertinenza, diritti e attribuzione prima di approvare; per immagini CC BY-SA i ritagli mantengono la stessa licenza.
+
+## Archivio personaggi condiviso
+Indovina chi sono può usare le schede già approvate del modulo Personaggi (PR #14): la regia seleziona Archivio personaggi approvati, tema, difficoltà e fallback. Il server considera soltanto schede private del proprietario o globali, con ritratto attivo, e non mostra bozze, nomi, biografie o indizi futuri. Le schede incompatibili sono saltate. Se esaurito e autorizzato, usa il catalogo di base. Anche il fallback di ChatGPT privilegia l’archivio approvato. Le correzioni valgono per i turni successivi, non alterano una prova già iniziata.

@@ -78,6 +78,30 @@ def exercise(case):
     post("/approved",change,409)
     case.assertEqual(get(path)["row"]["sheet"]["clues"][0], "Una correzione")
     case.assertFalse(get(user=other)["batches"])
+    # The approved sheet is playable without another AI request. Corrections
+    # are used on future rounds; names and future clues are absent from TV.
+    profile=dict(topic="Teatro",difficulty=2,audience="Famiglie",adultsOnly=False,
+                 explicitContent=False,fallback=False)
+    room,_=case.teams(owner,[[owner],[other]])
+    tv=case.pair_tv(owner,room)
+    playing=case.start(owner,case.room_view(owner,room["id"]),"person",personArchive=True,profile=profile)
+    case.assertEqual(playing["generationResult"]["source"],"archive")
+    case.assertEqual(playing["card"]["items"],["Una correzione"])
+    hidden=case.room_view(tv,room["id"])
+    case.assertEqual(hidden["card"]["answer"],"")
+    case.assertEqual(hidden["card"]["items"],["Una correzione"])
+    case.assertNotIn("Stella Verde",str(hidden))
+    booked=case.move(owner,playing,"buzz")
+    submitted=case.move(owner,booked,"submit",value="Stella Verde")
+    proposed=case.move(other,submitted,"propose",value="correct")
+    closed=case.move(owner,proposed,"accept")
+    case.assertEqual(closed["card"]["answer"],"Stella Verde")
+    case.assertEqual(len(closed["card"]["items"]),5)
+    foreign,_=case.teams(other,[[other],[owner]])
+    case.move(other,foreign,"start",game="person",personArchive=True,profile=profile,status=400)
+    backed=case.start(other,foreign,"person",personArchive=True,profile={**profile,"fallback":True})
+    case.assertEqual(backed["generationResult"]["source"],"fallback")
+    case.assertNotIn("Stella Verde",str(backed))
     print("OK: personal connector, queue, replacements, preview, permission checks and atomic approval.")
 
 

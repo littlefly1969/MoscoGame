@@ -37,7 +37,7 @@ public static class PartyGameRules
             ValidateCredit(card.PhotoCredit);
         }
         if (card.Items is null || card.Items.Count > 5 || card.Items.Any(s => string.IsNullOrWhiteSpace(s)
-            || s.Length > 100 || s.Any(char.IsControl))) throw Invalid();
+            || s.Length > (card.Game == "person" ? 240 : 100) || s.Any(char.IsControl))) throw Invalid();
         if (card.Game is "guillotine" or "person" or "order" or "mime" or "zoom")
         {
             if (card.Forbidden.Count != 0 || card.Items.Append(card.Prompt).Append(card.Answer)

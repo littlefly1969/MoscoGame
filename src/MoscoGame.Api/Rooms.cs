@@ -9,7 +9,7 @@ namespace MoscoGame.Api;
 public record RoomName(string Name);
 public record RequestInfo(string RequestId, long? Revision, bool Generate, string? CardId, string? Topic, int? Difficulty, string? Provider = null, string? PlayerId = null,
     PartyProfile? Profile=null, bool MusicConsent=false, bool Portraits=false, string MaskId="",
-    string PortraitScope="all", string Category="", bool PortraitConsent=false);
+    string PortraitScope="all", string Category="", bool PortraitConsent=false, bool PersonArchive=false);
 public record DeviceTeam(string TeamId, string? ControllerId = null);
 public record ControllerName(string Name);
 public record Press(string RequestId, string Window);
@@ -197,6 +197,8 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             move.Value is null || move.MemberId is null || move.Rules is null ||
             move.Rules.Any(r=>r?.Content == null || r.Phase == null || r.Audience == null))
             throw Fault.Invalid("Comando incompleto.");
+        if (info.PersonArchive && (move.Type!="start" || move.Game!="person" || info.Generate || info.Portraits || !string.IsNullOrEmpty(info.CardId)))
+            throw Fault.Invalid("Seleziona l’archivio personaggi soltanto per Indovina chi sono.");
         if (info.Generate && !string.IsNullOrEmpty(info.CardId))
             throw Fault.Invalid("Seleziona una sola sorgente per la carta.");
         Card? card = null;
@@ -296,6 +298,18 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 var raw = await db.Scalar("SELECT data::text FROM cards WHERE id=$1 AND owner_id=$2",
                     info.CardId,actor.Id) ?? throw Fault.Denied();
                 card = JsonSerializer.Deserialize<Card>(raw,Db.Json);
+            }
+            if (info.PersonArchive || (card==null && move.Game=="person" && deck.Result?.SourceName=="fallback"))
+            {
+                card = await ReservePerson(db,m,m.OwnerId,deck.Profile);
+                if (card!=null)
+                    deck=deck with { Result=new(info.PersonArchive?"archive":"fallback",
+                        "Indizi dall’archivio dei personaggi approvati.","",!info.PersonArchive) };
+                else if (info.PersonArchive)
+                {
+                    if (!deck.Profile.Fallback) throw Fault.Invalid("Nessun personaggio approvato e ancora disponibile.");
+                    deck=deck with { Result=new("fallback","Archivio personaggi esaurito. Uso il catalogo di base.","",false) };
+                }
             }
             card ??= await Reserve(db,m,move.Game,deck.Profile) ??
                 throw Fault.Invalid("Mazzo esaurito. Scegli un altro gioco o importa una carta.");

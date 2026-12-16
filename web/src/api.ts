@@ -57,7 +57,7 @@ export type Move = {
   skip?: boolean;
   policies?: GamePolicies;
   portraits?: boolean; portraitScope?: PortraitScope; category?: string; maskId?: string; portraitConsent?: boolean;
-  generate?: boolean; provider?: 'chatgpt'; profile?: GenerationProfile; musicConsent?: boolean;
+  personArchive?: boolean; generate?: boolean; provider?: 'chatgpt'; profile?: GenerationProfile; musicConsent?: boolean;
   cardId?: string;
   playerId?: string;
   rules?: VisibilityRule[];

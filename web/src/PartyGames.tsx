@@ -31,8 +31,8 @@ export function PartyStage({ room, closed }: { room: RoomView; closed: boolean }
   if (room.game !== 'guillotine' && room.game !== 'person') return null;
   return <div className="stack">
     <h3 className="quiz-question">{card?.prompt || 'Indizi non disponibili per il tuo ruolo.'}</h3>
-    <ol className="party-clues" aria-label="Indizi visibili">
-      {items.map((item, i) => <li key={item}>{room.game === 'person' && <strong>{i + 1}. </strong>}{item}</li>)}
+    <ol className={room.game === 'person' ? 'party-clues person-clues' : 'party-clues'} aria-label="Indizi visibili">
+      {items.map((item, i) => <li key={item} className={item.length > 100 ? 'long-clue' : undefined}>{room.game === 'person' && <strong>{i + 1}. </strong>}{item}</li>)}
     </ol>
     {room.game === 'person' && !closed && items.length > 0 &&
       <p className="party-progress" role="status">Indizio {items.length}/5 · {6 - items.length} {items.length === 5 ? 'punto' : 'punti'}</p>}

@@ -138,3 +138,7 @@
 .zoom-photo-editor .photo-frame-preview figure { margin: 0; min-width: 0; }
 .zoom-photo-editor .photo-frame-preview img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; border-radius: .5rem; }
 .zoom-photo-editor input[type=range] { width: 100%; }
+
+.person-clues { grid-template-columns: 1fr; }
+.person-clues li { font-size: clamp(1rem, 1.65vw, 1.55rem); }
+.person-clues li.long-clue { font-size: clamp(.95rem, 1.25vw, 1.2rem); line-height: 1.3; }

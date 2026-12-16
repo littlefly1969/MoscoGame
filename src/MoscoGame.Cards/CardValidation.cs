@@ -48,7 +48,7 @@ internal static class CardValidation
         var forbidden = CleanList(input.Forbidden, 5, 64, "parole vietate");
         var variants = CleanList(input.Variants, 12, 160, "varianti");
         var frames = input.Frames?.ToList() ?? [];
-        var items = CleanList(input.Items, 5, 100, "elementi");
+        var items = CleanList(input.Items, 5, game == "person" ? 240 : 100, "elementi");
         var credit = input.PhotoCredit;
         if (credit != null)
         {

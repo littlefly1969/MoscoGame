@@ -101,6 +101,42 @@ public sealed partial class Rooms
         return null;
     }
 
+    private static async Task<Card?> ReservePerson(NpgsqlConnection db,Match? match,string owner,PartyProfile profile)
+    {
+        // Only approved, currently active records. Never inspect drafts or other
+        // owners' private sheets, and never send a list of names to clients.
+        var candidates=await db.Rows("""
+            SELECT p.person_id,p.sheet::text FROM people p
+            WHERE (p.scope='global' OR p.owner_id=$1)
+              AND EXISTS(SELECT 1 FROM portraits r WHERE r.person_id=p.person_id AND r.owner_id=p.owner_id
+                  AND r.scope=p.scope AND r.active AND NOT r.mask)
+            ORDER BY CASE WHEN $3<>'' AND position(lower($3) in lower(concat_ws(' ',p.sheet->>'category',
+                p.sheet->>'profession',p.sheet->>'nationality',p.sheet->>'era')))>0 THEN 0 ELSE 1 END,
+                abs(CASE WHEN p.sheet->>'difficulty' IN ('1','2') THEN 1
+                         WHEN p.sheet->>'difficulty'='3' THEN 2 ELSE 3 END-$2), random()
+            LIMIT 512
+            """,r=>(Id:r.GetString(0),Sheet:r.GetString(1)),owner,profile.Difficulty,profile.Topic);
+        foreach (var candidate in candidates)
+        {
+            try
+            {
+                var sheet=JsonSerializer.Deserialize<PersonSheet>(candidate.Sheet,Db.Json);
+                if (sheet==null) continue;
+                sheet.Validate();
+                var card=CardService.ParseImport(JsonSerializer.Serialize(new Card
+                {
+                    Game="person",Prompt=PartyGameRules.PersonPrompt,Answer=sheet.Name,
+                    Items=[..sheet.Clues],Variants=[..sheet.Aliases],Explanation=sheet.Biography
+                },Db.Json));
+                card.Id="person-"+candidate.Id;
+                if (match==null || Engine.CardAvailable(match,card)) return card;
+            }
+            catch (Exception e) when (e is InvalidOperationException or JsonException or ArgumentException)
+            { /* An incompatible approved sheet is skipped, never exposed in an error. */ }
+        }
+        return null;
+    }
+
     private static Source Backup(string reason,string game) => new("fallback",
         reason+(game=="music" ? " Scelta dal catalogo del lettore." :
             " Uso il catalogo per famiglie con la difficoltà disponibile più vicina."),"",true);
@@ -158,7 +194,13 @@ public sealed partial class Rooms
         if (card==null)
         {
             await using var db = await pool.OpenConnectionAsync(ct);
-            card = await Reserve(db,null,input.Game,profile) ?? throw Fault.Invalid("Nessuna carta di riserva.");
+            if (input.Game=="person")
+            {
+                card=await ReservePerson(db,null,actor.Id,profile);
+                if (card!=null) prepared=prepared with { Deck=prepared.Deck with { Result=new("fallback",
+                    "Indizi dall’archivio dei personaggi approvati.","",true) } };
+            }
+            card ??= await Reserve(db,null,input.Game,profile) ?? throw Fault.Invalid("Nessuna carta di riserva.");
         }
         var json = JsonSerializer.SerializeToNode(card,Db.Json)!.AsObject();
         json["generationResult"]=JsonSerializer.SerializeToNode(prepared.Deck.Result!.Public(),Db.Json);

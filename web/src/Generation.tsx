@@ -198,12 +198,12 @@ export function GenerationPanel({ game, profile, change, instructions, portraits
 }
 
 export function GenerationBadge({ result }: { result?: GenerationResult }) {
-  if (!result || (result.source !== 'chatgpt' && result.source !== 'fallback')) return null;
+  if (!result || !['chatgpt', 'fallback', 'archive'].includes(result.source)) return null;
   const fallback = result.source === 'fallback';
   return <div role="status" className={'gen-result' + (fallback ? ' gen-backup' : '')}>
     {fallback ? <Database size={19} aria-hidden="true" /> : <CheckCircle2 size={19} aria-hidden="true" />}
     <div>
-      <strong>{fallback ? 'Catalogo di riserva' : 'ChatGPT · verifica completata'}</strong>
+      <strong>{fallback ? 'Catalogo di riserva' : result.source === 'archive' ? 'Archivio approvato' : 'ChatGPT · verifica completata'}</strong>
       {result.model && <span> · {result.model}</span>}
       {result.message && <p>{result.message}</p>}
     </div>

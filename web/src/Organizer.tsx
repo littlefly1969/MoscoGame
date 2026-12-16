@@ -217,6 +217,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const [source, setSource] = useState(room.generationResult?.requestedAI ? 'generate' : '');
   const morph = game === 'morph';
   const portraits = morph && room.isOwner && source === 'portraits';
+  const personArchive = game === 'person' && source === 'people';
   const archive = usePortraitSource(room.id, portraits);
   const generate = source === 'generate' || (portraits && archive.ai);
   const { settings } = useChatSettings(generate);
@@ -256,7 +257,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
           musicConsent: generate && music ? musicConsent : undefined,
           type: 'start', game, memberId: publicGame ? undefined : selectedExecutor || undefined, seconds, passes: game === 'words' ? passes : undefined,
           responseSeconds: publicGame && !simultaneous ? responseSeconds : undefined, rounds: initial ? rounds : undefined,
-          policies, generate, cardId: source && !generate && !portraits ? source : undefined,
+          policies, generate, personArchive, cardId: source && !generate && !portraits && !personArchive ? source : undefined,
           ...archive.move,
         }).finally(() => setStarting(false));
       }}>
@@ -311,12 +312,24 @@ export function StartPanel({ room, send, disabled }: Controls) {
             <select value={source} onChange={event => { setSource(event.target.value); setMusicConsent(false); }}>
               <option value="">{music ? 'Catalogo del lettore' : 'Catalogo di base'}</option>
               {morph && room.isOwner && <option value="portraits">Volti</option>}
+              {game === 'person' && <option value="people">Archivio personaggi approvati</option>}
               <option value="generate">{morph || game === 'zoom' ? 'ChatGPT personale · illustrazioni geometriche' : 'ChatGPT personale'}</option>
               {!music && cards.filter(card => card.game === game).map(card =>
                 <option key={card.id} value={card.id}>{card.prompt || card.answer}</option>)}
             </select>
           </label>
           {portraits && <PortraitSource source={archive} profile={profile} change={setProfile} />}
+          {personArchive && <section className="gen-panel stack" aria-label="Archivio personaggi approvati">
+            <h3>Indizi revisionati</h3>
+            <p className="hint">Il server sceglie tra i personaggi globali o tuoi, già approvati e attivi, senza mostrarne il nome prima della prova.</p>
+            <label>Difficoltà<select value={profile.difficulty} onChange={event => setProfile({...profile,
+              difficulty: Number(event.target.value) as GenerationProfile['difficulty']})}>
+              <option value={1}>Facile</option><option value={2}>Media</option><option value={3}>Difficile</option>
+            </select></label>
+            <label>Tema preferito<input value={profile.topic} maxLength={300} onChange={event => setProfile({...profile,topic:event.target.value})} /></label>
+            <label className="check-label"><input type="checkbox" checked={profile.fallback}
+              onChange={event => setProfile({...profile,fallback:event.target.checked})} />Usa il catalogo di base se l’archivio è esaurito</label>
+          </section>}
           {music && <>
             <label>Lettore audio
               <select value={playerReady ? playerId : ''} onChange={event => { setPlayerId(event.target.value); setMusicConsent(false); }} required>

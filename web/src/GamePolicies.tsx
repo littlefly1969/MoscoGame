@@ -20,7 +20,8 @@ function Setting({ label, max, value, change }: {
   </label>;
 }
 
-export function PolicyEditor({ game, seconds, value, change }: {
+export function PolicyEditor({ game, seconds, value, change, overview }: {
+  overview?: boolean;
   game: Game; seconds: number; value: GamePolicies; change: (next: GamePolicies) => void;
 }) {
   const [target, setTarget] = useState<Game | ''>('');
@@ -71,7 +72,7 @@ export function PolicyEditor({ game, seconds, value, change }: {
       </div>
     </details>
     {game === 'order' && <p className="hint policy-status">Metti in ordine: 3 punti per ogni soluzione esatta; nessuna penalità o finestra di prenotazione.</p>}
-    {games[game].public && game !== 'order' && <p className="hint policy-status">
+    {!overview && games[game].public && game !== 'order' && <p className="hint policy-status">
       <strong>{games[game].title}</strong> · {current.penaltyPoints ? '−' + current.penaltyPoints + ' pt' : 'Nessuna penalità in punti'} · {current.skipWindows
         ? 'Salta ' + current.skipWindows + (current.skipWindows === 1 ? ' finestra' : ' finestre') : 'Nessun salto'}
       {Number.isFinite(seconds) && <><br />{game === 'morph'

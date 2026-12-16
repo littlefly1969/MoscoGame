@@ -954,10 +954,19 @@ class MoscoGameIntegration(unittest.TestCase):
         self.assertEqual(suspended["phase"], "suspended")
         running, _ = self.teams(owner, [[owner], [opponent]])
         running = self.start(owner, running, "quiz", seconds=90)
+        automatic, _ = self.teams(owner, [[owner], [opponent]])
+        automatic = self.move(owner, automatic, "board", rounds=2,
+                              board={"weights":{"quiz":1},"confirmation":"auto","countdown":1})
+        deadline = time.monotonic() + 10
+        while automatic["phase"] != "playing" and time.monotonic() < deadline:
+            time.sleep(.15)
+            automatic = self.room_view(owner, automatic["id"])
+        self.assertEqual(automatic["phase"], "playing")
         with path.open("x", encoding="utf-8") as file:
             json.dump(
                 {"baseUrl": self.base_url, "ownerTeam": owner_team,
-                 "running": running["id"], "view": self.checkpoint_fields(suspended)},
+                 "running": running["id"], "automatic": automatic["id"],
+                 "board": automatic["board"], "view": self.checkpoint_fields(suspended)},
                 file,
                 indent=2,
             )
@@ -967,6 +976,13 @@ class MoscoGameIntegration(unittest.TestCase):
         self.assertEqual(checkpoint["baseUrl"], self.base_url)
         owner = self.browser()
         self.expect(owner.request("POST", "/api/login", credentials))
+        board = self.room_view(owner, checkpoint["automatic"])
+        self.assertEqual(board["phase"], "suspended")
+        self.assertEqual(board["board"], checkpoint["board"])
+        board = self.move(owner, board, "restore")
+        self.assertEqual(board["phase"], "playing")
+        self.assertEqual(board["turn"], 1)
+        self.assertEqual(board["board"], checkpoint["board"])
         technical = self.room_view(owner, checkpoint["running"])
         self.assertEqual(technical["phase"], "suspended")
         self.assertGreater(technical["remainingMs"], 0)

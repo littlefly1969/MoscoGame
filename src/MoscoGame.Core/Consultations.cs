@@ -30,6 +30,7 @@ public static partial class Engine
         if (!yes)
         {
             match.CancelVote = null;
+            if (match.Board!=null && match.Phase=="roundEnd") match.Board.Due=now.AddSeconds(match.Board.Options.Interval);
             if (match.Phase == "roundEnd" && match.Turn >= match.Rounds * match.Teams.Count)
                 SetPhase(match, "finished", now);
             return;
@@ -113,6 +114,7 @@ public static partial class Engine
     {
         var phase = match.SuspendedPhase;
         match.SuspendedPhase = "";
+        if(match.Board!=null) match.Board.TechnicalStop=false;
         if(match.Board is {} board && board.Due!=null)
             board.Due=now.AddSeconds(phase=="countdown" ? board.Options.Countdown : board.Options.Interval);
         SetPhase(match, phase, now);

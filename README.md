@@ -2,7 +2,7 @@
 
 [GNU General Public License v3.0](LICENSE) · La licenza si applica al gioco e ai connettori personali. I brani scelti dai giocatori restano soggetti ai diritti dei rispettivi titolari.
 
-Una serata di giochi a squadre con regia, telefoni e schermo condiviso. L'organizzatore sceglie una prova per turno. Il server conserva la partita, assegna le prenotazioni e mostra a ciascun giocatore soltanto i contenuti consentiti.
+Una serata di giochi a squadre con regia, telefoni e schermo condiviso. Il tabellone può guidare la partita in autonomia oppure lasciare la scelta di ogni prova alla regia. Il server conserva la partita, assegna le prenotazioni e mostra a ciascun giocatore soltanto i contenuti consentiti.
 
 **Versione di prova per gruppi privati.** Il repository comprende i sorgenti, il profilo di avvio locale, la verifica automatica e i progetti per Android TV, Fire OS ed ESP32. Per giocare sullo stesso computer bastano due sessioni browser separate. Il primo avvio funziona con il catalogo incluso, senza account AI o chiavi a pagamento.
 
@@ -32,7 +32,7 @@ Per rinnovare il certificato di **localhost** eseguire `bash scripts/prepare-loc
 2. Creare una partita, aggiungere due squadre e unirsi alla prima. L'organizzatore può anche restare fuori dalle squadre.
 3. In un altro profilo browser, entrare con il codice, scegliere un soprannome come ospite e unirsi alla seconda squadra. Il primo componente diventa il telefono ufficiale. Un nuovo accesso allo stesso account sostituisce la sessione precedente.
 4. Facoltativamente, in una terza sessione aprire [Modalità TV](https://localhost:8443/tv). Scegliere **Mostra codice TV**, poi nella regia aprire **Dispositivi e regole** e confermare quel codice.
-5. Selezionare **Domande**, impostare i secondi di risposta e premere **Avvia la partita**. Prenotarsi da un telefono ufficiale e confermare la risposta. Una squadra avversaria propone l'esito. La squadra interessata accetta o contesta.
+5. Per provare la modalità manuale, scegliere **Regia manuale** in **Modalità di gioco**. Selezionare **Domande**, impostare i secondi di risposta e premere **Avvia la partita**. Prenotarsi da un telefono ufficiale e confermare la risposta. Una squadra avversaria propone l'esito. La squadra interessata accetta o contesta.
 6. In **Gestisci partita** scegliere **Salva e sospendi**. Dalla regia si può rientrare nella stanza e riprendere la stessa prova.
 
 Per fermare e riavviare i contenitori usare `docker compose stop` e `docker compose start`. I dati risiedono nel volume PostgreSQL. Evitare di cancellare il volume se si vogliono conservare partite e account.
@@ -44,6 +44,28 @@ Per fermare e riavviare i contenitori usare `docker compose stop` e `docker comp
 In **Dispositivi e regole**, registra ogni pulsante una volta e scrivi la credenziale sulla scheda. Selezionalo per assegnarlo alla squadra. Con un pulsante registrato online la prenotazione dal telefono ufficiale è disabilitata. Dopo 25 secondi senza segnale torna disponibile automaticamente. Per le associazioni temporanee precedenti scollega manualmente il pulsante se è scarico o per spostarlo. La chiusura della partita libera automaticamente le schede. La sospensione mantiene le assegnazioni.
 
 **Per giocare con più telefoni** serve un indirizzo HTTPS raggiungibile da tutti, con certificato attendibile anche sui dispositivi. Il QR usa l'indirizzo aperto dalla regia. Su ciascun telefono, `localhost` indica quel telefono. Leggere la [configurazione di rete](docs/ESERCIZIO.md) prima di aprire il servizio in LAN o in cloud.
+
+## Tabellone automatico
+
+1. Crea la partita. In sala d’attesa scegli i giri, le prove e i pesi. La quota di ciascun gioco è il suo peso diviso per la somma dei pesi. Il numero di turni è dato dai giri moltiplicati per le squadre. I modelli salvati nel browser includono giri e impostazioni del tabellone. Scegli ogni volta lettore, fonte, consensi e profilo.
+2. Scegli la partenza automatica, la conferma per le sole prove con esecutore (predefinita) oppure la conferma a ogni turno. Nelle prove pubbliche conferma il telefono ufficiale della squadra di turno. Nelle altre conferma l’esecutore. Prima della conferma la squadra può cambiare esecutore se ha più candidati.
+3. Premi **Avvia il tabellone**. Dopo il primo avvio il server prosegue anche se chiudi la pagina della regia. Tieni accesi gli eventuali lettori, la TV per la musica e il connettore locale se lo usi. Se l’organizzatore è anche telefono ufficiale deve restare disponibile come giocatore.
+4. I telefoni continuano a convalidare gli esiti e a risolvere le votazioni. A fine turno la classifica rimane visibile per l’intervallo scelto. La preparazione può richiedere più tempo per le carte generate. Apri **Tabellone** per vedere lo storico e i turni rimanenti.
+
+Il server salva un calendario privato. Arrotonda le quote complessive con il metodo dei maggiori resti e distribuisce i turni residui tra squadre, con scarto massimo di uno per tipo di prova. Cerca di distanziare le ripetizioni rispettando le quote. Ogni prova comune conta per la squadra di turno anche se i punti vanno ad altri. Un annullamento conserva il turno e compensa i punti. Se manca una risorsa, il server può anticipare una prova successiva della stessa squadra. Se non ci sono alternative, ripristina la risorsa e premi **Riprova** da un telefono ufficiale o dalla regia.
+
+La coda di preparazione contiene una sola prova futura per stanza. Le carte restano sul server fino al via. In Parole vietate con meno di tre secondi disponibili il turno si chiude senza pescare. Alla scadenza si mostra al massimo la carta precedente risolta o passata. Il catalogo conserva almeno una carta per ciascun turno successivo previsto di Parole vietate.
+
+Se il server si riavvia durante il conto alla rovescia, il conteggio riparte per intero. Una prova in corso viene sospesa per conservare i tempi. Nel tabellone, dopo un fermo tecnico del server, un telefono ufficiale può riprendere la prova. Per la musica e per una sospensione volontaria interviene la regia.
+
+## Telefono e recupero
+
+Apri MoscoGame via HTTPS e scegli **Installa MoscoGame**. Su iPhone usa Safari, Condividi e Aggiungi alla schermata Home. Durante il gioco apri **Menu partita** per classifica, storico, ruoli e richieste di pausa o annullamento. I voti e le azioni urgenti restano nella schermata principale.
+
+- Con la sessione valida riapri la Home. Gli ospiti tornano alla stanza. Per gli account con una sola partita in corso il rientro è diretto. Per più partite usa la regia.
+- Come ospite genera e conserva in privato il **Codice personale di recupero** dopo aver scelto la squadra, prima di cambiare dispositivo o installare l’app. Nella Home senza sessione usa **Recupera il tuo posto come ospite**. Il codice di 16 caratteri funziona una volta per 48 ore, finché la partita è aperta. Generarne uno nuovo revoca il precedente. Chi possiede il codice può prendere il tuo posto. Il recupero disconnette la sessione precedente.
+- Chiudere l’app conserva la sessione. Uscire esplicitamente in sala d’attesa libera il posto e annulla il codice. Durante la partita l’ospite che esce può rientrare solo con un codice già conservato. Per un account registrato usa le credenziali personali.
+- L’app richiede una connessione al server. In assenza di rete non conserva copie offline delle carte e non accetta comandi.
 
 ## Le dodici prove
 

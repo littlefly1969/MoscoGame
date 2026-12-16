@@ -109,6 +109,14 @@ public sealed partial class Rooms
         await write.Exec("UPDATE board_jobs SET payload=$3::jsonb WHERE room_id=$1 AND ticket=$2",id,ticket,payload);
     }
 
+    private static string GameName(string game) => game switch
+    {
+        "quiz"=>"Domande", "words"=>"Parole vietate", "music"=>"Indovina la canzone",
+        "draw"=>"Disegno", "lips"=>"Lettura delle labbra", "discover"=>"Scova la parola",
+        "morph"=>"Morphing", "guillotine"=>"Ghigliottina", "zoom"=>"Zoom misterioso",
+        "mime"=>"Mimo", "person"=>"Indovina chi sono", "order"=>"Metti in ordine", _=>game
+    };
+
     private static async Task BeginBoard(NpgsqlConnection db,Match m,RequestInfo info)
     {
         var b=m.Board!;
@@ -116,6 +124,8 @@ public sealed partial class Rooms
         b.Generate=info.Generate;
         b.Player=info.PlayerId ?? "";
         b.MusicConsent=info.MusicConsent;
+        if(!b.Options.Weights.ContainsKey("music")) b.Player="";
+        if(b.Player.Length>128) throw Fault.Invalid("Seleziona un lettore valido.");
         if(b.Options.Weights.ContainsKey("music"))
         {
             if(b.Generate && !b.MusicConsent) throw Fault.Invalid("Autorizza l’invio dei metadati dei brani a ChatGPT.");
@@ -128,7 +138,7 @@ public sealed partial class Rooms
             {
                 var count=await db.Scalar("SELECT count(*)::text FROM starter_cards WHERE game=$1",group.Key);
                 if(int.Parse(count!)<group.Count())
-                    throw Fault.Invalid($"Carte insufficienti per {group.Key}. Riduci i giri o cambia le frequenze.");
+                    throw Fault.Invalid($"Carte insufficienti per {GameName(group.Key)}. Riduci i giri o cambia le frequenze.");
             }
         await SaveDeck(db,m.Id,new(profile,null,[]));
     }
@@ -137,6 +147,13 @@ public sealed partial class Rooms
     {
         if(m.Board is not {} b || m.Phase is not ("preparing" or "roundEnd" or "countdown")
             || m.CancelVote!=null || !(b.Due<=now)) return null;
+        // Keep the music checkpoint intact until the player acknowledges stop.
+        if (m.Game=="music" && await db.Scalar("SELECT id FROM music_players WHERE room_id=$1",m.Id)!=null)
+        {
+            b.Due=now.AddSeconds(2);
+            b.Notice="Attendo lo stop audio. Se il lettore è scollegato, fermalo e revocalo in regia.";
+            return m;
+        }
         var raw=await db.Scalar("SELECT payload::text FROM board_jobs WHERE room_id=$1 AND slot=$2 AND game=$3",
             m.Id,m.Turn,b.Schedule[m.Turn]);
         if(raw==null)
@@ -156,13 +173,6 @@ public sealed partial class Rooms
             if(prepared==null) throw Fault.Invalid("Preparazione non disponibile.");
             if(m.Phase!="countdown")
             {
-                // Keep the music checkpoint intact until the player acknowledges stop.
-                if (m.Game=="music" && await db.Scalar("SELECT id FROM music_players WHERE room_id=$1",m.Id)!=null)
-                {
-                    b.Due=now.AddSeconds(2);
-                    b.Notice="Attendo lo stop audio. Se il lettore è scollegato, fermalo e revocalo in regia.";
-                    return m;
-                }
                 Engine.PrepareTurn(m,now);
                 return m;
             }

@@ -9,7 +9,8 @@ public sealed class BoardState
     public required List<string> Schedule { get; set; }
     public List<PlayedTurn> History { get; set; } = [];
     public DateTimeOffset? Due { get; set; }
-    public int Attempts { get; set; }
+    public List<string> Unavailable { get; set; } = [];
+    public bool TechnicalStop { get; set; }
     public string Notice { get; set; } = "";
     public string Player { get; set; } = "";
     public bool Generate { get; set; }
@@ -117,6 +118,13 @@ public static partial class Engine
         else Countdown(m,now);
     }
 
+    private static void ChangeExecutor(Match m,string memberId)
+    {
+        Require(memberId.Length>0,"Indica chi esegue la prova.");
+        var team=m.Teams.Single(t=>t.Id==m.CurrentTeamId);
+        m.ExecutorId=ResolveExecutor(m,team,Module(m.Game),memberId);
+    }
+
     private static void Countdown(Match m,DateTimeOffset now)
     {
         m.Board!.Due=now.AddSeconds(m.Board.Options.Countdown);
@@ -130,7 +138,7 @@ public static partial class Engine
             "Attendi la partenza del turno.");
         Start(m,new Move {Game=m.Game,MemberId=m.ExecutorId},now,card);
         board.History.Add(new(m.Turn,m.CurrentTeamId,m.Game,m.ExecutorId));
-        board.Attempts=0;
+        board.Unavailable.Clear();
         board.Due=null;
     }
 
@@ -140,11 +148,10 @@ public static partial class Engine
     {
         var b=m.Board!;
         var plan=b.Schedule;
-        b.Attempts++;
+        b.Unavailable.Add(plan[m.Turn]);
         var next=-1;
-        if(b.Attempts<=b.Options.Weights.Count)
-            for(int i=m.Turn+m.Teams.Count;i<plan.Count;i+=m.Teams.Count)
-                if(plan[i]!=plan[m.Turn]) { next=i; break; }
+        for(int i=m.Turn+m.Teams.Count;i<plan.Count;i+=m.Teams.Count)
+            if(!b.Unavailable.Contains(plan[i])) { next=i; break; }
         if(next>=0)
         {
             (plan[next],plan[m.Turn])=(plan[m.Turn],plan[next]);
@@ -162,7 +169,7 @@ public static partial class Engine
 
     private static void Retry(Match m,DateTimeOffset now)
     {
-        m.Board!.Attempts=0;
+        m.Board!.Unavailable.Clear();
         m.Board.Due=now;
         m.Board.Notice="";
         SetPhase(m,"preparing",now);

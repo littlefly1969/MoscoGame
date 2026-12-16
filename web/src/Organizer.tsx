@@ -242,9 +242,9 @@ export function StartPanel({ room, send, disabled }: Controls) {
 
   useEffect(() => {
     const scope = new AbortController();
-    void api<Card[]>('/api/cards', undefined, scope.signal).then(setCards).catch(() => undefined);
+    if(!automatic) void api<Card[]>('/api/cards', undefined, scope.signal).then(setCards).catch(() => undefined);
     return () => scope.abort();
-  }, []);
+  }, [automatic]);
 
   return (
     <section className="sheet start-panel" aria-labelledby="start-title">
@@ -328,7 +328,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
             </select></label>}
           </div>
           </>}
-          <PolicyEditor game={game} seconds={seconds} value={policies} change={setPolicies} />
+          <PolicyEditor game={game} overview={automatic} seconds={seconds} value={policies} change={setPolicies} />
           <label>Fonte della prova
             <select value={source} onChange={event => { setSource(event.target.value); setMusicConsent(false); }}>
               <option value="">{automatic ? 'Catalogo di base e lettore per la musica' : music ? 'Catalogo del lettore' : 'Catalogo di base'}</option>
@@ -368,7 +368,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
           </>}
           {generate && <>
             <GenerationPanel game={game} profile={profile} change={setProfile} portraits={portraits}
-              instructions={portraits && settings?.instructions.morph === settings?.defaults.morph ? undefined : settings?.instructions[game]} />
+              instructions={automatic ? undefined : portraits && settings?.instructions.morph === settings?.defaults.morph ? undefined : settings?.instructions[game]} />
             <p className="hint">{automatic ? 'Il profilo vale per tutte le prove. Ogni gioco usa le proprie istruzioni.' : 'Le scelte valgono da questa prova. Puoi cambiarle prima di ogni turno.'}</p>
             {music && <label className="check-label">
               <input type="checkbox" required checked={musicConsent} onChange={event => setMusicConsent(event.target.checked)} />

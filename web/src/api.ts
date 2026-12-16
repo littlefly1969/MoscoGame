@@ -12,7 +12,7 @@ export type Phase = 'preparing' | 'boardReady' | 'countdown' | 'boardBlocked' | 
   | 'pauseVote' | 'finished' | 'suspended' | 'roundEnd' | 'musicStart' | 'musicResume' | 'musicPause';
 export type Point = number[];
 export type Stroke = Point[];
-export type Action = 'board' | 'confirmReady' | 'retryBoard' | 'team' | 'join' | 'official' | 'start' | 'buzz' | 'submit' | 'propose'
+export type Action = 'board' | 'changeExecutor' | 'confirmReady' | 'retryBoard' | 'team' | 'join' | 'official' | 'start' | 'buzz' | 'submit' | 'propose'
   | 'accept' | 'reject' | 'cancel' | 'yes' | 'no' | 'pause' | 'resume' | 'suspend' | 'restore'
   | 'finish' | 'stroke' | 'clear' | 'undo' | 'pass' | 'visibility';
 export type RoomSummary = { id: string; name: string; phase: Phase; revision: number; ownerId: string };

@@ -85,7 +85,7 @@ public sealed partial class Rooms
 
     // The automatic reserve is the reviewed, family-friendly deck. Private imports
     // have no audience classification and are only used by explicit selection.
-    private static async Task<Card?> Reserve(NpgsqlConnection db,Match? m,string game,PartyProfile profile)
+    private static async Task<Card?> Reserve(NpgsqlConnection db,Match? m,string game,PartyProfile profile,int keep=0)
     {
         var candidates = await db.Rows("""
             SELECT data::text FROM starter_cards WHERE game=$1
@@ -93,10 +93,15 @@ public sealed partial class Rooms
                 (position(lower(theme) in lower($3))>0 OR position(lower($3) in lower(theme))>0)
                 THEN 0 ELSE 1 END, random()
             """,r=>r.GetString(0),game,profile.Difficulty,profile.Topic);
+        Card? preferred=null;
         foreach (var json in candidates)
         {
             var card = JsonSerializer.Deserialize<Card>(json,Db.Json)!;
-            if (m==null || Engine.CardAvailable(m,card)) return card;
+            if (m==null || Engine.CardAvailable(m,card))
+            {
+                preferred??=card;
+                if(keep--<=0) return preferred;
+            }
         }
         return null;
     }
@@ -223,6 +228,8 @@ public sealed partial class Rooms
             if (!deck.Profile.Fallback) return null;
             await SaveDeck(db,m.Id,deck with { Result=Backup("Carte ChatGPT del turno esaurite.","words") });
         }
-        return await Reserve(db,m,"words",deck.Profile);
+        // Do not consume the minimum one-card allocation of a later team.
+        int keep=m.Board?.Schedule.Skip(m.Turn).Count(game=>game=="words") ?? 0;
+        return await Reserve(db,m,"words",deck.Profile,keep);
     }
 }

@@ -54,3 +54,10 @@ body:has(.phone-drawer[open]) { overflow: hidden; }
   .phone-game .consultations { grid-column: 1 / -1; }
   .phone-game .mode-icon { display: none; }
 }
+.phone-game:has(.party-order-list) .content-order,
+.phone-game:has(.party-order-list) .turn-byline { display: none; }
+.phone-game:has(.party-order-list) .stage-head { padding-bottom: .7rem; }
+.phone-game .party-order-list { gap: .3rem; }
+.phone-game:has(.party-order-list) .console > .hint { display: none; }
+.phone-game .console:has(.proposal) { order: -1; }
+.phone-game:has(.proposal) .consultations { order: -2; }

@@ -92,11 +92,14 @@ export function PhoneBar({room,children,logout,back,connected}: {
   const ref=useRef<HTMLDialogElement>(null);
   const team=room.teams.find(t=>t.id===room.teamId);
   const round=isPreparing(room) ? Math.floor(room.turn/room.teams.length)+1 : room.round;
-  const [large,setLarge]=useState(false);
+  const [large,setLarge]=useState(()=>{
+    try { return localStorage.getItem('mosco.large')==='true'; } catch { return false; }
+  });
   useEffect(()=>{
     const modal=ref.current;
     const container=modal?.closest('main');
     container?.classList.toggle('large-type',large);
+    try { localStorage.setItem('mosco.large',String(large)); } catch { /* Optional preference */ }
     return ()=>container?.classList.remove('large-type');
   },[large]);
   useEffect(()=>{

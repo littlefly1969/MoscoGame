@@ -61,6 +61,7 @@ export function Winners({ room }: { room: RoomView }) {
       <Trophy aria-hidden="true" size={54} />
       <h2>{winners.length > 1 ? 'Parità!' : winners.length === 1 ? 'Vince' : 'Partita conclusa'}</h2>
       {winners.length > 0 && <p>{winners.join(' · ')}</p>}
+      {room.board && <span>{room.board.history.length} turni giocati · {new Set(room.board.history.map(h=>h.game)).size} tipi di prova</span>}
       {room.card?.answer && <span>Ultima soluzione · <strong>{room.card.answer}</strong>
         {(room.game === 'music' || room.game === 'morph') && room.card.explanation && <> · {room.card.explanation}</>}</span>}
       {room.card?.photoCredit && <PhotoCreditLine credit={room.card.photoCredit} />}
@@ -216,7 +217,7 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
           : <><strong>{performer?.name}</strong> disegna. La squadra risponde dal telefono ufficiale.</>}</p>}
         {room.game === 'draw' && <Drawing key={room.turn} strokes={room.strokes} editable={mayDraw}
           disabled={disabled} send={send} undo={room.actions.includes('undo')} clear={room.actions.includes('clear')} />}
-        {closed && !secret && room.game==='words' && <p>Tempo terminato. Nessuna parola da mostrare.</p>}
+        {closed && !secret && room.game==='words' && <p>{room.roundOutcome==='cancelled' ? 'Turno annullato.' : 'Tempo terminato. Nessuna parola da mostrare.'}</p>}
         {closed && secret && <div className="solution">
           <span>Soluzione</span><strong>{secret}</strong>
           {card?.explanation && <p>{card.explanation}</p>}
@@ -500,7 +501,7 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
                 <CirclePause size={33} aria-hidden="true" /><h2>Partita sospesa</h2>
                 {room.game === 'music'
                   ? <p>Se il brano continua, ferma il lettore. Verifica TV e lettore prima di riprendere. I timer sono fermi.</p>
-                  : <p>Timer, punteggi e consensi sono conservati. La regia può riprendere la partita.</p>}
+                  : <p>Timer, punteggi e consensi sono conservati.</p>}
                 {room.actions.includes('restore') && <button className="button button-primary" disabled={disabled}
                   onClick={() => void send({ type: 'restore' })}><Play size={18} aria-hidden="true" />Riprendi partita</button>}
               </section>
@@ -519,7 +520,7 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
             {!compact && <ConsultationPanel {...controls} />}
             {compact && room.phase==='roundEnd' && <Scoreboard room={room} />}
           </>}
-          {room.actions.includes('start') && <StartPanel key={room.turn} {...controls} />}
+          {(room.actions.includes('start') || (lobby && room.isOwner)) && <StartPanel key={room.turn} {...controls} />}
         </div>
         {!compact && extras}
       </div>

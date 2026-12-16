@@ -428,6 +428,35 @@ static void BoardTests()
             True(Math.Abs(perTeam.Sum()-rounds*teams*weight/(double)weights.Values.Sum())<1);
         }
     }
+    foreach (var game in ids)
+    {
+        var test=new TestRoom();
+        test.Join("mate",0); test.Join("other",1);
+        test.Apply("owner",new Move { Type="board",Rounds=1,
+            Board=new(new() { [game]=1 },Confirmation:"auto") },0);
+        Engine.PrepareTurn(test.Match,test.At(1));
+        Equal("countdown",test.Match.Phase);
+        test.SaveAndLoad();
+        foreach(var actor in new[]{"owner","tv","p0","p1","other","mate"})
+        {
+            var v=test.View(actor,2);
+            True(v.Card==null && v.LastCard==null && v.Strokes.Count==0 && v.Submission=="");
+            True(!v.Actions.Contains("buzz") && !v.Actions.Contains("pass") && !v.Actions.Contains("submit"));
+        }
+    }
+    var sample=new BoardOptions(new() {["quiz"]=20,["draw"]=20,["words"]=60});
+    var exact=Engine.Plan(sample,10,3,random);
+    for(int t=0;t<3;t++)
+    {
+        var turns=exact.Where((_,i)=>i%3==t).ToList();
+        Equal(2,turns.Count(g=>g=="quiz"));
+        Equal(2,turns.Count(g=>g=="draw"));
+        Equal(6,turns.Count(g=>g=="words"));
+    }
+    var even=Engine.Plan(new(new(){["quiz"]=1,["draw"]=1}),20,12,random);
+    for(int i=12;i<even.Count;i++) True(even[i]!=even[i-12]);
+    MustReject(()=>Engine.Plan(new(new(){["quiz"]=0}),1,2,random));
+    MustReject(()=>Engine.Plan(new(new(){["bad"]=1}),1,2,random));
     var room=new TestRoom();
     room.Join("mate",0);
     room.Join("other",0);
@@ -440,6 +469,11 @@ static void BoardTests()
     room.Illegal("p0","confirmReady",1);
     foreach(var actor in new[]{"p0","p1","owner","mate","tv"})
         True(room.View(actor,1).Card==null && room.View(actor,1).LastCard==null);
+    room.Illegal("p1","changeExecutor",1,member:"other");
+    room.Illegal("p0","changeExecutor",1,member:"p0");
+    room.Send("p0","changeExecutor",1,member:"other");
+    room.Illegal("mate","confirmReady",1);
+    room.Send("p0","changeExecutor",1,member:"mate");
     room.Send("mate","confirmReady",2);
     var secret=new Card {Id="testword",Game="words",Answer="Segreto"};
     MustReject(()=>Engine.Launch(room.Match,secret,room.At(4)));
@@ -462,6 +496,16 @@ static void BoardTests()
     True(room.View("tv",142).Card==null);
     Engine.PrepareTurn(room.Match,room.At(151));
     Equal("other",room.Match.ExecutorId);
+    var delayed=new TestRoom();
+    delayed.Apply("owner",new Move { Type="board",Rounds=3,
+        Board=new(new() {["quiz"]=1,["order"]=1,["draw"]=1}) },0);
+    var original=delayed.Match.Board!.Schedule.ToArray();
+    for(int i=0;i<3;i++) Engine.DeferTurn(delayed.Match,delayed.At(i));
+    Equal("boardBlocked",delayed.Match.Phase);
+    Equal(3,delayed.Match.Board.Unavailable.Distinct().Count());
+    for(int i=1;i<6;i+=2) Equal(original[i],delayed.Match.Board.Schedule[i]);
+    delayed.Send("p0","retryBoard",5);
+    Equal(0,delayed.Match.Turn);
 }
 
 static void WordVisibility()

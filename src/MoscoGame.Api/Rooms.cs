@@ -90,6 +90,15 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         }
     }
 
+    // A transfer can invalidate the session between authentication and a
+    // locked command or a fresh view. The seat ID survives, its secret does not.
+    private static async Task VerifyGuest(NpgsqlConnection db,string id,Actor actor)
+    {
+        if (actor.Role == "guest" && await db.Scalar("""
+            SELECT guest_id FROM sessions WHERE guest_id=$1 AND room_id=$2 AND digest=$3 AND expires>clock_timestamp()
+            """,actor.Id,id,actor.SessionKey) is null) throw Fault.Unauthorized();
+    }
+
     internal async Task<JsonObject> View(string id, Actor actor)
     {
         await using var db = await pool.OpenConnectionAsync();
@@ -103,6 +112,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             m = await Load(db,id,false);
         }
         var now = DateTimeOffset.UtcNow;
+        await VerifyGuest(db,id,actor);
         var v = Engine.View(m,actor.Id,now);
         var devices = await db.Rows("""
             SELECT d.team_id, (d.controller_id IS NULL OR coalesce(c.last_seen > clock_timestamp()-interval '25 seconds',false))
@@ -283,9 +293,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         await using var tx = await db.BeginTransactionAsync(ct);
         var m = await Load(db,id,true);
         // A logout may have removed the guest while this command waited for the room lock.
-        if (actor.Role == "guest" && await db.Scalar("""
-            SELECT guest_id FROM sessions WHERE guest_id=$1 AND room_id=$2 AND digest=$3 AND expires>clock_timestamp()
-            """,actor.Id,id,actor.SessionKey) is null) throw Fault.Unauthorized();
+        await VerifyGuest(db,id,actor);
         if (await IsDuplicate(db,id,actor.Id,info.RequestId)) return;
         var now = DateTimeOffset.UtcNow;
         if (await Advance(db,m,now) && !(move.Type=="buzz" && m.Phase=="playing" && m.Revision==info.Revision))

@@ -126,6 +126,12 @@ export function BoardStage({ room, syncedAt, live, send, disabled }: {
       <strong>Tocca a {team?.name}</strong>
       <game.Icon size={48} aria-hidden="true" /><h2>{game.title}</h2><p>{game.direction}</p>
       {room.executorId && <p>Esecutore · {person?.name}</p>}
+      {room.actions.includes('changeExecutor') && <label>Cambia esecutore
+        <select value={room.executorId} disabled={disabled} onChange={event=>void send?.({type:'changeExecutor',memberId:event.target.value})}>
+          {room.members.filter(p=>p.teamId===room.currentTeamId && p.id!==team?.officialId).map(p=>
+            <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      </label>}
       {room.phase==='countdown' ? <strong className="count-in" role="timer">{left || 'Via!'}</strong>
         : room.actions.includes('confirmReady') ?
         <button className="button button-primary" disabled={disabled} onClick={()=>void send?.({type:'confirmReady'})}>Sono pronto</button>
@@ -137,11 +143,22 @@ export function BoardStage({ room, syncedAt, live, send, disabled }: {
 export function History({room}: {room: RoomView}) {
   const history=room.board?.history;
   if (!history) return null;
+  const scores = new Map<number,Map<string,number>>();
+  for (const move of room.moves) {
+    const turn=scores.get(move.turn) ?? new Map<string,number>();
+    turn.set(move.teamId,(turn.get(move.teamId) ?? 0)+move.amount);
+    scores.set(move.turn,turn);
+  }
   return <details className="sheet"><summary>Tabellone · {history.length}/{room.rounds*room.teams.length}</summary>
     {room.teams.map(t=><div key={t.id} className="board-track">
       <h3>{t.name}</h3>
       <ol>{history.filter(h=>h.teamId===t.id).map(h=><li key={h.turn}>
-        {games[h.game].title} · {room.moves.filter(m=>m.turn===h.turn && m.teamId===t.id).reduce((s,m)=>s+m.amount,0)} pt
+        {games[h.game].title}
+        {h.executorId && <> · {room.members.find(p=>p.id===h.executorId)?.name}</>}
+        {room.teams.map(team=>{
+          const score=scores.get(h.turn)?.get(team.id);
+          return score ? <div key={team.id}>{team.name} {score>0?'+':''}{score} pt</div> : null;
+        })}
       </li>)}{Array.from({length:room.rounds-history.filter(h=>h.teamId===t.id).length},(_,i)=>
         <li key={'next'+i} aria-label="Prova da estrarre">?</li>)}</ol>
     </div>)}

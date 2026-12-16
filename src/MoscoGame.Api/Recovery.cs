@@ -15,7 +15,7 @@ public sealed class Recovery(NpgsqlDataSource pool, Rooms rooms, ILogger<Recover
             throw new InvalidOperationException("Esiste già un server MoscoGame attivo su questo database.");
         var ids = await lease.Rows("""
             SELECT id FROM rooms WHERE state->>'phase'
-            IN ('musicStart','musicPause','musicResume','playing','answering','verdict','ready','paused','pauseVote')
+            IN ('musicStart','musicPause','musicResume','playing','answering','verdict','ready','paused','pauseVote','countdown')
             """, r=>r.GetString(0));
         foreach (var id in ids) await rooms.Recover(id);
         await Heartbeat();
@@ -60,10 +60,17 @@ public sealed partial class Rooms
             SELECT greatest(updated,(SELECT last_seen FROM service_clock WHERE id=1))
             FROM rooms WHERE id=$1
             """,r=>r.GetFieldValue<DateTimeOffset>(0),id)).Single();
-        if (m.Game == "music")
+        if(m.Phase=="countdown" && m.Board!=null)
+        {
+            // Give reconnected players a full countdown, never reveal a card
+            // merely because the service was offline at the scheduled start.
+            m.Board.Due=DateTimeOffset.UtcNow.AddSeconds(m.Board.Options.Countdown);
+        }
+        else if (m.Game == "music")
             Engine.HoldMusic(m,m.Window,stopped);
         else if (!Engine.Tick(m,stopped) || m.Phase=="playing")
             Engine.Apply(m,m.OwnerId,"Sistema",new Move { Type="suspend" },stopped);
+        if(m.Board!=null && m.Phase=="suspended") m.Board.TechnicalStop=true;
         await Commit(db,tx,m,"system","technical-stop",Identity.Id());
     }
 }

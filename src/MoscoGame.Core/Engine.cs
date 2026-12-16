@@ -38,6 +38,7 @@ public static partial class Engine
             case "official": TransferOfficial(match, actorId, move); break;
             case "policies": ConfigurePolicies(match, ValidatePolicies(move.Policies)); break;
             case "board": ConfigureBoard(match,move,now); break;
+            case "changeExecutor": ChangeExecutor(match,move.MemberId); break;
             case "confirmReady": Countdown(match,now); break;
             case "retryBoard": Retry(match,now); break;
             case "start": Start(match, move, now, card); break;

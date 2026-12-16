@@ -1,11 +1,55 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using MoscoGame.Cards;
 using Microsoft.AspNetCore.WebUtilities;
 
 namespace MoscoGame.Plus;
 
 internal static partial class SelfTest
 {
+    private static async Task TestPeopleStreamAsync(PersonalPlans api, string binding,
+        SimulatedOpenAi provider, CancellationToken ct)
+    {
+        static string[] Items(int count, int length) =>
+            Enumerable.Range(1,count).Select(i => i.ToString().PadRight(length,'a')).ToArray();
+        var before = provider.Responses;
+        int filled = 0;
+        foreach (var count in new[] { 4, 4, 2 })
+        {
+            var request = new PeopleRequest(count, [], "");
+            var job = PlanJob.Local("people","Teatro") with { People = request };
+            var people = Enumerable.Range(filled, count).Select(i =>
+                new PersonSheet($"Interprete {i}", Items(8,80), "Teatro", "Italia", "Oggi", 3, "Attore",
+                    1970, new string('è',600), Items(5,160), Items(4,240), Items(5,240))).ToArray();
+            var card = JsonSerializer.Serialize(new { people }, JsonSerializerOptions.Web);
+            Check(card.Length > PlanCards.MaxCardChars, "Schede oltre il limite di una carta");
+            // Split the text into small deltas, as in a real stream with per-token metadata.
+            var stream = new StringBuilder();
+            for (int i=0; i<card.Length; i+=4)
+            {
+                var delta = card.Substring(i,Math.Min(4,card.Length-i));
+                stream.Append("event: response.output_text.delta\ndata: ")
+                    .Append(JsonSerializer.Serialize(new { type="response.output_text.delta", delta,
+                        sequence_number=i/4, output_index=0, content_index=0 })).Append("\n\n");
+            }
+            stream.Append("data: {\"type\":\"response.completed\"}\n\n");
+            Check(stream.Length > 256*1024,"Metadati oltre il vecchio limite");
+            provider.NextReply = new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                { Content = new StringContent(stream.ToString(),Encoding.UTF8,"text/event-stream") };
+            provider.Outputs.Enqueue("{\"valid\":true,\"card\":"+card+"}");
+            var result = await api.Generate(binding,job,ct);
+            using var reviewInput = JsonDocument.Parse(provider.Inputs[^1].Input);
+            var sheets = PersonSheet.Read(result.Card,request);
+            Check(reviewInput.RootElement.GetProperty("draft").GetString()==card &&
+                result.Report.Matches(result.Model,true) && sheets[^1].Biography==people[^1].Biography &&
+                sheets[^1].Clues[^1]==people[^1].Clues[^1],"Bozza, revisione e consegna senza tagli");
+            filled += sheets.Length;
+        }
+        Check(filled==10 && provider.Responses==before+6 && provider.Outputs.Count==0,
+            "Dieci personaggi in tre gruppi senza chiamate extra");
+    }
+
     private static async Task TestServerAsync(OpenAiPlan plan,SimulatedOpenAi provider,string root,CancellationToken ct)
     {
         var data=Directory.CreateDirectory(Path.Combine(root,"vault")).FullName;
@@ -171,8 +215,17 @@ internal static partial class SelfTest
             Reply(delta+"data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"rate_limit_exceeded\"}}}\n\n"+done,null);
             await CheckFailure("generate","quota","rate_limit_exceeded",200);
             Reply(new string('x',262145),"text/plain");
-            await CheckFailure("generate","size");
+            await CheckFailure("generate","event_size");
             Check(provider.Responses==attempts+9 && provider.Outputs.Count==0,"Nessun nuovo tentativo o revisione dopo un errore");
+            Reply("data: "+new string('x',140000)+"\ndata: "+new string('y',140000)+"\n\n","text/event-stream");
+            await CheckFailure("generate","event_size");
+            Reply(string.Concat(Enumerable.Repeat(":"+new string('x',4095)+"\n",1024)),"text/event-stream");
+            await CheckFailure("generate","stream_size");
+            provider.Outputs.Enqueue(new string('x',PlanCards.MaxCardChars+1));
+            await CheckFailure("generate","text_size");
+            provider.Outputs.Enqueue(Candidate);
+            provider.Outputs.Enqueue(new string('x',PlanCards.MaxCardChars+1));
+            await CheckFailure("review","text_size");
             await CheckFailure("generate","incomplete");
             provider.Outputs.Enqueue(Candidate);
             await CheckFailure("review","incomplete");
@@ -184,6 +237,7 @@ internal static partial class SelfTest
                 provider.Outputs.Enqueue(review);
                 await CheckFailure("validate",reason);
             }
+            await TestPeopleStreamAsync(api, second, provider, ct);
             var trace=new PlanTrace { Model=generated.Model };
             trace.Begin("generate");
             var timeout=trace.Finish(new OperationCanceledException());

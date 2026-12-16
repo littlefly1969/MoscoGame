@@ -6,6 +6,12 @@ namespace MoscoGame.Cards;
 /// <summary>Contratto condiviso da connettore personale e server per le carte revisionate.</summary>
 public static class PlanCards
 {
+    public const int MaxCardChars = 16 * 1024;
+
+    // Four fully populated sheets can exceed 18,000 characters before JSON escaping.
+    // The limit applies to both the draft and the complete review, including its envelope.
+    public static int MaxOutputChars(PeopleRequest? people) => people == null ? MaxCardChars : 128 * 1024;
+
     // Only this editorial layer is editable. Format, privacy and age constraints are constant.
     public static string DefaultInstructions(string game) => game switch
     {
@@ -172,7 +178,7 @@ public static class PlanCards
 
     private static JsonDocument Document(string raw)
     {
-        if (string.IsNullOrWhiteSpace(raw) || raw.Length > 16384) throw Invalid();
+        if (string.IsNullOrWhiteSpace(raw) || raw.Length > MaxCardChars) throw Invalid();
         try
         {
             var doc = JsonDocument.Parse(raw, new JsonDocumentOptions { MaxDepth = 6 });

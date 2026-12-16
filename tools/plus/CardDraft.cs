@@ -48,9 +48,10 @@ internal static class CardDraft
             job.Game, job.Topic, job.Difficulty, job.Audience, job.AdultsOnly, job.ExplicitContent,
             job.Instructions, job.Choices, count=job.People?.Count, exclude=job.People?.Exclude, draft
         };
+        var textLimit = PlanCards.MaxOutputChars(job.People);
         trace?.Begin("generate");
         var candidate = await openAi.CompleteAsync(session, model, PlanCards.GenerationPrompt(job.Game),
-            JsonSerializer.Serialize(Input(null), json), ct);
+            JsonSerializer.Serialize(Input(null), json), ct, textLimit);
 
         // A malformed draft can still be repaired. Only the complete second response can leave the connector.
         ct.ThrowIfCancellationRequested();
@@ -58,7 +59,7 @@ internal static class CardDraft
         if (beforeReview != null) await beforeReview();
         trace?.Begin("review");
         var review = await openAi.CompleteAsync(session, model, PlanCards.ReviewPrompt(job.Game),
-            JsonSerializer.Serialize(Input(candidate), json), ct);
+            JsonSerializer.Serialize(Input(candidate), json), ct, textLimit);
         trace?.Begin("validate");
         using var result = JsonDocument.Parse(review, new JsonDocumentOptions { MaxDepth = 12, AllowDuplicateProperties = false });
         var root = result.RootElement;
@@ -67,13 +68,14 @@ internal static class CardDraft
             throw new PlanFailure("rejected", "La revisione automatica ha respinto la carta.");
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("valid", out var accepted) ||
             accepted.ValueKind != JsonValueKind.True || !root.TryGetProperty("card", out var card) ||
-            card.ValueKind != JsonValueKind.Object || card.GetRawText().Length > 16384)
+            card.ValueKind != JsonValueKind.Object || card.GetRawText().Length > textLimit)
             throw new PlanFailure("format", "La revisione automatica ha respinto la carta o non ha restituito una carta completa.");
 
         if (job.People!=null)
         {
-            PersonSheet.Read(card,job.People);
-            return card.Clone();
+            // Forward only validated fields, independent of extra payload or whitespace.
+            var people = PersonSheet.Read(card, job.People);
+            return JsonSerializer.SerializeToElement(new { people }, JsonSerializerOptions.Web);
         }
         var parsed = PlanCards.ParseDeck(job.Game, card.GetRawText());
         if ((job.Game is "music" or "portrait") && !job.Choices.Any(choice => choice.Id == parsed[0].Id))

@@ -35,7 +35,8 @@ public sealed record PlanReport(string Model, string Stage, string Reason,
             HttpStatus == null && ProviderCode == null :
             Stage is "setup" or "renew" or "models" or "generate" or "review" or "validate" or "delivery" &&
             Reason is "timeout" or "network" or "http" or "json" or "rejected" or "format" or "invalid" or
-                "size" or "incomplete" or "empty" or "stream" or "failed" or "login" or "quota" or "access" or
+                "size" or "stream_size" or "event_size" or "text_size" or
+                "incomplete" or "empty" or "stream" or "failed" or "login" or "quota" or "access" or
                 "stream_html" or "stream_json" or "stream_empty" or "stream_error");
 
     public string Describe()
@@ -52,6 +53,9 @@ public sealed record PlanReport(string Model, string Stage, string Reason,
             "login" => "rinnova l’accesso a ChatGPT", "access" => "accesso negato per questa operazione",
             "quota" => "limite di utilizzo raggiunto", "http" => "richiesta rifiutata dal servizio",
             "json" => "risposta JSON non leggibile", "size" => "risposta troppo grande",
+            "stream_size" => "il flusso di eventi ChatGPT supera il limite complessivo",
+            "event_size" => "un singolo evento ChatGPT supera il limite",
+            "text_size" => "il testo prodotto supera il limite della prova",
             "stream" => "formato di risposta non riconosciuto",
             "stream_html" => "ricevuta una pagina HTML al posto degli eventi ChatGPT",
             "stream_json" => "ricevuto JSON senza il flusso di eventi ChatGPT",

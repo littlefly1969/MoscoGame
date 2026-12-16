@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using MoscoGame.Cards;
 
 namespace MoscoGame.Plus;
 
@@ -289,7 +290,8 @@ internal sealed partial class OpenAiPlan(HttpClient http)
         return selected;
     }
 
-    internal async Task<string> CompleteAsync(Session session, string model, string instructions, string user, CancellationToken ct)
+    internal async Task<string> CompleteAsync(Session session, string model, string instructions, string user,
+        CancellationToken ct, int textLimit = PlanCards.MaxCardChars)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(75));
@@ -305,7 +307,7 @@ internal sealed partial class OpenAiPlan(HttpClient http)
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
         await RequireSuccessAsync(response, "Generazione", deadline.Token);
-        return await ReadInferenceAsync(response, deadline.Token);
+        return await ReadInferenceAsync(response, textLimit, deadline.Token);
     }
 
     internal async Task RevokeAsync(Session session)

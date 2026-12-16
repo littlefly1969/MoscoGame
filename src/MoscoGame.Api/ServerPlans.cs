@@ -107,7 +107,7 @@ public sealed partial class ChatLink
 
     private static ReviewedDeck ValidateResult(string game,List<MusicChoice> choices,JsonElement value,string model,PeopleRequest? people)
     {
-        if (value.ValueKind!=JsonValueKind.Object || value.GetRawText().Length>16384 ||
+        if (value.ValueKind!=JsonValueKind.Object || value.GetRawText().Length>PlanCards.MaxOutputChars(people) ||
             string.IsNullOrWhiteSpace(model) || model.Length>160 || model.Any(char.IsControl))
             throw new InvalidOperationException();
         if (game=="people" && people!=null)

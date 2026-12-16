@@ -14,6 +14,7 @@ var tests = new (string Name, Action Run)[]
     ("Pausa respinta e sospensione persistente", RejectedPauseAndSuspension),
     ("Pausa a maggioranza stretta con quattro squadre", ApprovedPause),
     ("Annullamento unanime e compensazione dei punti", UnanimousCancellation),
+    ("5000 tabelloni, riservatezza e conferme", BoardTests),
     ("Parole vietate, passaggio e profilo versionato", WordVisibility),
     ("Disegno, autorizzazioni e salvataggio", Drawing),
     ("Lettura delle labbra e telefono ufficiale", LipReading),
@@ -407,6 +408,60 @@ static void SecretPrompt()
     room.Start("draw",at:1,card:new Card { Game="draw",Id="x",Prompt="Cavallo",Answer="Cavallo" });
     Equal("",room.View("tv",2).Card!.Prompt);
     Equal("Cavallo",room.View("p0",2).Card!.Answer);
+}
+
+static void BoardTests()
+{
+    var random=new Random(3041);
+    string[] ids=["quiz","draw","words","morph","person","zoom","lips","guillotine","order","mime","music","discover"];
+    for(int count=0;count<5000;count++)
+    {
+        int rounds=random.Next(1,21), teams=random.Next(2,13);
+        var weights=ids.Take(random.Next(1,13)).ToDictionary(g=>g,_=>random.Next(1,101));
+        var plan=Engine.Plan(new(weights),rounds,teams,random);
+        Equal(rounds*teams,plan.Count);
+        foreach(var (game,weight) in weights)
+        {
+            var perTeam=new int[teams];
+            for(int i=0;i<plan.Count;i++) if(plan[i]==game) perTeam[i%teams]++;
+            True(perTeam.Max()-perTeam.Min()<=1);
+            True(Math.Abs(perTeam.Sum()-rounds*teams*weight/(double)weights.Values.Sum())<1);
+        }
+    }
+    var room=new TestRoom();
+    room.Join("mate",0);
+    room.Join("other",0);
+    var move=new Move {Type="board",Rounds=2,Board=new(new() {["words"]=1})};
+    MustReject(()=>room.Apply("p0",move,0));
+    room.Apply("owner",move,0);
+    Engine.PrepareTurn(room.Match,room.At(1));
+    room.SaveAndLoad();
+    Equal("boardReady",room.Match.Phase);
+    room.Illegal("p0","confirmReady",1);
+    foreach(var actor in new[]{"p0","p1","owner","mate","tv"})
+        True(room.View(actor,1).Card==null && room.View(actor,1).LastCard==null);
+    room.Send("mate","confirmReady",2);
+    var secret=new Card {Id="testword",Game="words",Answer="Segreto"};
+    MustReject(()=>Engine.Launch(room.Match,secret,room.At(4)));
+    room.Send("owner","suspend",4);
+    room.Send("owner","restore",7);
+    MustReject(()=>Engine.Launch(room.Match,secret,room.At(9)));
+    Engine.Launch(room.Match,secret,room.At(10));
+    Equal("",room.View("tv",10).Card!.Answer);
+    Equal("Segreto",room.View("mate",10).Card!.Answer);
+    room.Send("mate","pass",11);
+    True(Engine.Tick(room.Match,room.At(70)));
+    Equal("Segreto",room.View("tv",70).Card!.Answer);
+    room.Illegal("owner","start",71);
+    Engine.PrepareTurn(room.Match,room.At(79));
+    True(room.View("tv",79).LastCard==null && room.View("tv",79).Card==null);
+    room.Send("p1","confirmReady",80);
+    Engine.Launch(room.Match,new Card {Id="test2",Game="words",Answer="Altra"},room.At(83));
+    room.Send("p1","pass",142);
+    Equal("roundEnd",room.Match.Phase);
+    True(room.View("tv",142).Card==null);
+    Engine.PrepareTurn(room.Match,room.At(151));
+    Equal("other",room.Match.ExecutorId);
 }
 
 static void WordVisibility()

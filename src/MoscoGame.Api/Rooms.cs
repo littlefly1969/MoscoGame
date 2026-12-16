@@ -278,8 +278,8 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         var m = await Load(db,id,true);
         // A logout may have removed the guest while this command waited for the room lock.
         if (actor.Role == "guest" && await db.Scalar("""
-            SELECT guest_id FROM sessions WHERE guest_id=$1 AND room_id=$2 AND expires>clock_timestamp()
-            """,actor.Id,id) is null) throw Fault.Unauthorized();
+            SELECT guest_id FROM sessions WHERE guest_id=$1 AND room_id=$2 AND digest=$3 AND expires>clock_timestamp()
+            """,actor.Id,id,actor.SessionKey) is null) throw Fault.Unauthorized();
         if (await IsDuplicate(db,id,actor.Id,info.RequestId)) return;
         var now = DateTimeOffset.UtcNow;
         if (await Advance(db,m,now) && !(move.Type=="buzz" && m.Phase=="playing" && m.Revision==info.Revision))

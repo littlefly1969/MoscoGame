@@ -1,0 +1,149 @@
+import { useState } from 'react';
+import { useCountdown, type BoardOptions, type Game, type Move, type RoomView } from './api';
+import { games } from './visuals';
+import { Notice } from './ui';
+
+export const defaults: BoardOptions = {
+  interval: 8, countdown: 3, confirmation: 'executor', rotate: true, variety: true,
+  weights: { quiz: 20, words: 20, draw: 10, discover: 10, guillotine: 10, order: 10, person: 10, lips: 10 }
+};
+const ids = Object.keys(games) as Game[];
+type Preset = { name: string; board: BoardOptions; rounds: number };
+const storage = 'mosco.board.v1';
+
+function saved(): Preset[] {
+  try {
+    const data = JSON.parse(localStorage.getItem(storage) || '[]');
+    return Array.isArray(data) ? data.filter(p => typeof p?.name === 'string' && p.board?.weights && Number.isInteger(p.rounds)) : [];
+  } catch { return []; }
+}
+
+export function BoardEditor({ board, change, rounds, setRounds, room }: {
+  board: BoardOptions; change: (value: BoardOptions) => void; rounds: number; setRounds: (value: number) => void; room: RoomView;
+}) {
+  const [presets, setPresets] = useState(saved);
+  const [name, setName] = useState('');
+  const [notice, setNotice] = useState('');
+  const active = ids.filter(k => board.weights[k]);
+  const total = active.reduce((sum,k) => sum + board.weights[k]!, 0);
+  const weight = (id: Game, n: number) => {
+    const weights = {...board.weights};
+    if (n) weights[id] = n;
+    else delete weights[id];
+    change({...board,weights});
+  };
+  const save = (next: Preset[]) => {
+    try {
+      localStorage.setItem(storage, JSON.stringify(next));
+      setPresets(next);
+      setName('');
+      setNotice('Modelli aggiornati su questo dispositivo.');
+    } catch { setNotice('Memoria locale non disponibile. Puoi comunque avviare la partita.'); }
+  };
+  const uneven = room.teams.some(t => room.members.filter(p => p.teamId === t.id).length < 2);
+  return <div className="stack board-editor">
+    <div className="start-settings">
+      <label>Giri per squadra<input type="number" min={1} max={20} required value={rounds || ''}
+        onChange={e => setRounds(Number(e.target.value))} /></label>
+      <label>Intervallo (s)<input type="number" min={2} max={60} required value={board.interval || ''}
+        onChange={e => change({...board,interval:Number(e.target.value)})} /></label>
+      <label>Conto alla rovescia (s)<input type="number" min={1} max={10} required value={board.countdown || ''}
+        onChange={e => change({...board,countdown:Number(e.target.value)})} /></label>
+    </div>
+    <label>Prima di ogni prova<select value={board.confirmation}
+      onChange={e => change({...board,confirmation:e.target.value as BoardOptions['confirmation']})}>
+      <option value="executor">Conferma solo per le prove con esecutore</option>
+      <option value="auto">Partenza automatica per tutti</option>
+      <option value="all">Attendi sempre la squadra di turno</option>
+    </select></label>
+    <h3>{rounds * room.teams.length} turni · {active.length} prove abilitate</h3>
+    <p className="hint">Sposta i cursori per cambiare le frequenze. Le quote si normalizzano automaticamente. Nei tabelloni brevi alcune prove potrebbero non uscire.</p>
+    <div className="button-row">
+      <button type="button" className="button button-outline button-small" onClick={() =>
+        change({...board,weights:Object.fromEntries((active.length ? active : ids).map(k => [k,10]))})}>Pesi uguali</button>
+      <button type="button" className="button button-plain button-small" onClick={() => change({...board,weights:{}})}>Deseleziona tutte</button>
+    </div>
+    <div>{ids.map(id => {
+      const n = board.weights[id] || 0;
+      const {title,Icon} = games[id];
+      return <div key={id} className="weight-row">
+        <label><input type="checkbox" checked={!!n} onChange={e => weight(id,e.target.checked ? 10 : 0)} />
+          <Icon size={17} aria-hidden="true" />{title}</label>
+        <input type="range" min={1} max={100} disabled={!n} aria-label={'Peso di ' + title}
+          value={n || 1} onChange={e => weight(id,Number(e.target.value))} />
+        <output>{n ? +(100*n/total).toFixed(1)+'%' : '—'}</output>
+      </div>;
+    })}</div>
+    {!active.length && <Notice error>Seleziona almeno una prova.</Notice>}
+    {board.weights.mime && uneven && <Notice error>Il Mimo richiede due giocatori per squadra.</Notice>}
+    {uneven && active.some(k=>!games[k].public) && <p className="hint">Con un solo telefono di squadra, il telefono ufficiale fa anche da esecutore. Tieni nascosto lo schermo.</p>}
+    <label className="check-label"><input type="checkbox" checked={board.rotate}
+      onChange={e => change({...board,rotate:e.target.checked})} />Alterna gli esecutori</label>
+    <label className="check-label"><input type="checkbox" checked={board.variety}
+      onChange={e => change({...board,variety:e.target.checked})} />Evita prove consecutive uguali quando possibile</label>
+    <details><summary>Modelli su questo dispositivo</summary>
+      {presets.map(p => <div key={p.name} className="button-row">
+        <button type="button" className="button button-outline" onClick={() => {change(p.board); setRounds(p.rounds);}}>{p.name}</button>
+        <button type="button" className="button button-plain" onClick={() => save(presets.filter(v=>v.name!==p.name))}>Rimuovi</button>
+      </div>)}
+      <label>Nome del modello<input maxLength={40} value={name} onChange={e=>setName(e.target.value)} /></label>
+      <button type="button" className="button button-outline" disabled={!name.trim() || !active.length || rounds<1 || rounds>20}
+        onClick={()=>save([...presets.filter(v=>v.name!==name.trim()),{name:name.trim(),board,rounds}])}>Salva modello</button>
+      <p className="hint" role="status">{notice}</p>
+    </details>
+  </div>;
+}
+
+export function isPreparing(room: RoomView) {
+  return ['preparing','boardReady','countdown','boardBlocked'].includes(room.phase);
+}
+
+export function BoardStage({ room, syncedAt, live, send, disabled }: {
+  room: RoomView; syncedAt: number; live: boolean; send?: (move: Move)=>Promise<boolean>; disabled?: boolean;
+}) {
+  const {board: left} = useCountdown(room,syncedAt,live);
+  const board = room.board;
+  if (!board) return null;
+  const team = room.teams.find(t=>t.id===room.currentTeamId);
+  const person = room.members.find(p=>p.id===(room.executorId || team?.officialId));
+  const game = room.game && games[room.game];
+  const points = room.moves.filter(m=>m.turn===room.turn);
+  if (room.phase==='roundEnd') return <div className="board-recap" role="status">
+    <strong>{room.roundOutcome==='cancelled' ? 'Prova annullata' : 'Prova conclusa'}</strong>
+    {room.teams.map(t=>{
+      const delta=points.filter(m=>m.teamId===t.id).reduce((sum,m)=>sum+m.amount,0);
+      return delta ? <span key={t.id}>{t.name} {delta>0?'+':''}{delta} pt</span> : null;
+    })}
+    <p>{room.cancelVote ? 'Votazione in corso' : left ? 'Prossima prova tra '+left+' s' : 'Preparazione in corso…'}</p>
+  </div>;
+  if (!isPreparing(room)) return null;
+  return <section className="round-stage board-stage" aria-live="polite">
+    <p>Giro {Math.floor(room.turn/room.teams.length)+1} di {room.rounds}</p>
+    {board.notice && <Notice>{board.notice}</Notice>}
+    {room.phase==='preparing' ? <h2>Preparazione della prova…</h2> : room.phase==='boardBlocked' ?
+      room.actions.includes('retryBoard') && <button className="button button-primary" disabled={disabled}
+        onClick={()=>void send?.({type:'retryBoard'})}>Riprova</button> : game && <>
+      <strong>Tocca a {team?.name}</strong>
+      <game.Icon size={48} aria-hidden="true" /><h2>{game.title}</h2><p>{game.direction}</p>
+      {room.executorId && <p>Esecutore · {person?.name}</p>}
+      {room.phase==='countdown' ? <strong className="count-in" role="timer">{left || 'Via!'}</strong>
+        : room.actions.includes('confirmReady') ?
+        <button className="button button-primary" disabled={disabled} onClick={()=>void send?.({type:'confirmReady'})}>Sono pronto</button>
+        : <p>In attesa di {person?.name}</p>}
+    </>}
+  </section>;
+}
+
+export function History({room}: {room: RoomView}) {
+  const history=room.board?.history;
+  if (!history) return null;
+  return <details className="sheet"><summary>Tabellone · {history.length}/{room.rounds*room.teams.length}</summary>
+    {room.teams.map(t=><div key={t.id} className="board-track">
+      <h3>{t.name}</h3>
+      <ol>{history.filter(h=>h.teamId===t.id).map(h=><li key={h.turn}>
+        {games[h.game].title} · {room.moves.filter(m=>m.turn===h.turn && m.teamId===t.id).reduce((s,m)=>s+m.amount,0)} pt
+      </li>)}{Array.from({length:room.rounds-history.filter(h=>h.teamId===t.id).length},(_,i)=>
+        <li key={'next'+i} aria-label="Prova da estrarre">?</li>)}</ol>
+    </div>)}
+  </details>;
+}

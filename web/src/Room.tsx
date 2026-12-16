@@ -1,3 +1,4 @@
+import { BoardStage, History, isPreparing } from './Board';
 import { EchoRemote } from './EchoRemote';
 import { ArrowLeft, ArrowRight, Check, ChevronRight, CirclePause, Eye, EyeOff, Flag, LockKeyhole,
   PencilLine, Play, Plus, Radio, Smartphone, Trophy, Users, VolumeX, X, Zap } from 'lucide-react';
@@ -147,6 +148,7 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
   room: RoomView; syncedAt: number; live: boolean; disabled?: boolean;
   send?: Controls['send'];
 }) {
+  if (isPreparing(room)) return <BoardStage room={room} syncedAt={syncedAt} live={live} send={send} disabled={disabled} />;
   if (!room.game) return null;
   const game = games[room.game];
   const closed = room.phase === 'roundEnd' || room.phase === 'finished';
@@ -160,6 +162,7 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
 
   return (
     <section className={`round-stage stage-${game.color}`} aria-label={game.title}>
+      {closed && <BoardStage room={room} syncedAt={syncedAt} live={live} />}
       <div className="stage-head">
         <div className="mode-info">
           <span className={`mode-icon tile-${game.color}`}><game.Icon aria-hidden="true" size={24} /></span>
@@ -468,10 +471,10 @@ export function Room({ id, guest, onBack, onSignIn }: { id: string; guest?: bool
             </>
           ) : <>
             <RoundStage {...controls} live={connected} syncedAt={syncedAt} />
-            {room.simultaneous
+            {isPreparing(room) ? null : room.simultaneous
               ? <OrderConsole key={room.turn} {...controls} />
               : <Console key={`${room.turn}-${room.windowNumber}-${room.remainingPasses}`} {...controls} />}
-            {room.game === 'music' && room.phase !== 'roundEnd' && room.actions.includes('suspend') &&
+            {room.game === 'music' && !isPreparing(room) && room.phase !== 'roundEnd' && room.actions.includes('suspend') &&
               <button className="button button-outline" disabled={disabled} onClick={() => void send({ type: 'suspend' })}>
                 <CirclePause size={18} aria-hidden="true" />Fermo tecnico
               </button>}
@@ -483,6 +486,7 @@ export function Room({ id, guest, onBack, onSignIn }: { id: string; guest?: bool
           {room.isOwner && <GenerationBadge result={room.generationResult} />}
           {lobby && room.code && <InvitePanel code={room.code} />}
           {(!lobby || !room.code) && <Scoreboard room={room} />}
+          <History room={room} />
           {!lobby && !ended && room.actions.includes('official') && <details className="sheet">
             <summary><Users aria-hidden="true" size={20} />Ruoli delle squadre</summary>
             {room.teams.filter(item => room.isOwner || item.id === room.teamId).map(item =>

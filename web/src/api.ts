@@ -2,11 +2,17 @@ import { HubConnectionBuilder } from '@microsoft/signalr';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export type Game = 'quiz' | 'words' | 'draw' | 'morph' | 'lips' | 'discover' | 'music' | 'guillotine' | 'zoom' | 'mime' | 'person' | 'order';
-export type Phase = 'lobby' | 'playing' | 'answering' | 'verdict' | 'ready' | 'paused'
+export type BoardOptions = {
+  weights: Partial<Record<Game, number>>; interval: number; countdown: number;
+  confirmation: 'auto' | 'executor' | 'all'; rotate: boolean; variety: boolean;
+};
+export type Board = { options: BoardOptions; history: { turn: number; teamId: string; game: Game; executorId: string }[];
+  delayMs: number | null; notice: string };
+export type Phase = 'preparing' | 'boardReady' | 'countdown' | 'boardBlocked' | 'lobby' | 'playing' | 'answering' | 'verdict' | 'ready' | 'paused'
   | 'pauseVote' | 'finished' | 'suspended' | 'roundEnd' | 'musicStart' | 'musicResume' | 'musicPause';
 export type Point = number[];
 export type Stroke = Point[];
-export type Action = 'team' | 'join' | 'official' | 'start' | 'buzz' | 'submit' | 'propose'
+export type Action = 'board' | 'confirmReady' | 'retryBoard' | 'team' | 'join' | 'official' | 'start' | 'buzz' | 'submit' | 'propose'
   | 'accept' | 'reject' | 'cancel' | 'yes' | 'no' | 'pause' | 'resume' | 'suspend' | 'restore'
   | 'finish' | 'stroke' | 'clear' | 'undo' | 'pass' | 'visibility';
 export type RoomSummary = { id: string; name: string; phase: Phase; revision: number; ownerId: string };
@@ -46,7 +52,7 @@ export type GamePolicies = { defaults: GamePolicy; overrides: Partial<Record<Gam
 export type PortraitScope = 'all' | 'global' | 'private' | 'room';
 
 export type Move = {
-  type: Action;
+  type: Action; board?: BoardOptions;
   teamId?: string;
   memberId?: string;
   game?: Game;
@@ -65,6 +71,7 @@ export type Move = {
 };
 
 export type RoomView = RoomSummary & {
+  board?: Board | null;
   policies?: GamePolicies; skipRemaining?: Record<string, number>;
   finalPhase?: boolean; finalSeconds?: number; frameCount?: number;
   generationProfile?: GenerationProfile; generationResult?: GenerationResult;
@@ -190,7 +197,7 @@ export function useRoom(id: string, television = false) {
       if (scope.signal.aborted) return;
       const view = current.current;
       const progressive = !!view && ['morph', 'discover', 'zoom', 'person'].includes(view.game) && view.phase === 'playing';
-      const interval = progressive ? Math.max(100, (view.remainingMs % 1000 || 1000) + 35)
+      const interval = view?.board?.delayMs != null ? Math.min(1000, Math.max(300, view.board.delayMs + 40)) : progressive ? Math.max(100, (view.remainingMs % 1000 || 1000) + 35)
         : view?.phase.startsWith('music') ? 1000 : television ? 2000 : 5000;
       // Reread eligibility and the booking token at the server's final phase boundary.
       const untilFinal = view?.phase === 'playing' && !view.finalPhase && view.finalSeconds
@@ -254,7 +261,7 @@ export function useRoom(id: string, television = false) {
 
 export function useCountdown(room: RoomView, syncedAt: number, live: boolean) {
   const [now, setNow] = useState(() => performance.now());
-  const active = live && (room.phase === 'playing' || room.phase === 'answering');
+  const active = live && (room.board?.delayMs != null || room.phase === 'playing' || room.phase === 'answering');
   useEffect(() => {
     setNow(performance.now());
     if (!active) return;
@@ -263,6 +270,7 @@ export function useCountdown(room: RoomView, syncedAt: number, live: boolean) {
   }, [active, syncedAt]);
   const elapsed = active ? Math.max(0, now - syncedAt) : 0;
   return {
+    board: Math.ceil(Math.max(0, (room.board?.delayMs ?? 0) - elapsed) / 1000),
     main: Math.max(0, room.remainingMs - (room.phase === 'playing' ? elapsed : 0)),
     response: Math.max(0, room.responseRemainingMs - (room.phase === 'answering' ? elapsed : 0)),
   };

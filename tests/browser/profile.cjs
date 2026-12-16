@@ -99,6 +99,7 @@ async function profile() {
     await button(host, 'Associa TV').click();
     await tv.locator('.tv-game .invite-qr').waitFor();
 
+    await host.getByLabel('Modalità di gioco').selectOption('manual');
     const start = host.locator('.start-panel');
     await selectSource(start).selectOption('generate');
     assert.equal(await audience(start).inputValue(), family);

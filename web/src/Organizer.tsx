@@ -10,6 +10,8 @@ import { PortraitSource, usePortraitSource } from './PortraitSource';
 import { Screens } from './Screens';
 import { family, GenerationBadge, GenerationPanel, useChatSettings } from './Generation';
 
+import { BoardEditor, defaults } from './Board';
+
 const gameIds = Object.keys(games) as Game[];
 
 type Controls = {
@@ -206,7 +208,9 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const [game, setGame] = useState<Game>('quiz');
   const [executor, setExecutor] = useState('');
   const [playerId, setPlayerId] = useState('');
-  const music = game === 'music';
+  const [automatic, setAutomatic] = useState(room.phase === 'lobby');
+  const [board, setBoard] = useState(defaults);
+  const music = automatic ? !!board.weights.music : game === 'music';
   const { players, status } = usePlayers(music);
   const playerReady = players.some(player => player.id === playerId && !playerStatus(player, room.id));
   const [seconds, setSeconds] = useState(games.quiz.seconds);
@@ -232,7 +236,8 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const executors = nextMembers.filter(member => nextMembers.length === 1 || member.id !== nextTeam.officialId);
   const selectedExecutor = executors.some(member => member.id === executor) ? executor : '';
   const ready = room.teams.length >= 2 && room.teams.every(team => team.officialId);
-  const blocked = disabled || starting || !ready || (game === 'mime' && nextMembers.length < 2) || (generate && !profile.audience.trim())
+  const blocked = disabled || starting || !ready || (automatic && (!Object.keys(board.weights).length ||
+    (!!board.weights.mime && room.teams.some(t=>room.members.filter(p=>p.teamId===t.id).length<2)))) || (!automatic && game === 'mime' && nextMembers.length < 2) || (generate && !profile.audience.trim())
     || (music && (!playerReady || (generate && !musicConsent))) || (portraits && !archive.ready);
 
   useEffect(() => {
@@ -247,11 +252,22 @@ export function StartPanel({ room, send, disabled }: Controls) {
         <h2 id="start-title">{initial ? 'Imposta la partita' : 'Prossima prova'}</h2>
         {nextTeam && <span className="phase-label">Turno di {nextTeam.name}</span>}
       </div>
+      {initial && <label className="mode-selector">Modalità di gioco
+        <select value={automatic ? 'board' : 'manual'} onChange={event=>{
+          setAutomatic(event.target.value==='board'); setSource(''); setGame('quiz'); setMusicConsent(false);
+          setSeconds(games.quiz.seconds); setResponseSeconds(games.quiz.response);
+        }}>
+          <option value="board">Tabellone automatico</option>
+          <option value="manual">Regia manuale</option>
+        </select>
+      </label>}
       <form className="stack" onSubmit={event => {
         event.preventDefault();
         if (blocked) return;
         setStarting(true);
-        void send({
+        void send(automatic ? {
+          type:'board',board,rounds,policies,profile,generate,musicConsent,playerId:music ? playerId : undefined
+        } : {
           playerId: music ? playerId : undefined,
           profile: profile.audience.trim() ? profile : room.generationProfile, provider: generate ? 'chatgpt' : undefined,
           musicConsent: generate && music ? musicConsent : undefined,
@@ -262,6 +278,10 @@ export function StartPanel({ room, send, disabled }: Controls) {
         }).finally(() => setStarting(false));
       }}>
         <fieldset className="stack" disabled={starting}>
+          {automatic ? <BoardEditor board={board} change={next=>{
+            if(next.weights.music!==board.weights.music) setMusicConsent(false);
+            setBoard(next);
+          }} room={room} rounds={rounds} setRounds={setRounds} /> : <>
           {[
             { title: 'Sfide al pulsante', ids: gameIds.filter(id => games[id].public && id !== 'order') },
             { title: 'Prove di squadra', ids: gameIds.filter(id => !games[id].public) },
@@ -307,14 +327,15 @@ export function StartPanel({ room, send, disabled }: Controls) {
               {executors.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
             </select></label>}
           </div>
+          </>}
           <PolicyEditor game={game} seconds={seconds} value={policies} change={setPolicies} />
           <label>Fonte della prova
             <select value={source} onChange={event => { setSource(event.target.value); setMusicConsent(false); }}>
-              <option value="">{music ? 'Catalogo del lettore' : 'Catalogo di base'}</option>
+              <option value="">{automatic ? 'Catalogo di base e lettore per la musica' : music ? 'Catalogo del lettore' : 'Catalogo di base'}</option>
               {morph && room.isOwner && <option value="portraits">Volti</option>}
               {game === 'person' && <option value="people">Archivio personaggi approvati</option>}
               <option value="generate">{morph || game === 'zoom' ? 'ChatGPT personale · illustrazioni geometriche' : 'ChatGPT personale'}</option>
-              {!music && cards.filter(card => card.game === game).map(card =>
+              {!automatic && !music && cards.filter(card => card.game === game).map(card =>
                 <option key={card.id} value={card.id}>{card.prompt || card.answer}</option>)}
             </select>
           </label>
@@ -348,7 +369,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
           {generate && <>
             <GenerationPanel game={game} profile={profile} change={setProfile} portraits={portraits}
               instructions={portraits && settings?.instructions.morph === settings?.defaults.morph ? undefined : settings?.instructions[game]} />
-            <p className="hint">Le scelte valgono da questa prova. Puoi cambiarle prima di ogni turno.</p>
+            <p className="hint">{automatic ? 'Il profilo vale per tutte le prove. Ogni gioco usa le proprie istruzioni.' : 'Le scelte valgono da questa prova. Puoi cambiarle prima di ogni turno.'}</p>
             {music && <label className="check-label">
               <input type="checkbox" required checked={musicConsent} onChange={event => setMusicConsent(event.target.checked)} />
               Autorizzo l’invio a ChatGPT dei titoli e degli artisti disponibili sul lettore.
@@ -358,7 +379,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
         </fieldset>
         <button type="submit" className="button button-primary"
           disabled={blocked}>
-          {starting && generate ? 'Preparazione della prova…' : initial ? 'Avvia la partita' : 'Avvia la prova'}
+          {automatic ? 'Avvia il tabellone' : starting && generate ? 'Preparazione della prova…' : initial ? 'Avvia la partita' : 'Avvia la prova'}
           <ArrowRight size={20} aria-hidden="true" />
         </button>
       </form>

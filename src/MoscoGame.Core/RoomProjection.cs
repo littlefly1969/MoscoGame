@@ -45,7 +45,7 @@ public static partial class Engine
             Moves = match.Moves.Select(CopyScoreMove).ToList(),
             Winners = Winners(match), RoundOutcome = match.RoundOutcome, Actions = actions,
             CanProposeCorrect = actions.Contains("propose") && Module(match.Game).CanCredit(match),
-            Card = ProjectCard(match, visibleCard, phase, actorId, teamId, remainingTotal),
+            Card = match.RoundOutcome=="cancelled" ? new CardView() : ProjectCard(match, visibleCard, phase, actorId, teamId, remainingTotal),
             LastCard = phase=="closed" ? null : ProjectCard(match, match.LastCard, "closed", actorId, teamId, remainingTotal),
             Strokes = Allows(match, "drawing", phase, actorId, teamId)
                 ? match.Strokes.Select(stroke => stroke.Select(point => point.ToList()).ToList()).ToList() : [],

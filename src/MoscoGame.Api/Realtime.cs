@@ -48,6 +48,7 @@ public sealed class ClockWorker(NpgsqlDataSource pool, Rooms rooms, Recovery rec
                         foreach (var digest in expired)
                             await rooms.SignOut(db,digest);
                         await db.Exec("""
+                            DELETE FROM seat_codes WHERE expires<=now();
                             DELETE FROM registration_invites WHERE expires<=now();
                             DELETE FROM sessions WHERE guest_id IS NULL AND expires<=now();
                             DELETE FROM pairing WHERE expires<=now();

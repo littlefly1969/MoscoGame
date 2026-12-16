@@ -2,6 +2,12 @@
 
 Per il controllo automatico dal server usa [Telecomando Echo](../tools/alexa/SERVER.md). Ogni organizzatore collega il suo dispositivo, sceglie la partita e salva il proprio elenco di titoli. In alternativa usa il [connettore sul PC](../tools/alexa/README.md). Scegli un solo lettore per prova.
 
+## Avvio e risposte
+
+Il connettore Echo verifica titolo e artista e attende fino a 15 secondi dopo la richiesta accettata. Il tempo di gioco parte solo dopo la conferma, con audio attivo, posizione entro i primi due secondi e durata residua sufficiente. Negli ascolti manuali la regia mostra al proprietario le eventuali differenze tra richiesta e riproduzione, senza cambiare la lista.
+
+Per la risposta dei giocatori vale il titolo. Si può aggiungere o omettere un articolo italiano iniziale (il, lo, la, i, gli, le, un, uno, una, l’, un’). Resta ammesso un solo refuso in una parola di almeno cinque lettere, anche insieme alla differenza di articolo. Per «La notte serena» valgono «Notte serena» e «Notte serna». «La notte» è incompleto. I numeri richiedono un confronto esatto. Le squadre possono confermare il punto solo se il sistema riconosce il titolo.
+
 ## Alternativa con file locali
 
 Il tabellone resta sulla TV. Un computer separato riproduce i file locali su una cassa o su un Echo già abbinato via Bluetooth. I telefoni e la TV non ricevono audio. Usa solo brani per cui hai i diritti necessari. Questa modalità non utilizza il catalogo di Amazon Music, né credenziali Amazon o comandi vocali. La [proposta iniziale](PROGETTO_INDOVINA_CANZONE_ALEXA.md) descrive anche l’accesso al catalogo Amazon Music, che non è usato direttamente dal telecomando.

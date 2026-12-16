@@ -21,6 +21,7 @@ var tests = new (string Name, Action Run)[]
     ("Scova la parola, tabellone e soluzione esatta", Discovery),
     ("Tolleranza di un solo refuso, varianti e numeri", TypoTolerance),
     ("Morphing, fotogrammi e orologi indipendenti", Morphing),
+    ("Musica, articolo iniziale e refusi nel titolo", MusicTitles),
     ("Musica, conferme audio e segretezza dei titoli", MusicPlayback),
     ("Musica, voti e sospensioni senza riavvio automatico", MusicHolds),
     ("Musica, scadenze e annullamento senza dispositivo", MusicDeadlines),
@@ -689,6 +690,7 @@ static void TypoTolerance()
     Equal(true, Match("Lisbona", "Lisoba", "Lisboa"));
     Equal(false, Match("Milano", "Milama"));
     Equal(false, Match("La mia città", "Le mia città"));
+    Equal(false, Match("La mia città", "mia città"));
     Equal(false, Match("Milano Torino", "Milamo Torimo"));
     Equal(false, Match("12345", "12346"));
     Equal(false, Match("6", "-6"));
@@ -735,6 +737,41 @@ static Card Track() => new()
     Game = "music", Id = "track-private", Prompt = "Testo del provider",
     Answer = "Cartolina segreta", Variants = ["La cartolina"], Explanation = "Arcobaleno",
 };
+
+static void MusicTitles()
+{
+    static void Check(string title, string answer, bool valid, params string[] aliases)
+    {
+        var room = new TestRoom();
+        room.Start("music", 0, card: new Card
+        {
+            Game = "music", Id = "title", Answer = title, Explanation = "Banda Blu", Variants = [.. aliases],
+        });
+        True(Engine.ConfirmMusic(room.Match, room.Match.Window, room.At(1)));
+        room.Send("p1", "buzz", 2);
+        True(Engine.ConfirmMusic(room.Match, room.Match.Window, room.At(3)));
+        room.Send("p1", "submit", 4, answer);
+        var view = room.View("p0", 4);
+        Equal(valid, view.AnswerMatches);
+        Equal(valid, view.CanProposeCorrect);
+        if (!valid) room.Illegal("p0", "propose", 4, "correct");
+    }
+
+    Check("La notte serena", "Notte serena", true);
+    Check("Notte serena", "Una notte serena", true);
+    Check("Le nuvole", "Nuvloe", true);
+    Check("L’estate", "estate", true);
+    Check("Estate", "Un'estate", true);
+    Check("Gli alberi", "Alberi", true);
+    Check("Sole", "Pianeta", true, "Il pianeta");
+    Check("La notte serena", "La notte", false);
+    Check("La notte serena", "Nott serna", false);
+    Check("La notte", "Le notte", false);
+    Check("Sotto la luna", "Sotto luna", false);
+    Check("La luna", "Lana", false);
+    Check("Il 7", "-7", false);
+    Check("La banda blu", "Banda Blu", false);
+}
 
 static void MusicPlayback()
 {

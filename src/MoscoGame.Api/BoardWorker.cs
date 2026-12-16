@@ -184,6 +184,10 @@ public sealed partial class Rooms
             {
                 if(prepared.Deck.Result?.SourceName=="chatgpt" && !profile.Fallback) throw Fault.Invalid("Carta esaurita.");
                 card=await Reserve(db,m,game,profile) ?? throw Fault.Invalid("Mazzo esaurito.");
+                if (prepared.Deck.Result is {SourceName:"chatgpt"} original)
+                    prepared=prepared with { Deck=prepared.Deck with {
+                        Result=Backup("Carta ChatGPT già usata durante la preparazione.",game,original.Report),
+                        Remaining=[] } };
             }
             await SaveDeck(db,m.Id,prepared.Deck);
             await db.Exec("DELETE FROM portrait_frames WHERE room_id=$1",m.Id);

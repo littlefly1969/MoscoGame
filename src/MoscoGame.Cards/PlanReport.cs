@@ -1,0 +1,62 @@
+namespace MoscoGame.Cards;
+
+// Shared by the private worker and the optional PC connector. Never forward a
+// provider's raw error, prompt, output, account identifier or request headers.
+public sealed record PlanReport(string Model, string Stage, string Reason,
+    long? GenerationMs, long? ReviewMs, long TotalMs, int? HttpStatus = null, string? ProviderCode = null)
+{
+    public static string? KnownCode(string? code) => code switch
+    {
+        "subscription_sharing_usage_limit_exceeded" or "subscription_sharing_user_not_eligible" or
+        "subscription_sharing_usage_unavailable" or "subscription_sharing_unsupported_capability" or
+        "subscription_sharing_route_not_supported" or "subscription_sharing_invalid_user" or
+        "subscription_sharing_user_unavailable" or "chatpass_v2_scope_not_authorized" or
+        "chatpass_v2_invalid_authorization_context" or "model_not_found" or "unsupported_model" or
+        "invalid_request_error" or "unsupported_parameter" or "invalid_value" or "invalid_token" or
+        "invalid_grant" or "invalid_client" or "invalid_refresh_token" or "token_expired" or
+        "refresh_token_expired" or "refresh_token_invalidated" or "refresh_token_reused" or
+        "rate_limit_exceeded" or "insufficient_quota" or "server_error" or "context_length_exceeded" or
+        "max_output_tokens" or "content_filter" => code,
+        _ => null
+    };
+
+    // The local connector is outside the trust boundary. Ignore invalid diagnostics,
+    // never use telemetry as proof of a successful generation.
+    public bool Matches(string model, bool success) =>
+        Model == model && TotalMs is >= 0 and <= 120000 &&
+        GenerationMs is not < 0 && ReviewMs is not < 0 &&
+        (GenerationMs ?? 0) <= TotalMs && (ReviewMs ?? 0) <= TotalMs - (GenerationMs ?? 0) &&
+        (ReviewMs == null || GenerationMs != null) &&
+        HttpStatus is null or (>= 400 and <= 599) && ProviderCode == KnownCode(ProviderCode) &&
+        (success ? Stage == "done" && Reason == "ok" && GenerationMs != null && ReviewMs != null &&
+            HttpStatus == null && ProviderCode == null :
+            Stage is "setup" or "renew" or "models" or "generate" or "review" or "validate" or "delivery" &&
+            Reason is "timeout" or "network" or "http" or "json" or "rejected" or "format" or "invalid" or
+                "size" or "incomplete" or "empty" or "stream" or "failed" or "login" or "quota" or "access");
+
+    public string Describe()
+    {
+        var phase = Stage switch
+        {
+            "renew" => "Rinnovo sessione", "models" => "Elenco modelli", "generate" => "Generazione",
+            "review" => "Revisione", "validate" => "Controllo carta", "delivery" => "Consegna",
+            _ => "Preparazione"
+        };
+        var detail = Reason switch
+        {
+            "timeout" => "tempo disponibile esaurito", "network" => "connessione interrotta",
+            "login" => "rinnova l’accesso a ChatGPT", "access" => "accesso negato per questa operazione",
+            "quota" => "limite di utilizzo raggiunto", "http" => "richiesta rifiutata dal servizio",
+            "json" => "risposta JSON non leggibile", "size" => "risposta troppo grande",
+            "stream" => "flusso di risposta non valido", "empty" => "risposta vuota",
+            "incomplete" => "risposta interrotta o incompleta", "rejected" => "carta respinta dal revisore",
+            "format" => "la revisione non contiene una carta completa",
+            "invalid" => "dati incompatibili con le regole della prova",
+            _ => "operazione non riuscita"
+        };
+        var code = $"CHAT_{Stage}_{Reason}".ToUpperInvariant();
+        if (HttpStatus != null) code += $" · HTTP {HttpStatus}";
+        if (ProviderCode != null) code += $" · {ProviderCode}";
+        return $"{phase} · {detail} ({code}).";
+    }
+}

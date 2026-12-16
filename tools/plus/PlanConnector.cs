@@ -144,7 +144,9 @@ internal static class PlanConnector
         }
 
         // Check the lease immediately before the second call too, even for very fast drafts.
-        var operation = CardDraft.GenerateAsync(plan, session, model, job, Json, stop.Token, Heartbeat);
+        var trace = new PlanTrace { Model = model };
+        var operation = CardDraft.GenerateAsync(plan, session, model, job, Json, stop.Token, Heartbeat, trace);
+        Exception? failure = null;
         JsonElement? card = null;
         try
         {
@@ -158,7 +160,7 @@ internal static class PlanConnector
         catch (Exception e) when (!ct.IsCancellationRequested && e is InvalidOperationException or
             OperationCanceledException or JsonException or HttpRequestException or ArgumentException or FormatException or OverflowException)
         {
-            Console.Error.WriteLine("Generazione interrotta o revisione non valida. Nessuna bozza inviata.");
+            failure = e;
         }
         finally
         {
@@ -167,8 +169,10 @@ internal static class PlanConnector
             if (card == null) await ((Task)operation).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
         if (expired) return;
+        var report = trace.Finish(failure);
+        if (failure != null) Console.Error.WriteLine(report.Describe());
         using var result = await server.PostAsJsonAsync("/api/chat/result",
-            new { job.Id, card, model, reviewed = card.HasValue }, Json, ct);
+            new { job.Id, card, model, reviewed = card.HasValue, report }, Json, ct);
         if (result.StatusCode != HttpStatusCode.Conflict) RequireSuccess(result);
     }
 }

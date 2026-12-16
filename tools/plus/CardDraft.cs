@@ -39,7 +39,7 @@ internal sealed record PlanJob(string Id, string Game, string Topic, int Difficu
 internal static class CardDraft
 {
     internal static async Task<JsonElement> GenerateAsync(OpenAiPlan openAi, OpenAiPlan.Session session, string model,
-        PlanJob job, JsonSerializerOptions json, CancellationToken ct, Func<Task>? beforeReview = null)
+        PlanJob job, JsonSerializerOptions json, CancellationToken ct, Func<Task>? beforeReview = null, PlanTrace? trace = null)
     {
         job.Validate();
         // Keep account and job identifiers local. Never splice organiser text into developer instructions.
@@ -48,20 +48,27 @@ internal static class CardDraft
             job.Game, job.Topic, job.Difficulty, job.Audience, job.AdultsOnly, job.ExplicitContent,
             job.Instructions, job.Choices, count=job.People?.Count, exclude=job.People?.Exclude, draft
         };
+        trace?.Begin("generate");
         var candidate = await openAi.CompleteAsync(session, model, PlanCards.GenerationPrompt(job.Game),
             JsonSerializer.Serialize(Input(null), json), ct);
 
         // A malformed draft can still be repaired. Only the complete second response can leave the connector.
         ct.ThrowIfCancellationRequested();
+        trace?.Begin("delivery");
         if (beforeReview != null) await beforeReview();
+        trace?.Begin("review");
         var review = await openAi.CompleteAsync(session, model, PlanCards.ReviewPrompt(job.Game),
             JsonSerializer.Serialize(Input(candidate), json), ct);
+        trace?.Begin("validate");
         using var result = JsonDocument.Parse(review, new JsonDocumentOptions { MaxDepth = 12, AllowDuplicateProperties = false });
         var root = result.RootElement;
+        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("valid", out var decision) &&
+            decision.ValueKind == JsonValueKind.False)
+            throw new PlanFailure("rejected", "La revisione automatica ha respinto la carta.");
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("valid", out var accepted) ||
             accepted.ValueKind != JsonValueKind.True || !root.TryGetProperty("card", out var card) ||
             card.ValueKind != JsonValueKind.Object || card.GetRawText().Length > 16384)
-            throw new InvalidOperationException("La revisione automatica ha respinto la carta o non ha restituito una carta completa.");
+            throw new PlanFailure("format", "La revisione automatica ha respinto la carta o non ha restituito una carta completa.");
 
         if (job.People!=null)
         {

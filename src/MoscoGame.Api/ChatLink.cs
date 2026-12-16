@@ -18,6 +18,7 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
         internal readonly string Instructions = instructions;
         internal readonly List<MusicChoice> Choices = choices;
         internal string? ClaimedModel;
+        internal PlanReport? Failure;
         internal readonly TaskCompletionSource<ReviewedDeck?> Completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
@@ -106,8 +107,9 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
                     if (!slot.Online && !result.IsCompleted)
                         throw new Fault(503,"Il connettore ChatGPT si è disconnesso.");
             }
-            return await result
-                ?? throw new Fault(503,"Generazione interrotta o carta non valida. Controlla il connettore ChatGPT.");
+            if (await result is {} deck) return deck;
+            if (request.Failure is {} report) throw new Fault(503,report.Describe()) { Report=report };
+            throw new Fault(503,"Generazione interrotta o carta non valida. Controlla il connettore ChatGPT.");
         }
         catch (TimeoutException)
         {
@@ -134,7 +136,7 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
     }
 
     public record PollRequest(string? Id, int Protocol=0, string? Model=null);
-    public record ResultRequest(string Id, JsonElement Card, bool Reviewed=false, string? Model=null);
+    public record ResultRequest(string Id, JsonElement Card, bool Reviewed=false, string? Model=null, PlanReport? Report=null);
 
     private static Fault Expired() => new(409,"Richiesta ChatGPT scaduta o già completata.");
 
@@ -193,8 +195,17 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
             { invalid=true; }
         }
         lock (gate)
+        {
             if (!slots.TryGetValue(digest,out var slot) || slot.Pending != pending ||
-                !pending.Completion.TrySetResult(deck)) throw Expired();
+                pending.Completion.Task.IsCompleted) throw Expired();
+            if (!invalid && input.Model==pending.ClaimedModel && input.Report is {} report &&
+                report.Matches(pending.ClaimedModel!,deck!=null))
+            {
+                if (deck!=null) deck=deck with { Report=report };
+                else pending.Failure=report;
+            }
+            if (!pending.Completion.TrySetResult(deck)) throw Expired();
+        }
         if (invalid) throw Fault.Invalid("La carta ricevuta non corrisponde alla richiesta.");
         return new { received = true };
     }

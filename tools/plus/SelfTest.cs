@@ -276,6 +276,7 @@ internal static partial class SelfTest
         internal bool RejectGrant { get; set; }
         internal int CatalogPadding { get; set; }
         internal int ExchangeAttempts { get; private set; }
+        internal HttpResponseMessage? NextReply { get; set; }
         internal int Responses => Inputs.Count;
         internal List<(string Instructions, string Input)> Inputs { get; } = [];
         internal Queue<string> Outputs { get; } = new();
@@ -333,6 +334,7 @@ internal static partial class SelfTest
                             input.TryGetProperty("instructions", out _), "Contratto Responses");
                         Inputs.Add((input.GetProperty("instructions").GetString()!, input.GetProperty("input")[0].GetProperty("content").GetString()!));
                     }
+                    if (NextReply is {} reply) { NextReply=null; return reply; }
                     return Outputs.TryDequeue(out var output) ? Events(output, completed: true) : Events(Candidate, completed: false);
                 case "POST " + Issuer + "/api/accounts/oauth/revoke":
                     var revokeForm = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(ct));

@@ -1,0 +1,61 @@
+using System.Diagnostics;
+using System.Text.Json;
+using MoscoGame.Cards;
+
+namespace MoscoGame.Plus;
+
+internal sealed class PlanFailure(string reason, string message, string? code = null)
+    : InvalidOperationException(message)
+{
+    internal string Reason { get; } = reason;
+    internal string? Code { get; } = PlanReport.KnownCode(code);
+}
+
+// One trace per operation. Stopwatch avoids jumps if the wall clock changes.
+internal sealed class PlanTrace
+{
+    private readonly Stopwatch clock = Stopwatch.StartNew();
+    private string stage = "setup";
+    private long started;
+    private long? generation;
+    private long? review;
+    internal string Model { get; set; } = "";
+
+    internal void Begin(string next)
+    {
+        var now = clock.ElapsedMilliseconds;
+        if (stage == "generate") generation = now - started;
+        if (stage == "review") review = now - started;
+        started = now;
+        stage = next;
+    }
+
+    internal PlanReport Finish(Exception? error = null)
+    {
+        var phase = stage;
+        Begin("done");
+        var http = error as OpenAiPlan.OpenAiHttpException;
+        var code = PlanReport.KnownCode(http?.Code ?? (error as PlanFailure)?.Code);
+        var status = http == null ? (int?)null : (int)http.Status;
+        var reason = error switch
+        {
+            null => "ok",
+            OpenAiPlan.RenewalRejected => "login",
+            OperationCanceledException or TimeoutException => "timeout",
+            OpenAiPlan.ReplyTooLarge => "size",
+            PlanFailure failure => failure.Reason,
+            OpenAiPlan.OpenAiHttpException when status == 429 => "quota",
+            OpenAiPlan.OpenAiHttpException when status == 403 => "access",
+            OpenAiPlan.OpenAiHttpException when status == 401 => "login",
+            OpenAiPlan.OpenAiHttpException => "http",
+            HttpRequestException or IOException => "network",
+            JsonException => "json",
+            InvalidOperationException or ArgumentException or FormatException when phase is "setup" or "validate" => "invalid",
+            _ => "failed"
+        };
+        if (code is "subscription_sharing_usage_limit_exceeded" or "rate_limit_exceeded") reason = "quota";
+        if (phase == "renew" && code is ("invalid_grant" or "invalid_refresh_token" or "token_expired" or
+            "refresh_token_expired" or "refresh_token_invalidated" or "refresh_token_reused")) reason = "login";
+        return new(Model, error == null ? "done" : phase, reason, generation, review, started, status, code);
+    }
+}

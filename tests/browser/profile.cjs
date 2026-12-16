@@ -60,6 +60,38 @@ async function profile() {
       await archive.getByText(name, { exact: true }).first().waitFor();
     }
     await settings.getByRole('navigation', {name:'Risorse della regia'}).getByRole('button',{name:'ChatGPT personale',exact:true}).click();
+    // Simulate only the remote account. No real OAuth exchange or usage.
+    let probes = 0, checks = 0;
+    await host.route('**/api/chat', route => route.fulfill({ json: {
+      server: true, serverAvailable: true, online: true, linked: true, model: 'test-model',
+    } }));
+    await host.route('**/api/chat/models', route => {
+      checks++;
+      return route.fulfill({ json: ['test-model'] });
+    });
+    await host.route('**/api/chat/test', route => {
+      probes++;
+      const report = { model: 'test-model', totalMs: 551, generationMs: 301, reviewMs: 211 };
+      return route.fulfill(probes === 1 ? { status: 503, json: {
+        error: 'Revisione interrotta (CHAT_REVIEW_TIMEOUT).', report: { ...report, stage: 'review', reason: 'timeout' },
+      } } : { json: { source: 'chatgpt', model: 'test-model', message: 'Controllo concluso.',
+        report: { ...report, stage: 'done', reason: 'ok' } } });
+    });
+    await button(settings, 'Controlla stato').click();
+    await settings.getByText(/OpenAI raggiungibile/).waitFor();
+    assert.equal(checks, 1);
+    assert.equal(probes, 0);
+    await button(settings, 'Test completo ChatGPT').click();
+    await settings.getByText(/CHAT_REVIEW_TIMEOUT/).waitFor();
+    await settings.getByText('Interrotta · 211 ms').waitFor();
+    await button(settings, 'Test completo ChatGPT').click();
+    await settings.getByText(/Test completo superato/).waitFor();
+    await settings.getByText('Completata · 301 ms').waitFor();
+    assert.equal(probes, 2);
+    assert.equal(await settings.getByText(/CHAT_REVIEW_TIMEOUT/).count(), 0);
+    await host.unroute('**/api/chat');
+    await host.unroute('**/api/chat/models');
+    await host.unroute('**/api/chat/test');
     await settings.getByText('Preferenze e istruzioni', { exact: true }).click();
     await settings.getByLabel('Gioco da personalizzare').selectOption('quiz');
     await settings.getByLabel('Istruzioni del gioco').fill(guidance);

@@ -88,6 +88,18 @@ def run(case):
         exchange(play,{"accepted":True},503)
         _,issue=exchange(play,{"accepted":False,"code":"different"},503)
         case.assertIn("altro titolo",issue["error"])
+        expect(stranger.request("POST",url+"/command",{**play,"compare":True}),403)
+        expect(owner.request("POST",url+"/command",{"action":"pause","compare":True}),400)
+        report={"title":"Nuvole (Live)","artist":"Banda Blu e Ospite"}
+        reply={"accepted":False,"code":"different","observed":{**report,"serial":"private"}}
+        work,compared=exchange({**play,"compare":True},reply)
+        case.assertTrue(work["compare"])
+        case.assertEqual(compared,{"accepted":False,"code":"different","observed":report})
+        _,legacy=exchange(play,reply,503)
+        case.assertNotIn("Nuvole",str(legacy))
+        _,invalid=exchange({**play,"compare":True},{**reply,"observed":{**report,"title":"bad\nlabel"}},503)
+        case.assertNotIn("observed",invalid)
+        case.assertEqual(expect(owner.request("GET","/api/echo"))[0]["tracks"],saved)
         _,issue=exchange(play,{"accepted":False,"code":"private value"},503)
         case.assertNotIn("private value",str(issue))
         item={"key":uuid.uuid4().hex,"group":True,"name":"Cinema","current":False}

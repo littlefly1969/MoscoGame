@@ -181,8 +181,9 @@ internal static class SelfTest
 
         // Alexa reports the previous title longer than either old retry window.
         staleUntil=Environment.TickCount64+6200;
-        Assert(await audition.Start("slow",song,null,ct)==("verified",179000));
-        Assert(sequenceCalls==before+3);
+        TrackLabel? mismatch=null;
+        Assert(await audition.Start("slow",song,null,ct,label=>mismatch=label)==("verified",179000));
+        Assert(mismatch==null && sequenceCalls==before+3);
         staleUntil=Environment.TickCount64+6200;
         int heartbeats=0;
         var started=await Program.StartWithHeartbeat(
@@ -209,6 +210,17 @@ internal static class SelfTest
         }
         catch(AlexaFailure ex){Assert(cancelled && ex.Stage=="avvio annullato dalla regia");}
         Assert(EchoStart.ConfirmationSeconds==15);
+        staleUntil=long.MaxValue;
+        try
+        {
+            await audition.Start("different",song,null,ct,label=>mismatch=label);
+            throw new Exception("Wrong song accepted");
+        }
+        catch(AlexaFailure ex)
+        {
+            Assert(Audition.Diagnostic(ex)=="different" && mismatch==new TrackLabel("Last song","Artist"));
+        }
+        Assert(sequenceCalls==before+5);
     }
 
     private static async Task TestDiscovery(Credentials credentials)

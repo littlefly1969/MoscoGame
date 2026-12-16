@@ -206,6 +206,8 @@ internal sealed class Player(Amazon amazon,Device device)
     }
 }
 
+internal sealed record TrackLabel(string Title,string Artist);
+
 // Auditions are separate from the game clock. Only the open owner page can ask
 // us to advance, and only while its previously verified recording still plays.
 internal sealed class Audition(Amazon amazon,Device device)
@@ -251,7 +253,8 @@ internal sealed class Audition(Amazon amazon,Device device)
             throw new AlexaFailure("inizio non confermato");
     }
 
-    internal async Task<(string Code,int RemainingMs)> Start(string request,Song song,string? after,CancellationToken ct)
+    internal async Task<(string Code,int RemainingMs)> Start(string request,Song song,string? after,CancellationToken ct,
+        Action<TrackLabel>? mismatch=null)
     {
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromSeconds(EchoStart.SubmitSeconds+EchoStart.ConfirmationSeconds+4));
@@ -266,9 +269,24 @@ internal sealed class Audition(Amazon amazon,Device device)
             await Task.Delay(remaining,limit.Token);
         }
         Reset();
-        var current=await EchoStart.Start(amazon,device,song,Read,
-            (candidate,elapsed)=>Verify(song,candidate,elapsed),limit.Token);
-        recording=current;session=request;
-        return ("verified",current.Duration-current.Position);
+        // Keep only display labels, only for this request. A transient mismatch
+        // followed by a confirmed match must not be reported.
+        TrackLabel? observed=null;
+        try
+        {
+            var current=await EchoStart.Start(amazon,device,song,Read,(candidate,elapsed)=>{
+                observed=candidate.State=="PLAYING" && mismatch!=null &&
+                    candidate.Title.Length<=256 && candidate.Artist.Length<=256
+                    ? new TrackLabel(candidate.Title,candidate.Artist) : null;
+                Verify(song,candidate,elapsed);
+            },limit.Token);
+            recording=current;session=request;
+            return ("verified",current.Duration-current.Position);
+        }
+        catch(AlexaFailure ex) when(ex.Stage=="brano diverso" && observed!=null)
+        {
+            mismatch?.Invoke(observed);
+            throw;
+        }
     }
 }

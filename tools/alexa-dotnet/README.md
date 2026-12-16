@@ -64,6 +64,14 @@ before advancing. A game, output change, pause or a different recording interrup
 Closing the page or ending a sequence does not stop Alexa's own queue. Use **Pausa audio**.
 The game timer and the game playlist remain independent of auditions.
 
+## Manual playback comparison
+
+If playback still differs at the end of verification, the private control panel shows the
+requested and observed title and artist side by side. Only manual track commands with
+`compare` enabled can receive this response. The queue stops advancing. The saved songs
+are unchanged and playback may continue. The comparison is never sent to the game,
+printed to logs or written to the database.
+
 ## Slow Echo starts
 
 Both manual previews and game starts submit a single play request. After Alexa accepts it,

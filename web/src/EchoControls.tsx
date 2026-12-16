@@ -6,7 +6,10 @@ import './echo.css';
 
 export type SavedTrack = { id: string; title: string; artist: string };
 type Output = { key: string; name: string; group: boolean; current: boolean };
-type Playback = { session: string; remainingMs: number; waiting: boolean };
+type TrackLabel = Pick<SavedTrack,'title' | 'artist'>;
+type Comparison = { requested: TrackLabel; observed: TrackLabel };
+type Playback = { accepted: true; session: string; remainingMs: number; waiting: boolean }
+  | { accepted: false; code: 'different'; observed: TrackLabel };
 type Queue = { order: SavedTrack[]; index: number; mixed: boolean; continuous: boolean };
 type Props = { id: string; online: boolean; tracks: SavedTrack[]; disabled: boolean; dirty: boolean };
 
@@ -24,6 +27,7 @@ export function EchoControls({ id, online, tracks, disabled, dirty }: Props) {
   const [choice,setChoice] = useState('');
   const [speaker,setSpeaker] = useState('');
   const [queue,setQueue] = useState<Queue>();
+  const [comparison,setComparison] = useState<Comparison>();
   const [pending,setPending] = useState('');
   const [status,setStatus] = useState('');
   const [error,setError] = useState('');
@@ -51,7 +55,7 @@ export function EchoControls({ id, online, tracks, disabled, dirty }: Props) {
     window.clearTimeout(timer.current);
     const scope = new AbortController();
     active.current = scope;
-    setError(''); setStatus(''); setPending(progress);
+    setComparison(undefined); setError(''); setStatus(''); setPending(progress);
     try { await operation(scope.signal); }
     catch (issue) {
       if (!scope.signal.aborted) {
@@ -88,8 +92,13 @@ export function EchoControls({ id, online, tracks, disabled, dirty }: Props) {
   const play = (next: Queue, after?: string) => {
     const track = next.order[next.index];
     void execute(after ? 'Verifico il passaggio al prossimo brano…' : 'Cerco '+track.title+'… Dopo l’avvio attendo fino a 15 secondi per la conferma.',async signal=>{
-      const result = await api<Playback>(path,{action:after?'advance':'track',trackId:track.id,after},signal);
+      const result = await api<Playback>(path,{action:after?'advance':'track',trackId:track.id,after,compare:true},signal);
       if (signal.aborted) return;
+      if (!result.accepted) {
+        setQueue(undefined);
+        setComparison({requested:track,observed:result.observed});
+        return;
+      }
       const more = next.continuous && next.index+1 < next.order.length;
       if (!result.waiting) {
         setQueue({...next,continuous:more});
@@ -163,6 +172,17 @@ export function EchoControls({ id, online, tracks, disabled, dirty }: Props) {
       </ol>
     </div>}
     {pending && <p role="status">{pending}</p>}
+    {comparison && <div className="echo-compare" role="status">
+      <strong>Il brano rilevato non coincide con la richiesta</strong>
+      <table aria-label="Confronto brano">
+        <thead><tr><th scope="col">Dati</th><th scope="col">Richiesto</th><th scope="col">Rilevato da Alexa</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Titolo</th><td>{comparison.requested.title}</td><td>{comparison.observed.title}</td></tr>
+          <tr><th scope="row">Artista</th><td>{comparison.requested.artist}</td><td>{comparison.observed.artist}</td></tr>
+        </tbody>
+      </table>
+      <p className="hint">La lista salvata è invariata. L’audio sull’Echo può continuare.</p>
+    </div>}
     {error && <Notice error>{error}</Notice>}
     {status && <p role="status" className="echo-result">{status}</p>}
     <div className="stack">

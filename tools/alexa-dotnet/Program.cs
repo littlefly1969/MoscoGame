@@ -339,6 +339,7 @@ internal static class Program
                     var accepted=false;
                     var code="busy";
                     AudioOutput[]? outputs=null;
+                    TrackLabel? observed=null;
                     int remainingMs=0;
                     if(await gate.WaitAsync(0,signal))
                     {
@@ -373,7 +374,8 @@ internal static class Program
                             {
                                 var song=Song.From(job.Get("song"),false);
                                 (code,remainingMs)=await audition.Start(requestId,song,
-                                    action=="advance"?job.Str("after"):null,signal);
+                                    action=="advance"?job.Str("after"):null,signal,
+                                    job.True("compare") ? label=>observed=label : null);
                                 accepted=true;
                             }
                             else if(action is "play" or "pause" or "next" or "previous")
@@ -408,7 +410,7 @@ internal static class Program
                         }
                         finally{gate.Release();}
                     }
-                    await regia.Post(false,"ack",signal,new{requestId,accepted,code,remainingMs,outputs});
+                    await regia.Post(false,"ack",signal,new{requestId,accepted,code,remainingMs,outputs,observed});
                 }
                 catch(Revoked){throw;}
                 catch(Exception e) when(!signal.IsCancellationRequested){Report(e);await Task.Delay(3500,signal);}

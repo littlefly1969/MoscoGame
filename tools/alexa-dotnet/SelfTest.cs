@@ -40,6 +40,25 @@ internal static class SelfTest
             var storage=new Storage(Path.Combine(tmp,"data"),Path.Combine(tmp,"key"));
             var profile=new Profile("https://example.com",new string('a',43),"echo",new("fake-refresh","serial","amazon.com","amazon.it"));
             storage.Save(profile);Check(storage.Read()==profile);
+            var menu=new OutputPicker();
+            var items=menu.List(outputs,profile);
+            Check(items[1].Group && !items[1].Current && items[0].Current);
+            Check(items.All(i=>Guid.TryParseExact(i.Key,"N",out _)));
+            Reject(()=>menu.Take(outputs[1].Serial,outputs));
+            Reject(()=>menu.Take(menu.List(outputs,profile)[1].Key,[outputs[0]]));
+            Reject(()=>menu.Take(menu.List(outputs,profile)[1].Key,[outputs[1] with { Name="Changed" }]));
+            var key=menu.List(outputs,profile)[1].Key;
+            Check(menu.Take(key,outputs)==outputs[1]);
+            Reject(()=>menu.Take(key,outputs));
+            var correct=new Song("Cafe","Artist",1);
+            Audition.Verify(correct,s,200);
+            Reject(()=>Audition.Verify(correct,s with {Title="Other"},200));
+            Reject(()=>Audition.Verify(correct,s with {Artist="Other"},200));
+            Reject(()=>Audition.Verify(correct,s with {Muted=true},200));
+            Reject(()=>Audition.Verify(correct,s with {State="PAUSED"},200));
+            Reject(()=>Audition.Verify(correct,s with {Position=45000},200));
+            Check(Audition.Diagnostic(new AlexaFailure("private reason",403))=="auth");
+            Check(Audition.Diagnostic(new AlexaFailure("ricerca musicale non validata"))=="search");
             var selected=profile with { DeviceSerial=outputs[1].Serial,Group=true };
             storage.Save(selected);
             Check(storage.Read()==selected && storage.Read().Registration==profile.Registration);
@@ -89,7 +108,7 @@ internal static class SelfTest
         Assert(credentials.RefreshToken=="fake-token"&&credentials.Marketplace=="amazon.it");
         try{await flow.Register(http,redirect,ct);throw new Exception("Expected replay rejection");}catch(AlexaFailure){}
         await TestDiscovery(credentials);
-        var sequenceCalls=0;var commands=0;var exchanges=0;var discovery=0;var paused=false;
+        var sequenceCalls=0;var commands=0;var exchanges=0;var discovery=0;var paused=false;var seconds=1;
         using var amazon=new Amazon(credentials,jar=>new HttpClient(new Fake(async request=>{
             var uri=request.RequestUri!;
             if(uri.AbsolutePath=="/ap/exchangetoken/cookies")
@@ -117,15 +136,16 @@ internal static class SelfTest
                 return Reply("""{"entities":[{"id":"music","displayName":"Amazon Music","availability":"AVAILABLE"}]}""");
             if(uri.AbsolutePath=="/api/np/player")
                 return Reply(JsonSerializer.Serialize(new {playerInfo=new {state=paused?"PAUSED":"PLAYING",
-                    provider=new {providerName="Amazon Music"},progress=new {mediaLength=180,mediaProgress=1},
+                    provider=new {providerName="Amazon Music"},progress=new {mediaLength=180,mediaProgress=seconds},
                     infoText=new {title="Title",subText1="Artist"},mediaId="song",queueId="queue",volume=new {volume=20}}}));
             var body=J.Parse(await request.Content!.ReadAsStringAsync());
             if(uri.AbsolutePath=="/api/behaviors/operation/validate")
             {
-                Assert(J.Parse(body.Str("operationPayload")).Str("locale")=="it-IT");
+                var payload=J.Parse(body.Str("operationPayload"));
+                Assert(payload.Str("locale")=="it-IT" && payload.Str("searchPhrase")=="Title Artist");
                 return Reply("""{"result":"VALID","operationPayload":"{}"}""");
             }
-            if(uri.AbsolutePath=="/api/behaviors/preview"){sequenceCalls++;paused=false;Assert(body.Str("behaviorId")=="PREVIEW");return Reply("{}");}
+            if(uri.AbsolutePath=="/api/behaviors/preview"){sequenceCalls++;paused=false;seconds=1;Assert(body.Str("behaviorId")=="PREVIEW");return Reply("{}");}
             if(uri.AbsolutePath=="/api/np/command"){commands++;paused=true;Assert(body.Str("type")=="PauseCommand");return Reply("{}");}
             throw new Exception("Unexpected mock request");
         })));
@@ -142,6 +162,20 @@ internal static class SelfTest
         Assert(commands==2);
         Assert((await player.Apply("play","next",song,0,ct))?.state=="playing");
         Assert((await player.Apply("stop","next",song,0,ct))?.state=="stopped" && !player.Active);
+        var audition=new Audition(amazon,device);
+        var before=sequenceCalls;
+        Assert(await audition.Start("first",song,null,ct)==("verified",179000));
+        Assert(!player.Active && sequenceCalls==before+1);
+        Assert(await audition.Start("later",song,"first",ct)==("waiting",179000));
+        Assert(sequenceCalls==before+1);
+        paused=true;
+        try{await audition.Start("late",song,"first",ct);throw new Exception("Playing while paused");}
+        catch(AlexaFailure ex){Assert(Audition.Diagnostic(ex)=="changed");}
+        paused=false;seconds=180;
+        Assert(await audition.Start("second",song,"first",ct)==("verified",179000));
+        try{await audition.Start("third",song,"first",ct);throw new Exception("Replayed advance");}
+        catch(AlexaFailure ex){Assert(Audition.Diagnostic(ex)=="changed");}
+        Assert(sequenceCalls==before+2 && !player.Active);
     }
 
     private static async Task TestDiscovery(Credentials credentials)

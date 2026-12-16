@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
+import { EchoControls, type SavedTrack } from './EchoControls';
 import { Radio } from 'lucide-react';
 import { api, message, type RoomSummary } from './api';
 import { Notice } from './ui';
 
-type Device = { id: string; name: string; songs: string; playing: boolean; pending: boolean; expired: boolean; online: boolean; roomId: string };
+type Device = { id: string; name: string; songs: string; tracks: SavedTrack[]; playing: boolean; pending: boolean; expired: boolean; online: boolean; roomId: string };
 type Ticket = { id: string; token: string };
 
 export function EchoRemote({rooms,roomId}: {rooms?: RoomSummary[]; roomId?: string}) {
@@ -37,14 +38,17 @@ export function EchoRemote({rooms,roomId}: {rooms?: RoomSummary[]; roomId?: stri
     try {
       const result = await api<Ticket>('/api/echo' + path,body);
       if (!path) { setCode(result); setName(''); }
-      if (path.endsWith('/songs')) setNotice('Elenco salvato. Ora seleziona questo Echo in Indovina la canzone.');
-      if (path.endsWith('/command')) setNotice('Comando accettato da Alexa. Verifica l’audio sul dispositivo.');
+      if (path.endsWith('/songs')) {
+        setDraft(old=>{const next={...old}; delete next[path.split('/')[1]]; return next;});
+        setNotice('Elenco salvato. Usa Ascolta per verificare il brano su Amazon Music.');
+      }
     } catch (issue) { setError(message(issue)); }
     finally { setBusy(false); setRevision(value => value + 1); }
   };
   if (roomId && !devices.length) return null;
   const content = <div className="stack">
-    <p className="hint">Per Indovina la canzone assegna l’Echo a una partita e salva i brani. Il server comanda riproduzione, pausa e ripresa. Fuori dalla prova puoi gestire la coda manualmente.</p>
+    <p className="hint">{roomId ? 'I pulsanti della coda agiscono sull’audio di Alexa. Usa Le mie risorse per provare i brani.' :
+      'Salva i brani e ascoltali qui prima di giocare. Per Indovina la canzone assegna l’Echo a una partita e selezionalo come lettore audio.'}</p>
     {!roomId && <>
       <form className="stack" onSubmit={event => {event.preventDefault(); void send('',{name});}}>
         <label>Nome Echo<input required maxLength={32} placeholder="Echo salotto" value={name} onChange={event => setName(event.target.value)} /></label>
@@ -55,7 +59,7 @@ export function EchoRemote({rooms,roomId}: {rooms?: RoomSummary[]; roomId?: stri
         <small>Scade dopo dieci minuti. Inseriscilo solo nel terminale del tuo server. Non condividerlo.</small>
         <button className="button button-plain button-small" onClick={()=>setCode(undefined)}>Nascondi codice</button>
       </div>}
-      <p className="hint">Sperimentale. La credenziale Amazon è ampia e non limitata all’Echo: un amministratore dell’host può accedervi. Il protocollo non ufficiale può diventare incompatibile o essere bloccato. Revoca anche il dispositivo in Amazon. <a className="inline-link" href="https://github.com/littlefly1969/MoscoGame/blob/main/tools/alexa/SERVER.md" target="_blank" rel="noopener noreferrer">Configurazione e rischi</a></p>
+      <p className="hint">Il proprietario del telecomando può vedere e selezionare gli Echo e i gruppi online dell’account collegato. La credenziale Amazon è ampia e non limitata all’Echo: un amministratore dell’host può accedervi. Il protocollo non ufficiale può diventare incompatibile o essere bloccato. Revoca anche il dispositivo in Amazon. <a className="inline-link" href="https://github.com/littlefly1969/MoscoGame/blob/main/tools/alexa/SERVER.md" target="_blank" rel="noopener noreferrer">Configurazione e rischi</a></p>
     </>}
     {devices.map(d=><div className="stack" key={d.id}>
       <strong>{d.name} · {d.expired ? 'Codice scaduto' : d.pending ? 'In attesa' : d.online ? 'Online' : 'Offline'}</strong>
@@ -79,11 +83,9 @@ export function EchoRemote({rooms,roomId}: {rooms?: RoomSummary[]; roomId?: stri
         </div>
       </details>}
       {d.playing && <p role="status">Prova in corso · controllo automatico</p>}
-      {!d.pending && !d.playing && <div className="button-row">
-        {Object.entries({previous:'Precedente',play:'Riproduci',pause:'Pausa audio',next:'Successivo'}).map(([action,label])=>
-          <button key={action} disabled={busy || !d.online} className="button button-small button-outline"
-            onClick={()=>void send('/'+d.id+'/command',{action})}>{label}</button>)}
-      </div>}
+      {!d.pending && !d.playing && <EchoControls key={d.id+d.songs}
+        id={d.id} online={d.online} disabled={busy} tracks={roomId ? [] : d.tracks}
+        dirty={draft[d.id]!==undefined && draft[d.id]!==d.songs}/>}
       {!roomId && <button className="button button-small button-plain" disabled={busy}
         onClick={()=>void send('/'+d.id+'/revoke',{})}>Revoca Echo</button>}
     </div>)}

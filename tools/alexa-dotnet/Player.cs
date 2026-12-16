@@ -172,3 +172,83 @@ internal sealed class Player(Amazon amazon,Device device)
         // Only stop or idle may release the reservation after confirming the pause.
     }
 }
+
+// Auditions are separate from the game clock. Only the open owner page can ask
+// us to advance, and only while its previously verified recording still plays.
+internal sealed class Audition(Amazon amazon,Device device)
+{
+    private Snapshot? recording;
+    private string? session;
+    internal void Reset(){recording=null;session=null;}
+
+    internal static string Diagnostic(Exception error) => error switch
+    {
+        OperationCanceledException => "timeout",
+        AlexaFailure {Status:401 or 403} => "auth",
+        AlexaFailure a => a.Stage switch
+        {
+            "servizi musicali Alexa" or "Amazon Music non disponibile" => "provider",
+            "validazione brano Alexa" or "ricerca musicale non validata" => "search",
+            "avvio brano Alexa" => "launch",
+            "gruppo diverso dall'uscita selezionata" => "group",
+            "sorgente musicale non riconosciuta" => "source",
+            "tempo Echo non valido" or "metadati Echo incompleti" => "metadata",
+            "brano diverso" => "different",
+            "audio disattivato" => "muted",
+            "inizio non confermato" => "restart",
+            "sequenza interrotta" => "changed",
+            _ => "state"
+        },
+        _ => "network"
+    };
+
+    private async Task<Snapshot> Read(CancellationToken ct)
+    {
+        using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(1400);
+        return Snapshot.From(await amazon.Player(device,limit.Token),device);
+    }
+
+    internal static void Verify(Song song,Snapshot current,long elapsed)
+    {
+        if(current.State!="PLAYING")throw new AlexaFailure("stato musicale non utilizzabile");
+        if(!song.Matches(current))throw new AlexaFailure("brano diverso");
+        if(current.Muted)throw new AlexaFailure("audio disattivato");
+        if(current.Position>elapsed+5000 || current.Position>=current.Duration)
+            throw new AlexaFailure("inizio non confermato");
+    }
+
+    internal async Task<(string Code,int RemainingMs)> Start(string request,Song song,string? after,CancellationToken ct)
+    {
+        using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(11000);
+        if(after!=null)
+        {
+            if(after!=session || recording==null)throw new AlexaFailure("sequenza interrotta");
+            var playing=await Read(limit.Token);
+            if(!recording.Same(playing) || playing.State!="PLAYING" || playing.Muted)
+                throw new AlexaFailure("sequenza interrotta");
+            int remaining=playing.Duration-playing.Position;
+            if(remaining>2000)return ("waiting",remaining);
+            await Task.Delay(remaining,limit.Token);
+        }
+        Reset();
+        // Submit the search once. The player may still report the previous title
+        // for a few seconds. Only the read-only status call is retried.
+        await amazon.Play(device,song,limit.Token);
+        var clock=Stopwatch.StartNew();
+        while(true)
+        {
+            try
+            {
+                var current=await Read(limit.Token);
+                Verify(song,current,clock.ElapsedMilliseconds);
+                recording=current;session=request;
+                return ("verified",current.Duration-current.Position);
+            }
+            catch(AlexaFailure e) when(e.Status==null && clock.ElapsedMilliseconds<4800) { }
+            catch(OperationCanceledException) when(!limit.IsCancellationRequested && clock.ElapsedMilliseconds<4800) { }
+            await Task.Delay(330,limit.Token);
+        }
+    }
+}

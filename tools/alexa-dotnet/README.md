@@ -41,6 +41,29 @@ from a speaker to its group is performed. When Amazon provides a group identifie
 during a round it must match the selected group. A group that is absent from the device
 list or lacks playback metadata may be usable only via the Alexa app.
 
+## Owner controls in the web app
+
+With the native connector and a matching server release, open **Le mie risorse → Telecomando Echo**.
+**Cambia uscita** shows the online Echo devices and audio groups on the linked account.
+The MoscoGame owner of this remote is therefore trusted to see their names and to control them.
+Only the names, group/current flags and random two-minute selection keys leave the connector.
+Confirm the intended output. The connector checks availability again and saves the selection
+in the encrypted local profile. Music already playing on another device stays there.
+The terminal command above remains available. No Amazon login is required for a switch.
+
+Save one `Title - Artist` pair per line. **Ascolta** requests this exact entry on Amazon Music.
+**Riproduci tutti** follows the saved order. **Mescola e riproduci** uses each entry once in a
+shuffled order. List navigation and Alexa queue controls are separate. A successful search
+alone does not confirm playback. The connector reads the player's status and compares both
+title and artist, with case, punctuation and accent normalization. Wrong versions, missing
+metadata and non-Amazon sources can prevent confirmation. Verify the sound on the speaker.
+
+For automatic transitions, keep the page open and active. The browser asks for the next track
+near the end of the current one. The connector checks the previous session and live playback
+before advancing. A game, output change, pause or a different recording interrupts the sequence.
+Closing the page or ending a sequence does not stop Alexa's own queue. Use **Pausa audio**.
+The game timer and the game playlist remain independent of auditions.
+
 ## Italian playback and command errors
 
 At session startup and refresh the worker reads `/api/endpoints` on the Italian Alexa site.

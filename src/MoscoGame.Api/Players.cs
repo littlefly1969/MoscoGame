@@ -160,6 +160,7 @@ public sealed partial class Rooms
     {
         if (await db.Scalar("SELECT id FROM rooms WHERE id=$1 AND tv_seen>clock_timestamp()-interval '7 seconds'",m.Id)==null)
             throw Fault.Invalid("Collega la TV alla partita e attendi che sia aggiornata.");
+        await EchoRemote.Reserve(db,id);
         var catalog = await db.Scalar("""
             UPDATE music_players SET room_id=$1 WHERE id=$2 AND owner_id=$3 AND room_id IS NULL
                 AND seen>clock_timestamp()-interval '5 seconds'

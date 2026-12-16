@@ -56,6 +56,44 @@ def run(case):
         post("ack",200,receipt)
         case.assertTrue(command.result()["accepted"])
         post("ack",409,receipt)
+        # Only a persisted song on this owner's remote may reach the device.
+        expect(owner.request("POST",url+"/songs",{"songs":"Nuvole - Banda Blu\nNotte - Alba"}))
+        saved = expect(owner.request("GET","/api/echo"))[0]["tracks"]
+        case.assertEqual([x["title"] for x in saved],["Nuvole","Notte"])
+        play = {"action":"track","trackId":saved[1]["id"],"title":"Not in the list"}
+        expect(stranger.request("POST",url+"/command",play),403)
+        expect(stranger.request("POST",url+"/command",{"action":"outputs"}),403)
+        expect(owner.request("POST",url+"/command",{"action":"track"}),400)
+        expect(owner.request("POST",url+"/command",{**play,"trackId":"removed"}),409)
+
+        def exchange(request,reply,status=200):
+            listener=pool.submit(post,"listen")
+            observe()
+            result=pool.submit(owner.request,"POST",url+"/command",request)
+            work=listener.result()["job"]
+            case.assertEqual(work["action"],request["action"])
+            post("ack",200,{"requestId":work["requestId"],**reply})
+            return work,expect(result.result(),status)
+        job,verified=exchange(play,{"accepted":True,"code":"verified","remainingMs":63000})
+        case.assertEqual(job["song"]["title"],"Notte")
+        case.assertEqual(job["song"]["artist"],"Alba")
+        case.assertEqual(verified["session"],job["requestId"])
+        _,wait=exchange({"action":"advance","trackId":saved[0]["id"],"after":verified["session"]},
+                        {"accepted":True,"code":"waiting","remainingMs":42000})
+        case.assertTrue(wait["waiting"])
+        case.assertEqual(wait["session"],verified["session"])
+        exchange(play,{"accepted":True},503)
+        _,issue=exchange(play,{"accepted":False,"code":"different"},503)
+        case.assertIn("altro titolo",issue["error"])
+        _,issue=exchange(play,{"accepted":False,"code":"private value"},503)
+        case.assertNotIn("private value",str(issue))
+        item={"key":uuid.uuid4().hex,"group":True,"name":"Cinema","current":False}
+        _,listing=exchange({"action":"outputs"},{"accepted":True,"code":"outputs","outputs":[{**item,"serial":"private"}]})
+        case.assertEqual(listing["outputs"],[item])
+        select={"action":"select","outputKey":item["key"]}
+        expect(owner.request("POST",url+"/command",select),400)
+        chosen,_=exchange({**select,"confirm":True},{"accepted":True,"code":"selected"})
+        case.assertEqual(chosen["outputKey"],item["key"])
         expect(owner.request("POST",url+"/assign",{"roomId":""}))
         listen = pool.submit(post,"listen",401)
         case.assertEqual(observe()["roomId"],"")
@@ -83,6 +121,8 @@ def run(case):
     params = case.payload(game,"start",game="music",playerId=second["id"],seconds=30)
     expect(case.move_request(owner,game["id"],params))
     expect(owner.request("POST",url+"/command",{"action":"next"}),403)
+    expect(owner.request("POST",url+"/command",{"action":"outputs"}),403)
+    expect(owner.request("POST",url+"/command",play),403)
     expect(owner.request("POST",url+"/songs",songs),409)
     expect(owner.request("POST",url+"/assign",{"roomId":""}),403)
     def confirm(command,state):

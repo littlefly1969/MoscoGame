@@ -54,6 +54,17 @@ def exercise(case):
         return path, dict(sheet=sheet, revision=row["revision"])
 
     path, item = propose("Luna Rossa")
+    # Retry a missing photo from page zero without asking ChatGPT for another person.
+    case.assertEqual(post(path, {**item,"action":"restart"})["state"], "search")
+    for _ in range(100):
+        case.assertFalse(link.poll())
+        retried = get(path)["row"]
+        if retried["state"] != "search":
+            break
+        time.sleep(.1)
+    case.assertEqual(retried["sheet"]["name"], "Luna Rossa")
+    case.assertEqual(retried["state"], "missing")
+    item["revision"] = retried["revision"]
     post(path, {**item,"action":"reject"})
     case.assertEqual(get()["batches"][0]["approved"], 0)
     path, item = propose("Stella Verde")

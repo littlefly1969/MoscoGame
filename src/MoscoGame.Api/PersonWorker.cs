@@ -113,7 +113,24 @@ public sealed partial class Rooms
         }
     }
 
-    private async Task<PhotoResult[]> Acquire(ImageTask image,CancellationToken ct)
+    private sealed record SearchReply(PhotoResult[] Photos,string? Commons=null,string? Openverse=null,string? Error=null);
+
+    private static string SourceStatus(string source,string? code) => code switch
+    {
+        null => "",
+        "busy" => $"La ricerca su {source} è sovraccarica.",
+        "lag" => $"{source} è temporaneamente in ritardo.",
+        "limit" => $"{source} ha raggiunto il limite di richieste. Attendi prima di riprovare.",
+        "denied" => $"{source} ha negato l’accesso.",
+        "timeout" => $"Tempo di ricerca scaduto su {source}.",
+        "network" => $"Connessione a {source} non riuscita.",
+        "format" => $"Risposta di {source} illeggibile.",
+        "download" => $"Download delle immagini da {source} non riuscito.",
+        "empty" => $"Nessuna foto idonea da {source}.",
+        _ => $"{source} non disponibile."
+    };
+
+    private async Task<SearchReply> Acquire(ImageTask image,CancellationToken ct)
     {
         if (config["MOSCO_FACES_SOCKET"] is not {Length:>0} path)
             throw new InvalidOperationException("Servizio foto non configurato.");
@@ -133,17 +150,38 @@ public sealed partial class Rooms
             if (output.Length+n>4*1024*1024) throw new InvalidDataException("Risposta foto troppo grande.");
             output.Write(buffer,0,n);
         }
-        return Decode<PhotoResult[]>(Encoding.UTF8.GetString(output.ToArray()));
+        using var body = JsonDocument.Parse(output.ToArray());
+        var root = body.RootElement;
+        // A previous worker may still be serving during a rolling update.
+        if (root.ValueKind == JsonValueKind.Array)
+            return new SearchReply(root.Deserialize<PhotoResult[]>(Db.Json) ?? []);
+        var reply = root.Deserialize<SearchReply>(Db.Json);
+        return reply?.Photos != null ? reply : throw new JsonException();
     }
 
     private async Task SearchPhotos(string batch,ImageTask image,CancellationToken ct)
     {
         PhotoResult[] results=[];
         var message="Nessuna nuova foto idonea. Riprova o carica un ritratto.";
-        try { results=await Acquire(image,ct); }
+        string? sourceNote=null;
+        try
+        {
+            var reply=await Acquire(image,ct);
+            results=reply.Photos;
+            sourceNote=SourceStatus("Wikimedia Commons",reply.Commons);
+            if (reply.Error!=null)
+                message=reply.Error=="timeout" ? "Tempo scaduto nel servizio foto. Riprova." :
+                    "Il servizio foto non ha completato la ricerca. Riprova o carica una foto.";
+            else if (results.Length==0 && (reply.Commons!=null || reply.Openverse!=null))
+                message=$"{sourceNote} {SourceStatus("Flickr tramite Openverse",reply.Openverse)}".Trim();
+        }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            message="Ricerca non disponibile. Controlla rete e servizio foto, riprova o carica una foto.";
+            message=ex switch {
+                OperationCanceledException => "Tempo scaduto nel servizio foto. Riprova.",
+                JsonException => "Risposta del servizio foto vuota o non leggibile. Riprova.",
+                _ => "Servizio foto non raggiungibile. Controlla il servizio faces o carica una foto."
+            };
             logger.LogWarning("Ricerca immagini non disponibile ({Error})",ex.GetType().Name);
         }
         await using var db=await pool.OpenConnectionAsync(ct);
@@ -174,6 +212,8 @@ public sealed partial class Rooms
             if (valid.Count>0) message=valid[0].Info.Warning;
         }
         var state=valid.Count==0?"missing":message==""?"ready":"manual";
+        if (valid.Count>0 && !string.IsNullOrEmpty(sourceNote))
+            message=$"{sourceNote} Foto alternative da Flickr tramite Openverse. {message}".TrimEnd();
         await db.Exec("UPDATE person_drafts SET state=$2,note=$3,revision=revision+1 WHERE id=$1",image.Id,state,message);
         await tx.CommitAsync(ct);
     }

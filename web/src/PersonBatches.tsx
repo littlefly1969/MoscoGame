@@ -85,7 +85,7 @@ function Setup({queue, submit, busy}: {queue: Queue; submit: Submit; busy: boole
           defaultValue={last?.instructions ?? queue.defaults} />
         <p className="hint">Le istruzioni restano disponibili per il prossimo lotto. Il formato e i controlli sono fissi.</p>
       </details>
-      <p className="hint">ChatGPT riceve i criteri e i nomi delle proposte recenti da escludere. Per ogni nome il server cerca foto su Wikimedia Commons. Le immagini restano fuori da ChatGPT.</p>
+      <p className="hint">ChatGPT riceve i criteri e i nomi delle proposte recenti da escludere. Per le foto il server cerca il nome su Wikimedia Commons. Se non trova ritratti adatti, cerca lo stesso nome su Flickr tramite Openverse. Le immagini restano fuori da ChatGPT.</p>
       <p className="hint">Puoi chiudere il browser. Se usi il connettore locale, lascialo acceso e aggiornato. Ogni scarto richiede un sostituto.</p>
       <button className="button button-primary" disabled={!chat?.online || !chat.compatible}>Prepara il lotto</button>
     </fieldset>
@@ -171,10 +171,11 @@ function Review({item, scope, submit, busy}: {item: Summary; scope: Options['sco
       {detail.photos.map((p,i) => <button key={p.id} type="button" aria-pressed={p.id===selected?.id}
         onClick={() => select(p)}><img alt={'Foto '+(i+1)} src={endpoint(p.id)} /><span>{p.info.score}/100</span></button>)}
     </div>
-    {selected && <p className="hint"><a href={selected.info.source} target="_blank" rel="noreferrer">Fonte su Commons ↗</a>
+    {selected && <p className="hint"><a href={selected.info.source} target="_blank" rel="noreferrer">{selected.info.source.startsWith('https://www.flickr.com/')?'Fonte su Flickr':'Fonte su Commons'} ↗</a>
       {' · '}{selected.info.license} {selected.info.warning}</p>}
-    <p className="hint">Il punteggio valuta la foto. Verifica tu identità, diritti, ritaglio, punti e indizi. Ctrl o ⌘ + Invio approva dopo la conferma.</p>
+    <p className="hint">Il punteggio valuta la qualità della foto. Prima di approvare verifica sulla fonte identità, autore e licenza. Controlla ritaglio, punti e indizi. Ctrl o ⌘ + Invio approva dopo la conferma.</p>
     <div className="button-row">
+      {item.state==='missing' && <button className={btn} onClick={() => void act('restart')}>Riprova dalla prima pagina</button>}
       <button className={btn} onClick={() => void act('retry')}>Cerca altre foto</button>
       <label className="people-file">Carica una foto<input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => {
         const f=e.target.files?.[0];

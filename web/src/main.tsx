@@ -11,3 +11,4 @@ createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictM
 if (import.meta.env.PROD && 'serviceWorker' in navigator && location.pathname !== '/tv') {
   void navigator.serviceWorker.register('/sw.js').catch(() => undefined);
 }
+import './board.css';

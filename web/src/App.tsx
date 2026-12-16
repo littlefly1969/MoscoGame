@@ -4,6 +4,7 @@ import { api, ApiError, message, type Identity, type RoomSummary, type RoomView 
 import { CardLibrary } from './Organizer';
 import { AudioPlayer } from './AudioPlayer';
 import { Resources } from './Resources';
+import { Install, Recover } from './Phone';
 import { Room } from './Room';
 import { Television } from './Television';
 import { getCode, Loading, Notice, phaseLabel } from './ui';
@@ -63,7 +64,8 @@ function CodeForm({ onEnter, busy, initialCode = '' }: {
   );
 }
 
-function Landing({ enter, busy, navigate, error }: {
+function Landing({ enter, busy, navigate, error, recover }: {
+  recover?: (user:Identity)=>void;
   enter: (code: string) => void; busy: boolean; navigate: Navigate; error: string;
 }) {
   return (
@@ -73,6 +75,8 @@ function Landing({ enter, busy, navigate, error }: {
           <h1 id="home-title">La serata<br /> <em>si gioca.</em></h1>
           <p>Domande, disegni e colpi di scena. Raduna le squadre, accendi la TV e dai il via alla partita.</p>
           <CodeForm onEnter={enter} busy={busy} />
+          {recover && <Recover done={recover} />}
+          <Install />
           {error && <Notice error>{error}</Notice>}
           <Link to="/regia" navigate={navigate} className="inline-link">Organizza una partita <ArrowDownRight aria-hidden="true" size={18} /></Link>
         </div>
@@ -390,7 +394,21 @@ function GameApp() {
   const checkSession = async (signal?: AbortSignal) => {
     setSessionError('');
     try {
-      setUser(await api<Identity>('/api/me', undefined, signal));
+      const me=await api<Identity>('/api/me',undefined,signal);
+      if (signal?.aborted) return;
+      setUser(me);
+      if(location.pathname==='/' && !location.search) {
+        let id=me.role==='guest' ? me.roomId : undefined;
+        if(me.role==='user') {
+          const rooms=await api<RoomSummary[]>('/api/rooms',undefined,signal).catch(()=>[]);
+          const active=rooms.filter(r=>!['finished','lobby'].includes(r.phase));
+          if(active.length===1) id=active[0].id;
+        }
+        if(id && !signal?.aborted && location.pathname==='/') {
+          history.replaceState(null,'','/stanza/'+id);
+          setAddress('/stanza/'+id);
+        }
+      }
     } catch (issue) {
       if (signal?.aborted) return;
       setUser(null);
@@ -454,7 +472,7 @@ function GameApp() {
   };
 
   const logout = async () => {
-    if (user?.role === 'guest' && !window.confirm('Uscire come ospite? Se la partita è già iniziata non potrai rientrare.')) return;
+    if (user?.role === 'guest' && !window.confirm('Uscire come ospite? Per rientrare a partita iniziata serve il codice personale salvato. In sala d’attesa perderai il posto.')) return;
     try {
       await api('/api/logout', {});
       setUser(null);
@@ -470,7 +488,9 @@ function GameApp() {
   }
 
   const signedIn = user?.role === 'user';
-  let content = <Landing enter={enter} busy={entryBusy} navigate={navigate} error={entryError} />;
+  let content = <Landing recover={user || checking ? undefined : identity=>{
+    setUser(identity); navigate('/stanza/'+identity.roomId);
+  }} enter={enter} busy={entryBusy} navigate={navigate} error={entryError} />;
   const guest = user?.role === 'guest';
   if (dashboard || joining || authRoute || match || guest) {
     if (checking) {
@@ -497,7 +517,7 @@ function GameApp() {
       content = <Auth register={register} setRegister={value => { setRegister(value); setAuthError(''); }}
         submit={authenticate} pendingCode={pendingCode} error={authError} busy={authBusy} />;
     } else if (match) {
-      content = <Room guest={guest} key={match[1]} id={match[1]} onBack={() => navigate(guest ? '/' : '/regia')}
+      content = <Room logout={logout} guest={guest} key={match[1]} id={match[1]} onBack={() => navigate(guest ? '/' : '/regia')}
         onSignIn={() => { setUser(null); navigate(guest ? '/' : `/accesso?room=${match[1]}`); }} />;
     } else {
       content = <Dashboard user={user} navigate={navigate} enter={enter} entryBusy={entryBusy} entryError={entryError} onDeleted={() => { setUser(null); navigate('/'); }} />;
@@ -510,6 +530,9 @@ function GameApp() {
       <Header user={signedIn || guest ? user : null} navigate={navigate} logout={logout} />
       {sessionError && <div className="container"><Notice error>{sessionError}</Notice></div>}
       <div id="page-content" tabIndex={-1} ref={mainRef}>{content}</div>
+      {!user && !checking && (authRoute || match || joining) && <div className="container">
+        <Recover done={identity=>{setUser(identity); navigate('/stanza/'+identity.roomId);}} />
+      </div>}
       {joining && <div className="container"><Link className="inline-link" navigate={navigate} to="/"><ArrowLeft size={17} aria-hidden="true" /> Torna alla home</Link></div>}
     </>
   );

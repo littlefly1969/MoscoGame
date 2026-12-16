@@ -18,7 +18,7 @@ public static partial class Engine
 
         // Do not turn the last, unanswered draw into a public solution at expiry.
         var recap = match.Game=="words" && phase=="closed" && match.RoundOutcome=="timeout";
-        var visibleCard = match.RoundOutcome=="cancelled" ? null : recap ? match.LastCard : match.Card;
+        var visibleCard = recap ? match.LastCard : match.Card;
         return new RoomView
         {
             Board = match.Board is {} b ? new BoardView(b.Options,[..b.History],
@@ -296,7 +296,7 @@ public static partial class Engine
             Variants = answerVisible ? [.. card.Variants] : [],
             Explanation = answerVisible ? card.Explanation : "",
             PhotoCredit = answerVisible ? card.PhotoCredit : null,
-            Forbidden = Show("forbidden") ? [.. card.Forbidden] : [],
+            Forbidden = phase!="closed" && Show("forbidden") ? [.. card.Forbidden] : [],
             Frame = frame, FrameIndex = frameIndex,
         };
     }

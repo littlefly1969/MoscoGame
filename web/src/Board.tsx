@@ -114,7 +114,7 @@ export function BoardStage({ room, syncedAt, live, send, disabled }: {
       const delta=points.filter(m=>m.teamId===t.id).reduce((sum,m)=>sum+m.amount,0);
       return delta ? <span key={t.id}>{t.name} {delta>0?'+':''}{delta} pt</span> : null;
     })}
-    <p>{room.cancelVote ? 'Votazione in corso' : left ? 'Prossima prova tra '+left+' s' : 'Preparazione in corso…'}</p>
+    <p>{board.notice || (room.cancelVote ? 'Votazione in corso' : left ? 'Prossima prova tra '+left+' s' : 'Preparazione in corso…')}</p>
   </div>;
   if (!isPreparing(room)) return null;
   return <section className="round-stage board-stage" aria-live="polite">

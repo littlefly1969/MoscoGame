@@ -1,4 +1,5 @@
 import { BoardStage, History, isPreparing } from './Board';
+import { Install, PhoneBar, SeatCode, usePhoneMode } from './Phone';
 import { EchoRemote } from './EchoRemote';
 import { ArrowLeft, ArrowRight, Check, ChevronRight, CirclePause, Eye, EyeOff, Flag, LockKeyhole,
   PencilLine, Play, Plus, Radio, Smartphone, Trophy, Users, VolumeX, X, Zap } from 'lucide-react';
@@ -209,12 +210,13 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
           <LockKeyhole size={32} aria-hidden="true" />
           <p>Ascolta gli indizi. Il telefono ufficiale invia la risposta.</p>
         </div>}
-        {card?.forbidden.length ? <div className="forbidden"><h3>Parole vietate</h3><ul>{card.forbidden.map(word => <li key={word}>{word}</li>)}</ul></div> : null}
+        {!closed && card?.forbidden.length ? <div className="forbidden"><h3>Parole vietate</h3><ul>{card.forbidden.map(word => <li key={word}>{word}</li>)}</ul></div> : null}
         {room.game === 'draw' && !closed && <p className="hint">{executor
           ? 'Disegna qui con il dito, senza usare lettere o numeri.'
           : <><strong>{performer?.name}</strong> disegna. La squadra risponde dal telefono ufficiale.</>}</p>}
         {room.game === 'draw' && <Drawing key={room.turn} strokes={room.strokes} editable={mayDraw}
           disabled={disabled} send={send} undo={room.actions.includes('undo')} clear={room.actions.includes('clear')} />}
+        {closed && !secret && room.game==='words' && <p>Tempo terminato. Nessuna parola da mostrare.</p>}
         {closed && secret && <div className="solution">
           <span>Soluzione</span><strong>{secret}</strong>
           {card?.explanation && <p>{card.explanation}</p>}
@@ -423,8 +425,9 @@ function ViewerRole({ room, team }: { room: RoomView; team?: Team }) {
   );
 }
 
-export function Room({ id, guest, onBack, onSignIn }: { id: string; guest?: boolean; onBack: () => void; onSignIn: () => void }) {
+export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void; id: string; guest?: boolean; onBack: () => void; onSignIn: () => void }) {
   const { room, syncedAt, link, busy, error, send, refresh } = useRoom(id);
+  const small=usePhoneMode();
   const [finishConfirm, setFinishConfirm] = useState(false);
   const connected = link === 'connected';
   const disabled = busy || !connected;
@@ -443,50 +446,20 @@ export function Room({ id, guest, onBack, onSignIn }: { id: string; guest?: bool
   const lobby = room.phase === 'lobby';
   const ended = room.phase === 'finished';
   const team = room.teams.find(item => item.id === room.teamId);
-
-  return (
-    <main className="container room-shell">
-      {back}
-      <header className="page-heading room-heading">
-        <div><h1>{room.name}</h1><ViewerRole room={room} team={team} /></div>
-        <div className="room-status"><span className="phase-label"><Radio size={16} aria-hidden="true" />{phaseLabel[room.phase]}</span>
-          {!lobby && room.turn > 0 && <span>Giro {room.round}/{room.rounds}</span>}
-        </div>
-      </header>
-      {!connected && <Notice error>Connessione interrotta. Riconnessione in corso…</Notice>}
-      {error && <Notice error>{error}</Notice>}
-      <div className={`room-layout${lobby ? ' lobby-layout' : ''}`}>
-        <div className="stack">
-          {lobby ? <TeamSetup {...controls} /> : ended ? <Winners room={room} /> : room.phase === 'suspended' ? (
-            <>
-              <section className="sheet suspended-sheet">
-                <CirclePause size={33} aria-hidden="true" /><h2>Partita sospesa</h2>
-                {room.game === 'music'
-                  ? <p>Se il brano continua, ferma il lettore. Verifica TV e lettore prima di riprendere. I timer sono fermi.</p>
-                  : <p>Timer, punteggi e consensi sono conservati. La regia può riprendere la partita.</p>}
-                {room.actions.includes('restore') && <button className="button button-primary" disabled={disabled}
-                  onClick={() => void send({ type: 'restore' })}><Play size={18} aria-hidden="true" />Riprendi partita</button>}
-              </section>
-              {room.game === 'music' && <ConsultationPanel {...controls} />}
-            </>
-          ) : <>
-            <RoundStage {...controls} live={connected} syncedAt={syncedAt} />
-            {isPreparing(room) ? null : room.simultaneous
-              ? <OrderConsole key={room.turn} {...controls} />
-              : <Console key={`${room.turn}-${room.windowNumber}-${room.remainingPasses}`} {...controls} />}
-            {room.game === 'music' && !isPreparing(room) && room.phase !== 'roundEnd' && room.actions.includes('suspend') &&
-              <button className="button button-outline" disabled={disabled} onClick={() => void send({ type: 'suspend' })}>
-                <CirclePause size={18} aria-hidden="true" />Fermo tecnico
-              </button>}
-            <ConsultationPanel {...controls} />
-          </>}
-          {room.actions.includes('start') && <StartPanel key={room.turn} {...controls} />}
-        </div>
+  const compact = small && !lobby && !ended;
+  const urgent = !!room.pauseVote || !!room.cancelVote || room.phase==='ready' || room.phase==='paused';
+  const extras = (
         <aside className="stack">
+          {lobby && <Install />}
+          {guest && team && !ended && <SeatCode />}
           {room.isOwner && <GenerationBadge result={room.generationResult} />}
           {lobby && room.code && <InvitePanel code={room.code} />}
           {(!lobby || !room.code) && <Scoreboard room={room} />}
           <History room={room} />
+          {compact && !urgent && <ConsultationPanel {...controls} />}
+          {compact && <details className="sheet"><summary>Giocatori</summary>
+            {room.teams.map(t=><p key={t.id}><b>{t.name}</b> · {room.members.filter(p=>p.teamId===t.id).map(p=>p.name).join(', ')}</p>)}
+          </details>}
           {!lobby && !ended && room.actions.includes('official') && <details className="sheet">
             <summary><Users aria-hidden="true" size={20} />Ruoli delle squadre</summary>
             {room.teams.filter(item => room.isOwner || item.id === room.teamId).map(item =>
@@ -505,6 +478,50 @@ export function Room({ id, guest, onBack, onSignIn }: { id: string; guest?: bool
             </div>
           </details>}
         </aside>
+  );
+
+  return (
+    <main className={compact ? 'container room-shell phone-game' : 'container room-shell'}>
+      {compact ? <PhoneBar room={room} connected={connected} logout={logout} back={onBack}>{extras}</PhoneBar> : <>
+      {back}
+      <header className="page-heading room-heading">
+        <div><h1>{room.name}</h1><ViewerRole room={room} team={team} /></div>
+        <div className="room-status"><span className="phase-label"><Radio size={16} aria-hidden="true" />{phaseLabel[room.phase]}</span>
+          {!lobby && !isPreparing(room) && room.turn > 0 && <span>Giro {room.round}/{room.rounds}</span>}
+        </div>
+      </header></>}
+      {!connected && <Notice error>Connessione interrotta. Riconnessione in corso…</Notice>}
+      {error && <Notice error>{error}</Notice>}
+      <div className={`room-layout${lobby ? ' lobby-layout' : ''}`}>
+        <div className="stack">
+          {lobby ? <TeamSetup {...controls} /> : ended ? <Winners room={room} /> : room.phase === 'suspended' ? (
+            <>
+              <section className="sheet suspended-sheet">
+                <CirclePause size={33} aria-hidden="true" /><h2>Partita sospesa</h2>
+                {room.game === 'music'
+                  ? <p>Se il brano continua, ferma il lettore. Verifica TV e lettore prima di riprendere. I timer sono fermi.</p>
+                  : <p>Timer, punteggi e consensi sono conservati. La regia può riprendere la partita.</p>}
+                {room.actions.includes('restore') && <button className="button button-primary" disabled={disabled}
+                  onClick={() => void send({ type: 'restore' })}><Play size={18} aria-hidden="true" />Riprendi partita</button>}
+              </section>
+              {room.game === 'music' && <ConsultationPanel {...controls} />}
+            </>
+          ) : <>
+            {compact && urgent && <ConsultationPanel {...controls} />}
+            <RoundStage {...controls} live={connected} syncedAt={syncedAt} />
+            {isPreparing(room) || room.phase==='roundEnd' ? null : room.simultaneous
+              ? <OrderConsole key={room.turn} {...controls} />
+              : <Console key={`${room.turn}-${room.windowNumber}-${room.remainingPasses}`} {...controls} />}
+            {room.game === 'music' && !isPreparing(room) && room.phase !== 'roundEnd' && room.actions.includes('suspend') &&
+              <button className="button button-outline" disabled={disabled} onClick={() => void send({ type: 'suspend' })}>
+                <CirclePause size={18} aria-hidden="true" />Fermo tecnico
+              </button>}
+            {!compact && <ConsultationPanel {...controls} />}
+            {compact && room.phase==='roundEnd' && <Scoreboard room={room} />}
+          </>}
+          {room.actions.includes('start') && <StartPanel key={room.turn} {...controls} />}
+        </div>
+        {!compact && extras}
       </div>
     </main>
   );

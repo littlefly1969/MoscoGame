@@ -109,7 +109,7 @@ public sealed partial class Rooms
         await write.Exec("UPDATE board_jobs SET payload=$3::jsonb WHERE room_id=$1 AND ticket=$2",id,ticket,payload);
     }
 
-    private static async Task BeginBoard(NpgsqlConnection db,Match m,Move move,RequestInfo info)
+    private static async Task BeginBoard(NpgsqlConnection db,Match m,RequestInfo info)
     {
         var b=m.Board!;
         var profile=(info.Profile ?? (await ReadDeck(db,m)).Profile).Checked();
@@ -133,20 +133,19 @@ public sealed partial class Rooms
         await SaveDeck(db,m.Id,new(profile,null,[]));
     }
 
-    private static async Task<bool> BoardTick(NpgsqlConnection db,NpgsqlTransaction tx,Match m,DateTimeOffset now)
+    private static async Task<Match?> BoardTick(NpgsqlConnection db,NpgsqlTransaction tx,Match m,DateTimeOffset now)
     {
         if(m.Board is not {} b || m.Phase is not ("preparing" or "roundEnd" or "countdown")
-            || m.CancelVote!=null || !(b.Due<=now)) return false;
+            || m.CancelVote!=null || !(b.Due<=now)) return null;
         var raw=await db.Scalar("SELECT payload::text FROM board_jobs WHERE room_id=$1 AND slot=$2 AND game=$3",
             m.Id,m.Turn,b.Schedule[m.Turn]);
         if(raw==null)
         {
             await db.Exec("UPDATE rooms SET due=now()+interval '500 milliseconds' WHERE id=$1",m.Id);
             await tx.CommitAsync();
-            return false;
+            return null;
         }
         var prepared=JsonSerializer.Deserialize<Preparation>(raw,Db.Json);
-        var original=JsonSerializer.Serialize(m,Db.Json);
         await tx.SaveAsync("launch");
         try
         {
@@ -157,8 +156,15 @@ public sealed partial class Rooms
             if(prepared==null) throw Fault.Invalid("Preparazione non disponibile.");
             if(m.Phase!="countdown")
             {
+                // Keep the music checkpoint intact until the player acknowledges stop.
+                if (m.Game=="music" && await db.Scalar("SELECT id FROM music_players WHERE room_id=$1",m.Id)!=null)
+                {
+                    b.Due=now.AddSeconds(2);
+                    b.Notice="Attendo lo stop audio. Se il lettore è scollegato, fermalo e revocalo in regia.";
+                    return m;
+                }
                 Engine.PrepareTurn(m,now);
-                return true;
+                return m;
             }
             await RequireReleased(db,m.Id);
             var card=prepared.Card;
@@ -178,14 +184,9 @@ public sealed partial class Rooms
         {
             await tx.RollbackAsync("launch");
             // Discard partially applied engine and audio changes together.
-            var clean=JsonSerializer.Deserialize<Match>(original,Db.Json)!;
-            m.Board=clean.Board;
-            m.MusicPlayer=clean.MusicPlayer;
-            m.MusicActivity=clean.MusicActivity;
-            m.MusicPosition=clean.MusicPosition;
-            m.MusicAnchorTicks=clean.MusicAnchorTicks;
+            m=await Load(db,m.Id,true);
             Engine.DeferTurn(m,now);
         }
-        return true;
+        return m;
     }
 }

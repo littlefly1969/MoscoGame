@@ -75,7 +75,13 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         await using var db = await pool.OpenConnectionAsync();
         await using var tx = await db.BeginTransactionAsync();
         var m = await Load(db,id,true);
-        if (await BoardTick(db,tx,m,DateTimeOffset.UtcNow) || await Advance(db,m,DateTimeOffset.UtcNow))
+        if (m.Board!=null && (m.Phase=="roundEnd" || Engine.BetweenTurns(m.Phase)))
+        {
+            var updated=await BoardTick(db,tx,m,DateTimeOffset.UtcNow);
+            if(updated!=null) await Commit(db,tx,updated,"system","board-tick",Identity.Id());
+            return;
+        }
+        if (await Advance(db,m,DateTimeOffset.UtcNow))
             await Commit(db,tx,m,"system","tick",Identity.Id());
         else if (Monitoring(m) && !Engine.BetweenTurns(m.Phase))
         {
@@ -351,7 +357,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         else if (m.Game=="words" && Engine.HasWordTime(m,now) && move.Type is "pass" or "accept") card = await NextWord(db,m);
         try { Engine.Apply(m,actor.Id,actor.Name,move,now,card); }
         catch (InvalidOperationException ex) { throw Fault.Invalid(ex.Message); }
-        if(move.Type=="board") await BeginBoard(db,m,move,info);
+        if(move.Type=="board") await BeginBoard(db,m,info);
         await Commit(db,tx,m,actor.Id,move.Type,info.RequestId);
     }
 

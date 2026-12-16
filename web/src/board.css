@@ -1,0 +1,56 @@
+.mode-selector { margin-block: 1rem; }
+.board-editor { padding-block: .35rem; }
+.weight-row { display: grid; align-items: center; grid-template-columns: minmax(9.8rem,1.3fr) minmax(3rem,1fr) 3.9rem; gap: .55rem; padding: .35rem 0; border-bottom: 1px solid var(--line); }
+.weight-row label { display: flex; align-items: center; font-size: .91rem; gap: .45rem; cursor: pointer; min-height: 2.5rem; }
+.weight-row input[type=range] { padding: 0; border: 0; min-height: 2.65rem; width: 100%; min-width: 0; accent-color: var(--lemon); }
+.weight-row output { text-align: right; font-variant-numeric: tabular-nums; color: var(--lemon); }
+.weight-row:has(:disabled) { opacity: .63; }
+.board-stage { display: grid; justify-items: center; align-content: center; gap: .8rem; text-align: center; min-height: min(60dvh,34rem); padding: 1.6rem; }
+.board-stage > svg,.board-stage > strong,.board-recap strong { color: var(--lemon); }
+.board-stage h2 { font-size: clamp(2.2rem,4vw,4.2rem); overflow-wrap: anywhere; }
+.board-stage .count-in { font: 850 clamp(4rem,10vw,8rem)/1 var(--display); }
+.board-recap { display: flex; flex-wrap: wrap; gap: .65rem; align-items: center; padding: .8rem 1rem; background: var(--surface-raised); }
+.board-recap p { color: var(--mint); margin-left: auto; }
+.board-track { margin-top: 1rem; }
+.board-track ol { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .5rem; }
+.board-track li { font-size: .84rem; padding: .25rem .55rem; color: var(--mint); background: var(--ink); border-radius: .4rem; }
+.board-track li[aria-label] { color: var(--muted); border: 1px dashed var(--line); }
+.recover-seat { margin-block: .6rem; }
+.seat-code { display: block; font-size: 1.15rem; color: var(--lemon); font-weight: 750; letter-spacing: .04em; overflow-wrap: anywhere; }
+body:has(.phone-game) .site-header { display: none; }
+.phone-game { padding-block: max(.45rem,env(safe-area-inset-top)) calc(1rem + env(safe-area-inset-bottom)); width: min(100% - 1.2rem, 42rem); }
+.phone-bar { display: flex; gap: .65rem; margin-bottom: .65rem; align-items: center; }
+.phone-bar > div { min-width: 0; display: grid; }
+.phone-bar > div strong { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.phone-bar > div small { color: var(--muted); font-size: .8rem; }
+.phone-bar > b { margin-left: auto; color: var(--lemon); font: 800 1.4rem var(--display); white-space: nowrap; }
+.phone-drawer { color: var(--cream); background: var(--ink); border: 0; border-right: 1px solid var(--line); padding: max(1rem,env(safe-area-inset-top)) .8rem 2rem; margin: 0; width: min(95vw,26rem); max-width: 100%; height: 100dvh; max-height: 100%; overscroll-behavior: contain; }
+.phone-drawer::backdrop { background: rgb(8 5 15 / .7); }
+body:has(.phone-drawer[open]) { overflow: hidden; }
+.phone-game .room-layout { grid-template-columns: minmax(0,1fr); gap: .45rem; }
+.phone-game .room-layout > .stack { gap: .6rem; }
+.phone-game .stage-head { padding: .7rem .8rem .35rem; }
+.phone-game .stage-content { padding: .2rem .7rem .75rem; gap: .5rem; }
+.phone-game .turn-byline { padding: .12rem .8rem .45rem; }
+.phone-game .mode-info p,.phone-game .console > h2.console-prompt { display: none; }
+.phone-game .mode-info h2 { font-size: 1.14rem; }
+.phone-game .mode-icon { width: 2.3rem; height: 2.3rem; }
+.phone-game .quiz-question { min-height: clamp(5.5rem,23dvh,14rem); font-size: clamp(1.3rem,5.7vw,2rem); }
+.phone-game .quiz-question.long { font-size: 1.2rem; }
+.phone-game .quiz-question.extended { font-size: 1rem; }
+.phone-game .console { padding: .78rem; }
+.phone-game .buzzer { margin-top: 0; min-height: clamp(4.5rem,20dvh,11rem); }
+.phone-game .console:has(.buzzer:enabled) { position: sticky; bottom: env(safe-area-inset-bottom); z-index: 2; }
+.phone-game .stage-content img { max-height: 33dvh; object-fit: contain; }
+.phone-game.large-type :is(.stage-content, .quiz-question, .console, .console input) { font-size: 1.35rem; }
+@media (max-width: 460px) {
+  .weight-row { grid-template-columns: minmax(0,1fr) 3.6rem; gap: .1rem; }
+  .weight-row input[type=range] { grid-column: 1 / -1; grid-row: 2; min-height: 2rem; }
+  .weight-row:has(:disabled) input[type=range] { display: none; }
+  .weight-row label { min-height: 2.35rem; }
+}
+@media (max-height: 550px) and (orientation: landscape) {
+  .phone-game .room-layout > .stack:has(> .console) { grid-template-columns: 1.2fr 1fr; }
+  .phone-game .consultations { grid-column: 1 / -1; }
+  .phone-game .mode-icon { display: none; }
+}

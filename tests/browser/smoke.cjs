@@ -21,7 +21,8 @@ async function smoke() {
     return p;
   };
   const button = (p,name) => p.getByRole('button', {name,exact:true}).click();
-  const base = behindProxy ? 'https://game.test' : 'https://localhost:8443';
+  const proxyPort = process.env.MOSCO_PROXY_PORT || '443';
+  const base = behindProxy ? 'https://game.test' + (proxyPort === '443' ? '' : ':' + proxyPort) : 'https://localhost:8443';
   let invite = process.env.MOSCO_MANAGER_INVITE;
   const register = async p => {
     await button(p,'Prima volta? Registrati');

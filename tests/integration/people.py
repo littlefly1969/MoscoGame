@@ -141,6 +141,44 @@ def exercise(case):
         case.assertEqual(get("/draft/"+drafts[0]["id"])["row"]["sheet"]["biography"], "è"*600)
     finally:
         post(large+"cancel", {})
+    # A bad sibling cannot discard reviewed sheets or trigger another paid request.
+    link.poll()
+    partial = "/" + post("", {**options, "target":2})["id"] + "/state/"
+    try:
+        def next_person():
+            for _ in range(120):
+                work = link.poll()
+                if work:
+                    return work
+                time.sleep(.1)
+            raise AssertionError("Nessuna richiesta per il lotto")
+        work = next_person()
+        case.assertEqual(work["people"]["count"], 2)
+        survivor = {**item["sheet"], "name":"Marco Rossi", "aliases":["Rossi"],
+                    "clues":["Nel prossimo turno","Due","Tre","Quattro","Cinque"]}
+        link.result(work, {"people":[survivor], "skipped":[{"sheet":2,"rule":"reveal","item":3}]})
+        for _ in range(50):
+            queue = get()
+            if queue["batches"][0]["state"]=="paused":
+                break
+            time.sleep(.1)
+        case.assertEqual(queue["batches"][0]["state"],"paused")
+        case.assertIn("Scheda 2",queue["batches"][0]["reason"])
+        case.assertIn("indizio 3",queue["batches"][0]["reason"])
+        case.assertEqual([x["name"] for x in queue["drafts"]], ["Marco Rossi"])
+        case.assertFalse(link.poll())
+        post(partial+"resume", {})
+        remaining = next_person()
+        case.assertEqual(remaining["people"]["count"],1)
+        case.assertIn("Marco Rossi",remaining["people"]["exclude"])
+        link.result(remaining, {"people":[{**survivor, "name":"Altra proposta", "aliases":[]}]})
+        for _ in range(50):
+            if len(get()["drafts"])==2:
+                break
+            time.sleep(.1)
+        case.assertEqual(len(get()["drafts"]),2)
+    finally:
+        post(partial+"cancel", {})
     print("OK: personal connector, queue, replacements, preview, permission checks and atomic approval.")
 
 

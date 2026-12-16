@@ -38,6 +38,17 @@ internal sealed record PlanJob(string Id, string Game, string Topic, int Difficu
 
 internal static class CardDraft
 {
+    private static string[] ReviewChecks(string draft, PeopleRequest request)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(draft, new JsonDocumentOptions { MaxDepth=12, AllowDuplicateProperties=false });
+            return PersonSheet.Inspect(doc.RootElement,request).Skipped.Select(x=>x.Describe()).ToArray();
+        }
+        catch (PersonValidationException error) { return [error.Issue.Describe()]; }
+        catch (JsonException) { return ["Bozza JSON illeggibile. Ricostruisci il gruppo completo."]; }
+    }
+
     internal static async Task<JsonElement> GenerateAsync(OpenAiPlan openAi, OpenAiPlan.Session session, string model,
         PlanJob job, JsonSerializerOptions json, CancellationToken ct, Func<Task>? beforeReview = null, PlanTrace? trace = null)
     {
@@ -58,8 +69,11 @@ internal static class CardDraft
         trace?.Begin("delivery");
         if (beforeReview != null) await beforeReview();
         trace?.Begin("review");
+        var reviewInput = JsonSerializer.SerializeToNode(Input(candidate),json)!.AsObject();
+        if (job.People!=null)
+            reviewInput["validation"] = JsonSerializer.SerializeToNode(ReviewChecks(candidate,job.People),json);
         var review = await openAi.CompleteAsync(session, model, PlanCards.ReviewPrompt(job.Game),
-            JsonSerializer.Serialize(Input(candidate), json), ct, textLimit);
+            reviewInput.ToJsonString(json), ct, textLimit);
         trace?.Begin("validate");
         using var result = JsonDocument.Parse(review, new JsonDocumentOptions { MaxDepth = 12, AllowDuplicateProperties = false });
         var root = result.RootElement;
@@ -74,8 +88,9 @@ internal static class CardDraft
         if (job.People!=null)
         {
             // Forward only validated fields, independent of extra payload or whitespace.
-            var people = PersonSheet.Read(card, job.People);
-            return JsonSerializer.SerializeToElement(new { people }, JsonSerializerOptions.Web);
+            var group = PersonSheet.Inspect(card, job.People);
+            if (group.People.Length==0) throw new PersonValidationException(group.Skipped[0]);
+            return JsonSerializer.SerializeToElement(group, JsonSerializerOptions.Web);
         }
         var parsed = PlanCards.ParseDeck(job.Game, card.GetRawText());
         if ((job.Game is "music" or "portrait") && !job.Choices.Any(choice => choice.Id == parsed[0].Id))

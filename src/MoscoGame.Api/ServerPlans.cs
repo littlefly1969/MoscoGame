@@ -113,7 +113,8 @@ public sealed partial class ChatLink
         if (game=="people" && people!=null)
         {
             if (people.Model.Length>0 && people.Model!=model) throw new InvalidOperationException();
-            return new([],model,PersonSheet.Read(value,people));
+            var group=PersonSheet.ReadDelivery(value,people);
+            return new([],model,group.People,Skipped:group.Skipped);
         }
         var parsed=PlanCards.ParseDeck(game,value.GetRawText());
         if (game is "music" or "portrait")
@@ -133,6 +134,11 @@ public sealed partial class ChatLink
         if (!result.Reviewed || await Digest(actor)!=digest)
             throw new Fault(503,"Collegamento ChatGPT cambiato o verifica non completata.");
         try { return ValidateResult(job.Game,job.Choices,result.Card,result.Model,job.People) with { Report=result.Report }; }
+        catch (PersonValidationException ex)
+        {
+            throw new Fault(503,$"Controllo carta · {ex.Issue.Describe()} (CHAT_VALIDATE_INVALID).")
+            { Report=result.Report is {} trace ? trace with {Stage="validate",Reason="invalid",Issue=ex.Issue} : null };
+        }
         catch (Exception ex) when (ex is InvalidOperationException or JsonException or ArgumentException or FormatException)
         {
             throw new Fault(503,"La regia ha respinto la carta dopo la revisione (CHAT_VALIDATE_INVALID).")

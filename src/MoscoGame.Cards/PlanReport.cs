@@ -27,12 +27,16 @@ public sealed record PlanReport(string Model, string Stage, string Reason,
         GenerationMs is not < 0 && ReviewMs is not < 0 &&
         (GenerationMs ?? 0) <= TotalMs && (ReviewMs ?? 0) <= TotalMs - (GenerationMs ?? 0) &&
         (ReviewMs == null || GenerationMs != null) &&
-        HttpStatus is null or (>= 400 and <= 599) && ProviderCode == KnownCode(ProviderCode) &&
+        (HttpStatus is null or (>= 400 and <= 599) ||
+            !success && Stage is ("generate" or "review") && HttpStatus is >= 200 and <= 299 &&
+            Reason is ("stream" or "stream_html" or "stream_json" or "stream_empty" or "stream_error" or
+                "quota" or "incomplete" or "empty" or "json")) && ProviderCode == KnownCode(ProviderCode) &&
         (success ? Stage == "done" && Reason == "ok" && GenerationMs != null && ReviewMs != null &&
             HttpStatus == null && ProviderCode == null :
             Stage is "setup" or "renew" or "models" or "generate" or "review" or "validate" or "delivery" &&
             Reason is "timeout" or "network" or "http" or "json" or "rejected" or "format" or "invalid" or
-                "size" or "incomplete" or "empty" or "stream" or "failed" or "login" or "quota" or "access");
+                "size" or "incomplete" or "empty" or "stream" or "failed" or "login" or "quota" or "access" or
+                "stream_html" or "stream_json" or "stream_empty" or "stream_error");
 
     public string Describe()
     {
@@ -48,7 +52,12 @@ public sealed record PlanReport(string Model, string Stage, string Reason,
             "login" => "rinnova l’accesso a ChatGPT", "access" => "accesso negato per questa operazione",
             "quota" => "limite di utilizzo raggiunto", "http" => "richiesta rifiutata dal servizio",
             "json" => "risposta JSON non leggibile", "size" => "risposta troppo grande",
-            "stream" => "flusso di risposta non valido", "empty" => "risposta vuota",
+            "stream" => "formato di risposta non riconosciuto",
+            "stream_html" => "ricevuta una pagina HTML al posto degli eventi ChatGPT",
+            "stream_json" => "ricevuto JSON senza il flusso di eventi ChatGPT",
+            "stream_empty" => "il servizio non ha inviato dati",
+            "stream_error" => "il servizio ha restituito un errore al posto degli eventi",
+            "empty" => "risposta vuota",
             "incomplete" => "risposta interrotta o incompleta", "rejected" => "carta respinta dal revisore",
             "format" => "la revisione non contiene una carta completa",
             "invalid" => "dati incompatibili con le regole della prova",

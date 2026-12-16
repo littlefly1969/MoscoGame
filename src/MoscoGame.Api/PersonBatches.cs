@@ -153,10 +153,10 @@ public sealed partial class Rooms
             id,actor.Id,input.Revision)).SingleOrDefault()??throw Changed();
         if (row.state=="search" && input.Action is not ("reject" or "manual")) throw Changed();
         var next=input.Action switch {
-            "approve"=>"approved","reject"=>"rejected","retry"=>"search","manual"=>"manual",
+            "approve"=>"approved","reject"=>"rejected","retry" or "restart"=>"search","manual"=>"manual",
             "later" or "save"=>row.state,_=>throw Fault.Invalid("Azione non valida.")};
         var sheet=input.Sheet;
-        if (input.Action is "approve" or "save" or "retry")
+        if (input.Action is "approve" or "save" or "retry" or "restart")
         {
             CheckSheet(sheet);
             if (input.Action=="save" && row.name!=sheet!.Name) next="search";
@@ -180,10 +180,10 @@ public sealed partial class Rooms
         if (await db.Exec("""
             UPDATE person_drafts SET revision=revision+1,state=$3,sheet=coalesce(NULLIF($4,'')::jsonb,sheet),
               position=CASE WHEN $5='later' THEN clock_timestamp() ELSE position END,
-              page=CASE WHEN $3='search' THEN CASE WHEN $6 THEN 0 ELSE page+1 END ELSE page END,
+              page=CASE WHEN $3='search' THEN CASE WHEN $6 THEN 0 ELSE LEAST(page+1,100) END ELSE page END,
               note=CASE WHEN $3='search' THEN '' ELSE note END
             WHERE id=$1 AND revision=$2
-            """,id,input.Revision,next,sheet==null?"":Encode(sheet),input.Action,sheet?.Name!=row.name)!=1) throw Changed();
+            """,id,input.Revision,next,sheet==null?"":Encode(sheet),input.Action,input.Action=="restart" || sheet?.Name!=row.name)!=1) throw Changed();
         if (next is "approved" or "rejected" or "search")
             await db.Exec("DELETE FROM person_photos WHERE draft_id=$1",id);
         if (next=="approved")

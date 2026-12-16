@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using MoscoGame.Cards;
 
 namespace MoscoGame.Plus;
 
@@ -8,7 +9,7 @@ internal sealed partial class OpenAiPlan
 {
     // A gateway can remove or replace Content-Type. Require actual SSE framing
     // and a completed Responses event, regardless of the advertised media type.
-    private static async Task<string> ReadInferenceAsync(HttpResponseMessage response, CancellationToken ct)
+    private static async Task<string> ReadInferenceAsync(HttpResponseMessage response, int textLimit, CancellationToken ct)
     {
         int status = (int)response.StatusCode;
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(ct), Encoding.UTF8);
@@ -16,10 +17,14 @@ internal sealed partial class OpenAiPlan
         var eventData = new StringBuilder();
         StringBuilder? json = null;
         var started = false;
-        await foreach (var line in ReadLinesAsync(reader, ct))
+        // Metadata repeats for every delta and final events can repeat the entire output.
+        // Consume incrementally, bounding individual events separately from total traffic.
+        var streamLimit = textLimit == PlanCards.MaxCardChars ? 4 * 1024 * 1024 : 16 * 1024 * 1024;
+        await foreach (var line in ReadLinesAsync(reader, streamLimit, ct))
         {
             if (json != null)
             {
+                if (json.Length + 1 + line.Length > JsonLimit) throw new ReplyTooLarge();
                 json.Append('\n').Append(line);
                 continue;
             }
@@ -43,7 +48,9 @@ internal sealed partial class OpenAiPlan
             if (line.StartsWith("data:", StringComparison.Ordinal))
             {
                 if (eventData.Length > 0) eventData.Append('\n');
-                eventData.Append(line.AsSpan(line.Length > 5 && line[5] == ' ' ? 6 : 5));
+                var offset = line.Length > 5 && line[5] == ' ' ? 6 : 5;
+                if (eventData.Length + line.Length - offset > JsonLimit) throw EventTooLarge();
+                eventData.Append(line.AsSpan(offset));
                 continue;
             }
             if (line.Length != 0 || eventData.Length == 0) continue;
@@ -58,8 +65,10 @@ internal sealed partial class OpenAiPlan
             switch (String(root, "type"))
             {
                 case "response.output_text.delta":
-                    content.Append(String(root, "delta"));
-                    if (content.Length > 16 * 1024) throw new ReplyTooLarge();
+                    var delta = String(root, "delta");
+                    if (delta != null && delta.Length > textLimit - content.Length)
+                        throw new PlanFailure("text_size", "Testo generato troppo lungo.");
+                    content.Append(delta);
                     break;
                 case "response.completed":
                     if (root.TryGetProperty("response", out var result) &&
@@ -109,21 +118,22 @@ internal sealed partial class OpenAiPlan
         catch (JsonException) { throw new PlanFailure("json", "JSON non leggibile.", httpStatus: status); }
     }
 
+    private static PlanFailure EventTooLarge() => new("event_size", "Singolo evento ChatGPT troppo grande.");
+
     // Bound even a single unterminated line. A completed event should return
     // immediately without waiting for the server to close the connection.
-    private static async IAsyncEnumerable<string> ReadLinesAsync(StreamReader reader,
+    private static async IAsyncEnumerable<string> ReadLinesAsync(StreamReader reader, int remaining,
         [EnumeratorCancellation] CancellationToken ct)
     {
         var buffer = new char[4096];
         var line = new StringBuilder();
-        var remaining = JsonLimit;
         var afterCr = false;
         int count;
         while ((count = await reader.ReadAsync(buffer.AsMemory(), ct)) != 0)
         {
             for (var i = 0; i < count; i++)
             {
-                if (--remaining < 0) throw new ReplyTooLarge();
+                if (--remaining < 0) throw new PlanFailure("stream_size", "Flusso di eventi troppo grande.");
                 var ch = buffer[i];
                 bool skip = afterCr && ch == '\n';
                 afterCr = ch == '\r';
@@ -133,7 +143,11 @@ internal sealed partial class OpenAiPlan
                     yield return line.ToString();
                     line.Clear();
                 }
-                else line.Append(ch);
+                else
+                {
+                    if (line.Length >= JsonLimit) throw EventTooLarge();
+                    line.Append(ch);
+                }
             }
         }
         if (line.Length > 0) yield return line.ToString();

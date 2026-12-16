@@ -33,6 +33,56 @@ class PhotoTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 search.read(bad,"upload.wikimedia.org",10)
 
+    def test_busy_category(self):
+        busy = b'{"error":{"code":"cirrussearch-too-busy-error","info":"private"}}'
+        row = dict(pageid=2, imageinfo=[dict(mime="image/jpeg", url="https://upload.wikimedia.org/file.jpg",
+                                            extmetadata={"LicenseShortName":{"value":"CC0"}})])
+        result = json.dumps({"query":{"pages":[row]}}).encode()
+        with patch.object(search.time, "sleep"), patch.object(search,"read",side_effect=[busy,result]) as read:
+            self.assertEqual(len(list(search.candidates("Nome Persona",0))),1)
+            url = read.call_args.args[0]
+            self.assertIn("generator=categorymembers",url)
+            self.assertIn("gcmtitle=Category%3ANome+Persona",url)
+            self.assertNotIn("gsrsearch",url)
+
+    def test_flickr_fallback(self):
+        item = dict(source="flickr", creator="Fotografo", license="by-sa", license_version="4.0",
+                    foreign_landing_url="https://www.flickr.com/photos/autore/123/",
+                    url="https://farm1.staticflickr.com/12/123_abc123.jpg")
+        unsafe = [dict(item,**change) for change in (
+            {"license":"by-nc"}, {"license":"by-nd"}, {"creator":None}, {"mature":True},
+            {"source":"other"}, {"foreign_landing_url":"https://example.org/photos/autore/123"},
+            {"url":"https://live.staticflickr.com.evil.invalid/12/123_abc.jpg"},
+            {"url":"https://live.staticflickr.com/12/999_abc.jpg"})]
+        data = json.dumps({"results":unsafe+[item]}).encode()
+        busy = b'{"error":{"code":"cirrussearch-too-busy-error","info":"private"}}'
+        with patch.object(search.time,"sleep"), patch.object(search,"read",side_effect=[busy,b"{}",data,b"JPEG"]) as read, \
+             patch.object(search,"analyze",return_value={"info":{"score":85}}) as analyze:
+            result = search.find_photos("Nome Persona",0,None)
+            self.assertEqual(result["commons"],"busy")
+            self.assertEqual(len(result["photos"]),1)
+            self.assertEqual(read.call_count,4)
+            self.assertIn("source=flickr",read.call_args_list[2].args[0])
+            self.assertEqual(read.call_args.args[:2],("https://live.staticflickr.com/12/123_abc123_b.jpg","live.staticflickr.com"))
+            self.assertEqual(analyze.call_args.args[2],item["foreign_landing_url"])
+            self.assertIn("Fotografo",analyze.call_args.args[3])
+            self.assertIn("CC BY-SA 4.0",analyze.call_args.args[3])
+
+    def test_only_if_needed(self):
+        hit = {"info":{"score":80}}
+        with patch.object(search.time,"sleep"), patch.object(search,"candidates",return_value=[("url","src","cc")]), \
+             patch.object(search,"read",return_value=b"data"), patch.object(search,"analyze",return_value=hit), \
+             patch.object(search,"flickr_candidates") as other:
+            self.assertEqual(search.find_photos("Nome",0,None)["photos"],[hit])
+            other.assert_not_called()
+        with patch.object(search,"read",side_effect=[b"{}",b'{"results":[]}']) as read:
+            self.assertEqual(search.find_photos("Nome",0,None),dict(photos=[],commons="empty",openverse="empty"))
+            self.assertEqual(read.call_count,2)
+        with patch.object(search,"read",side_effect=[b'{"error":{"code":"ratelimited","info":"private"}}',
+                                                     TimeoutError("private")]):
+            result = search.find_photos("Nome",0,None)
+            self.assertEqual(result,dict(photos=[],commons="limit",openverse="timeout"))
+
     def test_alignment(self):
         try:
             import cv2

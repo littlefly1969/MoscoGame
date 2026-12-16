@@ -1,5 +1,6 @@
 """Private batch lifecycle with a fake connector and no access to the Internet."""
 import argparse
+import json
 import time
 from chatlink import Connector
 from portraits import photo, POINTS
@@ -53,6 +54,17 @@ def exercise(case):
         return path, dict(sheet=sheet, revision=row["revision"])
 
     path, item = propose("Luna Rossa")
+    # Retry a missing photo from page zero without asking ChatGPT for another person.
+    case.assertEqual(post(path, {**item,"action":"restart"})["state"], "search")
+    for _ in range(100):
+        case.assertFalse(link.poll())
+        retried = get(path)["row"]
+        if retried["state"] != "search":
+            break
+        time.sleep(.1)
+    case.assertEqual(retried["sheet"]["name"], "Luna Rossa")
+    case.assertEqual(retried["state"], "missing")
+    item["revision"] = retried["revision"]
     post(path, {**item,"action":"reject"})
     case.assertEqual(get()["batches"][0]["approved"], 0)
     path, item = propose("Stella Verde")
@@ -102,6 +114,33 @@ def exercise(case):
     backed=case.start(other,foreign,"person",personArchive=True,profile={**profile,"fallback":True})
     case.assertEqual(backed["generationResult"]["source"],"fallback")
     case.assertNotIn("Stella Verde",str(backed))
+    # A large reviewed group must reach the database through the PC connector too.
+    link.poll()
+    large = "/" + post("", {**options, "target":10})["id"] + "/state/"
+    try:
+        for _ in range(120):
+            job = link.poll()
+            if job:
+                break
+            time.sleep(.1)
+        case.assertEqual(job["people"]["count"], 4)
+        sheets = [{**item["sheet"], "name":f"Proposta {i}", "biography":"è"*600,
+                   "aliases":[str(n)+"a"*79 for n in range(8)],
+                   "works":[str(n)+"x"*158 for n in range(5)],
+                   "facts":[str(n)+"x"*238 for n in range(4)],
+                   "clues":[str(n)+"y"*238 for n in range(5)]} for i in range(4)]
+        payload = {"people":sheets}
+        case.assertGreater(len(json.dumps(payload)), 16384)
+        link.result(job, payload)
+        for _ in range(60):
+            drafts = get()["drafts"]
+            if len(drafts)==4:
+                break
+            time.sleep(.1)
+        case.assertEqual({d["name"] for d in drafts}, {s["name"] for s in sheets})
+        case.assertEqual(get("/draft/"+drafts[0]["id"])["row"]["sheet"]["biography"], "è"*600)
+    finally:
+        post(large+"cancel", {})
     print("OK: personal connector, queue, replacements, preview, permission checks and atomic approval.")
 
 

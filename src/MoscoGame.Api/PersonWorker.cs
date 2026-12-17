@@ -29,7 +29,7 @@ public sealed partial class Rooms
 {
     private sealed record BatchTask(string Id,Actor Owner,BatchOptions Options,int Needed,int Waiting);
     private sealed record ImageTask(string Id,int Revision,string Name,int Page);
-    private sealed record CandidateInfo(string Source,string License,int Score,int[][] Points,string Warning);
+    private sealed record CandidateInfo(string Source,string License,int Score,int[][] Points,string Warning,string? Wikipedia=null);
     private sealed record PhotoResult(CandidateInfo Info,byte[] Jpeg);
 
     internal async Task PrepareNextPerson(bool photos,CancellationToken ct)
@@ -120,7 +120,7 @@ public sealed partial class Rooms
         }
     }
 
-    private sealed record SearchReply(PhotoResult[] Photos,string? Commons=null,string? Openverse=null,string? Error=null);
+    private sealed record SearchReply(PhotoResult[] Photos,string? Commons=null,string? Openverse=null,string? Error=null,string? Wikipedia=null);
 
     private static string SourceStatus(string source,string? code) => code switch
     {
@@ -170,17 +170,21 @@ public sealed partial class Rooms
     {
         PhotoResult[] results=[];
         var message="Nessuna nuova foto idonea. Riprova o carica un ritratto.";
-        string? sourceNote=null;
+
         try
         {
             var reply=await Acquire(image,ct);
             results=reply.Photos;
-            sourceNote=SourceStatus("Wikimedia Commons",reply.Commons);
+
             if (reply.Error!=null)
                 message=reply.Error=="timeout" ? "Tempo scaduto nel servizio foto. Riprova." :
                     "Il servizio foto non ha completato la ricerca. Riprova o carica una foto.";
-            else if (results.Length==0 && (reply.Commons!=null || reply.Openverse!=null))
-                message=$"{sourceNote} {SourceStatus("Flickr tramite Openverse",reply.Openverse)}".Trim();
+            else if (results.Length==0 && (reply.Commons!=null || reply.Wikipedia!=null || reply.Openverse!=null))
+                message=string.Join(" ",new[] {
+                    SourceStatus("Wikipedia",reply.Wikipedia),
+                    SourceStatus("Wikimedia Commons",reply.Commons),
+                    SourceStatus("Flickr tramite Openverse",reply.Openverse)
+                }.Where(note=>note.Length>0));
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -200,27 +204,28 @@ public sealed partial class Rooms
             p.Info.Source.Length<=300 && p.Info.License.Length<=300).Take(5).ToList();
         if (valid.Count>0)
         {
-            await db.Exec("DELETE FROM person_photos WHERE draft_id=$1",image.Id);
             await db.Exec("SELECT pg_advisory_xact_lock(46732493)");
             var usage=(await db.Rows("""
                 SELECT coalesce(sum(octet_length(p.jpeg)),0),
                     coalesce(sum(octet_length(p.jpeg)) FILTER(WHERE b.owner_id=(SELECT owner_id FROM person_batches WHERE id=$1)),0)
                 FROM person_photos p JOIN person_drafts d ON d.id=p.draft_id JOIN person_batches b ON b.id=d.batch_id
-                """,r=>(Total:r.GetInt64(0),Own:r.GetInt64(1)),batch)).Single();
+                WHERE p.draft_id<>$2
+                """,r=>(Total:r.GetInt64(0),Own:r.GetInt64(1)),batch,image.Id)).Single();
             var size=valid.Sum(p=>(long)p.Jpeg.Length);
             if (usage.Total+size>512L*1024*1024 || usage.Own+size>128L*1024*1024)
             {
                 valid.Clear();
                 message="Quota foto temporanee raggiunta. Approva o scarta le foto già in attesa, poi riprova.";
             }
+            else await db.Exec("DELETE FROM person_photos WHERE draft_id=$1",image.Id);
             foreach (var photo in valid)
                 await db.Exec("INSERT INTO person_photos VALUES($1,$2,$3::jsonb,$4)",
                     Identity.Id(),image.Id,Encode(photo.Info),photo.Jpeg);
             if (valid.Count>0) message=valid[0].Info.Warning;
         }
         var state=valid.Count==0?"missing":message==""?"ready":"manual";
-        if (valid.Count>0 && !string.IsNullOrEmpty(sourceNote))
-            message=$"{sourceNote} Foto alternative da Flickr tramite Openverse. {message}".TrimEnd();
+        if (valid.Count==0 && await db.Scalar("SELECT id FROM person_photos WHERE draft_id=$1 LIMIT 1",image.Id)!=null)
+            message+=" Restano disponibili le foto della ricerca precedente.";
         await db.Exec("UPDATE person_drafts SET state=$2,note=$3,revision=revision+1 WHERE id=$1",image.Id,state,message);
         await tx.CommitAsync(ct);
     }

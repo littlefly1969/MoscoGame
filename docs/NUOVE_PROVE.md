@@ -33,7 +33,8 @@ Un collaudo con ESP32 fisico, Amazon Silk e account ChatGPT reale rimane necessa
 
 
 ## Zoom fotografico
-Da **Catalogo carte → Foto per Zoom** cerca un oggetto su Wikimedia Commons oppure carica un JPEG/PNG di cui hai i diritti.
+Da **Catalogo carte → Foto per Zoom** cerca un soggetto su Wikipedia in italiano e inglese e su Wikimedia Commons oppure carica un JPEG/PNG di cui hai i diritti.
+I risultati delle voci sono contrassegnati con **Wikipedia IT** o **Wikipedia EN**. Le immagini comuni alle due edizioni o alla ricerca diretta compaiono una volta sola. Premi **Visualizza fotografia** per aprire il file verificato su Commons.
 Da una carta Zoom generata da ChatGPT puoi anche avviare la ricerca con il soggetto già compilato. La ricerca è esplicita,
 non trasmette dati della partita. Il server accetta solo termini testuali o ID numerici, non URL arbitrari; risolve le foto
 tramite API Commons e accetta solo JPEG/PNG con licenze selezionate e attribuzione. Nessun redirect o cookie, limiti su

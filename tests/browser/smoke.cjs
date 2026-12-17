@@ -203,7 +203,7 @@ async function smoke() {
       await button(host,'Nascondi invito');
     } else await register(host);
     if (!behindProxy) {
-      // Local photograph workflow, no external calls or browser navigation.
+      // Simulated Wikipedia/Commons lookup and local file workflow, with no external calls.
       await button(host,'Catalogo carte');
       await button(host,'Foto per Zoom');
       const photo = await host.evaluate(() => {
@@ -215,9 +215,28 @@ async function smoke() {
         x.fillStyle = '#2c8456'; x.fillRect(174,157,48,42);
         return c.toDataURL('image/png').split(',')[1];
       });
+      const credit = { pageId:42, title:'File:Fiore.jpg', author:'Autore di prova', license:'CC BY 4.0' };
+      await host.route('**/api/zoom/photos/search', route => {
+        assert.deepEqual(route.request().postDataJSON(), {query:'Fiore'});
+        return route.fulfill({ json:[{...credit,wikipedia:'it'}, {...credit,pageId:43,wikipedia:'en'}] });
+      });
+      await host.route('**/api/zoom/photos/select', route => {
+        assert.deepEqual(route.request().postDataJSON(), {pageId:42});
+        return route.fulfill({ json:{credit,mime:'image/png',base64:photo} });
+      });
+      await host.getByLabel(/Soggetto da cercare su Wikipedia/).fill('Fiore');
+      await button(host, 'Cerca fotografie');
+      await host.getByText('Wikipedia EN', {exact:true}).waitFor();
+      const result = host.locator('.photo-candidates li').filter({ hasText: 'Wikipedia IT' });
+      await button(result,'Visualizza fotografia');
+      const attribution = host.locator('.zoom-photo-editor > .photo-credit');
+      await attribution.getByText('CC BY 4.0').waitFor();
+      assert.equal(await attribution.getByText('Fonte Wikimedia Commons').getAttribute('href'),
+        'https://commons.wikimedia.org/?curid=42');
       await host.getByLabel('Oppure carica una fotografia locale').setInputFiles({
         name: 'test.png', mimeType:'image/png', buffer:Buffer.from(photo,'base64')
       });
+      await attribution.waitFor({state:'detached'});
       await host.getByAltText('Fotografia selezionata').waitFor();
       await host.getByLabel('Soluzione',{exact:true}).fill('Test fotografico');
       await button(host,'Prepara anteprima Zoom');

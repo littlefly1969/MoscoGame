@@ -99,6 +99,7 @@
   width: min(8rem, 27%); background: var(--ink); color: var(--cream); padding: .25rem;
   font: inherit; border: 2px solid var(--line); border-radius: .8rem; cursor: pointer;
 }
+.people-options small { display: block; font-size: .78rem; overflow-wrap: anywhere; }
 .people-options button[aria-pressed=true] { border-color: var(--lemon); color: var(--lemon); }
 .people-options img, .face-preview img { width: 100%; border-radius: .55rem; aspect-ratio: 1; }
 .face-preview img { max-width: 22rem; justify-self: center; }

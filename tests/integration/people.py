@@ -1,13 +1,30 @@
 """Private batch lifecycle with a fake connector and no access to the Internet."""
 import argparse
 import json
+import socketserver
+import threading
 import time
 from chatlink import Connector
 from portraits import photo, POINTS
 from run import MoscoGameIntegration, loopback_origin
 
 
-def exercise(case):
+class PhotoService(socketserver.StreamRequestHandler):
+    """First search succeeds, the next one has no compatible replacement."""
+    found = False
+
+    def handle(self):
+        request = json.loads(self.rfile.readline(2048))
+        result = dict(photos=[], wikipedia="empty", commons="empty", openverse="empty")
+        if request["name"] == "Luna Rossa" and not PhotoService.found:
+            PhotoService.found = True
+            result.update(photos=[dict(jpeg="/9j/2Q==", info=dict(
+                source="https://commons.wikimedia.org/?curid=42", license="CC0",
+                score=85, points=POINTS, warning="", wikipedia="it"))], wikipedia=None)
+        self.wfile.write(json.dumps(result).encode())
+
+
+def exercise(case, mock_photos=False):
     owner, other = case.register(), case.register()
     api = "/api/people"
     def get(path="", user=owner, status=200):
@@ -54,7 +71,11 @@ def exercise(case):
         return path, dict(sheet=sheet, revision=row["revision"])
 
     path, item = propose("Luna Rossa")
-    # Retry a missing photo from page zero without asking ChatGPT for another person.
+    if mock_photos:
+        initial = get(path)["photos"]
+        case.assertEqual(initial[0]["info"]["wikipedia"], "it")
+        case.assertEqual(get(path)["row"]["state"], "ready")
+    # Repeat the search without asking ChatGPT for another person.
     case.assertEqual(post(path, {**item,"action":"restart"})["state"], "search")
     for _ in range(100):
         case.assertFalse(link.poll())
@@ -64,6 +85,9 @@ def exercise(case):
         time.sleep(.1)
     case.assertEqual(retried["sheet"]["name"], "Luna Rossa")
     case.assertEqual(retried["state"], "missing")
+    if mock_photos:
+        case.assertIn("Wikipedia", retried["note"])
+        case.assertEqual(get(path)["photos"], initial)
     item["revision"] = retried["revision"]
     post(path, {**item,"action":"reject"})
     case.assertEqual(get()["batches"][0]["approved"], 0)
@@ -186,8 +210,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--ca-file", required=True)
     parser.add_argument("--base-url", type=loopback_origin, default="https://localhost:8443")
+    parser.add_argument("--mock-photo-socket")
     args = parser.parse_args()
     fixture = MoscoGameIntegration()
     fixture.base_url = args.base_url
     fixture.ca_file = args.ca_file
-    exercise(fixture)
+    if args.mock_photo_socket:
+        with socketserver.UnixStreamServer(args.mock_photo_socket, PhotoService) as service:
+            threading.Thread(target=service.serve_forever, daemon=True).start()
+            try:
+                exercise(fixture, mock_photos=True)
+            finally:
+                service.shutdown()
+    else:
+        exercise(fixture)

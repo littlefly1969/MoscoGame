@@ -38,12 +38,14 @@ dotnet tools/plus/bin/Release/net10.0/MoscoGame.Plus.dll serve >"$tmp/worker.log
 worker=$!
 for _ in {1..100}; do if [[ -S "$MOSCO_PLAN_SOCKET" ]]; then break; fi; sleep .1; done
 [[ -S "$MOSCO_PLAN_SOCKET" ]] || { cat "$tmp/worker.log"; exit 1; }
-export MOSCO_KNOWN_PROXIES='' MOSCO_MORPH_CPUS=''
+export MOSCO_KNOWN_PROXIES='' MOSCO_MORPH_CPUS='' MOSCO_FACES_SOCKET="$tmp/photos-test.sock"
 start_api
 suite
-for check in echo guests screens chatlink song portraits people sketches management labs; do
+for check in echo guests screens chatlink song portraits sketches management labs; do
   python3 -B "tests/integration/$check.py" --ca-file "$tmp/localhost.pem"
 done
+python3 -B tests/integration/people.py --ca-file "$tmp/localhost.pem" --mock-photo-socket "$MOSCO_FACES_SOCKET"
+unset MOSCO_FACES_SOCKET
 # With no explicit affinity the scheduler must remain free to choose all three cores.
 grep -Fq 'Affinità verificata auto,auto,auto.' "$tmp/api.log"
 suite --prepare-checkpoint "$tmp/checkpoint.json"

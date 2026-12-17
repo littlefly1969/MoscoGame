@@ -289,10 +289,11 @@ await ExpectFailure(() => photos.Search("https://127.0.0.1", default), "");
 await ExpectFailure(() => photos.Select(0, default), "");
 Assert(photoHttp.Count == 0, "validazione prima della rete");
 var choices = await photos.Search("Fiore rosso", default);
-Assert(choices.Length == 1 && choices[0].PageId == 42 && choices[0].Author == "Ada & Bob",
-    "foto filtrate per origine, licenza e attribuzione testuale");
+Assert(choices.Length == 1 && choices[0].PageId == 42 && choices[0].Author == "Ada & Bob"
+    && !JsonSerializer.SerializeToElement(choices[0],jsonOptions).TryGetProperty("wikipedia",out _),
+    "Commons disponibile anche senza Wikipedia, con origine, licenza e attribuzione testuale verificate");
 var selected = await photos.Select(42, default);
-Assert(selected.Credit == choices[0] && selected.Mime == "image/png"
+Assert(selected.Credit == new PhotoCredit(42, "File:Flower.jpg", "Ada & Bob", "CC BY-SA 4.0") && selected.Mime == "image/png"
     && Convert.FromBase64String(selected.Base64).SequenceEqual(photoBytes), "download Commons limitato");
 await ExpectFailure(() => photos.Select(43, default), "");
 Assert(photoHttp.Downloads == 1, "nessun download da host non consentito");
@@ -300,6 +301,61 @@ using var oversizeClient = new HttpClient(new PhotoReplies(commons, new byte[2*1
 await ExpectFailure(() => new CommonsPhotos(oversizeClient).Select(42, default), "grande");
 using var redirectClient = new HttpClient(new PhotoReplies(commons, photoBytes, redirect: true));
 await ExpectFailure(() => new CommonsPhotos(redirectClient).Select(42, default), "Wikimedia");
+
+const string italianPages = """
+    {"query":{"pages":[
+      {"pageid":101,"ns":0,"index":1,"pageimage":"Garden_rose.jpg","thumbnail":{"source":"https://example.test/never"}},
+      {"pageid":102,"ns":0,"index":2,"pageimage":"Unknown.png"},
+      {"pageid":103,"ns":0,"index":3,"pageimage":"Bad.png"}
+    ]}}
+    """;
+const string englishPages = """
+    {"query":{"pages":[
+      {"pageid":201,"ns":0,"index":1,"pageimage":"Flower.jpg"},
+      {"pageid":202,"ns":0,"index":2,"pageimage":"Garden_rose.jpg"},
+      {"pageid":203,"ns":0,"index":3,"pageimage":"No.png|File:Injected.jpg"}
+    ]}}
+    """;
+var garden = commons.Replace("Flower.jpg", "Garden rose.jpg").Replace("\"pageid\":42", "\"pageid\":45");
+var directPhotos = commons.Replace("Unknown.png", "Extra.png").Replace("All rights reserved", "CC0");
+var wikiHttp = new PhotoReplies(commons, photoBytes, api: uri =>
+{
+    var query = Uri.UnescapeDataString(uri.Query);
+    if (uri.Host == "commons.wikimedia.org")
+    {
+        if (query.Contains("generator=search")) return directPhotos;
+        if (query.Contains("&pageids=45&")) return garden;
+        Assert(query.Contains("&titles=File:Garden rose.jpg|File:Unknown.png|File:Bad.png&"),
+            "un solo lotto Commons per le foto mancanti, senza duplicati o titoli iniettati");
+        return garden;
+    }
+    Assert(query.Contains("gsrsearch=Fiore rosso&") && query.Contains("prop=pageimages")
+        && query.Contains("pilicense=free"), "ricerca delle immagini principali libere di Wikipedia");
+    return uri.Host == "it.wikipedia.org" ? italianPages : englishPages;
+});
+using var wikiClient = new HttpClient(wikiHttp);
+var wikiPhotos = new CommonsPhotos(wikiClient);
+var combined = await wikiPhotos.Search("Fiore rosso", default);
+Assert(wikiHttp.Count == 4 && wikiHttp.Downloads == 0, "ricerca aggregata senza download delle immagini");
+Assert(combined.Select(item => item.PageId).SequenceEqual([45,42,44])
+    && combined[0].Wikipedia == "it" && combined[1].Wikipedia == "en" && combined[2].Wikipedia is null,
+    "prima Wikipedia italiana e inglese, poi Commons senza perdere risultati");
+var wikiSelected = await wikiPhotos.Select(combined[0].PageId, default);
+Assert(wikiHttp.Count == 6 && wikiHttp.Downloads == 1 && wikiSelected.Credit.PageId == 45
+    && wikiSelected.Credit.Author == "Ada & Bob" && wikiSelected.Credit.Title == "File:Garden rose.jpg",
+    "il download di una foto scoperta su Wikipedia usa l’identificativo e i crediti verificati da Commons");
+using var partialClient = new HttpClient(new PhotoReplies(commons, photoBytes, api: uri => uri.Host switch
+{
+    "it.wikipedia.org" => "{",
+    "en.wikipedia.org" => englishPages,
+    _ => uri.Query.Contains("titles=") ? commons : throw new HttpRequestException()
+}));
+var partial = await new CommonsPhotos(partialClient).Search("Fiore rosso", default);
+Assert(partial.Length == 1 && partial[0].PageId == 42 && partial[0].Wikipedia == "en",
+    "Wikipedia inglese funziona anche con risposta italiana malformata e ricerca Commons indisponibile");
+using var failedClient = new HttpClient(new PhotoReplies(commons, photoBytes, api: _ => """{"error":{"code":"maxlag"}}"""));
+await ExpectFailure(() => new CommonsPhotos(failedClient).Search("Fiore rosso", default), "Wikimedia");
+
 var credited = new Card { Game="zoom", Answer="Fiore", Frames=[Pixel(10),Pixel(20),Pixel(40),Pixel(80)],
     PhotoCredit=selected.Credit };
 var savedPhoto=CardService.ParseImport(JsonSerializer.Serialize(credited,jsonOptions));
@@ -383,7 +439,7 @@ sealed class Replies(params string[] replies) : HttpMessageHandler
 }
 
 
-sealed class PhotoReplies(string json, byte[] image, bool redirect=false) : HttpMessageHandler
+sealed class PhotoReplies(string json, byte[] image, bool redirect=false, Func<Uri,string>? api=null) : HttpMessageHandler
 {
     public int Count { get; private set; }
     public int Downloads { get; private set; }
@@ -394,10 +450,12 @@ sealed class PhotoReplies(string json, byte[] image, bool redirect=false) : Http
             || request.Headers.Authorization!=null || request.Headers.UserAgent.Count==0)
             throw new Exception("Richiesta Commons inattesa.");
         HttpResponseMessage response;
-        if(request.RequestUri.Host=="commons.wikimedia.org")
+        if(request.RequestUri.Host is "commons.wikimedia.org" or "it.wikipedia.org" or "en.wikipedia.org")
         {
             if(request.RequestUri.AbsolutePath!="/w/api.php")throw new Exception("API inattesa.");
-            response=new(HttpStatusCode.OK){Content=new StringContent(json,Encoding.UTF8,"application/json")};
+            var answer = api != null ? api(request.RequestUri) : request.RequestUri.Host=="commons.wikimedia.org"
+                ? json : throw new HttpRequestException("Wikipedia non disponibile.");
+            response=new(HttpStatusCode.OK){Content=new StringContent(answer,Encoding.UTF8,"application/json")};
         }
         else if(request.RequestUri.Host=="upload.wikimedia.org")
         {

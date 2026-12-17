@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, message, type Card, type PhotoCredit } from './api';
 
+type SearchResult = PhotoCredit & { wikipedia?: 'it' | 'en' };
 type Selection = { credit: PhotoCredit; mime: string; base64: string };
 const limit = 48 * 1024;
 const prefix = 'data:image/png;base64,';
@@ -79,7 +80,7 @@ export function ZoomPhotoEditor({ initialAnswer, disabled, onSave }: {
   const [query, setQuery] = useState(initialAnswer);
   const [answer, setAnswer] = useState(initialAnswer);
   const [variants, setVariants] = useState('');
-  const [candidates, setCandidates] = useState<PhotoCredit[]>([]);
+  const [candidates, setCandidates] = useState<SearchResult[]>([]);
   const [searched, setSearched] = useState(false);
   const [credit, setCredit] = useState<PhotoCredit>();
   const [source, setSource] = useState('');
@@ -103,25 +104,26 @@ export function ZoomPhotoEditor({ initialAnswer, disabled, onSave }: {
   };
   return <section className="stack zoom-photo-editor" aria-label="Crea una carta Zoom fotografica">
     <h3>Crea una carta Zoom fotografica</h3>
-    <p className="hint">Cerca una foto riutilizzabile oppure carica un file tuo. La fotografia non sarà mostrata per intero prima del momento previsto.</p>
+    <p className="hint">Cerca una foto nelle voci di Wikipedia in italiano e inglese e su Wikimedia Commons oppure carica un file tuo. La fotografia non sarà mostrata per intero prima del momento previsto.</p>
     <form className="stack" onSubmit={event => {
       event.preventDefault();
       if (blocked || !query.trim()) return;
       void task(async () => {
         setCandidates([]); setSearched(false);
-        const found = await api<PhotoCredit[]>('/api/zoom/photos/search', { query: query.trim() });
+        const found = await api<SearchResult[]>('/api/zoom/photos/search', { query: query.trim() });
         setCandidates(found); setSearched(true);
         if (!answer.trim()) setAnswer(query.trim());
       });
     }}>
-      <label>Soggetto da cercare su Wikimedia Commons<input maxLength={100} value={query} required
+      <label>Soggetto da cercare su Wikipedia e Wikimedia Commons<input maxLength={100} value={query} required
         disabled={blocked} onChange={event => setQuery(event.target.value)} /></label>
       <button className="button button-outline" disabled={blocked || !query.trim()}>Cerca fotografie</button>
     </form>
     {searched && !candidates.length && <p role="status">Nessuna foto compatibile. Prova un altro termine o usa un file locale.</p>}
     {!!candidates.length && <ul className="photo-candidates" aria-label="Fotografie trovate">
       {candidates.map(item => <li key={item.pageId}>
-        <strong>{item.title}</strong><PhotoCreditLine credit={item} />
+        <strong>{item.wikipedia ? 'Wikipedia ' + item.wikipedia.toUpperCase() : 'Wikimedia Commons'}</strong>
+        <PhotoCreditLine credit={item} />
         <button type="button" className="button button-outline button-small" disabled={blocked}
           onClick={() => void task(async () => {
             const result = await api<Selection>('/api/zoom/photos/select', { pageId: item.pageId });

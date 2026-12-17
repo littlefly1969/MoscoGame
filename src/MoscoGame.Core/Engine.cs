@@ -9,7 +9,7 @@ public static partial class Engine
     private const int MaxStrokes = 300;
     private const int MaxStrokePoints = 180;
     private static readonly GameModule[] Games =
-        [new QuizModule(), new WordsModule(), new DrawModule(), new MorphModule(), new LipsModule(), new DiscoverModule(), new MusicModule(), new GuillotineModule(), new ZoomModule(), new MimeModule(), new PersonModule(), new OrderModule()];
+        [new QuizModule(), new WordsModule(), new DrawModule(), new SketchModule(), new MorphModule(), new LipsModule(), new DiscoverModule(), new MusicModule(), new GuillotineModule(), new ZoomModule(), new MimeModule(), new PersonModule(), new OrderModule()];
 
     public static Match Create(string id, string name, string ownerId)
     {
@@ -39,7 +39,8 @@ public static partial class Engine
             case "policies": ConfigurePolicies(match, ValidatePolicies(move.Policies)); break;
             case "board": ConfigureBoard(match,move,now); break;
             case "changeExecutor": ChangeExecutor(match,move.MemberId); break;
-            case "confirmReady": Countdown(match,now); break;
+            case "forceReady": BeginCountdown(match,now,actorId); break;
+            case "confirmReady": ConfirmReady(match,teamId,now); break;
             case "retryBoard": Retry(match,now); break;
             case "start": Start(match, move, now, card); break;
             case "finish": SetPhase(match, "finished", now); break;
@@ -56,6 +57,10 @@ public static partial class Engine
             case "accept": Accept(match, actorId, now, card); break;
             case "reject": match.Proposal!.Contested = true; break;
             case "pass": Pass(match, now, card); break;
+            case "withdraw":
+                ResetAttempt(match);
+                SetPhase(match, "playing", now);
+                break;
             case "cancel": Cancel(match, teamId, move.Value); break;
             case "pause": Pause(match, teamId, now); break;
             case "yes": VoteOnConsultation(match, actorId, teamId, yes: true, now); break;
@@ -165,7 +170,7 @@ public static partial class Engine
     {
         Require(match.Teams.Count >= 2 && match.Teams.All(team => team.OfficialId.Length > 0), "Servono almeno due squadre, ciascuna con un componente ufficiale.");
         Require(move.Rounds is >= 0 and <= 20, "Scegli da 1 a 20 giri. Con 0 mantieni il valore attuale.");
-        Require(move.Passes is null or (>= 0 and <= 10), "Sono consentiti tra 0 e 10 passaggi di carta.");
+        Require(move.Passes is null or (>= 0 and <= 10), "Sono consentiti da 0 a 10 salti per turno.");
         var module = Module(move.Game);
         var team = match.Teams[match.Turn % match.Teams.Count];
         if (module.Key == "mime") Require(match.Members.Count(member => member.TeamId == team.Id) >= 2, "Il Mimo richiede almeno due giocatori nella squadra di turno.");
@@ -235,7 +240,7 @@ public static partial class Engine
             if (move.Seconds == 0 && seconds is < 4 or > 60) seconds = module.Seconds;
             Require(seconds is >= 4 and <= 60, "Il morphing richiede da 4 a 60 secondi.");
         }
-        if (module.Key is "zoom" or "person") Require(seconds is >= 10 and <= 180, "La rivelazione progressiva richiede da 10 a 180 secondi.");
+        if (module.Key is "zoom" or "person" or "sketch") Require(seconds is >= 10 and <= 180, "La rivelazione progressiva richiede da 10 a 180 secondi.");
         var responseSeconds = move.ResponseSeconds == 0 ? previous?.ResponseSeconds ?? module.ResponseSeconds : move.ResponseSeconds;
         Require(seconds is >= 1 and <= 600, "Il tempo della prova deve essere compreso tra 1 e 600 secondi.");
         Require(responseSeconds is >= 1 and <= 180, "Il tempo di risposta deve essere compreso tra 1 e 180 secondi.");
@@ -261,6 +266,7 @@ public static partial class Engine
         Require(CardAvailable(match, card), "Questa carta è già stata usata nella partita.");
         Require(card.Forbidden is { Count: <= 20 } && card.Forbidden.All(word => word is { Length: > 0 and <= 100 }), "L'elenco delle parole vietate non è valido.");
         Require(card.Frames is { Count: <= 240 }, "La sequenza di fotogrammi non è valida.");
+        if (module.Key=="sketch") Sketch.Validate(card.Ink);
         if (module.Key == "zoom")
         {
             Require(card.Frames.Count is >= 4 and <= 12 && card.Frames.All(f => IsFrame(f) && f.StartsWith("data:image/png;base64,", StringComparison.Ordinal)), "Lo zoom richiede da 4 a 12 fotogrammi PNG.");
@@ -293,7 +299,7 @@ public static partial class Engine
         return card;
     }
 
-    private static string CardKey(Card card) => card.Game == "music"
+    public static string CardKey(Card card) => card.Game == "music"
         ? $"music:{AnswerMatching.Normalize(card.Answer)}:{AnswerMatching.Normalize(card.Explanation)}"
         : $"{card.Game}:{AnswerMatching.Normalize((card.Game == "quiz" ? card.Prompt : card.Game == "order" ? PartyGameRules.OrderKey(card) : card.Answer) ?? "")}";
 
@@ -309,6 +315,7 @@ public static partial class Engine
         {
             Id = card.Id, Game = card.Game, Prompt = card.Game == "music" ? "Ascolta il brano" : card.Prompt,
             Answer = card.Answer, Explanation = card.Explanation,
+            Ink = card.Game=="sketch" ? card.Ink!.Select(line=>line.ToArray()).ToArray() : null,
             Forbidden = [.. card.Forbidden], Frames = [.. card.Frames], Variants = [.. card.Variants], Items = [.. card.Items], PhotoCredit = card.PhotoCredit,
         };
         match.UsedCardIds.Add(card.Id);
@@ -359,6 +366,12 @@ public static partial class Engine
     private static void Propose(Match match, string teamId, string value, string reason, DateTimeOffset now)
     {
         Require(value is "correct" or "wrong", "Indica se la prova è riuscita oppure no.");
+        if (match.Game == "words")
+        {
+            Require((teamId == match.CurrentTeamId) == (value == "correct"),
+                "Solo l’esecutore può dichiarare il successo e solo un’avversaria può segnalare un errore.");
+            reason = "";
+        }
         Require(value != "correct" || Module(match.Game).CanCredit(match), match.Game switch
         {
             "discover" => "La frase deve corrispondere esattamente.",

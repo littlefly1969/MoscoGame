@@ -5,6 +5,6 @@ export function rememberMask(id: string) {
   if (id) preferred = id;
 }
 
-export function initialMask<T extends { id: string; scope: string }>(masks: T[]) {
-  return masks.find(item => item.id === preferred) ?? masks.find(item => item.scope === 'private') ?? masks[0];
+export function initialMask<T extends { id: string; scope: string; mine: boolean }>(masks: T[]) {
+  return masks.find(item => item.id === preferred) ?? masks.find(item => item.scope === 'private') ?? masks.find(item => item.mine) ?? masks[0];
 }

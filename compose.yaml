@@ -53,6 +53,7 @@ services:
       ASPNETCORE_Kestrel__Certificates__Default__Path: /certs/game.pfx
       ASPNETCORE_Kestrel__Certificates__Default__Password: ${PFX_PASSWORD:?Missing PFX password}
       MOSCO_KNOWN_PROXIES: "${MOSCO_KNOWN_PROXIES:-}"
+      MOSCO_MORPH_CPUS: "${MOSCO_MORPH_CPUS:-}"
       MOSCO_PORTRAIT_MAX_OWNER: "${MOSCO_PORTRAIT_MAX_OWNER:-300}"
       MOSCO_PORTRAIT_MAX_TOTAL: "${MOSCO_PORTRAIT_MAX_TOTAL:-3000}"
       MOSCO_PORTRAIT_OWNER_MIB: "${MOSCO_PORTRAIT_OWNER_MIB:-128}"

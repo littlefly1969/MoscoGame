@@ -119,7 +119,8 @@ export function PhoneBar({room,children,logout,back,connected}: {
         <p>{room.name} · {team?.officialId===room.viewerId ? 'Telefono ufficiale' : room.isOwner ? 'Organizzatore' : 'Giocatore'}</p>
         {room.game && <details className="sheet"><summary>Regole · {games[room.game].title}</summary>
           <p>{games[room.game].direction}. {games[room.game].description}</p>
-          <p>{games[room.game].public ? room.simultaneous ? 'Ogni squadra conferma un solo ordine.' :
+          <p>{room.game === 'words' ? 'Rispondete a voce. Chi descrive preme Superata o Salta. Tutti gli avversari vedono la carta. Il loro telefono ufficiale conferma o segnala un errore.' :
+            games[room.game].public ? room.simultaneous ? 'Ogni squadra conferma un solo ordine.' :
             'Prenota e invia la risposta dal telefono ufficiale.' : 'L’esecutore tiene nascosto lo schermo. La squadra invia la soluzione dal telefono ufficiale.'}</p>
         </details>}
         <label className="check-label"><input type="checkbox" checked={large} onChange={e=>setLarge(e.target.checked)} />Testo più grande</label>

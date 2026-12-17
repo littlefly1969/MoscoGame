@@ -2,6 +2,8 @@ namespace MoscoGame.Core;
 
 public sealed class Card
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int[][]? Ink { get; set; }
     public string Id { get; set; } = "";
     public string Game { get; set; } = "";
     public string Prompt { get; set; } = "";
@@ -173,6 +175,7 @@ public sealed class ScoreMove
 
 public sealed class RoomView
 {
+    public int WordPasses { get; set; }
     public BoardView? Board { get; set; }
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
@@ -228,6 +231,8 @@ public sealed record PhotoCredit(int PageId, string Title, string Author, string
 
 public sealed class CardView
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public SketchView? Sketch { get; set; }
     public PhotoCredit? PhotoCredit { get; set; }
     public string[] MaskedWords { get; set; } = [];
     public List<string> Items { get; set; } = [];

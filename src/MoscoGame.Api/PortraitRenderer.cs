@@ -76,6 +76,8 @@ internal static class PortraitRenderer
             result[k + 3] = result[3] + .25f * outward; // mouth
             result[k + 4] = Vector2.Lerp(result[3], result[4], .47f) + .47f * outward; // jaw
         }
+        for(int i=Marks;i<Controls;i++)
+            result[i]=Vector2.Clamp(result[i],Vector2.Zero,new Vector2(Size-1));
         return result;
     }
 

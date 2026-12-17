@@ -22,6 +22,10 @@ internal static class SelfTest
         Reject(()=>Song.From(J.Parse("""{"title":"https://example.com","artist":"X","durationMs":1000}"""),false));
         var s=Snapshot.From(J.Parse("""{"playerInfo":{"state":"PLAYING","provider":{"providerName":"Amazon Music"},"progress":{"mediaLength":180,"mediaProgress":1.5},"infoText":{"title":"Café","subText1":"Artist"},"mediaId":"x","queueId":"q","volume":{"volume":20}}}"""));
         Check(s.Position==1500&&s.Duration==180000&&new Song("Cafe","Artist",5000).Matches(s));
+        // Player answer tolerance must never be applied to provider metadata.
+        Check(!new Song("Il Café","Artist",5000).Matches(s));
+        Check(!new Song("Cafe","Artst",5000).Matches(s));
+        Check(!new Song("Nuvole","Artist",5000).Matches(s with {Title="Nuvloe"}));
         var outputs=Amazon.AudioDevices(J.Parse("""
             {"devices":[
                 {"deviceFamily":"ECHO","online":true,"serialNumber":"solo","accountName":"Dot","deviceType":"t1","deviceOwnerCustomerId":"owner"},
@@ -109,6 +113,7 @@ internal static class SelfTest
         Assert(credentials.RefreshToken=="fake-token"&&credentials.Marketplace=="amazon.it");
         try{await flow.Register(http,redirect,ct);throw new Exception("Expected replay rejection");}catch(AlexaFailure){}
         await TestDiscovery(credentials);
+        long staleUntil=0;var startPosition=1;
         var sequenceCalls=0;var commands=0;var exchanges=0;var discovery=0;var paused=false;var seconds=1;
         using var amazon=new Amazon(credentials,jar=>new HttpClient(new Fake(async request=>{
             var uri=request.RequestUri!;
@@ -138,7 +143,7 @@ internal static class SelfTest
             if(uri.AbsolutePath=="/api/np/player")
                 return Reply(JsonSerializer.Serialize(new {playerInfo=new {state=paused?"PAUSED":"PLAYING",
                     provider=new {providerName="Amazon Music"},progress=new {mediaLength=180,mediaProgress=seconds},
-                    infoText=new {title="Title",subText1="Artist"},mediaId="song",queueId="queue",volume=new {volume=20}}}));
+                    infoText=new {title=Environment.TickCount64<staleUntil?"Last song":"Title",subText1="Artist"},mediaId="song",queueId="queue",volume=new {volume=20}}}));
             var body=J.Parse(await request.Content!.ReadAsStringAsync());
             if(uri.AbsolutePath=="/api/behaviors/operation/validate")
             {
@@ -146,7 +151,7 @@ internal static class SelfTest
                 Assert(payload.Str("locale")=="it-IT" && payload.Str("searchPhrase")=="Title Artist");
                 return Reply("""{"result":"VALID","operationPayload":"{}"}""");
             }
-            if(uri.AbsolutePath=="/api/behaviors/preview"){sequenceCalls++;paused=false;seconds=1;Assert(body.Str("behaviorId")=="PREVIEW");return Reply("{}");}
+            if(uri.AbsolutePath=="/api/behaviors/preview"){sequenceCalls++;paused=false;seconds=startPosition;Assert(body.Str("behaviorId")=="PREVIEW");return Reply("{}");}
             if(uri.AbsolutePath=="/api/np/command"){commands++;paused=true;Assert(body.Str("type")=="PauseCommand");return Reply("{}");}
             throw new Exception("Unexpected mock request");
         })));
@@ -177,6 +182,57 @@ internal static class SelfTest
         try{await audition.Start("third",song,"first",ct);throw new Exception("Replayed advance");}
         catch(AlexaFailure ex){Assert(Audition.Diagnostic(ex)=="changed");}
         Assert(sequenceCalls==before+2 && !player.Active);
+
+        // Alexa reports the previous title longer than either old retry window.
+        staleUntil=Environment.TickCount64+6200;
+        TrackLabel? mismatch=null;
+        Assert(await audition.Start("slow",song,null,ct,label=>mismatch=label)==("verified",179000));
+        Assert(mismatch==null && sequenceCalls==before+3);
+        staleUntil=Environment.TickCount64+6200;
+        int heartbeats=0;
+        var started=await Program.StartWithHeartbeat(
+            token=>player.Apply("play","slow-round",song,0,token),
+            _=>Task.FromResult(++heartbeats>0),ct);
+        Assert(started?.state=="playing" && heartbeats>=2 && sequenceCalls==before+4);
+        await player.ReleaseIdle(ct);
+
+        var same=J.Parse("""{"command":"play","activity":"a","window":"w","trackId":"t"}""");
+        Assert(Program.SameStart(same,"a","w","t"));
+        Assert(!Program.SameStart(same,"a","next","t"));
+        Assert(!Program.SameStart(same,"b","w","t"));
+        Assert(!Program.SameStart(same,"a","w","next"));
+        Assert(!Program.SameStart(J.Parse("""{"command":"stop","activity":"a","window":"w","trackId":"t"}"""),"a","w","t"));
+        var cancelled=false;
+        try
+        {
+            await Program.StartWithHeartbeat(async token=>{
+                try { await Task.Delay(Timeout.Infinite,token); }
+                finally { cancelled=token.IsCancellationRequested; }
+                return null;
+            },_=>Task.FromResult(false),ct);
+            throw new Exception("Stale start accepted");
+        }
+        catch(AlexaFailure ex){Assert(cancelled && ex.Stage=="avvio annullato dalla regia");}
+        Assert(EchoStart.ConfirmationSeconds==15);
+        staleUntil=long.MaxValue;
+        try
+        {
+            await audition.Start("different",song,null,ct,label=>mismatch=label);
+            throw new Exception("Wrong song accepted");
+        }
+        catch(AlexaFailure ex)
+        {
+            Assert(Audition.Diagnostic(ex)=="different" && mismatch==new TrackLabel("Last song","Artist"));
+        }
+        Assert(sequenceCalls==before+5);
+        staleUntil=0;
+        startPosition=3;
+        try
+        {
+            await player.Apply("play","late-round",song,0,ct);
+            throw new Exception("Late playback accepted");
+        }
+        catch(AlexaFailure ex){Assert(ex.Stage=="inizio o durata brano non confermati");}
     }
 
     private static async Task TestDiscovery(Credentials credentials)

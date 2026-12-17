@@ -9,7 +9,8 @@ namespace MoscoGame.Api;
 public record RoomName(string Name);
 public record RequestInfo(string RequestId, long? Revision, bool Generate, string? CardId, string? Topic, int? Difficulty, string? Provider = null, string? PlayerId = null,
     PartyProfile? Profile=null, bool MusicConsent=false, bool Portraits=false, string MaskId="",
-    string PortraitScope="all", string Category="", bool PortraitConsent=false, bool PersonArchive=false);
+    string PortraitScope="all", string Category="", bool PortraitConsent=false, bool PersonArchive=false, bool EchoSong=false, bool MorphImports=false,
+    SketchFilter? SketchFilter=null);
 public record DeviceTeam(string TeamId, string? ControllerId = null);
 public record ControllerName(string Name);
 public record Press(string RequestId, string Window);
@@ -34,10 +35,15 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         if (Engine.UntilFinalTicks(m) is long untilFinal) ticks=Math.Min(ticks,untilFinal);
         var due = m.ClockStartedAt?.AddTicks(ticks);
         if (!Monitoring(m)) return due;
-        var check = DateTimeOffset.UtcNow.AddSeconds(1);
+        var now = DateTimeOffset.UtcNow;
+        var check = now.AddSeconds(1);
         if (m.MusicPendingSince is {} pending)
         {
-            var deadline = pending.AddSeconds(m.Phase=="musicPause" ? 2 : 8);
+            // Check the earlier local deadline once. Advance resolves the player type.
+            // Avoid requeuing an expired local deadline for a still-pending Echo.
+            var deadline = pending.AddSeconds(MusicDeadlineSeconds(m.Phase,false));
+            if (deadline<=now && m.Phase=="musicStart")
+                deadline=pending.AddSeconds(MusicDeadlineSeconds(m.Phase,true));
             if (deadline<check) check=deadline;
         }
         return due<check ? due : check;
@@ -234,8 +240,15 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             move.Value is null || move.MemberId is null || move.Rules is null ||
             move.Rules.Any(r=>r?.Content == null || r.Phase == null || r.Audience == null))
             throw Fault.Invalid("Comando incompleto.");
+        if (move.Type=="start" && move.Game=="sketch" && (info.Generate || info.Portraits || !string.IsNullOrEmpty(info.CardId)))
+            throw Fault.Invalid("Indovina cosa disegno usa solo l’archivio dei disegni approvati.");
         if (info.PersonArchive && (move.Type!="start" || move.Game!="person" || info.Generate || info.Portraits || !string.IsNullOrEmpty(info.CardId)))
             throw Fault.Invalid("Seleziona l’archivio personaggi soltanto per Indovina chi sono.");
+        if (info.EchoSong && (!info.Generate || !info.MusicConsent || (info.Portraits && move.Type!="board") ||
+            !(move.Type=="start" && move.Game=="music" || move.Type=="board" && move.Board?.Weights?.ContainsKey("music")==true)))
+            throw Fault.Invalid("Autorizza la scelta automatica di un brano su Echo per la prova musicale.");
+        if (move.Type=="start" && move.Game=="morph" && !info.Portraits && string.IsNullOrEmpty(info.CardId))
+            throw Fault.Invalid("Per il Morphing scegli una maschera e i volti attivi oppure una sequenza PNG importata.");
         if (info.Generate && !string.IsNullOrEmpty(info.CardId))
             throw Fault.Invalid("Seleziona una sola sorgente per la carta.");
         Card? card = null;
@@ -279,12 +292,12 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 else if (move.Game=="music")
                 {
                     if (!info.MusicConsent) throw Fault.Invalid("Autorizza l’invio dei metadati dei brani a ChatGPT.");
-                    choices = await Choices(read,before,info.PlayerId ?? "",move.Seconds);
+                    choices = await Choices(read,before,info.PlayerId ?? "",move.Seconds,info.EchoSong);
                 }
             }
             if (cast!=null)
                 (prepared,sequence)=await PreparePortrait(actor,cast,info,profile,instructions,move.Seconds,ct);
-            else prepared = await Prepare(actor,before,move.Game,profile,instructions,choices,ct);
+            else prepared = await Prepare(actor,before,move.Game,profile,instructions,choices,ct,info.EchoSong);
             card = prepared.Card;
         }
         using var admission=sequence;
@@ -301,11 +314,11 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             await Commit(db,tx,m,"system","tick",Identity.Id());
             throw Fault.Stale();
         }
-        // Simultaneous answers commute. A revision from before another team's
-        // answer is safe only in the same live server window. Never admit a
-        // previous-round, paused, cancelled or expired submission.
-        var simultaneous = move.Type=="submit" && m.Phase=="playing" && Engine.IsSimultaneousGame(m.Game)
-            && move.Window == m.Window && m.Window.Length>0 && info.Revision>=0 && info.Revision<=m.Revision;
+        // Parallel submissions and readiness votes commute only within the same
+        // server window. The engine still checks the actor and duplicate votes.
+        var sameWindow = move.Window == m.Window && m.Window.Length>0 && info.Revision>=0 && info.Revision<=m.Revision;
+        var simultaneous = sameWindow && ((move.Type=="submit" && m.Phase=="playing" && Engine.IsSimultaneousGame(m.Game))
+            || (move.Type=="confirmReady" && m.Phase=="boardReady"));
         if (m.Revision != info.Revision && !simultaneous) throw Fault.Stale();
         if (move.Type=="submit" && Engine.IsSimultaneousGame(m.Game) && !simultaneous) throw Fault.Stale();
         var view = Engine.View(m,actor.Id,now);
@@ -322,11 +335,16 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             var deck = prepared?.Deck ?? new RoundDeck(info.Profile?.Checked() ?? (await ReadDeck(db,m)).Profile,
                 string.IsNullOrEmpty(info.CardId) ? new("catalog","Carta dal catalogo.","",false)
                     : new("manual","Carta scelta dalla regia.","",false),[]);
-            if (move.Game=="music")
+            if (move.Game=="sketch")
+            {
+                card=await PickSketch(db,m,info.SketchFilter);
+                deck=deck with {Result=SketchSource()};
+            }
+            else if (move.Game=="music")
             {
                 if (!string.IsNullOrEmpty(info.CardId))
                     throw Fault.Invalid("Seleziona unicamente il lettore audio.");
-                card = await Acquire(db,m,info.PlayerId ?? "",move.Seconds,false,card?.Id);
+                card = await Acquire(db,m,info.PlayerId ?? "",move.Seconds,false,card,info.EchoSong);
             }
             else if (info.CardId is {Length: > 0})
             {

@@ -104,3 +104,7 @@ dotnet run --project tools/plus -- --self-test
 ```
 
 Il test usa una callback su `127.0.0.1`, un servizio OpenAI simulato e una cartella temporanea. Verifica registrazione, PKCE, rifiuto di uno `state` errato, recupero da `invalid_grant`, controllo del consenso, rinnovo, rotazione del token e revoca, completamento dello stream e validità del JSON per l’importazione. Verifica anche la selezione del modello, le otto modalità, la correzione di una bozza malformata, il rifiuto di brani o ritratti assenti dal catalogo e la revoca fra le due chiamate. Usa soltanto credenziali simulate e lascia chiuso il browser.
+
+### Archivio disegni AI
+
+Il lavoro `sketch` prepara una carta per volta. Il collegamento trasporta un elenco limitato di soggetti da evitare, i parametri del lotto e le istruzioni editoriali. La verifica visiva opzionale richiede un modello che accetti immagini. Il connettore stesso genera il PNG dai tratti numerici validati. Puoi usare la revisione ordinaria con un modello testuale. Aggiorna anche il connettore PC se lo utilizzi. Vedi [preparazione del lotto, revisione e partita](../../docs/DISEGNI.md).

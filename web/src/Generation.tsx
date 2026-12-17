@@ -12,7 +12,7 @@ export type LinkStatus = {
   serverAvailable?: boolean; server?: boolean; pending?: boolean; needsLogin?: boolean; unavailable?: boolean;
 };
 const savedEvent = 'mosco-chat-settings-saved';
-const gamesList = Object.keys(games) as Game[];
+const gamesList = Object.keys(games).filter(id=>id!=='sketch') as Game[];
 
 export const family: GenerationProfile = {
   topic: '', difficulty: 2, audience: 'Famiglie', adultsOnly: false, explicitContent: false, fallback: true,
@@ -52,7 +52,7 @@ export function linkLabel(status: LinkStatus) {
 
 type Fields = { profile: GenerationProfile; change: (next: GenerationProfile) => void };
 
-function ProfileFields({ profile, change }: Fields) {
+function ProfileFields({ profile, change, portraits }: Fields & { portraits?: boolean }) {
   const listId = useId();
   return <div className="gen-fields">
     <div className="gen-pair">
@@ -86,11 +86,11 @@ function ProfileFields({ profile, change }: Fields) {
       <label className="check-label"><input type="checkbox" checked={profile.explicitContent} disabled={!profile.adultsOnly}
         onChange={event => change({ ...profile, explicitContent: event.target.checked })} />Linguaggio esplicito</label>
     </div>
-    <label className="check-label"><input type="checkbox" checked={profile.fallback}
+    {!portraits && <><label className="check-label"><input type="checkbox" checked={profile.fallback}
       onChange={event => change({ ...profile, fallback: event.target.checked })} />Usa il catalogo se ChatGPT non risponde</label>
     <p className="hint">{profile.fallback
       ? 'Anche se la revisione fallisce, il gioco cerca una carta disponibile. Il tema può variare.'
-      : 'Se la generazione o la revisione falliscono, puoi riprovare o passare al catalogo.'}</p>
+      : 'Se la generazione o la revisione falliscono, puoi riprovare o passare al catalogo.'}</p></>}
   </div>;
 }
 
@@ -160,7 +160,7 @@ export function GenerationPreferences() {
   </details>;
 }
 
-export function GenerationPanel({ game, profile, change, instructions, portraits }: Fields & { game: Game; instructions?: string; portraits?: boolean }) {
+export function GenerationPanel({ game, profile, change, instructions, portraits, echoSong }: Fields & { game: Game; instructions?: string; portraits?: boolean; echoSong?: boolean }) {
   const [status, setStatus] = useState<LinkStatus>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -183,12 +183,14 @@ export function GenerationPanel({ game, profile, change, instructions, portraits
     </div>
     <p className="hint">{portraits
       ? 'ChatGPT sceglie un nome tra quelli disponibili e verifica la scelta con una seconda richiesta. Il server prepara le immagini.'
+      : echoSong
+      ? 'ChatGPT verifica la proposta con una seconda richiesta. La disponibilità dipende da Amazon Music. Con la riserva attiva, se la generazione fallisce si usa un brano della lista salvata, se disponibile.'
       : game === 'music'
       ? 'ChatGPT sceglie e verifica un brano del lettore. Controlla tu che la selezione musicale sia adatta al pubblico.'
       : 'Il tuo piano ChatGPT genera una carta. Una seconda richiesta la verifica e può correggerla.'}</p>
     {status && (!status.linked || !status.online || status.compatible === false) &&
       <p className="gen-alert">Verifica il collegamento in Regia → Le mie risorse → ChatGPT personale.</p>}
-    <ProfileFields profile={profile} change={change} />
+    <ProfileFields profile={profile} change={change} portraits={portraits} />
     {instructions && <details className="gen-instructions">
       <summary>Istruzioni per {games[game].title}</summary>
       <p>{instructions}</p>

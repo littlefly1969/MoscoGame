@@ -1,0 +1,22 @@
+.sketch-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:.8rem; }
+.sketch-grid label, .sketch-archive, .sketch-review { min-width:0; }
+.sketch-archive :is(input,textarea,select,progress),.sketch-source select { width:100%; min-width:0; max-width:100%; }
+.sketch-archive details { border:1px solid var(--line); padding:1rem; border-radius:1rem; }
+.sketch-archive summary { color:var(--lemon); cursor:pointer; font-weight:700; }
+.sketch-archive details[open] summary { margin-bottom:1rem; }
+.sketch-archive label.sketch-check { display:flex; gap:.6rem; align-items:center; flex-direction:row; }
+.sketch-archive .sketch-check input { width:1.2rem; height:1.2rem; min-height:0; }
+.sketch-archive [role=alert] { color:var(--coral); }
+.sketch-archive [role=status] { color:var(--mint); }
+.sketch-archive [role=status]:empty { display:none; }
+.sketch-review { padding-top:1rem; border-top:1px solid var(--line); overflow-wrap:anywhere; }
+.sketch-source { padding:1rem; border-radius:.9rem; background:var(--surface-raised); }
+.sketch-canvas { display:block; width:100%; height:auto; aspect-ratio:5/3; background:#fffdf6; border-radius:1rem; }
+.stage-content.content-sketch { width:100%; padding:.5rem; }
+.content-sketch .sketch-canvas { width:min(100%,78vh); margin:auto; }
+.tv-game .sketch-canvas { width:min(100%,80vh); }
+.tv-game .content-sketch:is([data-phase=answering],[data-phase=verdict]) .sketch-canvas { width:min(100%,64vh); }
+@media (min-width: 760px) {
+  .tv-game .content-sketch[data-phase=closed] { grid-template-columns:minmax(0,2fr) minmax(0,1fr); align-items:center; }
+  .tv-game .content-sketch[data-phase=closed] .sketch-canvas { width:min(100%,68vh); }
+}

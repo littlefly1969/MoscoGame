@@ -110,9 +110,15 @@ async function smoke() {
       simulated[0].songs+='\nLuna - Sole';
       await host.route(echoList,route=>route.fulfill({json:simulated}));
       const testKey=randomUUID().replaceAll('-','');
+      let mismatch=false;
       await host.route(echoCommand,async route=>{
         const body=route.request().postDataJSON();
         events.push(body);
+        if(mismatch && body.action==='track'){
+          await route.fulfill({json:{accepted:false,code:'different',
+            observed:{title:'Nuvole (Live)',artist:'Gruppo Test e Ospite'}}});
+          return;
+        }
         const outputs=[{key:testKey,name:'Cinema',current:false,group:true}];
         await route.fulfill({json:{accepted:true,outputs,session:testKey,waiting:false,
           remainingMs:body.action==='track'?1600:90000}});
@@ -145,8 +151,19 @@ async function smoke() {
       await button(host,'Pausa audio');
       await host.getByText(/Comando accettato da Alexa/).waitFor();
       assert.equal(events[7].action,'pause');
+      mismatch=true;
+      await button(host,'Riproduci Nuvole di Gruppo Test');
+      const comparison=host.getByRole('table',{name:'Confronto brano'});
+      await comparison.waitFor();
+      assert.equal(events[8].compare,true);
+      assert.deepEqual(await comparison.locator('td').allTextContents(),
+        ['Nuvole','Nuvole (Live)','Gruppo Test','Gruppo Test e Ospite']);
+      assert.equal(await host.getByLabel('Un brano per riga, fino a 100').inputValue(),simulated[0].songs);
       await host.setViewportSize({width:390,height:844});
       await check(host,'echo-list');
+      await button(host,'Pausa audio');
+      await comparison.waitFor({state:'detached'});
+      await host.getByText(/Comando accettato da Alexa/).waitFor();
       await host.setViewportSize({width:1280,height:800});
       await host.unroute(echoCommand);
       await host.unroute(echoList);

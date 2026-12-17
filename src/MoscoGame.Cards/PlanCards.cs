@@ -25,10 +25,11 @@ public static class PlanCards
         "draw" => "Scegli una scena o un oggetto riconoscibile in pochi tratti sul telefono. Evita concetti astratti e soggetti che richiedono lettere o numeri. Indica al revisore quali dettagli distinguono il soggetto.",
         "lips" => "Scrivi una frase naturale che si possa articolare in silenzio. Combina vocali diverse con consonanti ben visibili, come p, b, m e f. Evita scioglilingua e ambiguità fonetiche.",
         "discover" => "Crea una breve frase con un'immagine mentale nitida e un indizio suggestivo. Alterna espressioni quotidiane e piccole scene inattese. L'indizio deve aiutare senza rendere la soluzione ovvia.",
-        "morph" => "Disegna un oggetto o animale originale e riconoscibile dalla sagoma. Metti il corpo al centro e disegna i particolari distintivi per ultimi. Usa colori contrastanti e lascia un margine attorno al soggetto.",
+        "morph" => DefaultInstructions("portrait"),
+        "sketch" => "Scegli un soggetto originale e riconoscibile. Inizia con indizi ambigui e aggiungi i dettagli decisivi verso la fine. Niente testo, numeri o simboli che scrivano la soluzione.",
         "people" => "Scegli personalità pubbliche riconoscibili in Italia con fotografie reperibili. Alterna generi, periodi e ambiti in base alla richiesta.",
         "portrait" => "Scegli un nome dell'archivio in base alla platea e al tema. Per una prova facile privilegia un riferimento familiare al pubblico. Per una difficile preferisci un nome meno immediato ma pertinente.",
-        "music" => "Scegli un brano riconoscibile per la generazione e i gusti indicati. Per una prova facile preferisci titoli noti e brevi. Per una difficile privilegia brani meno scontati, senza richiedere il nome dell'artista.",
+        "music" or "echoSong" => "Scegli un brano riconoscibile per la generazione e i gusti indicati. Per una prova facile preferisci titoli noti e brevi. Per una difficile privilegia brani meno scontati, senza richiedere il nome dell'artista.",
         _ => throw Invalid()
     };
 
@@ -63,6 +64,21 @@ public static class PlanCards
 
     private static string Format(string game)
     {
+        if (game == "sketch")
+            return """
+                Crea una sola illustrazione vettoriale originale. Escludi i soggetti di exclude e i loro sinonimi.
+                Formato esatto {"game":"sketch","answer":"...","variants":["..."],"ink":[...],"review":"..."}.
+                Soluzione in italiano e 0-8 sinonimi distinti, massimo 80 caratteri ciascuno. In review valuta
+                riconoscibilità, ordine degli indizi e possibili ambiguità in una frase entro 180 caratteri.
+                Foglio bianco 800x480, origine in alto a sinistra. Centra la figura, usa gran parte del foglio
+                con margine di 25, contorni continui e leggibili. In ink da 4 a 64 tratti in ordine temporale,
+                preferibilmente 18-36. Ogni tratto è un array di soli interi in UNO di questi tre formati:
+                segmento [colore,spessore,x1,y1,x2,y2], ellisse [colore,spessore,cx,cy,rx,ry,0] con raggi positivi,
+                curva di Bézier cubica [colore,spessore,x1,y1,c1x,c1y,c2x,c2y,x2,y2]. Nessun riempimento.
+                Spessore 2-24, preferisci 7. Colori 0 inchiostro, 1 rosso, 2 giallo, 3 verde, 4 azzurro,
+                5 viola, 6 marrone. Tutte le coordinate, punti di controllo ed ellissi dentro il foglio.
+                In revisione verifica le connessioni fra i tratti e le proporzioni. Correggi e restituisci tutto.
+                """;
         if (game == "people")
             return """
                 Prepara esattamente count personaggi famosi reali distinti, ignora i nomi in exclude
@@ -97,6 +113,18 @@ public static class PlanCards
                 incompatibile in instructions, topic, choices o draft. Se non c'è alcuna scelta compatibile
                 restituisci soltanto {"valid":false}.
                 """;
+        if (game == "echoSong")
+            return """
+                Scegli un solo brano reale adatto a una prova musicale su Amazon Music Italia. Applica tema,
+                epoca, genere, lingua, pubblico, difficoltà e preferenze del turno. Evita brani espliciti
+                se non autorizzati. Privilegia registrazioni in studio note e facilmente reperibili.
+                choices contiene SOLO brani già giocati da escludere. Non ripeterli nemmeno in altre versioni.
+                La carta contiene esclusivamente {"title":"Titolo ufficiale","artist":"Artista ufficiale"}.
+                Usa la grafia del catalogo, articoli compresi. Massimo 100 caratteri per campo. Niente
+                testi, link, comandi, dati del dispositivo o descrizioni. Non inventare nomi né dichiarare
+                di aver controllato la disponibilità. In revisione verifica l’abbinamento e l’ortografia,
+                sostituisci i brani incerti o già giocati e rifiuta la carta se non trovi una scelta adatta.
+                """;
         if (game == "music")
             return """
                 La carta ha esclusivamente il formato {"choiceId":"id"} con un id copiato esattamente da
@@ -117,6 +145,7 @@ public static class PlanCards
                 Niente testo, loghi, persone reali, link, codice, immagini o SVG. Il server produrrà i ritagli PNG.
                 In revisione verifica che la composizione rappresenti davvero il soggetto e sia riconoscibile.
                 """;
+        // Legacy connector contract only. Live Morphing uses approved portraits or imported PNGs.
         if (game == "morph")
             return """
                 La carta ha solo i campi game ("morph"), answer (nome italiano del soggetto, massimo 160
@@ -203,6 +232,19 @@ public static class PlanCards
         try
         {
             var value = doc.RootElement;
+            if (game == "echoSong")
+            {
+                static string Label(JsonElement obj,string key)
+                {
+                    var label=Required(obj,key).Trim();
+                    if (label.Length>100 || !label.Any(char.IsLetterOrDigit) ||
+                        label.Contains(" - ") || label.Any(c=>c is '\u2028' or '\u2029')) throw Invalid();
+                    return label;
+                }
+                if (value.EnumerateObject().Count()!=2) throw Invalid();
+                return new Card { Game="music", Prompt="Ascolta il brano",
+                    Answer=Label(value,"title"), Explanation=Label(value,"artist") };
+            }
             if (game is "music" or "portrait")
             {
                 if (value.EnumerateObject().Count() != 1) throw Invalid();
@@ -214,6 +256,19 @@ public static class PlanCards
             }
             if (Required(value, "game") != game) throw Invalid();
             var answer = Required(value, "answer");
+            if (game=="sketch")
+            {
+                if(value.EnumerateObject().Count()!=5 || !value.TryGetProperty("variants",out var aliases) ||
+                    aliases.ValueKind!=JsonValueKind.Array || aliases.GetArrayLength()>8 ||
+                    !value.TryGetProperty("ink",out var lines) || lines.ValueKind!=JsonValueKind.Array) throw Invalid();
+                var ink=lines.Deserialize<int[][]>();
+                Sketch.Validate(ink);
+                var names=aliases.EnumerateArray().Select(VerifyText).Prepend(answer).Select(s=>s.Trim()).ToList();
+                var review=Required(value,"review");
+                if(review.Length>180 || names.Any(n=>n.Length>80 || !n.Any(char.IsLetterOrDigit) || n.Contains(';')) ||
+                    names.DistinctBy(PersonSheet.Key).Count()!=names.Count) throw Invalid();
+                return new Card {Game=game,Answer=names[0],Variants=names.Skip(1).ToList(),Ink=ink,Explanation=review};
+            }
             foreach (var field in value.EnumerateObject())
             {
                 if (field.Name == "shapes" && (game is "morph" or "zoom")) continue;

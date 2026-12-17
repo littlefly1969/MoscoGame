@@ -175,12 +175,19 @@ foreach (var (game, payload) in fixtures)
                 "trasformazione con dieci PNG verificati");
     }
 }
+var echoSong = PlanCards.Parse("echoSong", """{"title":"L’estate","artist":"Banda Blu"}""");
+Assert(echoSong.Game=="music" && echoSong.Answer=="L’estate" && echoSong.Explanation=="Banda Blu", "titolo e artista per Echo");
 Assert(PlanCards.ParseDeck("words", objectOne).Count == 1, "singola carta parole");
 foreach (var (game, payload) in new (string, string)[]
 {
     ("quiz", """{"game":"quiz","answer":"due","prompt":"Quanto fa uno più uno?"}"""),
     ("draw", fixtures["lips"]),
     ("lips", """{"game":"lips","answer":"Ciao","answer":"Salve"}"""),
+    ("echoSong", """{"title":"Nome","artist":"Banda","command":"next"}"""),
+    ("echoSong", """{"title":"Nome","artist":"https://example.test/"}"""),
+    ("echoSong", """{"title":"Nome","artist":"Banda\nBlu"}"""),
+    ("echoSong", """{"title":"Nome","artist":"  "}"""),
+    ("echoSong", """{"choiceId":"t1"}"""),
     ("music", """{"choiceId":"foo","answer":"Inventata"}"""),
     ("music", """{"choiceId":"https://example.test/track"}"""),
     ("words", Batch()),

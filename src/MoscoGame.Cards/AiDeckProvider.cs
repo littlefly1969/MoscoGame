@@ -29,7 +29,7 @@ internal sealed class AiDeckProvider(HttpClient http)
         if (endpoint == null || model.Length is 0 or > 200)
             throw new InvalidOperationException("Configura un endpoint HTTPS e un modello per la generazione AI.");
         if (game == "morph")
-            throw new InvalidOperationException("La trasformazione richiede fotogrammi pronti. Scegli il catalogo o importa una sequenza PNG.");
+            throw new InvalidOperationException("La trasformazione richiede fotogrammi pronti. Scegli un volto in archivio o importa una sequenza PNG.");
 
         if (!await capacity.WaitAsync(0, ct))
             throw new InvalidOperationException("La generazione AI è già occupata. Usa il catalogo o riprova.");

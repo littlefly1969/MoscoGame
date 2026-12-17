@@ -6,7 +6,6 @@ namespace MoscoGame.Api;
 internal static class PortraitWorkers
 {
     internal const int Count = 3;
-    private static readonly int[] Preferred = [0, 2, 4];
     private const int MaskBytes = 128; // Linux cpu_set_t, up to 1024 logical CPUs.
 
     [DllImport("libc", EntryPoint = "sched_getaffinity")]
@@ -15,15 +14,34 @@ internal static class PortraitWorkers
     [DllImport("libc", EntryPoint = "sched_setaffinity")]
     private static extern int SetAffinity(int pid, nuint size, byte[] mask);
 
-    private static int[] Available()
+    private static int[] Available(string? setting,ILogger logger)
     {
-        var mask = new byte[MaskBytes];
-        if (!OperatingSystem.IsLinux() || !BitConverter.IsLittleEndian ||
-            GetAffinity(0, MaskBytes, mask) != 0) return [];
-
-        var allowed = Enumerable.Range(0, MaskBytes * 8)
-            .Where(cpu => (mask[cpu / 8] & (1 << (cpu % 8))) != 0);
-        return Preferred.Where(allowed.Contains).Concat(allowed).Distinct().Take(Count).ToArray();
+        if(string.IsNullOrWhiteSpace(setting)) return [];
+        try
+        {
+            var mask = new byte[MaskBytes];
+            var parts = setting.Split(',',StringSplitOptions.TrimEntries);
+            var cpus = new int[Count];
+            HashSet<(int Socket,int Core)> cores = [];
+            if(parts.Length==Count && OperatingSystem.IsLinux() && BitConverter.IsLittleEndian &&
+                GetAffinity(0,MaskBytes,mask)==0)
+            {
+                for(int i=0;i<Count;i++)
+                {
+                    if(!int.TryParse(parts[i],out int cpu) || cpu<0 || cpu>=MaskBytes*8 ||
+                        (mask[cpu/8] & (1 << (cpu%8)))==0) break;
+                    string path=$"/sys/devices/system/cpu/cpu{cpu}/topology/";
+                    if(!int.TryParse(File.ReadAllText(path+"physical_package_id"),out int socket) || socket<0 ||
+                        !int.TryParse(File.ReadAllText(path+"core_id"),out int core) || core<0 ||
+                        !cores.Add((socket,core))) break;
+                    cpus[i]=cpu;
+                }
+                if(cores.Count==Count) return cpus;
+            }
+        }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException) { }
+        logger.LogWarning("MOSCO_MORPH_CPUS richiede tre CPU consentite su core fisici distinti e verificabili. Uso automatico.");
+        return [];
     }
 
     private static int Pin(int cpu)
@@ -38,7 +56,7 @@ internal static class PortraitWorkers
 
     internal static async Task Run(Action<int> work, int frames, ILogger logger, CancellationToken ct)
     {
-        var cpus = Available();
+        var cpus = Available(Environment.GetEnvironmentVariable("MOSCO_MORPH_CPUS"),logger);
         var started = System.Diagnostics.Stopwatch.StartNew();
         var jobs = Enumerable.Range(0, Count).Select(worker => Task.Factory.StartNew(() =>
         {
@@ -49,8 +67,8 @@ internal static class PortraitWorkers
         }, ct, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
         var actual = await Task.WhenAll(jobs);
         var selected = string.Join(",", actual.Select(cpu => cpu < 0 ? "auto" : cpu.ToString()));
-        logger.Log(actual.SequenceEqual(Preferred) ? LogLevel.Information : LogLevel.Warning,
-            "Morphing: {Frames} fotogrammi in {Ms} ms. CPU richieste 0,2,4. Affinità verificata {Cpus}.",
+        logger.Log(cpus.Length==0 || actual.SequenceEqual(cpus) ? LogLevel.Information : LogLevel.Warning,
+            "Morphing: {Frames} fotogrammi in {Ms} ms. Affinità verificata {Cpus}.",
             frames, started.ElapsedMilliseconds, selected);
     }
 }

@@ -184,8 +184,36 @@ CREATE TABLE IF NOT EXISTS board_jobs (
     slot int NOT NULL, game text NOT NULL, ticket text NOT NULL, payload jsonb,
     queued timestamptz NOT NULL DEFAULT now()
 );
+-- Keep the next rendered sequence separate from the current, playable frames.
+ALTER TABLE board_jobs ADD COLUMN IF NOT EXISTS morph_frames bytea[];
 CREATE INDEX IF NOT EXISTS pending_board ON board_jobs(queued) WHERE payload IS NULL;
 CREATE TABLE IF NOT EXISTS seat_codes (
     digest text PRIMARY KEY, room_id text NOT NULL REFERENCES rooms ON DELETE CASCADE,
     guest_id text UNIQUE NOT NULL, expires timestamptz NOT NULL
 );
+
+-- Drawing jobs and review records are separate from imported cards. A saved
+-- room keeps its active snapshot even if a future draw is withdrawn.
+CREATE TABLE IF NOT EXISTS sketch_batches (
+    id text PRIMARY KEY, owner_id text NOT NULL REFERENCES accounts ON DELETE CASCADE,
+    options jsonb NOT NULL, target int NOT NULL CHECK(target BETWEEN 1 AND 200),
+    produced int NOT NULL DEFAULT 0, attempts int NOT NULL DEFAULT 0,
+    state text NOT NULL DEFAULT 'running' CHECK(state IN ('running','paused','complete','cancelled')),
+    revision int NOT NULL DEFAULT 1, reason text NOT NULL DEFAULT '',
+    created timestamptz NOT NULL DEFAULT now(), turn_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE(id,owner_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS sketch_active ON sketch_batches(owner_id) WHERE state IN ('running','paused');
+CREATE TABLE IF NOT EXISTS sketches (
+    id text PRIMARY KEY, owner_id text NOT NULL, batch_id text NOT NULL,
+    FOREIGN KEY(batch_id,owner_id) REFERENCES sketch_batches(id,owner_id) ON DELETE CASCADE,
+    scope text NOT NULL CHECK(scope IN ('private','global')),
+    state text NOT NULL DEFAULT 'draft' CHECK(state IN ('draft','approved','redraw')),
+    revision int NOT NULL DEFAULT 1, card jsonb NOT NULL, answer_key text NOT NULL,
+    category text NOT NULL, difficulty int NOT NULL CHECK(difficulty BETWEEN 1 AND 3),
+    audience text NOT NULL, model text NOT NULL, note text NOT NULL DEFAULT '',
+    created timestamptz NOT NULL DEFAULT now(), UNIQUE(owner_id,answer_key)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS sketch_public ON sketches(answer_key) WHERE scope='global' AND state='approved';
+CREATE INDEX IF NOT EXISTS sketch_batch ON sketches(batch_id);
+CREATE INDEX IF NOT EXISTS sketch_redraw ON sketches(created) WHERE state='redraw';

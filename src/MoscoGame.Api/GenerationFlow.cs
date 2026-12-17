@@ -36,7 +36,7 @@ public sealed partial class Rooms
         public object Public() => new { source=SourceName,Message,Model,RequestedAI,Report };
     }
     private sealed record RoundDeck(PartyProfile Profile,Source? Result,List<Card> Remaining);
-    private sealed record Preparation(RoundDeck Deck,Card? Card);
+    private sealed record Preparation(RoundDeck Deck,Card? Card,string MaskId="",string PhotoId="");
 
     private static async Task<Settings> ReadSettings(NpgsqlConnection db,string owner,bool locked=false)
     {
@@ -88,6 +88,7 @@ public sealed partial class Rooms
     // have no audience classification and are only used by explicit selection.
     private static async Task<Card?> Reserve(NpgsqlConnection db,Match? m,string game,PartyProfile profile,int keep=0)
     {
+        if (game=="morph") throw Fault.Invalid("Il Morphing richiede immagini già preparate.");
         var candidates = await db.Rows("""
             SELECT data::text FROM starter_cards WHERE game=$1
             ORDER BY abs(difficulty-$2), CASE WHEN $3<>'' AND
@@ -161,23 +162,28 @@ public sealed partial class Rooms
     }
 
     private async Task<Preparation> Prepare(Actor actor,Match? match,string game,PartyProfile profile,
-        string instructions,List<MusicChoice> choices,CancellationToken ct)
+        string instructions,List<MusicChoice> choices,CancellationToken ct,bool echoSong=false)
     {
         Source source;
         try
         {
             // The model only sees ephemeral positions in this request, never stable player keys.
             var aliases = choices.Select((choice,i)=>choice with { Id=$"t{i+1}" }).ToList();
-            var result = await chat.Generate(actor,game,profile,instructions,aliases,ct);
-            if (game=="music")
+            var result = await chat.Generate(actor,echoSong?"echoSong":game,profile,instructions,aliases,ct);
+            if (echoSong)
+            {
+                // A server-issued key distinguishes this round from saved tracks at restore.
+                result.Cards[0].Id="ai-"+Identity.Id();
+            }
+            else if (game=="music")
             {
                 var index = aliases.FindIndex(c=>c.Id==result.Cards[0].Id);
                 if (index<0) throw new Fault(503,"La selezione musicale non è valida.");
                 result.Cards[0].Id = choices[index].Id;
             }
-            var usable = result.Cards.Where(c=>match==null || game=="music" || Engine.CardAvailable(match,c)).ToList();
+            var usable = result.Cards.Where(c=>match==null || (game=="music" && !echoSong) || Engine.CardAvailable(match,c)).ToList();
             if (usable.Count==0) throw new Fault(503,"La carta è già uscita in questa partita.");
-            source = new("chatgpt","Carta generata e revisionata con ChatGPT.",result.Model,true,result.Report);
+            source = new("chatgpt",echoSong ? "Brano scelto e revisionato con ChatGPT per Echo." : "Carta generata e revisionata con ChatGPT.",result.Model,true,result.Report);
             return new(new(profile,source,usable.Skip(1).ToList()),usable[0]);
         }
         catch (Fault error) when (profile.Fallback && error.Status is 403 or 503 or 504 && !ct.IsCancellationRequested)
@@ -191,6 +197,7 @@ public sealed partial class Rooms
     private async Task<JsonObject> Preview(Actor actor,Generation input,CancellationToken ct)
     {
         RequireSubscription(input.Game,input.Provider);
+        if (input.Game=="morph") throw Fault.Invalid("Prepara i volti nell’archivio o importa una sequenza PNG.");
         if (input.Game=="music") throw Fault.Invalid("La prova musicale richiede il catalogo di un lettore in partita.");
         Settings settings;
         await using (var read = await pool.OpenConnectionAsync(ct)) settings = await ReadSettings(read,actor.Id);

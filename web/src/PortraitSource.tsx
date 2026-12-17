@@ -3,12 +3,12 @@ import { api, message, type GenerationProfile, type PortraitScope } from './api'
 import { initialMask, rememberMask } from './portraitMask';
 
 type Entry = {
-  id: string; name: string; personId: string; active: boolean; mask: boolean;
+  id: string; name: string; mine: boolean; personId: string; active: boolean; mask: boolean;
   scope: PortraitScope; category: string; difficulty: number;
 };
 
 const labels: Record<PortraitScope, string> = {
-  all: 'Tutti i volti', global: 'Globali', private: 'Personali', room: 'Di questa partita',
+  mine: 'Solo i miei volti', all: 'Tutti i volti', global: 'Globali', private: 'Personali', room: 'Di questa partita',
 };
 
 export function usePortraitSource(roomId: string, enabled: boolean) {
@@ -20,7 +20,7 @@ export function usePortraitSource(roomId: string, enabled: boolean) {
     rememberMask(id);
     selectMask(id);
   }
-  const [scope, setScope] = useState<PortraitScope>('all');
+  const [scope, setScope] = useState<PortraitScope>('mine');
   const [category, setCategory] = useState('');
   const [ai, setAI] = useState(false);
   const [consent, setConsent] = useState(false);
@@ -51,10 +51,10 @@ export function usePortraitSource(roomId: string, enabled: boolean) {
   }, [enabled, revision, roomId]);
 
   const masks = items?.filter(item => item.mask) ?? [];
-  const faces = items?.filter(item => !item.mask && (scope === 'all' || item.scope === scope)) ?? [];
+  const faces = items?.filter(item => !item.mask && (scope === 'all' || (scope === 'mine' && item.mine) || item.scope === scope)) ?? [];
   const categories = [...new Set(faces.map(item => item.category).filter(Boolean))].sort();
   const candidates = faces.filter(item => !category || item.category === category);
-  const count = new Set(candidates.map(item => item.personId)).size;
+  const count = new Set(candidates.map(item => item.name.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim())).size;
   const mask = masks.find(item => item.id === maskId) ?? initialMask(masks);
   const ready = !!mask && count > 0 && (!ai || consent);
 
@@ -69,7 +69,8 @@ export function usePortraitSource(roomId: string, enabled: boolean) {
   };
 }
 
-export function PortraitSource({ source, profile, change }: {
+export function PortraitSource({ source, profile, change, automatic }: {
+  automatic?: boolean;
   source: ReturnType<typeof usePortraitSource>; profile: GenerationProfile; change: (profile: GenerationProfile) => void;
 }) {
   return <section className="portrait-source stack" aria-label="Volti">
@@ -110,10 +111,12 @@ export function PortraitSource({ source, profile, change }: {
           ? source.count + (source.count === 1 ? ' persona nei filtri.' : ' persone nei filtri.')
           : 'Servono almeno una maschera e un volto attivi. Cambia i filtri o apri Dispositivi e regole → Archivio volti e maschere.'}</p>
         <p className="hint">Il gioco preferisce la difficoltà scelta ed esclude le persone già uscite.</p>
-        <label className="check-label">
+        {!automatic && <label className="check-label">
           <input type="checkbox" checked={source.ai} onChange={event => source.setAI(event.target.checked)} />
           Fai scegliere il volto a ChatGPT
-        </label>
+        </label>}
+        {source.ai && <p className="hint">Se ChatGPT non risponde, la prova si ferma anche con la riserva attiva.
+          Disattiva «Fai scegliere il volto a ChatGPT» per usare direttamente l’archivio.</p>}
         {source.ai && <label className="check-label">
           <input type="checkbox" required checked={source.consent} onChange={event => source.setConsent(event.target.checked)} />
           Autorizzo l’invio a ChatGPT dei nomi e dei dati descrittivi dei candidati. Le foto restano sul server di gioco.

@@ -56,7 +56,7 @@ public sealed partial class Rooms
         }
         await db.Exec("""
             INSERT INTO board_jobs(room_id,slot,game,ticket) VALUES($1,$2,$3,$4)
-            ON CONFLICT(room_id) DO UPDATE SET slot=$2,game=$3,ticket=$4,payload=NULL,queued=now()
+            ON CONFLICT(room_id) DO UPDATE SET slot=$2,game=$3,ticket=$4,payload=NULL,morph_frames=NULL,queued=now()
             WHERE board_jobs.slot<>$2 OR board_jobs.game<>$3
             """,m.Id,m.Turn,board.Schedule[m.Turn],Identity.Id());
     }
@@ -71,7 +71,7 @@ public sealed partial class Rooms
             Settings settings;
             List<MusicChoice> choices=[];
             string game;
-            bool ai;
+            bool ai,echoSong;
             await using(var db=await pool.OpenConnectionAsync(ct))
             {
                 m=await Load(db,id,false);
@@ -79,15 +79,28 @@ public sealed partial class Rooms
                     await db.Scalar("SELECT ticket FROM board_jobs WHERE room_id=$1 AND ticket=$2",id,ticket)==null) return;
                 game=b.Schedule[m.Turn];
                 profile=(await ReadDeck(db,m)).Profile;
+                if(game=="sketch")
+                {
+                    // Selection is inexpensive. Keep only a source marker while waiting for the teams.
+                    var marker=new Preparation(new(profile,SketchSource(),[]),null);
+                    await db.Exec("UPDATE board_jobs SET payload=$3::jsonb WHERE room_id=$1 AND ticket=$2",id,ticket,Encode(marker));
+                    return;
+                }
+                if(game=="morph")
+                {
+                    await PrefetchMorph(db,m,profile,ticket,ct);
+                    return;
+                }
                 settings=await ReadSettings(db,m.OwnerId);
                 ai=b.Generate && (game!="music" || b.MusicConsent);
+                echoSong=game=="music" && b.EchoSong;
                 if(game=="music" && ai)
-                    choices=await Choices(db,m,b.Player,0);
+                    choices=await Choices(db,m,b.Player,0,echoSong);
             }
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromMinutes(3));
             var prepared=ai ? await Prepare(new Actor(m.OwnerId,"","user",""),m,game,profile,
-                settings.For(game),choices,timeout.Token)
+                settings.For(game),choices,timeout.Token,echoSong)
                 : new Preparation(new(profile,new("catalog","Catalogo automatico.","",false),[]),null);
             // Select a reserve now, then revalidate against all intervening
             // draws (especially multi-card word rounds) at the actual start.
@@ -112,7 +125,7 @@ public sealed partial class Rooms
     private static string GameName(string game) => game switch
     {
         "quiz"=>"Domande", "words"=>"Parole vietate", "music"=>"Indovina la canzone",
-        "draw"=>"Disegno", "lips"=>"Lettura delle labbra", "discover"=>"Scova la parola",
+        "draw"=>"Disegno", "sketch"=>"Indovina cosa disegno", "lips"=>"Lettura delle labbra", "discover"=>"Scova la parola",
         "morph"=>"Morphing", "guillotine"=>"Ghigliottina", "zoom"=>"Zoom misterioso",
         "mime"=>"Mimo", "person"=>"Indovina chi sono", "order"=>"Metti in ordine", _=>game
     };
@@ -124,17 +137,26 @@ public sealed partial class Rooms
         b.Generate=info.Generate;
         b.Player=info.PlayerId ?? "";
         b.MusicConsent=info.MusicConsent;
+        b.EchoSong=info.EchoSong;
         if(!b.Options.Weights.ContainsKey("music")) b.Player="";
         if(b.Player.Length>128) throw Fault.Invalid("Seleziona un lettore valido.");
         if(b.Options.Weights.ContainsKey("music"))
         {
             if(b.Generate && !b.MusicConsent) throw Fault.Invalid("Autorizza l’invio dei metadati dei brani a ChatGPT.");
-            var tracks=await Choices(db,m,b.Player,0);
-            if(tracks.Count<b.Schedule.Count(g=>g=="music"))
+            var tracks=await Choices(db,m,b.Player,0,b.EchoSong);
+            if(!b.EchoSong && tracks.Count<b.Schedule.Count(g=>g=="music"))
                 throw Fault.Invalid("Il lettore non ha abbastanza brani per tutti i turni musicali.");
         }
+        var sketches=b.Schedule.Count(g=>g=="sketch");
+        if(sketches>0)
+        {
+            b.SketchFilter=info.SketchFilter;
+            await PickSketch(db,m,b.SketchFilter,sketches);
+        }
+        var morphTurns=b.Schedule.Count(g=>g=="morph");
+        if(morphTurns>0) await ConfigureMorph(db,m,info,profile,morphTurns);
         if(!b.Generate)
-            foreach(var group in b.Schedule.Where(g=>g!="music").GroupBy(g=>g))
+            foreach(var group in b.Schedule.Where(g=>g is not ("music" or "morph" or "sketch")).GroupBy(g=>g))
             {
                 var count=await db.Scalar("SELECT count(*)::text FROM starter_cards WHERE game=$1",group.Key);
                 if(int.Parse(count!)<group.Count())
@@ -168,18 +190,24 @@ public sealed partial class Rooms
         {
             var profile=(await ReadDeck(db,m)).Profile;
             var game=b.Schedule[m.Turn];
-            if(prepared==null && b.Generate && profile.Fallback)
+            if(game is not ("morph" or "sketch") && prepared==null && b.Generate && profile.Fallback)
                 prepared=new(new(profile,Backup("Generazione non disponibile.",game),[]),null);
             if(prepared==null) throw Fault.Invalid("Preparazione non disponibile.");
-            if(m.Phase!="countdown")
+            // Older saved countdowns may predate the all-team readiness gate.
+            if(m.Phase!="countdown" || !Engine.BoardReady(m))
             {
                 Engine.PrepareTurn(m,now);
                 return m;
             }
             await RequireReleased(db,m.Id);
             var card=prepared.Card;
-            if(game=="music")
-                card=await Acquire(db,m,b.Player,0,false,card?.Id);
+            await db.Exec("DELETE FROM portrait_frames WHERE room_id=$1",m.Id);
+            if(game=="sketch")
+                card=await PickSketch(db,m,b.SketchFilter);
+            else if(game=="morph")
+                card=await ActivateMorph(db,m,prepared);
+            else if(game=="music")
+                card=await Acquire(db,m,b.Player,0,false,card,b.EchoSong);
             else if(card==null || !Engine.CardAvailable(m,card))
             {
                 if(prepared.Deck.Result?.SourceName=="chatgpt" && !profile.Fallback) throw Fault.Invalid("Carta esaurita.");
@@ -190,7 +218,6 @@ public sealed partial class Rooms
                         Remaining=[] } };
             }
             await SaveDeck(db,m.Id,prepared.Deck);
-            await db.Exec("DELETE FROM portrait_frames WHERE room_id=$1",m.Id);
             m.ExternalWordDeck=game=="words";
             Engine.Launch(m,card,DateTimeOffset.UtcNow);
         }
@@ -199,7 +226,13 @@ public sealed partial class Rooms
             await tx.RollbackAsync("launch");
             // Discard partially applied engine and audio changes together.
             m=await Load(db,m.Id,true);
+            var sketch=m.Board!.Schedule[m.Turn]=="sketch";
+            var morph=m.Board!.Schedule[m.Turn]=="morph";
             Engine.DeferTurn(m,now);
+            if(sketch && m.Phase=="boardBlocked")
+                m.Board.Notice="Disegni esauriti per i filtri scelti. Approva altre carte e riprova.";
+            if(morph && m.Phase=="boardBlocked")
+                m.Board.Notice="Morphing non disponibile. Controlla la maschera e i volti attivi o le sequenze importate, poi riprova.";
         }
         return m;
     }

@@ -8,7 +8,9 @@ public static partial class Engine
         var phase = VisiblePhase(match);
         var remainingTotal = CurrentTotal(match, now);
         var concealed=BetweenTurns(phase);
-        var showSubmission = !concealed && Allows(match, "submission", phase, actorId, teamId)
+        var guessing = match.Game == "words" && phase != "closed" && teamId == match.CurrentTeamId
+            && teamId.Length > 0 && actorId != match.ExecutorId;
+        var showSubmission = !concealed && match.Game != "words" && Allows(match, "submission", phase, actorId, teamId)
             && (match.Game != "music" || (phase is "verdict" or "ready" or "closed" && match.RoundOutcome != "cancelled"));
         var actions = Actions(match, actorId);
         var resumeVotes = phase == "ready" ? match.ResumeTeamIds : new List<string>();
@@ -24,7 +26,7 @@ public static partial class Engine
         {
             Board = match.Board is {} b ? new BoardView(b.Options,[..b.History],
                 b.Due is {} due && match.Phase!="suspended" && match.CancelVote==null && match.Phase!="finished"
-                    ? (int)Math.Clamp((due-now).TotalMilliseconds,0,60000) : null,b.Notice) : null,
+                    ? (int)Math.Clamp((due-now).TotalMilliseconds,0,60000) : null,b.Notice,[..b.ReadyTeamIds]) : null,
             Id = match.Id, Name = match.Name, OwnerId = match.OwnerId, ViewerId = actorId,
             Phase = match.Phase, Game = match.Game, Revision = match.Revision, TeamId = teamId,
             Teams = match.Teams.Select(CopyTeam).ToList(),
@@ -41,18 +43,21 @@ public static partial class Engine
             SimultaneousResults = IsClosed(match.Phase) && match.RoundOutcome != "cancelled" && IsSimultaneousGame(match.Game)
                 ? ProjectSimultaneous(match, (SimultaneousModule)Module(match.Game)) : [],
             RemainingMs = Milliseconds(remainingTotal), ResponseRemainingMs = Milliseconds(CurrentResponse(match, now)),
+            WordPasses = match.Board?.Options.WordPasses ?? match.Timings.Find(t => t.Game == "words")?.Passes
+                ?? WordsModule.DefaultPasses,
             RemainingPasses = match.RemainingPasses, Turn = match.Turn, Rounds = match.Rounds,
             Round = match.Turn > 0 ? (match.Turn - 1) / match.Teams.Count + 1 : 0,
             Moves = match.Moves.Select(CopyScoreMove).ToList(),
             Winners = Winners(match), RoundOutcome = match.RoundOutcome, Actions = actions,
-            CanProposeCorrect = actions.Contains("propose") && Module(match.Game).CanCredit(match),
+            CanProposeCorrect = actions.Contains("propose") && Module(match.Game).CanCredit(match)
+                && (match.Game != "words" || actorId == match.ExecutorId),
             Card = concealed ? null : match.RoundOutcome=="cancelled" ? new CardView() : ProjectCard(match, visibleCard, phase, actorId, teamId, remainingTotal),
-            LastCard = concealed || phase=="closed" ? null : ProjectCard(match, match.LastCard, "closed", actorId, teamId, remainingTotal),
+            LastCard = concealed || guessing || phase=="closed" ? null : ProjectCard(match, match.LastCard, "closed", actorId, teamId, remainingTotal),
             Strokes = !concealed && Allows(match, "drawing", phase, actorId, teamId)
                 ? match.Strokes.Select(stroke => stroke.Select(point => point.ToList()).ToList()).ToList() : [],
             Submission = showSubmission ? match.Submission : "", AnswerMatches = showSubmission ? match.AnswerMatches : null,
             TimedOut = match.TimedOut,
-            Proposal = !concealed && match.Proposal is { } proposal ? CopyProposal(proposal) : null,
+            Proposal = !concealed && !guessing && match.Proposal is { } proposal ? CopyProposal(proposal) : null,
             PauseVote = match.Game == "music" && match.Phase != "pauseVote" ? null : CopyVote(match.PauseVote),
             CancelVote = CopyVote(match.CancelVote), ResumeTeamIds = [.. resumeVotes],
             VisibilityVersion = match.Turn > 0 ? match.ActivityVisibility.Version : 0,
@@ -102,8 +107,9 @@ public static partial class Engine
             if(match.Phase=="boardReady" && match.ExecutorId.Length>0 && (owner || official && teamId==match.CurrentTeamId)
                 && match.Members.Count(p=>p.TeamId==match.CurrentTeamId)>2) actions.Add("changeExecutor");
             if (match.Phase=="boardBlocked" && (owner || official)) actions.Add("retryBoard");
-            if (match.Phase=="boardReady" && (match.ExecutorId.Length>0
-                ? actorId==match.ExecutorId : official && teamId==match.CurrentTeamId))
+            if (match.Phase=="boardReady" && owner && match.Board!.ReadyTeamIds.Count>0)
+                actions.Add("forceReady");
+            if (match.Phase=="boardReady" && official && !match.Board!.ReadyTeamIds.Contains(teamId))
                 actions.Add("confirmReady");
             return actions;
         }
@@ -130,10 +136,9 @@ public static partial class Engine
             }
         }
 
-        if (match.Game == "words" && match.Phase == "playing" && match.RemainingPasses > 0
-            && (match.ExecutorId == actorId || (official && match.CurrentTeamId == teamId)))
+        if (match.Game == "words" && match.Phase is "playing" or "verdict")
         {
-            actions.Add("pass");
+            AddWordActions(match, actorId == match.ExecutorId, official, teamId, actions);
         }
 
         if (official)
@@ -142,6 +147,30 @@ public static partial class Engine
         }
 
         return actions;
+    }
+
+    private static void AddWordActions(Match match, bool executor, bool official, string teamId, List<string> actions)
+    {
+        var opponent = official && teamId != match.CurrentTeamId;
+        var proposal = match.Proposal;
+        if (proposal is null)
+        {
+            if (executor || opponent) actions.Add("propose");
+            if (executor && match.Phase == "playing" && match.RemainingPasses > 0) actions.Add("pass");
+        }
+        else if (proposal.TeamId == match.CurrentTeamId)
+        {
+            // An opponent may still flag a violation before confirming the point.
+            if (opponent) actions.AddRange(["accept", "propose"]);
+        }
+        else if (proposal.Contested)
+        {
+            if (opponent && proposal.TeamId == teamId) actions.AddRange(["propose", "withdraw"]);
+        }
+        else if (executor)
+        {
+            actions.AddRange(["accept", "reject"]);
+        }
     }
 
     private static void AddOwnerActions(Match match, List<string> actions)
@@ -184,12 +213,12 @@ public static partial class Engine
         {
             actions.Add("buzz");
         }
-        else if (subject && (match.Phase == "answering" || (match.Phase == "playing" && !IsPublic(match))))
+        else if (match.Game != "words" && subject && (match.Phase == "answering" || (match.Phase == "playing" && !IsPublic(match))))
         {
             actions.Add("submit");
         }
 
-        if (match.Phase == "verdict" || (match.Phase == "playing" && !IsPublic(match)))
+        if (match.Game != "words" && (match.Phase == "verdict" || (match.Phase == "playing" && !IsPublic(match))))
         {
             AddVerdictActions(match.Proposal, subject, teamId, actions);
         }
@@ -287,8 +316,12 @@ public static partial class Engine
 
         var answerVisible = Show("answer") && !(card.Game == "music" && match.RoundOutcome == "cancelled");
         var promptVisible = Show("prompt") && (IsPublic(match) || answerVisible);
+        int duration = Math.Max(1,Milliseconds(match.InitialTotalTicks)*9/10);
         return new CardView
         {
+            Sketch = card.Game=="sketch" && card.Ink!=null && Show("drawing")
+                ? Sketch.Project(card.Ink,duration,phase=="closed" ? duration :
+                    Math.Clamp(Milliseconds(match.InitialTotalTicks-totalTicks),0,duration),match.Phase=="playing") : null,
             // A drawing or word prompt can itself be the secret.
             Prompt = promptVisible ? card.Prompt : "",
             Items = card.Game == "order" ? [.. match.OrderOptions] : !promptVisible ? [] : card.Game == "person" && phase != "closed"
@@ -307,6 +340,11 @@ public static partial class Engine
 
     private static bool Allows(Match match, string content, string phase, string actorId, string teamId)
     {
+        // Enforce the live card boundary even for saved rooms with older custom profiles.
+        if (match.Game == "words" && phase != "closed" && content is "answer" or "forbidden" or "prompt")
+            return match.ExecutorId.Length > 0 && actorId == match.ExecutorId
+                || teamId.Length > 0 && teamId != match.CurrentTeamId;
+        if (match.Game == "morph" && content == "frame" && phase != "closed") return true;
         if (match.Game == "order" && content == "prompt") return true;
         if (match.Game == "mime" && phase != "closed" && (content is "answer" or "prompt"))
             return match.ExecutorId.Length > 0 && actorId == match.ExecutorId;
@@ -341,6 +379,8 @@ public static partial class Engine
             && rule.Phase is "*" or "playing" or "answering" or "verdict" or "ready" or "closed"
             && rule.Audience is "all" or "tv" or "executor" or "turn" or "opponents" or "booked" or "members"),
             "Il profilo contiene un contenuto, una fase o un destinatario non valido.");
+        Require(module.Key != "words" || move.Rules.All(rule => rule.Phase == "closed"),
+            "In Parole vietate puoi personalizzare solo la visibilità a carta chiusa.");
         Require(!module.Public || move.Rules.All(rule => rule.Content != "answer" || rule.Phase == "closed"),
             "Nelle prove pubbliche la soluzione è disponibile solo dopo la chiusura.");
         Require(module.Key != "mime" || move.Rules.All(rule => (rule.Content is not ("answer" or "prompt")) || rule.Phase == "closed" || rule.Audience == "executor"),

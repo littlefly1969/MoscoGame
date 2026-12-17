@@ -8,7 +8,13 @@
 4. In regia manuale scegli **Morphing → Fonte della prova → Volti**, quindi maschera, ambito e categoria. Con **Fai scegliere il volto a ChatGPT** autorizzi l’invio dei nomi e delle informazioni descrittive dei candidati. Per una prova interamente locale lascia la casella disattivata.
 5. Con 30 fotogrammi e 10 secondi finali la prova dispone di 40 secondi di gioco effettivo. Il server prepara e registra la sequenza completa prima di avviare il timer. Il fotogramma iniziale occupa il primo secondo e il trentesimo mostra il risultato. Il volto rimane fermo per gli ulteriori 10 secondi.
 
-Le figure illustrate, le figure geometriche create con ChatGPT e le sequenze PNG importate rimangono utilizzabili. Per queste sorgenti il motore distribuisce i fotogrammi già disponibili sui secondi selezionati. La sorgente **Volti** calcola ogni singolo passaggio dalle due immagini.
+## Scelta nel tabellone automatico
+
+Attiva **Morphing** e controlla **Fonte del Morphing**. Con **Volti e maschera dell’archivio** il filtro iniziale è **Solo i miei volti**, inclusi quelli preparati per la stanza. Le schede approvate entrano nel sorteggio se il ritratto è attivo. Scegli la maschera e, se serve, restringi la categoria. Con **Le mie sequenze PNG importate** si usano invece le sequenze del catalogo personale, in ordine casuale.
+
+Il server conta i soggetti diversi richiesti dal calendario e avvisa se mancano carte. Prima del via prepara la sequenza successiva e al momento di mostrarla ricontrolla che il materiale sia ancora disponibile. Il tabellone esclude le illustrazioni di esempio, la generazione AI e le carte di riserva per questa prova anche se attive per gli altri giochi.
+
+Ogni telefono ufficiale preme **Sono pronto** prima del conto alla rovescia. TV e telefoni mostrano lo stesso fotogramma. Tra i telefoni può prenotarsi solo quello ufficiale di una squadra ammessa. Il telefono vincitore scrive la risposta. Il sistema la confronta con il nome e le varianti e mostra l’esito del confronto. Le squadre confermano il risultato con la procedura delle prove pubbliche.
 
 ## Preparare un lotto di personaggi
 
@@ -59,7 +65,7 @@ I punti sono coordinate intere da 0 a 479 sul ritaglio. Il browser segnala possi
 
 Le immagini con lo stesso nome, proprietario, tipo e ambito sono raggruppate. La scelta scarta i nomi già usciti nella partita, preferisce la difficoltà più vicina e usa tema e pubblico per ordinare i candidati. La difficoltà della prova facile, media o difficile corrisponde ai livelli 1, 3 o 5 dell'archivio. A parità di criteri l'ordine è casuale.
 
-Con il [connettore personale aggiornato](../tools/plus/README.md) il piano ChatGPT valuta fino a 40 candidati, poi verifica la scelta. Al modello arrivano profilo, istruzioni, nomi, metadati di gioco e identificativi temporanei. Le immagini restano su MoscoGame. Con la riserva attiva, se il connettore è assente o la revisione fallisce, il server sceglie nello stesso elenco. Se nessuna foto soddisfa i filtri la regia può cambiarli prima di riprovare.
+Con il [connettore personale aggiornato](../tools/plus/README.md) il piano ChatGPT valuta fino a 40 candidati, poi verifica la scelta. Al modello arrivano profilo, istruzioni, nomi, metadati di gioco e identificativi temporanei. Le immagini restano su MoscoGame. Questa opzione è disponibile in regia manuale. Se la selezione assistita fallisce, riprova oppure disattiva la selezione assistita per usare direttamente l’archivio. Se nessuna foto soddisfa i filtri la regia può cambiarli prima di riprovare.
 
 ## Regole della partita
 
@@ -82,11 +88,13 @@ La migrazione è automatica. Il normale backup PostgreSQL comprende i ritagli no
 
 Il server usa cinque riferimenti indicati sul ritaglio, dieci punti di supporto stimati e otto ancoraggi fissi sul bordo. La forma cambia lungo tutta la sequenza. I colori cambiano più lentamente all’inizio e alla fine. Il primo e l’ultimo fotogramma mantengono i pixel dei ritagli. La preparazione è limitata a due sequenze concorrenti.
 
-Per ogni sequenza tre thread dedicati calcolano e comprimono i fotogrammi in parallelo. Su Linux il servizio game richiede le CPU logiche 0, 2 e 4 solo per questi thread. Se il sistema le limita, usa le altre CPU consentite e lascia al sistema operativo gli eventuali thread senza assegnazione. Dopo una prova controlla il risultato con `sudo docker compose logs --tail=200 game | grep 'Affinità verificata'` dalla directory di deploy. La voce `auto` indica un thread senza affinità verificata. La numerazione delle CPU logiche non garantisce tre core fisici distinti.
+Per ogni sequenza tre thread dedicati calcolano e comprimono i fotogrammi in parallelo. Di norma il sistema operativo distribuisce il lavoro. I punti di controllo stimati restano nel ritaglio di 480 × 480 pixel.
+
+Su Linux puoi vincolare i tre thread impostando `MOSCO_MORPH_CPUS` nel file `.env` di Compose e ricreando il servizio `game`. Verifica prima gli identificativi con `lscpu -e=CPU,SOCKET,CORE`. Inserisci tre numeri di CPU logiche separati da virgole, scegliendo tre coppie socket/core distinte. Entrambi i rendering simultanei usano lo stesso elenco, quindi lascialo vuoto per distribuire liberamente il carico. Se la configurazione è invalida, le CPU non sono consentite o la topologia non è verificabile, il servizio registra un avviso e usa la modalità automatica. Dopo una prova controlla `sudo docker compose logs --tail=200 game | grep 'Affinità verificata'` dalla directory di deploy. La voce `auto` indica un thread senza affinità verificata.
 
 Il server salva i PNG in una tabella separata e consegna soltanto il fotogramma visibile. A fine prova elimina le immagini intermedie. La sequenza successiva sostituisce quella precedente. Il tempo di preparazione dipende dalle foto e dal processore.
 
-I test automatici usano immagini sintetiche per verificare gli estremi pixel per pixel, la visibilità, i permessi, la prenotazione, le penalità, il finale, la selezione simulata e la riserva. Per il collaudo dell’installazione verifica anche due ritratti autorizzati sulla TV fisica, la qualità delle transizioni e il tempo di preparazione con più partite attive.
+I test automatici usano immagini sintetiche per verificare gli estremi pixel per pixel, la visibilità, i permessi, la prenotazione, le penalità, il finale, la selezione simulata e l’esclusione delle riserve. Per il collaudo dell’installazione verifica anche due ritratti autorizzati sulla TV fisica, la qualità delle transizioni e il tempo di preparazione con più partite attive.
 
 ### Conservazione, quote e diritti delle immagini
 

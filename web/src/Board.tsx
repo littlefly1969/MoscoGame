@@ -4,7 +4,7 @@ import { games } from './visuals';
 import { Notice } from './ui';
 
 export const defaults: BoardOptions = {
-  interval: 8, countdown: 3, confirmation: 'executor', rotate: true, variety: true,
+  interval: 8, countdown: 3, confirmation: 'all', rotate: true, variety: true, wordPasses: 3,
   weights: { quiz: 20, words: 20, draw: 10, discover: 10, guillotine: 10, order: 10, person: 10, lips: 10 }
 };
 const ids = Object.keys(games) as Game[];
@@ -16,6 +16,14 @@ function saved(): Preset[] {
     const data = JSON.parse(localStorage.getItem(storage) || '[]');
     return Array.isArray(data) ? data.filter(p => typeof p?.name === 'string' && p.board?.weights && Number.isInteger(p.rounds)) : [];
   } catch { return []; }
+}
+
+export function WordPasses({ value, change }: { value?: number; change: (n: number) => void }) {
+  return <label>Salti per turno · Parole vietate
+    <select value={value ?? defaults.wordPasses} onChange={event => change(Number(event.target.value))}>
+      {Array.from({ length: 11 }, (_, n) => <option key={n} value={n}>{n || '0 · Nessun salto'}</option>)}
+    </select>
+  </label>;
 }
 
 export function BoardEditor({ board, change, rounds, setRounds, room }: {
@@ -50,12 +58,12 @@ export function BoardEditor({ board, change, rounds, setRounds, room }: {
       <label>Conto alla rovescia (s)<input type="number" min={1} max={10} required value={board.countdown || ''}
         onChange={e => change({...board,countdown:Number(e.target.value)})} /></label>
     </div>
-    <label>Prima di ogni prova<select value={board.confirmation}
-      onChange={e => change({...board,confirmation:e.target.value as BoardOptions['confirmation']})}>
-      <option value="executor">Conferma solo per le prove con esecutore</option>
-      <option value="auto">Partenza automatica per tutti</option>
-      <option value="all">Attendi sempre la squadra di turno</option>
-    </select></label>
+    {!!board.weights.sketch && <label>Durata di Indovina cosa disegno (s)
+      <input type="number" min={10} max={180} required value={board.sketchSeconds ?? 30}
+        onChange={event => change({...board,sketchSeconds:Number(event.target.value)})} /></label>}
+    {!!board.weights.words && <WordPasses value={board.wordPasses}
+      change={wordPasses => change({...board, wordPasses})} />}
+    <p className="hint">Prima di ogni prova il telefono ufficiale di ogni squadra deve confermare «Sono pronto».</p>
     <h3>{rounds * room.teams.length} turni · {active.length} prove abilitate</h3>
     <p className="hint">Sposta i cursori per cambiare le frequenze. Le quote si normalizzano automaticamente. Nei tabelloni brevi alcune prove potrebbero non uscire.</p>
     <div className="button-row">
@@ -105,6 +113,7 @@ export function BoardStage({ room, syncedAt, live, send, disabled }: {
   const board = room.board;
   if (!board) return null;
   const team = room.teams.find(t=>t.id===room.currentTeamId);
+  const waiting = room.teams.filter(t => !board.readyTeamIds.includes(t.id));
   const person = room.members.find(p=>p.id===(room.executorId || team?.officialId));
   const game = room.game && games[room.game];
   const points = room.moves.filter(m=>m.turn===room.turn);
@@ -114,7 +123,7 @@ export function BoardStage({ room, syncedAt, live, send, disabled }: {
       const delta=points.filter(m=>m.teamId===t.id).reduce((sum,m)=>sum+m.amount,0);
       return delta ? <span key={t.id}>{t.name} {delta>0?'+':''}{delta} pt</span> : null;
     })}
-    <p>{board.notice || (room.cancelVote ? 'Votazione in corso' : left ? 'Prossima prova tra '+left+' s' : 'Preparazione in corso…')}</p>
+    <p>{board.notice || (room.cancelVote ? 'Votazione in corso' : left ? 'Conferma delle squadre tra '+left+' s' : 'Preparazione in corso…')}</p>
   </div>;
   if (!isPreparing(room)) return null;
   return <section className="round-stage board-stage" aria-live="polite">
@@ -133,9 +142,19 @@ export function BoardStage({ room, syncedAt, live, send, disabled }: {
         </select>
       </label>}
       {room.phase==='countdown' ? <strong className="count-in" role="timer">{left || 'Via!'}</strong>
-        : room.actions.includes('confirmReady') ?
-        <button className="button button-primary" disabled={disabled} onClick={()=>void send?.({type:'confirmReady'})}>Sono pronto</button>
-        : <p>In attesa di {person?.name}</p>}
+        : <>
+          <p>Squadre pronte · {board.readyTeamIds.length}/{room.teams.length}</p>
+          <p>In attesa di {waiting.map(t => t.name).join(', ')}</p>
+          {room.actions.includes('forceReady') && <details key={room.revision}>
+            <summary>Telefono fuori uso?</summary>
+            <p>La regia può far partire il conto alla rovescia senza l’OK di {waiting.map(t=>t.name).join(', ')}.
+              Controlla che possano giocare. L’intervento sarà registrato nella cronologia.</p>
+            <button type="button" className="button button-danger" disabled={disabled}
+              onClick={()=>void send?.({type:'forceReady'})}>Conferma avvio di emergenza</button>
+          </details>}
+          {room.actions.includes('confirmReady') &&
+            <button className="button button-primary" disabled={disabled} onClick={()=>void send?.({type:'confirmReady'})}>Sono pronto</button>}
+        </>}
     </>}
   </section>;
 }
@@ -154,6 +173,8 @@ export function History({room}: {room: RoomView}) {
       <h3>{t.name}</h3>
       <ol>{history.filter(h=>h.teamId===t.id).map(h=><li key={h.turn}>
         {games[h.game].title}
+        {h.forcedBy && <div>Avvio di emergenza · {room.members.find(p=>p.id===h.forcedBy)?.name || 'Regia'}
+          {' '}· senza OK di {room.teams.filter(t=>h.missingTeams?.includes(t.id)).map(t=>t.name).join(', ')}</div>}
         {h.executorId && <> · {room.members.find(p=>p.id===h.executorId)?.name}</>}
         {room.teams.map(team=>{
           const score=scores.get(h.turn)?.get(team.id);

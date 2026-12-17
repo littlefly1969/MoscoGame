@@ -1,6 +1,8 @@
 import { SketchCanvas } from './Sketch';
 import { BoardStage, History, isPreparing } from './Board';
 import { Install, PhoneBar, SeatCode, usePhoneMode } from './Phone';
+import { useScreenWake } from './WakeLock';
+import { labScreen, simulated } from './labClient';
 import { EchoRemote } from './EchoRemote';
 import { ArrowLeft, ArrowRight, Check, ChevronRight, CirclePause, Eye, EyeOff, Flag, LockKeyhole,
   PencilLine, Play, Plus, Radio, Smartphone, Trophy, Users, VolumeX, X, Zap } from 'lucide-react';
@@ -267,7 +269,7 @@ function TeamSetup({ room, send, disabled }: Controls) {
               <div className="team-line">
                 <TeamMark index={teamIndex(room, team.id)} />
                 <div><strong>{team.name}</strong><small>{members.length} {members.length === 1 ? 'partecipante' : 'partecipanti'}{mine && ' · La tua squadra'}</small></div>
-                {room.actions.includes('join') && !mine && <button className="button button-outline button-small" disabled={disabled}
+                {!room.lab && room.actions.includes('join') && !mine && <button className="button button-outline button-small" disabled={disabled}
                   aria-label={`Unisciti alla squadra ${team.name}`} onClick={() => void send({ type: 'join', teamId: team.id })}>
                   Unisciti <ChevronRight size={17} aria-hidden="true" />
                 </button>}
@@ -281,7 +283,7 @@ function TeamSetup({ room, send, disabled }: Controls) {
           );
         })}
       </ul>
-      {room.actions.includes('team') && <form className="compact-form team-add" onSubmit={async event => {
+      {!room.lab && room.actions.includes('team') && <form className="compact-form team-add" onSubmit={async event => {
         event.preventDefault();
         if (await send({ type: 'team', value: name.trim() })) setName('');
       }}>
@@ -370,7 +372,7 @@ function Console({ room, send, disabled }: Controls) {
       {responding && !canSubmit && <p>La tua squadra risponde dal telefono ufficiale.</p>}
       {canSubmit && <form className="stack" onSubmit={submit}>
         <label>Soluzione<input value={answer} maxLength={300} required autoComplete="off" autoCorrect="off" spellCheck={false}
-          enterKeyHint="send" autoFocus={responding} aria-describedby="answer-help" onChange={event => setAnswer(event.target.value)} /></label>
+          enterKeyHint="send" autoFocus={!labScreen && responding} aria-describedby="answer-help" onChange={event => setAnswer(event.target.value)} /></label>
         <p id="answer-help" className="hint">{room.game === 'discover'
           ? 'Scrivi la frase esatta, inclusi accenti e punteggiatura.'
           : room.game === 'music' ? 'Scrivi il titolo. Puoi aggiungere o omettere un articolo iniziale italiano. È ammesso un refuso in una parola di almeno cinque lettere. Il solo artista non vale.'
@@ -481,16 +483,17 @@ function ViewerRole({ room, team }: { room: RoomView; team?: Team }) {
 export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void; id: string; guest?: boolean; onBack: () => void; onSignIn: () => void }) {
   const { room, syncedAt, link, busy, error, send, refresh } = useRoom(id);
   const small=usePhoneMode();
+  const wake=useScreenWake(!labScreen && !!room && !room.lab && room.phase!=='finished' && (small || navigator.maxTouchPoints>0));
   const [finishConfirm, setFinishConfirm] = useState(false);
   const connected = link === 'connected';
   const disabled = busy || !connected;
-  const back = !guest && <button className="button button-plain back-link" onClick={onBack}><ArrowLeft size={17} aria-hidden="true" />Le tue partite</button>;
+  const back = !labScreen && !guest && <button className="button button-plain back-link" onClick={onBack}><ArrowLeft size={17} aria-hidden="true" />Le tue partite</button>;
   if (!room) {
     return <main className="container room-shell">
       {back}
       {link === 'loading' ? <Loading label="Recupero della partita…" /> : <>
         <Notice error>{error || 'Connessione interrotta. Riconnessione in corso…'}</Notice>
-        {link === 'denied' && <button className="button button-outline" onClick={onSignIn}>Accedi</button>}
+        {!labScreen && link === 'denied' && <button className="button button-outline" onClick={onSignIn}>Accedi</button>}
         {link === 'offline' && <button className="button button-outline" onClick={() => void refresh()}>Riprova</button>}
       </>}
     </main>;
@@ -499,12 +502,13 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
   const lobby = room.phase === 'lobby';
   const ended = room.phase === 'finished';
   const team = room.teams.find(item => item.id === room.teamId);
-  const compact = small && !lobby && !ended;
+  const compact = (small || simulated) && !lobby && !ended;
   const urgent = !!room.pauseVote || !!room.cancelVote || room.phase==='ready' || room.phase==='paused';
   const extras = (
         <aside className="stack">
-          {lobby && <Install />}
-          {guest && team && !ended && <SeatCode />}
+          {wake.control}
+          {!labScreen && lobby && <Install />}
+          {!labScreen && guest && team && !ended && <SeatCode />}
           {room.isOwner && <GenerationBadge result={room.generationResult} />}
           {lobby && room.code && <InvitePanel code={room.code} />}
           {(!lobby || !room.code) && <Scoreboard room={room} />}
@@ -518,7 +522,7 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
             {room.teams.filter(item => room.isOwner || item.id === room.teamId).map(item =>
               <div className="handoff-team" key={item.id}><h3>{item.name}</h3><OfficialPanel {...controls} team={item} /></div>)}
           </details>}
-          {room.isOwner && !ended && <EchoRemote roomId={room.id} />}
+          {!room.lab && room.isOwner && !ended && <EchoRemote roomId={room.id} />}
           {room.isOwner && !ended && <OrganizerPanel {...controls} refresh={refresh} />}
           {(room.actions.includes('suspend') || room.actions.includes('finish')) && <details className="sheet">
             <summary><CirclePause aria-hidden="true" size={20} />Gestisci partita</summary>
@@ -535,7 +539,7 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
 
   return (
     <main className={compact ? 'container room-shell phone-game' : 'container room-shell'}>
-      {compact ? <PhoneBar room={room} connected={connected} logout={logout} back={onBack}>{extras}</PhoneBar> : <>
+      {compact ? <PhoneBar room={room} connected={connected} wakeWarning={wake.warning} logout={logout} back={onBack}>{extras}</PhoneBar> : <>
       {back}
       <header className="page-heading room-heading">
         <div><h1>{room.name}</h1><ViewerRole room={room} team={team} /></div>

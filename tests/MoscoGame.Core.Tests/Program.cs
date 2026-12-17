@@ -811,8 +811,11 @@ static void SketchRound()
     var limit=Sketch.Project(ink,start.DurationMs,400,false);
     Equal(limit.Lines[0].Length,start.Lines[0].Length);
     Equal(limit.Lines[0].Length,room.View("p0",0).Card!.Sketch!.Lines[0].Length);
-    var visible=JsonSerializer.Serialize(room.View("tv",1));
-    True(!visible.Contains("Segreto") && !visible.Contains("Sinonimo") && !visible.Contains("542"));
+    var tv=room.View("tv",1);
+    var visible=JsonSerializer.Serialize(tv);
+    True(!visible.Contains("Segreto") && !visible.Contains("Sinonimo"));
+    // Random identifiers in the JSON may contain the same digits as a hidden coordinate.
+    True(!tv.Card!.Sketch!.Lines.Any(line=>line.Contains(542)));
     room.Illegal("p0","stroke",1);
     room.Send("p1","buzz",3);
     room.Send("owner","suspend",4);

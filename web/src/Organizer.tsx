@@ -297,7 +297,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
             { title: 'Tutte le squadre in gioco', ids: gameIds.filter(id => id === 'order') },
           ].map(group => <fieldset className="game-select" key={group.title}>
             <legend>{group.title}</legend>
-            {group.ids.map(id => {
+            {group.ids.filter(id => !room.lab || id !== 'music').map(id => {
               const { title, color, Icon } = games[id];
               return <label key={id} className={`game-option tile-${color}`}>
                 <input type="radio" name="game" value={id} checked={id === game}
@@ -558,10 +558,11 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
 
   return (
     <details className="sheet organizer-panel" onToggle={event => { if (!event.currentTarget.open) setToken(''); }}>
-      <summary><Settings2 size={20} aria-hidden="true" />Dispositivi e regole</summary>
+      <summary><Settings2 size={20} aria-hidden="true" />{room.lab ? 'Regole' : 'Dispositivi e regole'}</summary>
       <div className="stack organizer-controls">
         {error && <Notice error>{error}</Notice>}
         {messageText && <Notice>{messageText}</Notice>}
+        {!room.lab && <>
         <Screens roomId={room.id} />
         <PortraitArchive roomId={room.id} />
         <h3>Associazione TV temporanea</h3>
@@ -609,6 +610,7 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
         </form>}
         {paired && <p className="hint">{assigned ? 'Pulsante assegnato · ' + assigned.name + ((room.activeDeviceTeams ?? room.deviceTeams).includes(teamId) ? ' · online' : ' · fallback telefono attivo') : 'Associazione temporanea della versione precedente, valida 12 ore dalla creazione.'}</p>}
         {!paired && selected && !selected.roomId && !selected.online && <p className="hint">Nessun segnale recente. Controlla la scheda prima di sostituire il telefono.</p>}
+        </>}
         {room.actions.includes('visibility') && <div className="stack">
           <h3>Visibilità dalla prossima prova</h3>
           <p className="hint">Profilo v{profile?.version ?? 1}. Se togli tutte le regole di un contenuto, tornano quelle predefinite. Per le prove pubbliche la soluzione resta segreta fino alla chiusura.</p>

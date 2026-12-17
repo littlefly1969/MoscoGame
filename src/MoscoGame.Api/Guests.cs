@@ -8,11 +8,17 @@ public record GuestLogin(string Code, string Name);
 
 public sealed partial class Identity
 {
-    private async Task<Actor> JoinGuest(HttpContext ctx, GuestLogin input)
+    internal static string GuestName(string? value)
     {
-        var name = input.Name?.Trim().Normalize() ?? "";
+        var name = value?.Trim().Normalize() ?? "";
         if (!Regex.IsMatch(name, @"\A[\p{L}\p{Nd}_. -]{2,32}\z") || !name.Any(char.IsLetterOrDigit))
             throw Fault.Invalid("Scegli un soprannome di 2–32 caratteri, con lettere o numeri.");
+        return name;
+    }
+
+    private async Task<Actor> JoinGuest(HttpContext ctx, GuestLogin input)
+    {
+        var name = GuestName(input.Name);
         var code = Clean(input.Code);
         await using var db = await pool.OpenConnectionAsync();
         if (ctx.Request.Cookies.TryGetValue(Cookie,out var raw) && await ReadSession(db,Hash(raw)) is { } current)
@@ -34,7 +40,7 @@ public sealed partial class Identity
     internal static async Task<string> Admit(NpgsqlConnection db, string? code, string name, string? account = null)
     {
         var room = await db.Scalar("""
-            SELECT id FROM rooms WHERE code=$1 AND state->>'phase'='lobby' FOR UPDATE
+            SELECT id FROM rooms WHERE code=$1 AND NOT lab AND state->>'phase'='lobby' FOR UPDATE
             """,Clean(code)) ?? throw new Fault(404,"Codice non valido o partita già iniziata.");
         var people = await db.Rows("""
             SELECT a.id, a.name, false FROM participants p JOIN accounts a ON p.user_id=a.id WHERE p.room_id=$1

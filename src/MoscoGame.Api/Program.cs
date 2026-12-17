@@ -80,7 +80,7 @@ builder.Services.AddRateLimiter(options =>
             "/api/device" => ("device",36000),
             "/api/me" or "/api/tv/check" => ("session-poll",1800),
             _ when path!=null && (path.StartsWith("/hub") || path.StartsWith("/api/rooms/") && !HttpMethods.IsDelete(c.Request.Method)
-                || path.StartsWith("/api/audio/") || path.StartsWith("/api/player/") ||
+                || path.StartsWith("/api/labs/") || path.StartsWith("/api/audio/") || path.StartsWith("/api/player/") ||
                 (path is "/api/echo/listen" or "/api/echo/ack" or "/api/echo/identify") || path.StartsWith("/api/chat/poll") ||
                 path.StartsWith("/api/chat/result")) => ("realtime",12000),
             _ when path!=null && path.StartsWith("/api/") => ("administration",600),
@@ -129,7 +129,11 @@ app.Use(async (ctx,next) =>
     headers.XContentTypeOptions = "nosniff";
     headers["Referrer-Policy"] = "no-referrer";
     headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
-    headers.XFrameOptions = "DENY";
+    // Keep normal pages unframeable. Only a lab dashboard hosts same-origin lab screens.
+    var path = req.Path.Value ?? "";
+    var dashboard = path.StartsWith("/collaudo/",StringComparison.Ordinal) && System.Text.RegularExpressions.Regex.IsMatch(path, "^/collaudo/[0-9a-f]{32}$");
+    var screen = path.StartsWith("/collaudo/",StringComparison.Ordinal) && System.Text.RegularExpressions.Regex.IsMatch(path, "^/collaudo/[0-9a-f]{32}/schermo/(regia|[0-9a-f]{32})$");
+    headers.XFrameOptions = screen ? "SAMEORIGIN" : "DENY";
     headers.CacheControl = "no-store";
     try
     {
@@ -138,7 +142,8 @@ app.Use(async (ctx,next) =>
             origin.Authority != req.Host.Value && origin.Host != req.Host.Value)
             throw Fault.Invalid("Host non valido.");
         headers.ContentSecurityPolicy = "default-src 'self'; base-uri 'none'; form-action 'self'; " +
-            "object-src 'none'; frame-src 'none'; frame-ancestors 'none'; img-src 'self' data: blob:; " +
+            $"object-src 'none'; frame-src '{(dashboard ? "self" : "none")}'; " +
+            $"frame-ancestors '{(screen ? "self" : "none")}'; img-src 'self' data: blob:; " +
             $"connect-src 'self' wss://{origin.Authority}; style-src 'self'";
         if (req.Path == "/audio") headers.ContentSecurityPolicy += "; media-src blob:";
         if (req.Path.StartsWithSegments("/tv")) headers.ContentSecurityPolicy += "; worker-src 'none'";

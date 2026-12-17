@@ -1,3 +1,4 @@
+import { roomEndpoint, simulated } from './labClient';
 import { HubConnectionBuilder } from '@microsoft/signalr';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -15,7 +16,7 @@ export type Stroke = Point[];
 export type Action = 'board' | 'changeExecutor' | 'confirmReady' | 'forceReady' | 'retryBoard' | 'team' | 'join' | 'official' | 'start' | 'buzz' | 'submit' | 'propose'
   | 'accept' | 'reject' | 'cancel' | 'yes' | 'no' | 'pause' | 'resume' | 'suspend' | 'restore'
   | 'finish' | 'stroke' | 'clear' | 'undo' | 'pass' | 'withdraw' | 'visibility';
-export type RoomSummary = { id: string; name: string; phase: Phase; revision: number; ownerId: string };
+export type RoomSummary = { lab?: boolean; id: string; name: string; phase: Phase; revision: number; ownerId: string };
 export type Identity = { id: string; name: string; role: 'user' | 'tv' | 'guest'; canInvite?: boolean; persistent?: boolean; roomId?: string };
 export type Team = { id: string; name: string; officialId: string; score: number };
 export type Member = { id: string; name: string; teamId: string };
@@ -172,17 +173,18 @@ export function useRoom(id: string, television = false) {
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
     try {
-      const view = await api<RoomView>(`/api/rooms/${encodeURIComponent(id)}`, undefined, signal);
+      const view = await api<RoomView>(roomEndpoint(id), undefined, signal);
       if (signal?.aborted) return;
+      if (simulated && !current.current) setError('');
       update(view);
     } catch (issue) {
       if (signal?.aborted) return;
-      if (issue instanceof ApiError && [401, 403, 404].includes(issue.status)) {
+      if (issue instanceof ApiError && ([401, 403, 404].includes(issue.status) || (simulated && issue.status === 423))) {
         current.current = null;
         latest.current = null;
         setRoom(null);
         setError(issue.message);
-        setLink('denied');
+        setLink(issue.status === 423 ? 'offline' : 'denied');
       } else {
         setLink('offline');
       }
@@ -212,7 +214,7 @@ export function useRoom(id: string, television = false) {
       const progressive = !!view && ['morph', 'discover', 'zoom', 'person', 'sketch'].includes(view.game) && view.phase === 'playing';
       const interval = view?.board?.delayMs != null ? Math.min(1000, Math.max(300, view.board.delayMs + 40))
         : progressive && view.game === 'sketch' ? 300 : progressive ? Math.max(100, (view.remainingMs % 1000 || 1000) + 35)
-        : view?.phase.startsWith('music') ? 1000 : television ? 2000 : 5000;
+        : view?.phase.startsWith('music') ? 1000 : television || (simulated && !view) ? 2000 : 5000;
       // Reread eligibility and the booking token at the server's final phase boundary.
       const untilFinal = view?.phase === 'playing' && !view.finalPhase && view.finalSeconds
         ? view.remainingMs - view.finalSeconds * 1000 : 0;
@@ -253,7 +255,7 @@ export function useRoom(id: string, television = false) {
     setBusy(true);
     setError('');
     try {
-      update(await api<RoomView>(`/api/rooms/${encodeURIComponent(id)}/moves`, {
+      update(await api<RoomView>(roomEndpoint(id) + '/moves', {
         ...move, revision: view.revision, window: view.window, requestId: requestId(),
       }, signal));
       return true;

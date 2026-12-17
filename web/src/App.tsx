@@ -5,6 +5,9 @@ import { CardLibrary } from './Organizer';
 import { AudioPlayer } from './AudioPlayer';
 import { Resources } from './Resources';
 import { Install, Recover } from './Phone';
+import { Lab, LabSetup } from './Lab';
+import { labScreen } from './labClient';
+import { LabScreen } from './LabScreen';
 import { Room } from './Room';
 import { Television } from './Television';
 import { getCode, Loading, Notice, phaseLabel } from './ui';
@@ -227,11 +230,11 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError, onDeleted }: 
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
-  const [filter, setFilter] = useState<'all' | 'owned' | 'joined'>('all');
+  const [filter, setFilter] = useState<'all' | 'owned' | 'joined' | 'labs'>('all');
   const [password, setPassword] = useState('');
   const [accountBusy, setAccountBusy] = useState(false);
   const [accountError, setAccountError] = useState('');
-  const visibleRooms = rooms?.filter(room => filter === 'all' || (filter === 'owned') === (room.ownerId === user.id));
+  const visibleRooms = rooms?.filter(room => filter === 'labs' ? room.lab : filter === 'all' || (filter === 'owned') === (room.ownerId === user.id));
 
   useEffect(() => {
     const scope = new AbortController();
@@ -297,6 +300,7 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError, onDeleted }: 
           <Gamepad2 size={18} aria-hidden="true" />Catalogo carte
         </button>
       </div>
+      <LabSetup ownerName={user.name} onCreated={id => navigate('/collaudo/' + id)} />
       <div className="dashboard-grid">
         <section className="sheet rooms-sheet" aria-labelledby="rooms-title">
           <h2 id="rooms-title">Gestione partite</h2>
@@ -304,6 +308,7 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError, onDeleted }: 
             <option value="all">Tutte le partite</option>
             <option value="owned">Organizzate da me</option>
             <option value="joined">A cui partecipo</option>
+            <option value="labs">Collaudi</option>
           </select></label>
           {error && <Notice error>{error}</Notice>}
           {notice && <Notice>{notice}</Notice>}
@@ -311,9 +316,9 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError, onDeleted }: 
           {visibleRooms?.length === 0 && <p className="empty-copy">Nessuna partita in questa sezione.</p>}
           <ul className="room-list">
             {visibleRooms?.map(room => <li key={room.id} className="managed-room">
-              <Link to={`/stanza/${room.id}`} navigate={navigate}>
+              <Link to={room.lab ? `/collaudo/${room.id}` : `/stanza/${room.id}`} navigate={navigate}>
                 <span className="room-icon"><Radio aria-hidden="true" size={22} /></span>
-                <span><strong>{room.name}</strong><small>{room.ownerId === user.id ? 'Organizzatore' : 'Partecipante'}</small></span>
+                <span><strong>{room.name}</strong><small>{room.lab ? 'Collaudo' : room.ownerId === user.id ? 'Organizzatore' : 'Partecipante'}</small></span>
                 <span className="phase-label">{phaseLabel[room.phase]}</span><ArrowRight aria-hidden="true" size={20} />
               </Link>
               {room.ownerId === user.id && <button type="button" className="button button-outline button-small room-delete"
@@ -340,7 +345,7 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError, onDeleted }: 
           {user.canInvite && <Invitations />}
         </aside>
       </div>
-      <Resources rooms={(rooms ?? []).filter(r => r.ownerId === user.id && r.phase !== 'finished')} />
+      <Resources rooms={(rooms ?? []).filter(r => !r.lab && r.ownerId === user.id && r.phase !== 'finished')} />
       {libraryOpen && <CardLibrary />}
       <details className="sheet">
         <summary>Account e dati personali</summary>
@@ -358,6 +363,9 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError, onDeleted }: 
 }
 
 export default function App() {
+  if (labScreen) return <LabScreen {...labScreen} />;
+  const lab = /^\/collaudo\/([0-9a-f]{32})$/.exec(location.pathname);
+  if (lab) return <Lab id={lab[1]} back={() => location.assign('/regia')} />;
   return location.pathname === '/audio' ? <AudioPlayer /> : <GameApp />;
 }
 
@@ -383,6 +391,8 @@ function GameApp() {
   const returnRoom = savedRoom && /^[a-z0-9-]+$/i.test(savedRoom) ? savedRoom : match?.[1];
 
   function navigate(to: string) {
+    // Only the lab document has permission to embed same-origin screens.
+    if (to.startsWith('/collaudo/')) return location.assign(to);
     if (location.pathname + location.search !== to) history.pushState(null, '', to);
     setAuthError('');
     setEntryError('');
@@ -401,7 +411,7 @@ function GameApp() {
         let id=me.role==='guest' ? me.roomId : undefined;
         if(me.role==='user') {
           const rooms=await api<RoomSummary[]>('/api/rooms',undefined,signal).catch(()=>[]);
-          const active=rooms.filter(r=>!['finished','lobby'].includes(r.phase));
+          const active=rooms.filter(r=>!r.lab && !['finished','lobby'].includes(r.phase));
           if(active.length===1) id=active[0].id;
         }
         if(id && !signal?.aborted && location.pathname==='/') {

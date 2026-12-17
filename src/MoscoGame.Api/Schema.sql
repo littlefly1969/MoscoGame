@@ -18,6 +18,14 @@ CREATE TABLE IF NOT EXISTS rooms (
 );
 CREATE INDEX IF NOT EXISTS due_rooms ON rooms(due) WHERE due IS NOT NULL;
 CREATE INDEX IF NOT EXISTS owned_rooms ON rooms(owner_id);
+ALTER TABLE rooms ADD COLUMN IF NOT EXISTS lab boolean NOT NULL DEFAULT false;
+-- Test seats are owner-controlled projections, never login credentials.
+CREATE TABLE IF NOT EXISTS lab_seats (
+    room_id text NOT NULL REFERENCES rooms ON DELETE CASCADE,
+    id text NOT NULL, ordinal integer NOT NULL CHECK (ordinal BETWEEN 1 AND 26),
+    name text NOT NULL, television boolean NOT NULL, online boolean NOT NULL DEFAULT true,
+    PRIMARY KEY (room_id,id), UNIQUE (room_id,ordinal)
+);
 CREATE TABLE IF NOT EXISTS participants (
     room_id text NOT NULL REFERENCES rooms ON DELETE CASCADE,
     user_id text NOT NULL REFERENCES accounts, PRIMARY KEY (room_id, user_id)

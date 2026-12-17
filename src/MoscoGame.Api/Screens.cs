@@ -50,7 +50,7 @@ public sealed partial class Identity
     private static async Task CheckTarget(NpgsqlConnection db, Actor owner, string room)
     {
         if (await db.Scalar("""
-            SELECT id FROM rooms WHERE id=$1 AND owner_id=$2 AND state->>'phase'<>'finished' FOR SHARE
+            SELECT id FROM rooms WHERE id=$1 AND owner_id=$2 AND NOT lab AND state->>'phase'<>'finished' FOR SHARE
             """,room,owner.Id) == null) throw Fault.Denied();
     }
 

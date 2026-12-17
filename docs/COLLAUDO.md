@@ -19,6 +19,14 @@ La [pipeline della prima versione](https://github.com/littlefly1969/MoscoGame/ac
 | ESP32 | Build ESP-IDF 5.5.3 per il target generico esp32. Immagine da 986.288 byte, 37% della partizione applicativa libero. Verificati checksum, hash, logica C e tre modalità API | Nessun firmware caricato su schede. Restano da validare GPIO, buzzer, batteria, contenitore e ordine di pressione con due moduli fisici |
 | ChatGPT personale | Il test locale copre consenso, callback di loopback, PKCE, rifiuto di stato errato, retry controllato, lettura dello stream, revoca e carta importabile | Provider simulato. Il piano Plus dell'organizzatore non è stato usato né addebitato |
 
+## Collaudo multigiocatore e schermo acceso
+
+Dalla [regia sul PC](../README.md#simulare-più-telefoni-sullo-stesso-pc) apri un collaudo con le impostazioni iniziali. Scegli solo **Parole vietate**, avvia il tabellone e conferma da Mario, Anna e Marco. Controlla che Luca e gli avversari vedano la carta mentre Mario e la TV vedono il tempo. Apri Mario in una finestra separata e verifica che la disconnessione dal pannello blocchi anche quella finestra. Riconnettilo, poi assegna un punto con **Superata** e la conferma di un avversario.
+
+Le prove automatiche in `tests/integration/labs.py` e `tests/browser/labs.cjs` controllano identità, permessi, azioni, punteggi e isolamento dalle partite normali. Gli indirizzi di collaudo richiedono la sessione dell’organizzatore. Se il proxy aggiunge una politica di sicurezza propria, verifica che consenta al solo pannello di incorporare i suoi schermi della stessa origine.
+
+`tests/browser/wake.cjs` simula il comportamento della Screen Wake Lock API. Per il controllo fisico usa un telefono con blocco automatico breve e HTTPS attendibile. Resta in sala d’attesa oltre il tempo di blocco, passa a un’altra app e torna alla partita. Controlla lo stato nel menu anche dopo una pausa. Disattiva la funzione, ricarica e verifica che la scelta persista. Riattivala, termina la partita e verifica che lo schermo torni a seguire le impostazioni del dispositivo.
+
 ## Prenotazioni simultanee
 
 La prova locale ha creato 10 stanze indipendenti, ognuna con due squadre e una carta privata. Su 20 richieste HTTPS sono risultate 10 prenotazioni valide e 10 conflitti. In ogni stanza è stato assegnato un solo punteggio. Le letture incrociate sono state respinte.

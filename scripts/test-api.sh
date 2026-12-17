@@ -41,7 +41,7 @@ for _ in {1..100}; do if [[ -S "$MOSCO_PLAN_SOCKET" ]]; then break; fi; sleep .1
 export MOSCO_KNOWN_PROXIES='' MOSCO_MORPH_CPUS=''
 start_api
 suite
-for check in echo guests screens chatlink song portraits people sketches management; do
+for check in echo guests screens chatlink song portraits people sketches management labs; do
   python3 -B "tests/integration/$check.py" --ca-file "$tmp/localhost.pem"
 done
 # With no explicit affinity the scheduler must remain free to choose all three cores.
@@ -84,6 +84,8 @@ if [[ "${MOSCO_BROWSER_TEST:-0}" == 1 ]]; then
   node tests/browser/profile.cjs
   node tests/browser/people.cjs
   node tests/browser/sketches.cjs
+  node tests/browser/labs.cjs
+  node tests/browser/wake.cjs
 fi
 check_proxy trusted
 expected=$MOSCO_MORPH_CPUS

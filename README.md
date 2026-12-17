@@ -45,6 +45,17 @@ In **Dispositivi e regole**, registra ogni pulsante una volta e scrivi la creden
 
 **Per giocare con più telefoni** serve un indirizzo HTTPS raggiungibile da tutti, con certificato attendibile anche sui dispositivi. Il QR usa l'indirizzo aperto dalla regia. Su ciascun telefono, `localhost` indica quel telefono. Leggere la [configurazione di rete](docs/ESERCIZIO.md) prima di aprire il servizio in LAN o in cloud.
 
+## Simulare più telefoni sullo stesso PC
+
+1. Accedi una volta in **Regia** e scegli **Simula una partita**. Funziona anche in una finestra in incognito.
+2. Scegli da 2 a 6 squadre, da 1 a 4 giocatori per squadra e fino a 2 TV. Puoi cambiare i nomi e variare il numero di giocatori di ogni squadra. Il primo di ciascuna parte come telefono ufficiale.
+3. Premi **Avvia simulazione**. Dal riquadro **Regia** scegli il tabellone o la regia manuale. Agisci in ciascun telefono per confermare, prenotarti, rispondere o votare.
+4. Usa le icone del riquadro per ingrandirlo, aprirlo in una finestra separata oppure disconnettere e riconnettere la postazione. Per riprendere la prova vai in **Regia → Mostra → Collaudi**.
+
+Ogni finestra aperta dal pannello conserva il proprio ruolo anche dopo un aggiornamento. Aprire due volte lo stesso riquadro mostra lo stesso giocatore. Per giocatori diversi scegli riquadri diversi. Tutte le finestre richiedono la sessione dell’organizzatore. Tieni il pannello sul tuo PC perché include anche le carte private.
+
+Il collaudo usa il motore di gioco e occupa un posto tra le partite attive. Puoi sospenderlo o terminarlo ed eliminarlo dalla regia. Non prevede codici d’ingresso, dispositivi fisici o prove musicali. Se scegli la generazione con IA, la richiesta è reale e può consumare credito.
+
 ## Tabellone automatico
 
 1. Crea la partita. In sala d’attesa scegli i giri, le prove e i pesi. La quota di ciascun gioco è il suo peso diviso per la somma dei pesi. Il numero di turni è dato dai giri moltiplicati per le squadre. I modelli salvati nel browser includono giri e impostazioni del tabellone. Scegli ogni volta lettore, fonte, consensi e profilo.
@@ -61,6 +72,8 @@ Se il server si riavvia durante il conto alla rovescia, il conteggio riparte per
 ## Telefono e recupero
 
 Apri MoscoGame via HTTPS e scegli **Installa MoscoGame**. Su iPhone usa Safari, Condividi e Aggiungi alla schermata Home. Durante il gioco apri **Menu partita** per classifica, storico, ruoli e richieste di pausa o annullamento. I voti e le azioni urgenti restano nella schermata principale.
+
+**Mantieni schermo acceso** è attivo per impostazione predefinita sui telefoni. Puoi disattivarlo in sala d’attesa o dal **Menu partita**. La scelta resta nel browser. Su HTTPS, finché la partita è in primo piano, MoscoGame chiede al dispositivo di mantenere acceso lo schermo anche nelle pause. Al rientro ripete la richiesta. All’uscita o a fine partita la rilascia. Il browser o il risparmio energetico possono impedirlo. In quel caso controlla l’avviso nel menu e usa il pulsante per riprovare, se disponibile.
 
 - Con la sessione valida riapri la Home. Gli ospiti tornano alla stanza. Per gli account con una sola partita in corso il rientro è diretto. Per più partite usa la regia.
 - Come ospite genera e conserva in privato il **Codice personale di recupero** dopo aver scelto la squadra, prima di cambiare dispositivo o installare l’app. Nella Home senza sessione usa **Recupera il tuo posto come ospite**. Il codice di 16 caratteri funziona una volta per 48 ore, finché la partita è aperta. Generarne uno nuovo revoca il precedente. Chi possiede il codice può prendere il tuo posto. Il recupero disconnette la sessione precedente.

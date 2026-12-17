@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Download, Menu, X } from 'lucide-react';
+import { Download, Menu, Moon, X } from 'lucide-react';
 import { api, message, type Identity, type RoomView } from './api';
 import { Notice } from './ui';
 import { games } from './visuals';
 import { isPreparing } from './Board';
+import { labScreen } from './labClient';
 
 type Prompt = Event & { prompt: () => Promise<void> };
 let installEvent: Prompt | undefined;
@@ -86,8 +87,9 @@ export function usePhoneMode() {
   return small;
 }
 
-export function PhoneBar({room,children,logout,back,connected}: {
+export function PhoneBar({room,children,logout,back,connected,wakeWarning}: {
   room:RoomView; children:ReactNode; logout:()=>void; back:()=>void; connected:boolean;
+  wakeWarning?: boolean;
 }) {
   const ref=useRef<HTMLDialogElement>(null);
   const team=room.teams.find(t=>t.id===room.teamId);
@@ -104,17 +106,19 @@ export function PhoneBar({room,children,logout,back,connected}: {
   },[large]);
   useEffect(()=>{
     ref.current?.close();
-    window.scrollTo(0,0);
+    if (!labScreen) window.scrollTo(0,0);
   },[room.phase,room.turn,room.proposal?.version,room.cancelVote?.teamId,room.pauseVote?.teamId]);
   return <div className="phone-bar">
     <button className="button button-icon" aria-label="Menu partita" onClick={()=>ref.current?.showModal()}><Menu /></button>
     <div><strong>{team?.name ?? room.name}</strong>
-      <small>{connected ? '● Online' : 'Offline'} · Giro {round || 1}/{room.rounds}</small></div>
+      <small>{connected ? '● Online' : 'Offline'} · Giro {round || 1}/{room.rounds}
+        {wakeWarning && <> · <Moon className="wake-warning" size={15} role="img"
+          aria-label="Lo schermo potrebbe spegnersi. Apri il menu partita." /></>}</small></div>
     {team && <b>{team.score} pt</b>}
     <dialog ref={ref} aria-label="Opzioni partita" className="phone-drawer">
       <div className="stack">
         <div className="section-heading"><h2>Partita</h2>
-          <button autoFocus className="button button-icon" aria-label="Chiudi menu" onClick={()=>ref.current?.close()}><X /></button>
+          <button autoFocus={!labScreen} className="button button-icon" aria-label="Chiudi menu" onClick={()=>ref.current?.close()}><X /></button>
         </div>
         <p>{room.name} · {team?.officialId===room.viewerId ? 'Telefono ufficiale' : room.isOwner ? 'Organizzatore' : 'Giocatore'}</p>
         {room.game && <details className="sheet"><summary>Regole · {games[room.game].title}</summary>
@@ -125,9 +129,11 @@ export function PhoneBar({room,children,logout,back,connected}: {
         </details>}
         <label className="check-label"><input type="checkbox" checked={large} onChange={e=>setLarge(e.target.checked)} />Testo più grande</label>
         {children}
-        <Install />
-        <button className="button button-outline" onClick={back}>{room.isOwner?'Vai alla regia':'Torna alla home'}</button>
-        <button className="button button-plain" onClick={logout}>Esci dalla sessione</button>
+        {!labScreen && <>
+          <Install />
+          <button className="button button-outline" onClick={back}>{room.isOwner?'Vai alla regia':'Torna alla home'}</button>
+          <button className="button button-plain" onClick={logout}>Esci dalla sessione</button>
+        </>}
       </div>
     </dialog>
   </div>;

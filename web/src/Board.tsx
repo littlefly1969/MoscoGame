@@ -7,7 +7,7 @@ export const defaults: BoardOptions = {
   interval: 8, countdown: 3, confirmation: 'all', rotate: true, variety: true, wordPasses: 3,
   weights: { quiz: 20, words: 20, draw: 10, discover: 10, guillotine: 10, order: 10, person: 10, lips: 10 }
 };
-const ids = Object.keys(games) as Game[];
+const gameIds = Object.keys(games) as Game[];
 type Preset = { name: string; board: BoardOptions; rounds: number };
 const storage = 'mosco.board.v1';
 
@@ -32,6 +32,7 @@ export function BoardEditor({ board, change, rounds, setRounds, room }: {
   const [presets, setPresets] = useState(saved);
   const [name, setName] = useState('');
   const [notice, setNotice] = useState('');
+  const ids = room.lab ? gameIds.filter(id => id !== 'music') : gameIds;
   const active = ids.filter(k => board.weights[k]);
   const total = active.reduce((sum,k) => sum + board.weights[k]!, 0);
   const weight = (id: Game, n: number) => {
@@ -90,7 +91,7 @@ export function BoardEditor({ board, change, rounds, setRounds, room }: {
     <label className="check-label"><input type="checkbox" checked={board.variety}
       onChange={e => change({...board,variety:e.target.checked})} />Evita prove consecutive uguali quando possibile</label>
     <details><summary>Modelli su questo dispositivo</summary>
-      {presets.map(p => <div key={p.name} className="button-row">
+      {presets.filter(p => !room.lab || !p.board.weights.music).map(p => <div key={p.name} className="button-row">
         <button type="button" className="button button-outline" onClick={() => {change(p.board); setRounds(p.rounds);}}>{p.name}</button>
         <button type="button" className="button button-plain" onClick={() => save(presets.filter(v=>v.name!==p.name))}>Rimuovi</button>
       </div>)}

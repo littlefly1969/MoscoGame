@@ -79,8 +79,8 @@ public sealed partial class Rooms
                     .ToDictionary(p=>p.Id,p=>p.Pixels);
             }
             if (images.Count!=2) throw Fault.Stale();
-            var frames=await Task.Run(()=>PortraitRenderer.Render(images[cast.Mask.Id],cast.Mask.Info.Points,
-                images[selected.Id],selected.Info.Points,count,ct),ct);
+            var frames=await PortraitRenderer.RenderAsync(images[cast.Mask.Id],cast.Mask.Info.Points,
+                images[selected.Id],selected.Info.Points,count,logger,ct);
             var card=selected.AsCard();
             card.Explanation+=" · Elaborazione Morphing";
             var maskCredit=string.Join(" · ",new[]{cast.Mask.Info.Source,cast.Mask.Info.License}.Where(s=>s.Length>0));

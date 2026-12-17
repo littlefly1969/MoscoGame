@@ -13,34 +13,40 @@ internal static class PortraitRenderer
     private const int Step = 4;
     private const int Columns = Size / Step + 1;
     private const int Marks = 5; // Left and right eye in image order, nose, mouth, chin.
+    private const int Controls = Marks + 10;
     private static readonly uint[] CrcTable = BuildTable();
 
-    internal static byte[][] Render(byte[] from, int[][] start, byte[] to, int[][] end,
-        int count, CancellationToken ct)
+    internal static async Task<byte[][]> RenderAsync(byte[] from, int[][] start, byte[] to, int[][] end,
+        int count, ILogger logger, CancellationToken ct)
     {
         if (count is < 4 or > 60) throw new ArgumentOutOfRangeException(nameof(count));
         Validate(from, start);
         Validate(to, end);
         ct.ThrowIfCancellationRequested();
 
-        // Reuse a single filtered raster and compressed scratch buffer for the entire sequence.
-        var filtered = new byte[(Row + 1) * Size];
-        using var zipped = new MemoryStream(filtered.Length + 1024);
+        var source = ControlsFor(start);
+        var target = ControlsFor(end);
         var frames = new byte[count][];
-        for (int i = 0; i < count; i++)
+        await PortraitWorkers.Run(worker =>
         {
-            ct.ThrowIfCancellationRequested();
-            if (i == 0 || i == count - 1)
+            // Each worker owns its scratch buffers and writes disjoint frame indices.
+            var filtered = new byte[(Row + 1) * Size];
+            using var zipped = new MemoryStream(filtered.Length + 1024);
+            for (int i = worker; i < count; i += PortraitWorkers.Count)
             {
-                // Both endpoints are pixel-exact, including the last frame held for final guesses.
-                var original = i == 0 ? from : to;
-                for (int y = 0; y < Size; y++)
-                    original.AsSpan(y * Row, Row).CopyTo(filtered.AsSpan(y * (Row + 1) + 1, Row));
+                ct.ThrowIfCancellationRequested();
+                if (i == 0 || i == count - 1)
+                {
+                    // Both endpoints are pixel-exact, including the last frame held for final guesses.
+                    var original = i == 0 ? from : to;
+                    for (int y = 0; y < Size; y++)
+                        original.AsSpan(y * Row, Row).CopyTo(filtered.AsSpan(y * (Row + 1) + 1, Row));
+                }
+                else
+                    Warp(from, source, to, target, (float)i / (count - 1), filtered, ct);
+                frames[i] = Png(filtered, zipped, ct);
             }
-            else
-                Warp(from, start, to, end, (float)i / (count - 1), filtered, ct);
-            frames[i] = Png(filtered, zipped, ct);
-        }
+        }, count, logger, ct);
         return frames;
     }
 
@@ -51,20 +57,43 @@ internal static class PortraitRenderer
             throw new ArgumentException("Immagine o punti del volto non validi.");
     }
 
-    private static void Warp(byte[] from, int[][] start, byte[] to, int[][] end,
+    private static Vector2[] ControlsFor(int[][] points)
+    {
+        var result = new Vector2[Controls];
+        for (int i = 0; i < Marks; i++) result[i] = new Vector2(points[i][0], points[i][1]);
+        // Support each side of the face in the local eye coordinate system.
+        // These are estimates based on the crop, not additional measured landmarks.
+        var across = result[1] - result[0];
+        var down = new Vector2(-across.Y, across.X);
+        var eyes = (result[0] + result[1]) * .5f;
+        for (int side = 0; side < 2; side++)
+        {
+            int k = Marks + side * 5;
+            var outward = side == 0 ? -across : across;
+            result[k] = result[side] - .23f * down; // brow
+            result[k + 1] = eyes + .78f * outward; // temple
+            result[k + 2] = result[2] + .66f * outward; // cheek
+            result[k + 3] = result[3] + .25f * outward; // mouth
+            result[k + 4] = Vector2.Lerp(result[3], result[4], .47f) + .47f * outward; // jaw
+        }
+        return result;
+    }
+
+    private static void Warp(byte[] from, Vector2[] start, byte[] to, Vector2[] end,
         float t, byte[] output, CancellationToken ct)
     {
-        // Eight stationary boundary anchors keep the background stable.
-        Span<Vector2> anchors = stackalloc Vector2[Marks + 8];
-        Span<Vector2> motion = stackalloc Vector2[Marks + 8];
+        // Change shape throughout. Ease the colour transition so the first frames
+        // still read as the mask and the last frames quickly lose its texture.
+        float blend = t * t * (3 - 2 * t);
+        Span<Vector2> anchors = stackalloc Vector2[Controls + 8];
+        Span<Vector2> motion = stackalloc Vector2[Controls + 8];
         motion.Clear();
-        for (int i = 0; i < Marks; i++)
+        for (int i = 0; i < Controls; i++)
         {
-            var a = new Vector2(start[i][0], start[i][1]);
-            motion[i] = new Vector2(end[i][0], end[i][1]) - a;
-            anchors[i] = a + t * motion[i];
+            motion[i] = end[i] - start[i];
+            anchors[i] = start[i] + t * motion[i];
         }
-        int index = Marks;
+        int index = Controls;
         for (int y = 0; y <= Size; y += Size / 2)
             for (int x = 0; x <= Size; x += Size / 2)
                 if (x != Size / 2 || y != Size / 2) anchors[index++] = new Vector2(x, y);
@@ -99,7 +128,7 @@ internal static class PortraitRenderer
                     {
                         float first = a.Read(from, channel);
                         float last = b.Read(to, channel);
-                        output[dst++] = (byte)(first + (last - first) * t + .5f);
+                        output[dst++] = (byte)(first + (last - first) * blend + .5f);
                     }
                 }
                 left = right;
@@ -113,7 +142,7 @@ internal static class PortraitRenderer
     {
         float edge = Math.Min(Math.Min(p.X, Size - p.X), Math.Min(p.Y, Size - p.Y));
         if (edge <= 0) return Vector2.Zero;
-        Span<float> weights = stackalloc float[Marks + 8];
+        Span<float> weights = stackalloc float[Controls + 8];
         float sum = 0;
         var center = Vector2.Zero;
         var drift = Vector2.Zero;

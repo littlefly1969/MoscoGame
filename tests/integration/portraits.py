@@ -105,6 +105,19 @@ def exercise(case):
     expect(opponent.request("POST", mask_status, {"active": False}), 403)
     expect(opponent.request("DELETE", f"{API}/{private_id}"), 403)
 
+    # A real archive mask, staggered landmarks and more frames than workers.
+    preview = dict(maskId=mask_id, points=[[x + 28, y - 10] for x, y in POINTS], rgb=personal["rgb"])
+    def render(user=owner, status=200):
+        return expect(user.request("POST", "/api/people/preview", preview), status)
+
+    render(opponent, 403)
+    frames = render()["frames"]
+    case.assertEqual(len(frames), 10)
+    case.assertEqual(len(set(frames)), 10)
+    case.assertTrue(frames == render()["frames"], "Non-deterministic sequence")
+    assert_endpoint(case, "data:image/png;base64," + frames[0], mask)
+    assert_endpoint(case, "data:image/png;base64," + frames[-1], personal)
+
     options = dict(portraits=True, maskId=mask_id, portraitScope="all", category="Teatro",
                    policies={"defaults": POLICY, "overrides": {}}, seconds=4, responseSeconds=10,
                    profile=PROFILE, skip=True)

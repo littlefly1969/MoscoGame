@@ -56,6 +56,7 @@ python3 -B tests/integration/concurrency.py --ca-file "$tmp/localhost.pem"
 if [[ "${MOSCO_BROWSER_TEST:-0}" == 1 ]]; then
   node tests/browser/smoke.cjs
   node tests/browser/board.cjs
+  node tests/browser/words.cjs
   node tests/browser/song.cjs
   node tests/browser/profile.cjs
   node tests/browser/people.cjs

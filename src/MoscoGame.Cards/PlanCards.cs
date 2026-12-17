@@ -25,7 +25,7 @@ public static class PlanCards
         "draw" => "Scegli una scena o un oggetto riconoscibile in pochi tratti sul telefono. Evita concetti astratti e soggetti che richiedono lettere o numeri. Indica al revisore quali dettagli distinguono il soggetto.",
         "lips" => "Scrivi una frase naturale che si possa articolare in silenzio. Combina vocali diverse con consonanti ben visibili, come p, b, m e f. Evita scioglilingua e ambiguità fonetiche.",
         "discover" => "Crea una breve frase con un'immagine mentale nitida e un indizio suggestivo. Alterna espressioni quotidiane e piccole scene inattese. L'indizio deve aiutare senza rendere la soluzione ovvia.",
-        "morph" => "Disegna un oggetto o animale originale e riconoscibile dalla sagoma. Metti il corpo al centro e disegna i particolari distintivi per ultimi. Usa colori contrastanti e lascia un margine attorno al soggetto.",
+        "morph" => DefaultInstructions("portrait"),
         "people" => "Scegli personalità pubbliche riconoscibili in Italia con fotografie reperibili. Alterna generi, periodi e ambiti in base alla richiesta.",
         "portrait" => "Scegli un nome dell'archivio in base alla platea e al tema. Per una prova facile privilegia un riferimento familiare al pubblico. Per una difficile preferisci un nome meno immediato ma pertinente.",
         "music" or "echoSong" => "Scegli un brano riconoscibile per la generazione e i gusti indicati. Per una prova facile preferisci titoli noti e brevi. Per una difficile privilegia brani meno scontati, senza richiedere il nome dell'artista.",
@@ -129,6 +129,7 @@ public static class PlanCards
                 Niente testo, loghi, persone reali, link, codice, immagini o SVG. Il server produrrà i ritagli PNG.
                 In revisione verifica che la composizione rappresenti davvero il soggetto e sia riconoscibile.
                 """;
+        // Legacy connector contract only. Live Morphing uses approved portraits or imported PNGs.
         if (game == "morph")
             return """
                 La carta ha solo i campi game ("morph"), answer (nome italiano del soggetto, massimo 160

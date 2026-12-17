@@ -214,19 +214,9 @@ def run(case):
         case.assertIn("unsupported_model", recovered["generationResult"]["message"])
         connector.result(failed_job, QUIZ, 409)
 
-        # The connector supplies a recipe only. The server produces and validates the images.
-        future = pool.submit(generate, game="morph", profile=PROFILE)
-        connector.result(connector.claim(future, "morph"), {
-            "game": "morph", "answer": "Fiore", "variants": ["Margherita"],
-            "shapes": [[1, 4, 160, 181, 9, 98, 0], [0, 4, 184, 182, 55, 18, -30],
-                       [0, 3, 160, 64, 44, 55, 0], [0, 3, 125, 94, 55, 45, 0],
-                       [0, 3, 195, 94, 55, 45, 0], [0, 3, 160, 126, 44, 55, 0],
-                       [0, 1, 160, 95, 40, 40, 0]],
-        })
-        morph = expect(future.result())
-        case.assertEqual(morph["game"], "morph")
-        case.assertGreaterEqual(len(set(morph["frames"])), 3)
-        case.assertTrue(all(frame.startswith("data:image/png;base64,") for frame in morph["frames"]))
+        # Morphing uses only prepared images, even if the global profile allows fallback.
+        expect(generate(game="morph", profile={**PROFILE, "fallback": True}), 400)
+        case.assertIsNone(connector.poll())
 
         party_cards = {
             "guillotine": {"game": "guillotine", "answer": "Bianco",

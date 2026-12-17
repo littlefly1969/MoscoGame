@@ -52,6 +52,11 @@ def free_choice(case, board):
         view=case.room_view(tv,room["id"])
         case.assertNotIn(title["title"],str(view))
         case.assertNotIn(title["artist"],str(view))
+        if view["phase"]=="boardReady":
+            case.assertEqual(audio()["command"],"idle")
+            partial=case.move(owner,view,"confirmReady")
+            case.assertEqual(partial["phase"],"boardReady")
+            case.move(opponent,partial,"confirmReady")
         work=audio()
         if work["command"]=="play":
             break

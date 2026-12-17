@@ -157,6 +157,11 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
   const executor = room.executorId === room.viewerId;
   const card = room.card;
   const secret = card?.answer || (!game.public && card?.prompt);
+  if (room.game === 'words' && !closed && room.teamId === room.currentTeamId && !executor) {
+    return <section className="round-stage stage-coral word-clock" aria-label="Parole vietate">
+      <Timer room={room} syncedAt={syncedAt} live={live} />
+    </section>;
+  }
   const performer = room.members.find(member => member.id === room.executorId);
   const mayDraw = room.actions.includes('stroke');
   const publicFrame = card?.frame && /^data:image\/(?:png|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(card.frame) ? card.frame : '';
@@ -199,19 +204,28 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
           {executor ? <p>Mima il soggetto senza parole, suoni o oggetti. Tieni nascosto il telefono.</p>
             : <p>Osserva <strong>{performer?.name || 'chi esegue la prova'}</strong>. Il telefono ufficiale della squadra invia la risposta.</p>}
         </div>}
-        {!game.public && !closed && secret && executor && <HiddenWord key={secret} word={secret}
+        {room.game !== 'words' && !game.public && !closed && secret && executor && <HiddenWord key={secret} word={secret}
           label={room.game === 'draw' || room.game === 'mime' ? 'Mostra il soggetto' : room.game === 'lips' ? 'Mostra la frase' : 'Mostra la parola'} />}
-        {!game.public && !closed && secret && !executor && <p className="revealed-word">{secret}</p>}
+        {room.game !== 'words' && !game.public && !closed && secret && !executor && <p className="revealed-word">{secret}</p>}
         {room.game === 'lips' && !closed && <div className="empty-stage silent-stage">
           <VolumeX size={48} aria-hidden="true" />
           {executor ? <p>Guarda la squadra e articola la frase senza emettere suoni. Tieni nascosto lo schermo.</p>
             : <p>Osserva le labbra di <strong>{performer?.name || 'chi esegue la prova'}</strong>.<br />Qual è la frase?</p>}
         </div>}
-        {room.game === 'words' && !closed && !secret && !card?.forbidden.length && <div className="empty-stage">
-          <LockKeyhole size={32} aria-hidden="true" />
-          <p>Ascolta gli indizi. Il telefono ufficiale invia la risposta.</p>
-        </div>}
-        {!closed && card?.forbidden.length ? <div className="forbidden"><h3>Parole vietate</h3><ul>{card.forbidden.map(word => <li key={word}>{word}</li>)}</ul></div> : null}
+        {room.game === 'words' && !closed && (card?.answer
+          ? <div className="word-card" aria-live="polite" aria-atomic="true">
+              <p>{executor ? 'Fai indovinare' : 'Parola da controllare'}</p>
+              <strong>{card.answer}</strong>
+              <div className="forbidden">
+                <h3>Parole vietate</h3>
+                <ul>{card.forbidden.map(word => <li key={word}>{word}</li>)}</ul>
+              </div>
+              <p className="hint">Sono vietate anche la risposta e le parole che ne derivano.</p>
+            </div>
+          : <div className="empty-stage">
+              <LockKeyhole size={32} aria-hidden="true" />
+              <p>Ascolta gli indizi e rispondi a voce.</p>
+            </div>)}
         {room.game === 'draw' && !closed && <p className="hint">{executor
           ? 'Disegna qui con il dito, senza usare lettere o numeri.'
           : <><strong>{performer?.name}</strong> disegna. La squadra risponde dal telefono ufficiale.</>}</p>}
@@ -223,7 +237,7 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
           {card?.explanation && <p>{card.explanation}</p>}
           {card?.photoCredit && <PhotoCreditLine credit={card.photoCredit} />}
         </div>}
-        {room.game === 'words' && !closed && room.lastCard?.answer && <p className="hint">
+        {room.game === 'words' && !closed && !card?.answer && room.lastCard?.answer && <p className="hint">
           Carta precedente <strong>{room.lastCard.answer}</strong>
         </p>}
       </div>
@@ -274,6 +288,42 @@ function TeamSetup({ room, send, disabled }: Controls) {
   );
 }
 
+function WordConsole({ room, send, disabled }: Controls) {
+  const { actions, proposal } = room;
+  if (!room.card?.answer || !['playing', 'verdict'].includes(room.phase)) return null;
+  const executor = room.executorId === room.viewerId;
+  const canAccept = actions.includes('accept');
+  const canPropose = actions.includes('propose');
+  const contested = proposal?.contested;
+  const success = proposal?.value === 'correct';
+  const notice = contested ? 'Errore contestato. ' + teamName(room, proposal.teamId) + ' può ritirarlo o riproporlo.'
+    : success ? 'Superata. Serve la conferma di un’avversaria.'
+    : proposal ? teamName(room, proposal.teamId) + ' ha segnalato un errore.'
+    : !executor && !canPropose ? 'Il telefono ufficiale della tua squadra può segnalare un errore.' : '';
+  if (!notice && !canPropose && !canAccept) return null;
+  return <section className="sheet console word-console" aria-label="Esito della carta">
+    {notice && <p role="status">{notice}</p>}
+    <div className="button-row">
+      {canPropose && executor && <button className="button button-primary" disabled={disabled}
+        onClick={() => void send({ type: 'propose', value: 'correct' })}><Check aria-hidden="true" />Superata</button>}
+      {executor && room.wordPasses > 0 && !proposal && room.phase === 'playing' && <button className="button button-outline"
+        disabled={disabled || !actions.includes('pass')} onClick={() => void send({ type: 'pass' })}>
+        Salta ({room.remainingPasses})
+      </button>}
+      {canAccept && <button className="button button-primary" disabled={disabled}
+        onClick={() => void send({ type: 'accept' })}>{success ? 'OK, superata' : 'Accetta errore'}</button>}
+      {actions.includes('reject') && <button className="button button-outline" disabled={disabled}
+        onClick={() => void send({ type: 'reject' })}>Rifiuta</button>}
+      {actions.includes('withdraw') && <button className="button button-primary" disabled={disabled}
+        onClick={() => void send({ type: 'withdraw' })}>Ritira e riprendi</button>}
+      {canPropose && !executor && <button className="button button-danger" disabled={disabled}
+        onClick={() => void send({ type: 'propose', value: 'wrong' })}>
+        <X aria-hidden="true" />{contested ? 'Riproponi errore' : 'Sbagliato'}
+      </button>}
+    </div>
+  </section>;
+}
+
 function Console({ room, send, disabled }: Controls) {
   const [answer, setAnswer] = useState('');
   const current = room.phase;
@@ -283,7 +333,6 @@ function Console({ room, send, disabled }: Controls) {
   const responding = current === 'answering' && room.answerTeamId === room.teamId;
   const canBuzz = room.actions.includes('buzz');
   const canSubmit = room.actions.includes('submit');
-  const canPass = room.actions.includes('pass');
   const canPropose = room.actions.includes('propose');
   const canAccept = room.actions.includes('accept');
   const canReject = room.actions.includes('reject');
@@ -292,7 +341,7 @@ function Console({ room, send, disabled }: Controls) {
   const phoneFallback = !device && room.deviceTeams.includes(room.teamId);
   const proposal = room.proposal;
 
-  if (!buzzPhase && !responding && !canSubmit && !canPass && !canPropose && !proposal && !canAccept && !canReject && current !== 'verdict') {
+  if (!buzzPhase && !responding && !canSubmit && !canPropose && !proposal && !canAccept && !canReject && current !== 'verdict') {
     return null;
   }
   const submit = async (event: FormEvent) => {
@@ -324,12 +373,11 @@ function Console({ room, send, disabled }: Controls) {
           : 'È ammesso un piccolo refuso nelle parole di almeno cinque lettere.'}</p>
         <button className="button button-primary" disabled={disabled || !answer.trim()}>Conferma risposta<ArrowRight size={19} aria-hidden="true" /></button>
       </form>}
-      {canPass && <button className="button button-outline" disabled={disabled} onClick={() => void send({ type: 'pass' })}>
-        Salta carta ({room.remainingPasses})
-      </button>}
       {room.timedOut && <p>Tempo di risposta scaduto.</p>}
       {room.submission && <p>Risposta dichiarata <strong>«{room.submission}»</strong></p>}
-      {room.answerMatches !== null && <p className="hint">{room.answerMatches ? 'Risposta compatibile con le soluzioni ammesse.' : 'La risposta scritta non coincide con le soluzioni ammesse.'}</p>}
+      {room.answerMatches !== null && <p className="hint">{room.game === 'morph'
+        ? room.answerMatches ? 'Risposta corretta.' : 'Risposta errata.'
+        : room.answerMatches ? 'Risposta compatibile con le soluzioni ammesse.' : 'La risposta scritta non coincide con le soluzioni ammesse.'}</p>}
       {proposal && <div className="proposal">
         <h3>{proposal.contested ? 'Proposta contestata' : proposal.value === 'correct' ? 'Proposta di successo' : 'Proposta di errore'}</h3>
         <p><strong>{teamName(room, proposal.teamId)}</strong> aspetta l’accordo di <strong>{teamName(room, proposal.subjectTeamId)}</strong>.</p>
@@ -337,7 +385,7 @@ function Console({ room, send, disabled }: Controls) {
       {canPropose && <div className="button-row">
         {room.canProposeCorrect && <button className="button button-primary" disabled={disabled} onClick={() => void send({ type: 'propose', value: 'correct' })}><Check size={19} aria-hidden="true" />Proponi successo</button>}
         <button className="button button-outline" disabled={disabled} onClick={() => void send({ type: 'propose', value: 'wrong' })}>
-          <X size={19} aria-hidden="true" />{room.game === 'words' ? 'Proponi violazione' : 'Proponi errore'}
+          <X size={19} aria-hidden="true" />Proponi errore
         </button>
       </div>}
       {(canAccept || canReject) && <div className="button-row">
@@ -510,7 +558,9 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
           ) : <>
             {compact && urgent && <ConsultationPanel {...controls} />}
             <RoundStage {...controls} live={connected} syncedAt={syncedAt} />
-            {isPreparing(room) || room.phase==='roundEnd' ? null : room.simultaneous
+            {isPreparing(room) || room.phase==='roundEnd' ? null : room.game === 'words'
+              ? <WordConsole {...controls} />
+              : room.simultaneous
               ? <OrderConsole key={room.turn} {...controls} />
               : <Console key={`${room.turn}-${room.windowNumber}-${room.remainingPasses}`} {...controls} />}
             {room.game === 'music' && !isPreparing(room) && room.phase !== 'roundEnd' && room.actions.includes('suspend') &&

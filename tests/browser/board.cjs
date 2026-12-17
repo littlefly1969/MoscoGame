@@ -39,7 +39,6 @@ async function run() {
     await host.getByLabel('Giri per squadra').fill('1');
     await host.getByLabel('Intervallo (s)').fill('2');
     await host.getByLabel('Conto alla rovescia (s)').fill('2');
-    await host.getByLabel('Prima di ogni prova').selectOption('all');
     await button(host,'Avvia il tabellone').click();
     await button(a,'Sono pronto').waitFor();
     await host.close();
@@ -56,7 +55,7 @@ async function run() {
     await button(replacement,'Sono pronto').waitFor();
     assert.equal(await a.evaluate(async ()=>(await fetch('/api/me')).status),401);
     for(const [team,other] of [[replacement,b],[b,replacement]]) {
-      await button(team,'Sono pronto').click();
+      await Promise.all([button(team,'Sono pronto').click(),button(other,'Sono pronto').click()]);
       await team.locator('.count-in').waitFor();
       assert.equal(await other.locator('.quiz-question').count(),0);
       await button(team,'Prenota').waitFor();

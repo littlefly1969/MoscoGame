@@ -30,14 +30,16 @@ internal sealed class WordsModule() : GameModule("words", 60, 10)
         Forbidden = [.. content.Forbidden],
     }).ToArray();
 
-    public override int Passes => 2;
+    public const int DefaultPasses = 3;
+    public override int Passes => DefaultPasses;
+    // The executor reports an oral answer. Only an opposing official can confirm it.
+    public override bool CanCredit(Match match) => !match.TimedOut;
     public override IReadOnlyList<Card> Catalog => Cards;
     public override IReadOnlyList<VisibilityRule> Visibility { get; } =
     [
         Rule("prompt", "executor"), Rule("prompt", "all", "closed"),
-        Rule("answer", "executor"), Rule("answer", "all", "closed"),
-        Rule("forbidden", "executor"), Rule("forbidden", "opponents"), Rule("forbidden", "all", "closed"),
-        Rule("submission", "all"),
+        Rule("answer", "executor"), Rule("answer", "opponents"), Rule("answer", "all", "closed"),
+        Rule("forbidden", "executor"), Rule("forbidden", "opponents"),
     ];
 
     public override void Accept(Match match, Proposal proposal, string actorId, DateTimeOffset now, Card? nextCard)

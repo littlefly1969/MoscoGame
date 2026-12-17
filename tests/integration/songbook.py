@@ -56,7 +56,8 @@ def exercise(case):
         case.assertEqual(job["game"], "songbook")
         case.assertNotIn(remote["id"], json.dumps(job))
         song = dict(title=title, artist=artist, genre="Pop", year=1993 + index, difficulty=job["difficulty"],
-                    clues=["Un successo estivo", "Una melodia al pianoforte", "Pubblicata negli anni novanta",
+                    clues=[("Un successo estivo", "Un successo invernale")[index],
+                           "Una melodia al pianoforte", "Pubblicata negli anni novanta",
                            "Un viaggio al tramonto", "Il video fu girato a Torino"],
                     facts=["Incisa in una piccola sala di registrazione."])
         link.result(job, song)
@@ -71,7 +72,6 @@ def exercise(case):
     opts = dict(songArchive=True, playerId=remote["id"], echoSong=True)
     case.room_view(tv, room["id"])
     case.move(owner, room, "start", game="music", status=400, **opts)
-    case.move(owner, room, "start", game="music", musicConsent=True, status=400, **opts)
     case.assertEqual(poll()["command"], "idle")
 
     def confidential(view):
@@ -91,6 +91,33 @@ def exercise(case):
         case.assertEqual(closed["card"]["explanation"], song["artist"])
         return closed
 
+    # No Amazon metadata check is needed. A connector that cannot confirm
+    # the requested title refuses to start the clock and sends a failed ACK.
+    case.assertNotIn(first["amazonStatus"], ("manual", "matched"))
+    pending = case.move(owner, room, "start", game="music", musicConsent=True, **opts)
+    case.assertEqual(pending["phase"], "musicStart")
+    confidential(pending)
+    command = poll()
+    case.assertEqual(command["command"], "play")
+    case.assertEqual(command["song"]["title"], songs[0]["title"])
+    ack(command, "failed")
+    held = case.room_view(owner, room["id"])
+    case.assertEqual(held["phase"], "suspended")
+    case.assertEqual(held["remainingMs"], pending["remainingMs"])
+    case.assertEqual(held["moves"], [])
+    case.assertNotIn("buzz", held["actions"])
+    case.assertIn("restore", held["actions"])
+    confidential(case.room_view(tv, room["id"]))
+    stop = poll()
+    case.assertEqual(stop["command"], "stop")
+    ack(stop, "stopped")
+    vote = case.move(other, held, "cancel")
+    cancelled = case.move(owner, vote, "yes")
+    case.assertEqual(cancelled["roundOutcome"], "cancelled")
+    case.assertEqual(cancelled["moves"], [])
+    confidential(cancelled)
+    case.assertEqual(poll()["command"], "idle")
+
     # Clues do not need a device or Amazon confirmation, even when AI is enabled.
     foreign, _ = case.teams(other, [[other], [owner]])
     case.move(other, foreign, "start", game="person", songClues=True, status=400)
@@ -103,12 +130,15 @@ def exercise(case):
     case.move(owner, closed, "start", game="person", songClues=True, status=400)
     case.assertEqual(poll()["command"], "idle")
 
-    # One verified song and one clue-only song. Either board order must work.
+    # An optional manual catalog confirmation must never initiate playback.
     revision = next(b["revision"] for b in archive()["batches"] if b["id"] == batch)
     post("/batch/" + batch + "/approve-rest", dict(revision=revision))
     revision = next(c["revision"] for c in archive()["cards"] if c["id"] == first["id"])
     post(first_path + "/confirm", dict(revision=revision))
     case.assertEqual(poll()["command"], "idle")
+    room, _ = case.teams(owner, [[owner], [other]])
+    tv = case.pair_tv(owner, room)
+    expect(owner.request("POST", echo + "/assign", {"roomId": room["id"]}))
     case.room_view(tv, room["id"])
     case.move(owner, room, "board", rounds=1, songClues=True, musicConsent=True, generate=True,
               board=dict(weights={"music": 1, "person": 1}, interval=2, countdown=1), **opts)
@@ -120,6 +150,7 @@ def exercise(case):
             return view, command
 
     played = set()
+    used_titles = set()
     for _ in range(2):
         view, idle = wait(lambda: phase("boardReady"))
         case.assertIsNone(view["card"])
@@ -133,20 +164,24 @@ def exercise(case):
         confidential(view)
         if music:
             case.assertEqual(command["command"], "play")
-            case.assertEqual(command["song"]["title"], songs[0]["title"])
+            song = next(s for s in songs if s["title"] == command["song"]["title"])
+            case.assertEqual(command["song"]["artist"], song["artist"])
             ack(command, "playing")
             view = case.room_view(tv, room["id"])
         else:
             case.assertEqual(command["command"], "idle")
+            song = next(s for s in songs if s["clues"][0] == view["card"]["items"][0])
+        used_titles.add(song["title"])
         booked = case.move(owner, view, "buzz")
         if music:
             ack(poll(), "paused")
             booked = case.room_view(owner, room["id"])
-        answer(booked, songs[0] if music else songs[1])
+        answer(booked, song)
         if music:
             ack(poll(), "stopped")
         case.assertIsNone(link.poll())
     case.assertEqual(played, {"person", "music"})
+    case.assertEqual(used_titles, {s["title"] for s in songs})
     expect(owner.request("POST", echo + "/revoke", {}))
     # A local file must match both labels, including when Amazon is unavailable.
     room, _ = case.teams(owner, [[owner], [other]])

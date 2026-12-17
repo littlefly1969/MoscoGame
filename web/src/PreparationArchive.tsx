@@ -8,12 +8,12 @@ import './preparation.css';
 type Kind = 'words' | 'song';
 type Batch = {
   id: string; state: 'running' | 'paused' | 'complete' | 'cancelled'; reason: string;
-  produced: number; approved: number; revision: number;
+  produced: number; approved: number; revision: number; approving?: boolean;
   options: { target: number; topic: string; scope: 'private' | 'global' };
 };
 type Item = {
   id: string; batch: string; state: 'draft' | 'approved'; revision: number; ordinal: number;
-  difficulty: number; genre: string; decade: number; amazonStatus: string;
+  difficulty: number; genre: string; decade: number; amazonStatus: string; protected?: boolean;
 };
 type Archive = { canPublish: boolean; amazonConfigured: boolean; batches: Batch[]; cards: Item[] };
 type Words = { answer: string; forbidden: string[] };
@@ -33,7 +33,7 @@ const amazonLabels: Record<string,string> = {
   matched: 'Titolo e artista trovati', manual: 'Titolo e artista confermati da te',
   unavailable: 'Verifica non disponibile', mismatch: 'Risultato diverso', missing: 'Brano non trovato',
 };
-const ready = (status: string) => status === 'matched' || status === 'manual';
+const verifiedOnAmazon = (status: string) => status === 'matched' || status === 'manual';
 
 function Setup({ song, archive, busy, submit }: {
   song: boolean; archive: Archive; busy: boolean; submit: Submit;
@@ -98,8 +98,7 @@ function Setup({ song, archive, busy, submit }: {
       <label>Indicazioni per il lotto<textarea rows={2} name="instructions" maxLength={300}
         placeholder={song ? 'Es. alterna artisti italiani e internazionali' : 'Es. evita nomi propri e parole tecniche'} /></label>
       {song && <p className="hint">Lascia il genere vuoto e scegli epoche e difficoltà miste per variare i brani.
-        {' '}{archive.amazonConfigured ? 'La verifica Amazon Music cerca titolo e artista senza avviare la riproduzione.'
-          : 'La verifica automatica su Amazon Music non è configurata. Potrai verificare ogni brano a mano.'}</p>}
+        {archive.amazonConfigured && ' Amazon Music verifica titolo e artista senza riprodurre musica.'}</p>}
       <p className="hint">Il lotto usa il tuo piano ChatGPT. Puoi chiudere la regia dopo l’avvio.
         {!chat?.online && ' Se il connettore è offline, controlla il lotto dopo aver collegato ChatGPT personale.'}</p>
       <button className="button button-primary">Prepara il lotto</button>
@@ -113,25 +112,27 @@ function Amazon({ detail, song, dirty, configured, act }: {
   const [verified,setVerified] = useState(false);
   const { amazon, listed } = detail;
   const status = amazon?.status ?? '';
-  return <fieldset className="stack prep-amazon" disabled={dirty}>
-    <legend><VolumeX aria-hidden="true" size={18} /> Amazon Music · {dirty?'Modifiche da salvare':amazonLabels[status] || 'Da verificare'}</legend>
-    {status==='mismatch' && amazon && <p>Risultato della ricerca · {amazon.title} · {amazon.artist}</p>}
-    {amazon?.message && <p className="hint">{amazon.message}</p>}
-    {listed && <p>Il brano compare nella lista Echo salvata. La presenza in lista da sola non verifica il brano.</p>}
-    {!dirty && <p>{ready(status) ? 'Dopo l’approvazione puoi usare il brano anche nella prova con Echo.'
-      : 'Puoi approvare la carta per gli indizi. Per la prova con Echo serve la verifica del brano.'}</p>}
-    {dirty ? <p className="hint">Salva le modifiche prima della verifica. Cambiare titolo o artista annulla la verifica precedente.</p> :
-      <div className="button-row">
-        {configured && <button className={btn} type="button" onClick={() => act('check')}>Verifica senza riprodurre</button>}
-        <a className="inline-link" href={'https://music.amazon.it/search/'+encodeURIComponent(song.title+' '+song.artist)}
-          target="_blank" rel="noopener noreferrer">Cerca su Amazon Music ↗</a>
-      </div>}
-    {!ready(status) && !dirty && <>
-      <label className="prep-attest"><input type="checkbox" checked={verified} onChange={event => setVerified(event.target.checked)} />
-        Ho verificato personalmente titolo e artista su Amazon Music</label>
-      <button type="button" className={btn} disabled={!verified} onClick={() => act('confirm')}>Conferma verifica manuale</button>
-    </>}
-  </fieldset>;
+  return <details className="prep-amazon">
+    <summary><VolumeX aria-hidden="true" size={18} /> Verifica Amazon Music (facoltativa)
+      {!dirty && verifiedOnAmazon(status) && <span> · {amazonLabels[status]}</span>}</summary>
+    <fieldset className="stack" disabled={dirty}>
+      {!dirty && !verifiedOnAmazon(status) && <p>{amazonLabels[status] || 'Brano non verificato'}</p>}
+      {status==='mismatch' && amazon && <p>Risultato della ricerca · {amazon.title} · {amazon.artist}</p>}
+      {amazon?.message && <p className="hint">{amazon.message}</p>}
+      {listed && <p>Il brano compare nella lista Echo salvata. La presenza in lista da sola non verifica il brano.</p>}
+      {dirty ? <p className="hint">Salva le modifiche prima della verifica. Cambiare titolo o artista annulla la verifica precedente.</p> :
+        <div className="button-row">
+          {configured && <button className={btn} type="button" onClick={() => act('check')}>Verifica senza riprodurre</button>}
+          <a className="inline-link" href={'https://music.amazon.it/search/'+encodeURIComponent(song.title+' '+song.artist)}
+            target="_blank" rel="noopener noreferrer">Cerca su Amazon Music ↗</a>
+        </div>}
+      {!verifiedOnAmazon(status) && !dirty && <>
+        <label className="prep-attest"><input type="checkbox" checked={verified} onChange={event => setVerified(event.target.checked)} />
+          Ho verificato personalmente titolo e artista su Amazon Music</label>
+        <button type="button" className={btn} disabled={!verified} onClick={() => act('confirm')}>Conferma verifica manuale</button>
+      </>}
+    </fieldset>
+  </details>;
 }
 
 function Editor({ item, root, busy, configured, submit, close }: {
@@ -190,7 +191,6 @@ function Editor({ item, root, busy, configured, submit, close }: {
             maxLength={722} defaultValue={card.facts.join('\n')}/></label>
         </>}
       </form>
-      {'title' in card && <Amazon detail={detail} song={card} dirty={dirty} configured={configured} act={act}/>}
       <div className="button-row">
         <button form="prepared-card" className="button button-primary" value="approve">{item.state==='draft'?'Approva carta':'Salva e conferma'}</button>
         <button form="prepared-card" className={btn} value="save">Salva in bozza</button>
@@ -199,31 +199,42 @@ function Editor({ item, root, busy, configured, submit, close }: {
           if (window.confirm('Eliminare definitivamente questa carta?')) act('delete');
         }}>Elimina</button>
       </div>
+      {'title' in card && <Amazon detail={detail} song={card} dirty={dirty} configured={configured} act={act}/>}
     </>}
   </fieldset>;
 }
 
-function Bulk({batch, drafts, song, busy, submit}: {
-  batch: Batch; drafts: Item[]; song: boolean; busy: boolean; submit: Submit;
+function Bulk({batch, items, song, busy, submit}: {
+  batch: Batch; items: Item[]; song: boolean; busy: boolean; submit: Submit;
 }) {
-  const [confirm,setConfirm] = useState(false);
-  const unverified = song ? drafts.filter(c=>!ready(c.amazonStatus)).length : 0;
-  if (!drafts.length) return null;
+  const [snapshot,setSnapshot] = useState<Item[]>();
+  const drafts = items.filter(c=>c.state==='draft' && (!song || !c.protected));
+  const future = song && batch.state==='running' ? Math.max(0,batch.options.target-batch.produced) : 0;
+  const count = drafts.length+future;
+  if (!count) return null;
   if (!batch.approved) return <p className="hint">Esamina e approva la prima carta per poter approvare in gruppo le altre bozze del lotto.</p>;
+  // Keep the decision open as new songs arrive, but require a new confirmation after edits or deletions.
+  const revisions = new Map(items.map(item=>[item.id,item.revision]));
+  const confirm = snapshot?.every(item=>revisions.get(item.id)===item.revision);
   return <section className="stack prep-bulk">
-    <strong>Bozze pronte nel lotto · {drafts.length}</strong>
+    <strong>{song?'Canzoni da approvare nel lotto':'Bozze pronte nel lotto'} · {count}</strong>
     {confirm ? <>
-      <p>Confermi l’approvazione delle bozze già pronte del lotto selezionato? Sono incluse anche le carte ritirate,
-        modificate o escluse dai filtri. Le nuove carte resteranno da approvare.</p>
+      {song ? <>
+        <p>Confermi l’approvazione delle canzoni restanti di questo lotto senza vedere le soluzioni?
+          Le carte modificate o ritirate restano escluse. I filtri non cambiano la selezione.</p>
+        <p>Bozze pronte · {drafts.length} {future>0 && <>· Da generare · {future}</>}</p>
+        {future>0 && <p>Anche le prossime canzoni del lotto saranno approvate appena pronte.
+          L’approvazione automatica termina a fine lotto, se lo metti in pausa o lo fermi, o se il server si riavvia.</p>}
+      </> : <p>Confermi l’approvazione delle bozze già pronte del lotto selezionato? Sono incluse anche le carte ritirate,
+        modificate o escluse dai filtri. Le nuove carte resteranno da approvare.</p>}
       <p>Le carte saranno disponibili {batch.options.scope==='global'?'in tutte le regie':'solo nelle tue partite'}.
         Potrai ritirarle solo una alla volta.</p>
-      {unverified>0 && <p>Brani senza verifica Amazon Music · {unverified}. Potrai usarli con gli indizi o con file locali corrispondenti. Per Echo occorre verificarli.</p>}
       <div className="button-row">
-        <button className={btn} disabled={busy} onClick={()=>setConfirm(false)}>Annulla</button>
+        <button className={btn} disabled={busy} onClick={()=>setSnapshot(undefined)}>Annulla</button>
         <button className="button button-primary" disabled={busy}
           onClick={()=>void submit('/batch/'+batch.id+'/approve-rest',{revision:batch.revision})}>Conferma approvazione</button>
       </div>
-    </> : <button className={btn} disabled={busy} onClick={()=>setConfirm(true)}>Approva le restanti</button>}
+    </> : <button className={btn} disabled={busy} onClick={()=>setSnapshot(items)}>Approva le restanti</button>}
   </section>;
 }
 
@@ -270,7 +281,7 @@ export function PreparationArchive({kind}: {kind: Kind}) {
     ++version.current;
     setBusy(true);setError('');setNotice('');
     try {
-      const result = await api<{id?:string;approved?:number}>(root+path, body);
+      const result = await api<{id?:string;approved?:number;approving?:boolean}>(root+path, body);
       if (!path) {
         reset(); setLot(result.id);
         setNotice('Lotto avviato. Puoi chiudere la regia.');
@@ -278,7 +289,10 @@ export function PreparationArchive({kind}: {kind: Kind}) {
         if (path.endsWith('/approve') || path.endsWith('/delete')) {
           setOpened(''); setSelected('');
         }
-        setNotice(path.endsWith('/approve-rest') ? 'Carte approvate ora nel lotto · '+result.approved : 'Archivio aggiornato.');
+        if (path.endsWith('/manual')) setNotice('Le prossime carte resteranno da approvare.');
+        else if (result.approving && !result.approved) setNotice('Le prossime canzoni del lotto saranno approvate appena pronte.');
+        else if (path.endsWith('/approve-rest')) setNotice('Carte approvate ora nel lotto · '+result.approved);
+        else setNotice('Archivio aggiornato.');
       }
       const fresh = await load();
       if (path.startsWith('/card/') && fresh?.cards.some(c=>c.id===opened && c.revision===current?.revision))
@@ -287,7 +301,7 @@ export function PreparationArchive({kind}: {kind: Kind}) {
     finally { setBusy(false); }
   };
   const batch = data?.batches.find(b=>b.id===lot);
-  const drafts = data?.cards.filter(c=>c.batch===lot && c.state==='draft')??[];
+  const items = data?.cards.filter(c=>c.batch===lot)??[];
   const approved = data?.cards.filter(c=>c.state==='approved')??[];
   const cards = (data?.cards??[]).filter(c=>(!lot || c.batch===lot) && (!filter || filter===c.state)
     && (!level || c.difficulty===Number(level)) && (!genre || genre===c.genre) && (!decade || c.decade===Number(decade)));
@@ -302,7 +316,7 @@ export function PreparationArchive({kind}: {kind: Kind}) {
       <button className={btn} disabled={busy} onClick={()=>{setError(''); void load();}}>
         <RefreshCw size={15} aria-hidden="true"/>Aggiorna elenco</button>
     </div>
-    <p>{song ? 'Prepara le schede con cinque indizi e curiosità. Per la prova con Echo verifica titolo e artista su Amazon Music.'
+    <p>{song ? 'Ogni canzone ha cinque indizi e curiosità. Puoi usare tutti i brani approvati anche con Echo. La verifica su Amazon Music è facoltativa.'
       : 'Prepara in anticipo la parola da indovinare e i cinque termini vietati. La partita usa prima le carte approvate, poi il catalogo di base.'}</p>
     {error && <Notice error>{error}</Notice>}
     {!data && !error && <Loading/>}
@@ -310,12 +324,17 @@ export function PreparationArchive({kind}: {kind: Kind}) {
       <div className="prep-stats">
         <span><strong>{data.cards.length-approved.length}</strong> da approvare</span>
         <span><strong>{approved.length}</strong> {approved.length===1?'approvata':'approvate'}</span>
-        {song && <span><strong>{approved.filter(c=>ready(c.amazonStatus)).length}</strong> per Echo</span>}
       </div>
       {active ? <div className="stack prep-progress">
         <strong>{active.state==='paused'?'Lotto in pausa':'Preparazione in corso'} · {active.produced} di {active.options.target}</strong>
         <progress value={active.produced} max={active.options.target} aria-label="Carte preparate"/>
         {active.reason && <p>{active.reason}</p>}
+        {song && active.approving && active.state==='running' && <div className="stack prep-automatic">
+          <strong>Approvazione automatica attiva</strong>
+          <p>Le nuove canzoni entreranno in gioco appena pronte. Se torni alla revisione manuale, quelle già approvate resteranno in gioco.</p>
+          <button className={btn} disabled={busy} onClick={()=>void submit('/batch/'+active.id+'/manual',{revision:active.revision})}>
+            Torna alla revisione manuale</button>
+        </div>}
         <div className="button-row">
           <button className={btn} disabled={busy}
             onClick={()=>void submit('/batch/'+active.id+(active.state==='paused'?'/resume':'/pause'),{revision:active.revision})}>
@@ -351,15 +370,16 @@ export function PreparationArchive({kind}: {kind: Kind}) {
             </select></label>
           </>}
         </fieldset>
-        {!viewing && batch && (batch.options.scope!=='global'||data.canPublish) &&
-          <Bulk key={batch.id+':'+batch.revision} batch={batch} drafts={drafts} song={song} submit={submit} busy={busy}/>}
+        {!viewing && batch && !batch.approving && (batch.options.scope!=='global'||data.canPublish) &&
+          <Bulk key={batch.id+':'+(song ? batch.state==='complete'?'running':batch.state : batch.revision)}
+            batch={batch} items={items} song={song} submit={submit} busy={busy}/>}
         {current ? <>
           <label>Carte trovate · {cards.length}<select value={current.id} disabled={busy}
             onChange={event=>{setOpened('');setSelected(event.target.value);}}>
             {cards.map(c=><option key={c.id} value={c.id}>
               {!lot?'Lotto '+(data.batches.findIndex(b=>b.id===c.batch)+1)+' · ':''}Carta n. {c.ordinal}
               {' · '+(c.state==='draft'?'Da approvare':'Approvata')+' · '+levels[c.difficulty]}
-              {song && (ready(c.amazonStatus)?' · Verificata':' · Echo da verificare')}
+              {song && verifiedOnAmazon(c.amazonStatus) && ' · Verificata'}
             </option>)}
           </select></label>
           {viewing ? <Editor key={current.id+':'+current.revision+':'+revision} item={current} root={root}

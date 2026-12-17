@@ -449,7 +449,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
               {echoSong && <p className="hint">ChatGPT propone titolo e artista secondo tema, pubblico, difficoltà e istruzioni musicali. Alexa cerca il brano. Il tempo parte solo dopo la verifica. La lista rimane invariata.</p>}
             </>}
             <p className="hint">Tieni la TV collegata. Assegna l’Echo alla partita in Le mie risorse → Telecomando Echo. {songArchive
-              ? 'Echo usa i brani verificati su Amazon Music, anche con la lista vuota. Per i file locali, titolo e artista devono corrispondere alla scheda.'
+              ? 'Echo cerca i brani approvati anche con la lista vuota. La verifica preventiva è facoltativa. Per i file locali, titolo e artista devono corrispondere alla scheda.'
               : musicAI ? 'Per la scelta libera puoi lasciare vuota la lista.' : 'Salva i brani oppure scegli un’altra fonte musicale.'} Per i file locali apri /audio.</p>
             {songArchive && <label className="check-label">
               <input type="checkbox" required disabled={!playerReady} checked={musicConsent} onChange={event => setMusicConsent(event.target.checked)} />

@@ -64,19 +64,29 @@ public sealed partial class Rooms
     {
         await using var db=await pool.OpenConnectionAsync();
         await using var tx=await db.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
-        var batches=await db.Rows("""
-            SELECT b.id,b.state,b.reason,b.options::text,b.produced,b.revision,
-                (SELECT count(*)::int FROM prepared_cards c WHERE c.batch_id=b.id AND c.state='approved')
-            FROM prepared_batches b WHERE b.owner_id=$1 AND b.kind=$2 ORDER BY b.created DESC
-            """,r=>new {id=r.GetString(0),state=r.GetString(1),reason=r.GetString(2),options=Decode<PrepOptions>(r.GetString(3)),
-                produced=r.GetInt32(4),revision=r.GetInt32(5),approved=r.GetInt32(6)},actor.Id,kind);
+        // Take the list snapshot and the in-memory decision together.
+        object batches;
+        await reviewGate.WaitAsync();
+        try
+        {
+            var active=batchApprovals.GetValueOrDefault((actor.Id,kind));
+            batches=await db.Rows("""
+                SELECT b.id,b.state,b.reason,b.options::text,b.produced,b.revision,
+                    (SELECT count(*)::int FROM prepared_cards c WHERE c.batch_id=b.id AND c.state='approved')
+                FROM prepared_batches b WHERE b.owner_id=$1 AND b.kind=$2 ORDER BY b.created DESC
+                """,r=>new {id=r.GetString(0),state=r.GetString(1),reason=r.GetString(2),options=Decode<PrepOptions>(r.GetString(3)),
+                    produced=r.GetInt32(4),revision=r.GetInt32(5),approved=r.GetInt32(6),
+                    approving=active==r.GetString(0) && r.GetString(1)=="running"},actor.Id,kind);
+        }
+        finally { reviewGate.Release(); }
+
         var cards=await db.Rows("""
-            SELECT c.id,c.batch_id,c.state,c.revision,c.ordinal,c.difficulty,c.genre,c.decade,coalesce(c.amazon->>'status','')
+            SELECT c.id,c.batch_id,c.state,c.revision,c.ordinal,c.difficulty,c.genre,c.decade,coalesce(c.amazon->>'status',''),c.needs_review
             FROM prepared_cards c JOIN prepared_batches b ON b.id=c.batch_id
             WHERE c.owner_id=$1 AND c.kind=$2 ORDER BY b.created DESC,c.ordinal
             """,r=>new {id=r.GetString(0),batch=r.GetString(1),state=r.GetString(2),revision=r.GetInt32(3),
                 ordinal=r.GetInt32(4),difficulty=r.GetInt32(5),genre=r.GetString(6),decade=r.GetInt32(7),
-                amazonStatus=r.GetString(8)},actor.Id,kind);
+                amazonStatus=r.GetString(8),@protected=r.GetBoolean(9)},actor.Id,kind);
         await tx.CommitAsync();
         return new {canPublish=actor.CanInvite,amazonConfigured,batches,cards};
     }
@@ -85,22 +95,32 @@ public sealed partial class Rooms
     {
         await using var db=await pool.OpenConnectionAsync();
         await using var tx=await db.BeginTransactionAsync();
-        var scope=await db.Scalar("""
-            SELECT options->>'scope' FROM prepared_batches
+        var batch=(await db.Rows("""
+            SELECT options->>'scope',state FROM prepared_batches
             WHERE id=$1 AND owner_id=$2 AND kind=$3 AND revision=$4 FOR UPDATE
-            """,id,actor.Id,kind,revision)??throw Changed();
+            """,r=>new {scope=r.GetString(0),state=r.GetString(1)},id,actor.Id,kind,revision)).SingleOrDefault()??throw Changed();
+        var scope=batch.scope;
+        bool enable=kind=="song" && action=="approve-rest" && batch.state=="running";
         int approved=0;
         if(action=="approve-rest")
         {
+            if(await ApprovingBatch(actor.Id,id,kind)) throw Changed();
             await CheckArchiveScope(db,actor,scope,true);
+            if(await db.Scalar("SELECT id FROM prepared_cards WHERE batch_id=$1 AND state='approved' LIMIT 1",id)==null)
+                throw new Fault(409,"Approva prima almeno una carta di questo lotto singolarmente.");
             approved=await db.Exec("""
                 UPDATE prepared_cards c SET state='approved',revision=revision+1
                 WHERE c.batch_id=$1 AND c.state='draft'
-                    AND EXISTS(SELECT 1 FROM prepared_cards WHERE batch_id=$1 AND state='approved')
+                    AND (c.kind='words' OR NOT c.needs_review)
                     AND NOT EXISTS(SELECT 1 FROM prepared_cards p WHERE p.kind=c.kind AND p.scope='global'
                         AND p.state='approved' AND p.answer_key=c.answer_key)
                 """,id);
-            if(approved==0) throw Changed();
+            if(approved==0 && !enable) throw Changed();
+            await db.Exec("UPDATE prepared_batches SET revision=revision+1 WHERE id=$1",id);
+        }
+        else if(action=="manual" && kind=="song")
+        {
+            if(!await ApprovingBatch(actor.Id,id,kind)) throw Changed();
             await db.Exec("UPDATE prepared_batches SET revision=revision+1 WHERE id=$1",id);
         }
         else
@@ -114,8 +134,9 @@ public sealed partial class Rooms
                 WHERE id=$1 AND state IN ('running','paused') AND state<>$2
                 """,id,next)!=1) throw Changed();
         }
-        await tx.CommitAsync();
-        return new {approved};
+        if(kind=="song") await CommitBatchDecision(tx,actor.Id,id,enable,kind);
+        else await tx.CommitAsync();
+        return new {approved,approving=enable};
     }
 
     private static async Task<PrepRow> ReadPrepared(NpgsqlConnection db,Actor actor,string kind,string id)=>
@@ -188,13 +209,17 @@ public sealed partial class Rooms
                 ? await db.Exec("DELETE FROM prepared_cards WHERE id=$1 AND revision=$2",id,row.Revision)
                 : await db.Exec("""
                     UPDATE prepared_cards SET state=$3,card=$4::jsonb,answer_key=$5,difficulty=$6,genre=$7,
-                        decade=$8,amazon=$9::jsonb,revision=revision+1 WHERE id=$1 AND revision=$2
-                    """,id,row.Revision,state,item.Json,item.Key,item.Difficulty,item.Genre,item.Decade,amazon);
+                        decade=$8,amazon=$9::jsonb,needs_review=needs_review OR $10,
+                        revision=revision+1 WHERE id=$1 AND revision=$2
+                    """,id,row.Revision,state,item.Json,item.Key,item.Difficulty,item.Genre,item.Decade,amazon,kind=="song" && action is "withdraw" or "save");
             if(count!=1) throw Changed();
         }
         catch(PostgresException e) when(e.SqlState==PostgresErrorCodes.UniqueViolation)
         { throw new Fault(409,"Carta già presente nell’archivio."); }
-        await tx.CommitAsync(ct);
+        if(kind=="song" && row.State=="approved" && action is "withdraw" or "save" or "delete" &&
+            await db.Scalar("SELECT id FROM prepared_cards WHERE batch_id=$1 AND state='approved' LIMIT 1",row.Batch)==null)
+            await CommitBatchDecision(tx,actor.Id,row.Batch,false,kind);
+        else await tx.CommitAsync(ct);
         return new {id};
     }
 }

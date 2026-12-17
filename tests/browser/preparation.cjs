@@ -31,8 +31,7 @@ async function run() {
     const select = name=>panel.getByRole('combobox',{name,exact:true});
     const fits = async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
 
-    async function generate(expected,card) {
-      await button('Prepara il lotto').click();
+    async function deliver(expected,card) {
       let job;
       for(let i=0;i<120&&!job;i++) {
         job=(await poll()).job;
@@ -40,6 +39,12 @@ async function run() {
       }
       assert.equal(job?.game,expected);
       await post('/api/chat/result',{id:job.id,reviewed:true,model,card},token);
+    }
+
+    async function generate(expected,card) {
+      await poll();
+      await button('Prepara il lotto').click();
+      await deliver(expected,card);
       await button('Aggiorna elenco').click();
       await button('Esamina carta').waitFor();
       await fits();
@@ -80,29 +85,53 @@ async function run() {
     await button('Archivio canzoni').click();
     await field('Genere').fill('Pop');
     await select('Decennio').selectOption('1990');
-    await field('Numero di carte').fill('1');
+    await field('Numero di carte').fill('4');
     await select('Difficoltà').selectOption('2');
     const song = {title:'Stella polare',artist:'Giulia Maretti',year:1994,genre:'Pop',difficulty:2,
       clues:['Parla di un viaggio','Il disco uscì in primavera','Il video fu girato a Torino','Il ritornello cita il cielo','Il titolo indica un punto di orientamento'],
       facts:['Il video fu registrato in una notte.']};
     await generate('songbook',song);
     assert.ok(!(await panel.innerHTML()).includes(song.title));
+    assert.equal(await button('Approva le restanti').count(),0);
+    await panel.getByText(/La verifica su Amazon Music è facoltativa/).waitFor();
     await button('Esamina carta').click();
     assert.equal(await field('Titolo').inputValue(),song.title);
     assert.equal(await panel.getByRole('textbox',{name:'Indizio 5',exact:true}).inputValue(),song.clues[4]);
     await fits();
     const verify = button('Conferma verifica manuale');
+    const optional = panel.locator('.prep-amazon:not([open]) summary');
+    await optional.click();
     assert.ok(await verify.isDisabled());
     await field('Ho verificato personalmente titolo e artista su Amazon Music').check();
     await verify.click();
     await panel.getByText(/Titolo e artista confermati da te/).waitFor();
     await field('Titolo').fill('Stella del sud');
     await button('Salva in bozza').click();
+    await optional.click();
     await verify.waitFor();
     assert.ok(await verify.isDisabled());
     await button('Approva carta').click();
     await panel.getByText('1 approvata',{exact:true}).waitFor();
-    await panel.getByText('0 per Echo',{exact:true}).waitFor();
+    await button('Approva le restanti').click();
+    const bulk = panel.locator('.prep-bulk');
+    await bulk.getByText(/Da generare · 3/).waitFor();
+    // A background delivery must leave confirmation open with updated counts.
+    const remaining = ['Vento azzurro','Luci di marzo','Ombre lontane'];
+    const another = i=>deliver('songbook',{...song,title:remaining[i]});
+    await another(0);
+    await bulk.getByText(/Da generare · 2/).waitFor();
+    await button('Conferma approvazione').click();
+    await panel.getByText('2 approvate',{exact:true}).waitFor();
+    await button('Torna alla revisione manuale').waitFor();
+    await another(1);
+    await panel.getByText('3 approvate',{exact:true}).waitFor();
+    await button('Torna alla revisione manuale').click();
+    await button('Torna alla revisione manuale').waitFor({state:'hidden'});
+    await another(2);
+    await panel.getByText('1 da approvare',{exact:true}).waitFor();
+    await panel.getByText('3 approvate',{exact:true}).waitFor();
+    for (const title of remaining) assert.ok(!(await panel.innerHTML()).includes(title));
+    assert.equal(new Set(requests.filter(([method,url])=>method==='GET' && url.startsWith('/api/prepared/song/card/')).map(([,url])=>url)).size,1);
     assert.equal(requests.filter(([,url])=>url.includes('/command')).length,0);
     assert.deepEqual(errors,[]);
     console.log('OK: archivio parole e canzoni, approvazione, indizi, conferma manuale e invalidazione della verifica.');

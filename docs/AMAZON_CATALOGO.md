@@ -1,6 +1,6 @@
 # Verifica silenziosa dei brani
 
-La verifica è **disattivata per impostazione predefinita**. Le [API Amazon Music](https://developer.amazon.com/docs/music/API_web_overview_v2.html) sono in beta chiusa. I [requisiti del programma](https://developer.amazon.com/docs/music/requ_AM-Program-Requirements.html) richiedono l’approvazione del prodotto e al punto 2.7 escludono l’uso di contenuti Amazon Music nei giochi, inclusi i quiz. Attiva questa funzione solo se Amazon ha autorizzato esplicitamente questo uso e il territorio italiano. Il login Alexa e l’abbonamento musicale da soli non lo consentono.
+Il controllo preventivo è facoltativo. Puoi approvare un lotto e usarlo con Echo anche senza questa configurazione. La ricerca automatica è **disattivata per impostazione predefinita**. Le [API Amazon Music](https://developer.amazon.com/docs/music/API_web_overview_v2.html) sono in beta chiusa. I [requisiti del programma](https://developer.amazon.com/docs/music/requ_AM-Program-Requirements.html) richiedono l’approvazione del prodotto e al punto 2.7 escludono l’uso di contenuti Amazon Music nei giochi, inclusi i quiz. Attiva questa funzione solo se Amazon ha autorizzato esplicitamente questo uso e il territorio italiano. Il login Alexa e l’abbonamento musicale da soli non lo consentono.
 
 ## Configurazione
 
@@ -18,6 +18,7 @@ Il [token LWA](https://developer.amazon.com/docs/music/API_web_LWA.html) scade n
 
 Ogni verifica invia titolo e artista a [Search tracks V2](https://developer.amazon.com/docs/music/API_web_search_v2.html) per il mercato italiano. Esamina i primi 20 risultati, con un limite di sei secondi. Il controllo non avvia audio, non interroga il lettore e non modifica il volume.
 
+- `manual` indica una conferma personale di titolo e artista.
 - `matched` indica che titolo e artisti coincidono, ignorando maiuscole e punteggiatura. Accenti, collaborazioni e diciture come “Live” o “Remix” restano significativi.
 - `mismatch` indica che i risultati esaminati non contengono una corrispondenza esatta.
 - `missing` indica una ricerca senza risultati.

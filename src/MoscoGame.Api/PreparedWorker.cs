@@ -92,35 +92,42 @@ public sealed partial class Rooms
                 SELECT id FROM prepared_batches WHERE id=$1 AND generation=$2 AND state='running'
                     AND produced=$3 FOR UPDATE
                 """,job.Batch,job.Generation,job.Produced)==null) return;
-            await CheckArchiveScope(db,job.Owner,o.Scope,false);
+            var approve=song && await ApprovingBatch(job.Owner.Id,job.Batch,job.Kind);
+            await CheckArchiveScope(db,job.Owner,o.Scope,approve);
             int produced=job.Produced;
             foreach(var item in items)
             {
                 if(produced>=o.Target) break;
                 produced+=await db.Exec("""
-                    INSERT INTO prepared_cards(id,owner_id,kind,batch_id,scope,card,answer_key,difficulty,genre,decade,amazon,ordinal)
-                    SELECT $1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11::jsonb,$12
+                    INSERT INTO prepared_cards(id,owner_id,kind,batch_id,scope,card,answer_key,difficulty,genre,decade,amazon,ordinal,state,revision)
+                    SELECT $1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11::jsonb,$12,$13,$14
                     WHERE NOT EXISTS(SELECT 1 FROM prepared_cards WHERE scope='global' AND state='approved'
                         AND kind=$3 AND answer_key=$7) ON CONFLICT DO NOTHING
                     """,Identity.Id(),job.Owner.Id,job.Kind,job.Batch,o.Scope,item.Json,item.Key,item.Difficulty,
-                    item.Genre,item.Decade,amazon,produced+1);
+                    item.Genre,item.Decade,amazon,produced+1,approve?"approved":"draft",approve?2:1);
             }
             var attempts=produced==job.Produced?job.Attempts+1:0;
             await db.Exec("""
-                UPDATE prepared_batches SET produced=$2,attempts=$3,turn_at=now(),revision=revision+1,
+                UPDATE prepared_batches SET produced=$2,attempts=$3,turn_at=now(),
+                    revision=revision+CASE WHEN kind='song' AND $2<target AND $3<3 THEN 0 ELSE 1 END,
                     state=CASE WHEN $2=target THEN 'complete' WHEN $3>=3 THEN 'paused' ELSE 'running' END,
                     reason=CASE WHEN $3>=3 THEN 'Solo duplicati. Riprendi per riprovare.' ELSE '' END WHERE id=$1
                 """,job.Batch,produced,attempts);
-            await tx.CommitAsync(ct);
+            if(approve && (produced==o.Target || attempts>=3))
+                await CommitBatchDecision(tx,job.Owner.Id,job.Batch,false,job.Kind);
+            else await tx.CommitAsync(ct);
         }
         catch(Exception e) when(!ct.IsCancellationRequested)
         {
             logger.LogWarning("Preparazione {Kind} sospesa ({Error})",job.Kind,e.GetType().Name);
             await using var db=await pool.OpenConnectionAsync(ct);
-            await db.Exec("""
+            await using var tx=await db.BeginTransactionAsync(ct);
+            int changed=await db.Exec("""
                 UPDATE prepared_batches SET state='paused',revision=revision+1,reason=$3
                 WHERE id=$1 AND generation=$2 AND state='running'
                 """,job.Batch,job.Generation,e is Fault f?f.Message:"Preparazione interrotta. Verifica il collegamento e riprova.");
+            if(changed==1 && job.Kind=="song") await CommitBatchDecision(tx,job.Owner.Id,job.Batch,false,job.Kind);
+            else await tx.CommitAsync(ct);
         }
     }
 }

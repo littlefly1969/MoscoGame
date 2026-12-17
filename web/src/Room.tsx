@@ -561,6 +561,7 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
                 {room.game === 'music'
                   ? <p>Se il brano continua, ferma il lettore. Verifica TV e lettore prima di riprendere. I timer sono fermi.</p>
                   : <p>Timer, punteggi e consensi sono conservati.</p>}
+                {room.songArchive && <p>Se il brano è diverso, puoi riprovare o chiedere alle squadre di annullare la prova senza punti.</p>}
                 {room.actions.includes('restore') && <button className="button button-primary" disabled={disabled}
                   onClick={() => void send({ type: 'restore' })}><Play size={18} aria-hidden="true" />Riprendi partita</button>}
               </section>

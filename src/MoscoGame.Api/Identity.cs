@@ -154,7 +154,7 @@ public sealed partial class Identity(NpgsqlDataSource pool, IConfiguration confi
         await db.Exec("DELETE FROM generation_usage WHERE account_id=$1",actor.Id);
         if (await db.Exec("DELETE FROM accounts WHERE id=$1",actor.Id)!=1) throw Fault.Denied();
         await tx.CommitAsync();
-        await ctx.RequestServices.GetRequiredService<Rooms>().ForgetSketchApproval(actor.Id);
+        await ctx.RequestServices.GetRequiredService<Rooms>().ForgetBatchApprovals(actor.Id);
         ctx.Response.Cookies.Delete(Cookie,new CookieOptions {Path="/",Secure=true,HttpOnly=true});
         return Results.NoContent();
     }

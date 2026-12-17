@@ -26,7 +26,7 @@ public sealed partial class Rooms
         return move.Type=="start" ? info with { Generate=false } : info;
     }
 
-    private sealed record SongCandidate(string Id,string Title,string Artist,int Revision,bool Verified);
+    private sealed record SongCandidate(string Id,string Title,string Artist,int Revision);
 
     // Check capacity at setup, then draw under the room lock when the turn actually starts.
     // In a mixed board, reserve enough playable titles for the remaining listening rounds.
@@ -58,39 +58,38 @@ public sealed partial class Rooms
             }
         }
         var entries=await db.Rows("""
-            SELECT id,card->>'title',card->>'artist',revision,
-                   coalesce(amazon->>'status' IN ('matched','manual'),false)
+            SELECT id,card->>'title',card->>'artist',revision
               FROM prepared_cards
              WHERE kind='song' AND state='approved' AND (owner_id=$1 OR scope='global')
              ORDER BY abs(difficulty-$2), random()
-            """,r=>new SongCandidate(r.GetString(0),r.GetString(1),r.GetString(2),r.GetInt32(3),r.GetBoolean(4)),
+            """,r=>new SongCandidate(r.GetString(0),r.GetString(1),r.GetString(2),r.GetInt32(3)),
             m.OwnerId,profile.Difficulty);
         var available=new Dictionary<string,SongCandidate>();
-        var playable=new Dictionary<string,(SongCandidate Entry,MusicChoice? Track)>();
+        // Echo checks actual playback before the clock starts. Only a local
+        // reader needs a matching entry in its uploaded list of tracks.
+        var localSongs=new Dictionary<string,(SongCandidate Entry,MusicChoice Track)>();
         foreach(var entry in entries)
         {
             var stub=new Card{Id="song-"+entry.Id,Game="music",Answer=entry.Title,Explanation=entry.Artist};
             if(!Engine.CardAvailable(m,stub)) continue;
             var key=Engine.CardKey(stub);
             available.TryAdd(key,entry);
-            if(audio==0) continue;
-            var local=echo ? null : tracks.Find(t=>t.Title.Equals(entry.Title,StringComparison.OrdinalIgnoreCase)
+            if(audio==0 || echo) continue;
+            var local=tracks.Find(t=>t.Title.Equals(entry.Title,StringComparison.OrdinalIgnoreCase)
                 && t.Artist.Equals(entry.Artist,StringComparison.OrdinalIgnoreCase));
-            if(echo ? entry.Verified : local!=null) playable.TryAdd(key,(entry,local));
+            if(local!=null) localSongs.TryAdd(key,(entry,local));
         }
-        if(playable.Count<audio && game!="person") throw Fault.Invalid(echo
-            ? $"Servono {audio} brani approvati e verificati su Amazon Music."
-            : $"Servono {audio} brani approvati con titolo e artista corrispondenti sul lettore.");
+        if(!echo && localSongs.Count<audio && game!="person")
+            throw Fault.Invalid($"Servono {audio} brani approvati con titolo e artista corrispondenti sul lettore.");
         if(available.Count<clues+audio)
             throw Fault.Invalid($"Servono {clues+audio} canzoni diverse approvate in archivio.");
         if(game=="") return null;
-        var selected=listen ? playable.Values.First().Entry :
-            available.FirstOrDefault(e=>!playable.ContainsKey(e.Key)).Value ?? available.Values.First();
+        var selected=listen && !echo ? localSongs.Values.First().Entry :
+            available.FirstOrDefault(e=>!localSongs.ContainsKey(e.Key)).Value ?? available.Values.First();
         var raw=await db.Scalar("""
             SELECT card::text FROM prepared_cards WHERE id=$1 AND kind='song' AND state='approved'
-              AND (owner_id=$2 OR scope='global') AND revision=$3
-              AND (NOT $4 OR amazon->>'status' IN ('matched','manual')) FOR SHARE
-            """,selected.Id,m.OwnerId,selected.Revision,listen && echo)
+              AND (owner_id=$2 OR scope='global') AND revision=$3 FOR SHARE
+            """,selected.Id,m.OwnerId,selected.Revision)
             ?? throw Fault.Invalid("Archivio canzoni aggiornato. Riprova.");
         SongSheet sheet;
         try
@@ -102,7 +101,7 @@ public sealed partial class Rooms
         {
             throw Fault.Invalid("Scheda canzone non valida. Controlla l’archivio.");
         }
-        var track=listen ? playable.Values.First().Track : null;
+        var track=listen && !echo ? localSongs.Values.First().Track : null;
         var card=new Card
         {
             Id=track?.Id ?? "song-"+selected.Id,Game=game,Answer=track?.Title ?? sheet.Title,

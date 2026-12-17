@@ -80,7 +80,7 @@ public sealed partial class Rooms
                 SELECT id FROM sketch_batches WHERE id=$1 AND revision=$2 AND owner_id=$3 AND options->>'scope'=$4
                     AND state='running' AND produced<target FOR UPDATE
                 """,job.Batch,job.Revision,job.Owner.Id,o.Scope)==null) return;
-            var approve=await ApprovingSketches(job.Owner.Id,job.Batch);
+            var approve=await ApprovingBatch(job.Owner.Id,job.Batch);
             await CheckArchiveScope(db,job.Owner,o.Scope,approve);
             var json=Encode(card);
             var key=PersonSheet.Key(card.Answer);
@@ -101,7 +101,7 @@ public sealed partial class Rooms
                     reason=CASE WHEN $2=0 AND attempts>=2 THEN 'Tre duplicati consecutivi. Controlla il tema prima di riprendere.' ELSE '' END
                 WHERE id=$1 RETURNING state
                 """,job.Batch,n);
-            if(state=="complete") await CommitSketchDecision(tx,job.Owner.Id,job.Batch,false);
+            if(state=="complete") await CommitBatchDecision(tx,job.Owner.Id,job.Batch,false);
             else await tx.CommitAsync(ct);
         }
         catch(Exception ex) when(!ct.IsCancellationRequested)

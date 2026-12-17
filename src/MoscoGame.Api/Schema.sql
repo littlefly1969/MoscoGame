@@ -253,3 +253,4 @@ CREATE TABLE IF NOT EXISTS prepared_cards (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS prepared_public ON prepared_cards(kind,answer_key)
     WHERE state='approved' AND scope='global';
+ALTER TABLE prepared_cards ADD COLUMN IF NOT EXISTS needs_review boolean NOT NULL DEFAULT false;

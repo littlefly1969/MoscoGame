@@ -267,7 +267,7 @@ public sealed partial class Rooms
             var morph=m.Board!.Schedule[m.Turn]=="morph";
             Engine.DeferTurn(m,now);
             if(UsesSongSheet(m.Board,m.Board.Schedule[m.Turn]) && m.Phase=="boardBlocked")
-                m.Board.Notice="Canzoni non disponibili. Verifica le schede approvate e, per l’ascolto, il lettore e la verifica Amazon.";
+                m.Board.Notice="Canzoni non disponibili. Controlla le schede approvate e, per l’ascolto, il lettore.";
             if(sketch && m.Phase=="boardBlocked")
                 m.Board.Notice="Disegni esauriti per i filtri scelti. Approva altre carte e riprova.";
             if(UsesZoomPhotos(m.Board,m.Board.Schedule[m.Turn]) && m.Phase=="boardBlocked")

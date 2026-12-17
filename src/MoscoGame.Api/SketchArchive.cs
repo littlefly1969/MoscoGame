@@ -78,7 +78,7 @@ public sealed partial class Rooms
                 UPDATE sketches SET state='draft',revision=revision+1,note=''
                 WHERE batch_id=$1 AND state='redraw'
                 """,id);
-            await CommitSketchDecision(tx,actor.Id,id,false);
+            await CommitBatchDecision(tx,actor.Id,id,false);
         }
         else await tx.CommitAsync();
         return new {state};
@@ -94,10 +94,10 @@ public sealed partial class Rooms
         List<SketchBatchSummary> batches;
         // Establish one consistent snapshot of the live decision, revision and
         // cards. Release the gate before fetching the potentially large archive.
-        await sketchReviewGate.WaitAsync();
+        await reviewGate.WaitAsync();
         try
         {
-            var active=sketchApprovals.GetValueOrDefault(actor.Id);
+            var active=batchApprovals.GetValueOrDefault((actor.Id,"sketch"));
             batches=await db.Rows("""
                 SELECT id,state,reason,options::text,produced,review_revision
                 FROM sketch_batches WHERE owner_id=$1 ORDER BY (state IN ('running','paused')) DESC,created DESC
@@ -109,7 +109,7 @@ public sealed partial class Rooms
                         options,r.GetInt32(4),r.GetInt32(5),active==r.GetString(0));
                 },actor.Id);
         }
-        finally { sketchReviewGate.Release(); }
+        finally { reviewGate.Release(); }
         var cards=await db.Rows($"""
             SELECT s.id,s.batch_id,s.category,s.difficulty,s.audience,s.state,s.scope,s.revision,s.note,
                 (row_number() OVER (PARTITION BY s.batch_id ORDER BY s.created,s.id))::int,
@@ -201,7 +201,7 @@ public sealed partial class Rooms
             await db.Exec("UPDATE sketch_batches SET review_revision=review_revision+1 WHERE id=$1",batch);
             if(row.state=="approved" && input.Action!="approve" &&
                 await db.Scalar("SELECT id FROM sketches WHERE batch_id=$1 AND state='approved' LIMIT 1",batch)==null)
-                await CommitSketchDecision(tx,actor.Id,batch,false);
+                await CommitBatchDecision(tx,actor.Id,batch,false);
             else await tx.CommitAsync();
         }
         catch(PostgresException e) when(e.SqlState==PostgresErrorCodes.UniqueViolation)

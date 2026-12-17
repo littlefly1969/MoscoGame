@@ -9,37 +9,37 @@ public sealed partial class Rooms
 {
     internal record SketchDecision(int Revision);
 
-    // At most one unfinished batch per owner. The API holds the exclusive
+    // At most one unfinished batch per owner and archive. The API holds the exclusive
     // worker lease. Neither a restart nor an old revision can restore consent.
-    private readonly Dictionary<string,string> sketchApprovals=new();
-    private readonly SemaphoreSlim sketchReviewGate=new(1,1);
+    private readonly Dictionary<(string Owner,string Kind),string> batchApprovals=new();
+    private readonly SemaphoreSlim reviewGate=new(1,1);
 
-    internal async Task ForgetSketchApproval(string owner)
+    internal async Task ForgetBatchApprovals(string owner)
     {
-        await sketchReviewGate.WaitAsync();
-        try { sketchApprovals.Remove(owner); }
-        finally { sketchReviewGate.Release(); }
+        await reviewGate.WaitAsync();
+        try { batchApprovals.Remove((owner,"sketch")); batchApprovals.Remove((owner,"song")); }
+        finally { reviewGate.Release(); }
     }
 
     // Writers already hold the batch row lock. After the database releases
     // that lock, the next writer must observe the corresponding decision.
-    private async Task<bool> ApprovingSketches(string owner,string id)
+    private async Task<bool> ApprovingBatch(string owner,string id,string kind="sketch")
     {
-        await sketchReviewGate.WaitAsync();
-        try { return sketchApprovals.GetValueOrDefault(owner)==id; }
-        finally { sketchReviewGate.Release(); }
+        await reviewGate.WaitAsync();
+        try { return batchApprovals.GetValueOrDefault((owner,kind))==id; }
+        finally { reviewGate.Release(); }
     }
 
-    private async Task CommitSketchDecision(NpgsqlTransaction tx,string owner,string id,bool enable)
+    private async Task CommitBatchDecision(NpgsqlTransaction tx,string owner,string id,bool enable,string kind="sketch")
     {
-        await sketchReviewGate.WaitAsync();
+        await reviewGate.WaitAsync();
         try
         {
             await tx.CommitAsync();
-            if(enable) sketchApprovals[owner]=id;
-            else if(sketchApprovals.GetValueOrDefault(owner)==id) sketchApprovals.Remove(owner);
+            if(enable) batchApprovals[(owner,kind)]=id;
+            else if(batchApprovals.GetValueOrDefault((owner,kind))==id) batchApprovals.Remove((owner,kind));
         }
-        finally { sketchReviewGate.Release(); }
+        finally { reviewGate.Release(); }
     }
 
     // Every explicit card operation increments revision, including withdrawal,
@@ -86,7 +86,7 @@ public sealed partial class Rooms
                 AND state IN ('running','paused','complete') FOR UPDATE
             """,r=>new {scope=r.GetString(0),target=r.GetInt32(1),produced=r.GetInt32(2)},
             id,actor.Id,revision)).SingleOrDefault()??throw Changed();
-        if(await ApprovingSketches(actor.Id,id)==enable) throw Changed();
+        if(await ApprovingBatch(actor.Id,id)==enable) throw Changed();
         var approved=0;
         if(enable)
         {
@@ -117,7 +117,7 @@ public sealed partial class Rooms
         // Changes to the review mode never invalidate an in-flight generation.
         await db.Exec("UPDATE sketch_batches SET review_revision=review_revision+1 WHERE id=$1",id);
         var autoApprove=enable && batch.produced<batch.target;
-        await CommitSketchDecision(tx,actor.Id,id,autoApprove);
+        await CommitBatchDecision(tx,actor.Id,id,autoApprove);
         return new {approved,autoApprove,revision=revision+1};
     }
 }

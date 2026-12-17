@@ -31,6 +31,7 @@ suite() { python3 -B tests/integration/run.py --ca-file "$tmp/localhost.pem" "$@
 check_proxy() {
   python3 -B tests/integration/proxy.py "$tmp/localhost.pem" "$1"
 }
+dotnet run --no-build -c Release --project tests/MoscoGame.Amazon.Tests
 python3 -B tools/plus/test_pair.py
 export MOSCO_PLAN_SOCKET="$tmp/plan.sock" MOSCO_PLAN_DATA="$tmp/plans" MOSCO_PLAN_KEY_DIR="$tmp/key"
 mkdir -m 700 "$MOSCO_PLAN_DATA" "$MOSCO_PLAN_KEY_DIR"
@@ -41,7 +42,7 @@ for _ in {1..100}; do if [[ -S "$MOSCO_PLAN_SOCKET" ]]; then break; fi; sleep .1
 export MOSCO_KNOWN_PROXIES='' MOSCO_MORPH_CPUS='' MOSCO_FACES_SOCKET="$tmp/photos-test.sock"
 start_api
 suite
-for check in echo guests screens chatlink song portraits management labs; do
+for check in echo guests screens chatlink song portraits management labs words_prepare prepared_control songbook zoom_board; do
   python3 -B "tests/integration/$check.py" --ca-file "$tmp/localhost.pem"
 done
 python3 -B tests/integration/people.py --ca-file "$tmp/localhost.pem" --mock-photo-socket "$MOSCO_FACES_SOCKET"
@@ -90,6 +91,8 @@ if [[ "${MOSCO_BROWSER_TEST:-0}" == 1 ]]; then
   node tests/browser/sketches.cjs
   node tests/browser/labs.cjs
   node tests/browser/wake.cjs
+  node tests/browser/preparation.cjs
+  node tests/browser/photozoom.cjs
 fi
 check_proxy trusted
 expected=$MOSCO_MORPH_CPUS

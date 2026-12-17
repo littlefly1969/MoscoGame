@@ -299,7 +299,8 @@ public static partial class Engine
         return card;
     }
 
-    public static string CardKey(Card card) => card.Game == "music"
+    // A title guessed from clues must not be replayed as audio in this match.
+    public static string CardKey(Card card) => card.Game == "music" || card.Game=="person" && card.SongFacts!=null
         ? $"music:{AnswerMatching.Normalize(card.Answer)}:{AnswerMatching.Normalize(card.Explanation)}"
         : $"{card.Game}:{AnswerMatching.Normalize((card.Game == "quiz" ? card.Prompt : card.Game == "order" ? PartyGameRules.OrderKey(card) : card.Answer) ?? "")}";
 
@@ -314,7 +315,7 @@ public static partial class Engine
         match.Card = new Card
         {
             Id = card.Id, Game = card.Game, Prompt = card.Game == "music" ? "Ascolta il brano" : card.Prompt,
-            Answer = card.Answer, Explanation = card.Explanation,
+            Answer = card.Answer, Explanation = card.Explanation, SongFacts = card.SongFacts?.ToArray(),
             Ink = card.Game=="sketch" ? card.Ink!.Select(line=>line.ToArray()).ToArray() : null,
             Forbidden = [.. card.Forbidden], Frames = [.. card.Frames], Variants = [.. card.Variants], Items = [.. card.Items], PhotoCredit = card.PhotoCredit,
         };
@@ -375,6 +376,7 @@ public static partial class Engine
         Require(value != "correct" || Module(match.Game).CanCredit(match), match.Game switch
         {
             "discover" => "La frase deve corrispondere esattamente.",
+            "person" when match.Card?.SongFacts!=null => "Serve il titolo del brano.",
             "music" => "Serve il titolo del brano.",
             _ => "Serve una risposta scritta dal telefono ufficiale.",
         });

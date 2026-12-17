@@ -345,7 +345,7 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError, onDeleted }: 
           {user.canInvite && <Invitations />}
         </aside>
       </div>
-      <Resources rooms={(rooms ?? []).filter(r => !r.lab && r.ownerId === user.id && r.phase !== 'finished')} />
+      <Resources owner={user.id} rooms={(rooms ?? []).filter(r => !r.lab && r.ownerId === user.id && r.phase !== 'finished')} />
       {libraryOpen && <CardLibrary />}
       <details className="sheet">
         <summary>Account e dati personali</summary>

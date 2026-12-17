@@ -4,13 +4,15 @@ namespace MoscoGame.Core;
 
 internal sealed class MusicModule() : ProgressiveModule("music", 30, 12)
 {
-    public override bool Matches(Card card, string submission)
+    public override bool Matches(Card card, string submission) => MatchesTitle(card, submission);
+
+    internal static bool MatchesTitle(Card card, string submission)
     {
         var response = AnswerMatching.Normalize(submission);
         // A near-match or an erroneous alias must not make the artist a valid title.
         if (response == AnswerMatching.Normalize(card.Explanation) &&
             response != AnswerMatching.Normalize(card.Answer)) return false;
-        if (base.Matches(card, submission)) return true;
+        if (AnswerMatching.Matches(submission, card.Variants.Prepend(card.Answer))) return true;
 
         // Only a player's title may gain or lose one leading Italian article.
         // Keep the original text so numeric signs and decimal separators stay significant.

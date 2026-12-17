@@ -10,7 +10,7 @@ public record RoomName(string Name);
 public record RequestInfo(string RequestId, long? Revision, bool Generate, string? CardId, string? Topic, int? Difficulty, string? Provider = null, string? PlayerId = null,
     PartyProfile? Profile=null, bool MusicConsent=false, bool Portraits=false, string MaskId="",
     string PortraitScope="all", string Category="", bool PortraitConsent=false, bool PersonArchive=false, bool EchoSong=false, bool MorphImports=false,
-    SketchFilter? SketchFilter=null);
+    SketchFilter? SketchFilter=null, bool SongClues=false, bool SongArchive=false, bool ZoomPhotos=false);
 public record DeviceTeam(string TeamId, string? ControllerId = null);
 public record ControllerName(string Name);
 public record Press(string RequestId, string Window);
@@ -276,11 +276,21 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             if (labSeat!=null || await read.Scalar("SELECT id FROM rooms WHERE id=$1 AND lab",id)!=null)
                 throw Fault.Denied();
         }
+        if (move.Type=="start" && move.Game=="words")
+        {
+            // Older controllers still send the shared AI toggle. A live word
+            // round only reads previously prepared or explicitly selected cards.
+            if(info.Portraits) throw Fault.Invalid("I volti non si applicano a Parole vietate.");
+            info=info with { Generate=false };
+        }
         if (move.Type=="start" && move.Game=="sketch" && (info.Generate || info.Portraits || !string.IsNullOrEmpty(info.CardId)))
             throw Fault.Invalid("Indovina cosa disegno usa solo l’archivio dei disegni approvati.");
+        if (info.ZoomPhotos && (move.Type!="board" || move.Board?.Weights?.ContainsKey("zoom")!=true))
+            throw Fault.Invalid("Seleziona Zoom misterioso nel tabellone per usare le foto personali.");
         if (info.PersonArchive && (move.Type!="start" || move.Game!="person" || info.Generate || info.Portraits || !string.IsNullOrEmpty(info.CardId)))
             throw Fault.Invalid("Seleziona l’archivio personaggi soltanto per Indovina chi sono.");
-        if (info.EchoSong && (!info.Generate || !info.MusicConsent || (info.Portraits && move.Type!="board") ||
+        info=ValidateSongSource(info,move);
+        if (info.EchoSong && (!info.Generate && !info.SongArchive || !info.MusicConsent || (info.Portraits && move.Type!="board") ||
             !(move.Type=="start" && move.Game=="music" || move.Type=="board" && move.Board?.Weights?.ContainsKey("music")==true)))
             throw Fault.Invalid("Autorizza la scelta automatica di un brano su Echo per la prova musicale.");
         if (move.Type=="start" && move.Game=="morph" && !info.Portraits && string.IsNullOrEmpty(info.CardId))
@@ -377,6 +387,12 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 card=await PickSketch(db,m,info.SketchFilter);
                 deck=deck with {Result=SketchSource()};
             }
+            else if (info.SongClues || info.SongArchive)
+            {
+                card=await PickSong(db,m,deck.Profile,move.Game,info.PlayerId ?? "",info.EchoSong,move.Seconds,info.MusicConsent)
+                    ?? throw Fault.Invalid("Nessuna canzone disponibile.");
+                deck=deck with {Result=SongSource()};
+            }
             else if (move.Game=="music")
             {
                 if (!string.IsNullOrEmpty(info.CardId))
@@ -388,6 +404,13 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 var raw = await db.Scalar("SELECT data::text FROM cards WHERE id=$1 AND owner_id=$2",
                     info.CardId,actor.Id) ?? throw Fault.Denied();
                 card = JsonSerializer.Deserialize<Card>(raw,Db.Json);
+            }
+            if(move.Game=="words" && card==null)
+            {
+                var word=await LocalWord(db,m,deck.Profile) ??
+                    throw Fault.Invalid("Parole esaurite. Approva altre carte in archivio o scegli un altro gioco.");
+                card=word.Card;
+                deck=word.Deck;
             }
             if (info.PersonArchive || (card==null && move.Game=="person" && deck.Result?.SourceName=="fallback"))
             {

@@ -114,6 +114,14 @@ In **Regia → Le mie risorse → Archivio disegni AI** prepara da 1 a 200 diseg
 
 Per i ritratti dei personaggi e le foto di Zoom la ricerca include Wikipedia in italiano e inglese. I volti richiedono sempre la revisione e l’approvazione individuale.
 
+### Carte da preparare prima di giocare
+
+In **Regia → Le mie risorse** scegli l’archivio. Per parole e canzoni collega ChatGPT personale aggiornato e avvia un lotto da 1 a 200 carte. Puoi mettere in pausa, riprendere o fermare il lotto conservando le schede già pronte. Il server prepara un lotto di parole o canzoni alla volta per account. L’elenco tiene coperte le risposte. Dopo la prima approvazione individuale puoi confermare le altre bozze disponibili in quel momento. Le schede arrivate in seguito richiedono una nuova conferma. La pubblicazione per tutti è riservata agli amministratori abilitati.
+
+- **Archivio parole vietate** genera il soggetto e cinque divieti. In partita si pescano prima le carte approvate, poi quelle del catalogo di base, anche sul tabellone. Durante il turno non parte alcuna generazione. In modalità manuale puoi anche selezionare una carta personale.
+- **Archivio canzoni** prepara titolo, artista, anno, genere, difficoltà, cinque indizi e fino a tre curiosità. Puoi variare decenni e difficoltà. Per provare senza audio, scegli la prova dei personaggi e la fonte **Canzoni dagli indizi**. Le curiosità compaiono solo alla soluzione. Per l’ascolto consulta la [guida alle schede musicali](docs/PROVA_MUSICALE.md).
+- **Zoom fotografico** propone soggetti misti o accetta un elenco. Puoi preparare fino a 12 bozze alla volta, regolare il punto di zoom e controllare otto fotogrammi. Approva e salva ogni foto singolarmente. Le bozze restano nel browser per il tuo account e si perdono chiudendo la sessione privata. Le carte salvate sono disponibili sul server. Scegline una manualmente oppure abilita sul tabellone le sequenze Zoom personali, comprese quelle PNG importate.
+
 Il catalogo comprende **328 carte originali** (258 preesistenti e 70 per le nuove prove). Le otto sequenze dimostrative sono escluse dalle partite di Morphing. Si possono importare sequenze PNG proprie già preparate. Per la modalità fotografica carica una maschera e un ritratto autorizzati in **Regia → Le mie risorse → Archivio volti e maschere**. Scegli **Morphing → Volti**. Il server prepara tutta la sequenza prima di avviare il tempo. Consulta [Archivio, tempi e penalità](docs/MORPHING.md).
 
 - **Catalogo personale** — In regia aprire **Catalogo carte → Importa JSON**. Esempio di carta giocabile nel formato indicato sotto.

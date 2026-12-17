@@ -2,6 +2,16 @@
 
 Per il controllo automatico dal server usa [Telecomando Echo](../tools/alexa/SERVER.md). Ogni organizzatore collega il suo dispositivo, sceglie la partita e salva il proprio elenco di titoli. In alternativa usa il [connettore sul PC](../tools/alexa/README.md). Scegli un solo lettore per prova.
 
+## Giocare con le schede già pronte
+
+1. Apri **Le mie risorse → Archivio canzoni** e prepara il lotto. Puoi specificare un tema, un genere, un decennio e la difficoltà. Se lasci le scelte miste, il server alterna le richieste a ChatGPT tra generi, periodi dagli anni Cinquanta a oggi e livelli di difficoltà.
+2. Controlla la scheda prima di approvarla. Il testo e le curiosità sono proposti da ChatGPT e possono contenere errori. La verifica del catalogo riguarda soltanto la coppia titolo e artista.
+3. Per giocare senza audio scegli la prova dei personaggi con **Canzoni dagli indizi**. Si indovina il titolo, con un massimo di cinque punti al primo indizio e un punto all’ultimo. La prenotazione ferma la rivelazione. Artista e curiosità appaiono alla soluzione.
+4. Per l’ascolto scegli **Indovina la canzone → Archivio canzoni approvate**, un lettore e il consenso alla riproduzione. Con un lettore locale serve un file autorizzato di durata sufficiente con titolo e artista corrispondenti. Con Echo servono schede verificate, anche se il titolo compare già in una lista del telecomando.
+5. Le due opzioni si possono combinare sul tabellone. Servono abbastanza brani distinti per i turni programmati.
+
+La preparazione non invia comandi a Echo. La ricerca automatica è disattivata per impostazione predefinita e richiede [accesso specifico al catalogo Amazon Music](AMAZON_CATALOGO.md). Puoi aprire **Cerca su Amazon Music** dalla scheda e confermare personalmente la corrispondenza. Modificare titolo o artista invalida la verifica precedente. Il risultato della ricerca non garantisce la versione scelta da Alexa al momento della riproduzione.
+
 ## Brani scelti da ChatGPT per Echo
 
 1. In **Le mie risorse** collega ChatGPT personale, associa Echo e assegnalo alla partita. Puoi lasciare la lista vuota.

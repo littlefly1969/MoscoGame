@@ -26,6 +26,7 @@ public static class PartyGameRules
         return Solutions(answer, aliases, true).Any(s => ContainsSolution(text, s));
     }
 
+    public const string SongPrompt = "Qual è il titolo del brano?";
     public const string PersonPrompt = "Chi è il personaggio?";
     public const string ZoomPrompt = "Che cosa stai osservando?";
 
@@ -46,6 +47,8 @@ public static class PartyGameRules
 
     public static void Validate(Card card)
     {
+        if (card.SongFacts is {} facts && (card.Game is not ("music" or "person") || facts.Length is <1 or >3 ||
+            facts.Any(f => string.IsNullOrWhiteSpace(f) || f.Length>240 || f.Any(char.IsControl)))) throw Invalid();
         if (card.PhotoCredit != null)
         {
             if (card.Game != "zoom") throw Invalid();
@@ -68,10 +71,12 @@ public static class PartyGameRules
         {
             case "guillotine":
             case "person":
-                if (items.Length != 5 || card.Prompt != (card.Game == "person" ? PersonPrompt : GuillotinePrompt) || string.IsNullOrWhiteSpace(card.Explanation)
+                var song = card.SongFacts!=null;
+                var prompt = song ? SongPrompt : card.Game=="person" ? PersonPrompt : GuillotinePrompt;
+                if (items.Length != 5 || card.Prompt != prompt || string.IsNullOrWhiteSpace(card.Explanation)
                     || (card.Game == "guillotine" && card.Items.Any(s => s.Length > 40 || s.Any(char.IsWhiteSpace))))
                     throw Invalid();
-                foreach (var solution in Solutions(card.Answer, card.Variants, card.Game == "person"))
+                foreach (var solution in Solutions(card.Answer, card.Variants, card.Game == "person" && !song))
                     if (items.Append(AnswerMatching.Normalize(card.Prompt)).Any(s => ContainsSolution(s, solution)))
                         throw new InvalidOperationException("Un indizio rivela la soluzione.");
                 break;
@@ -118,6 +123,10 @@ internal sealed class MimeModule() : TeamClueModule("mime", 60, "Mimo indovinato
 internal sealed class PersonModule() : ProgressiveModule("person", 50, 12)
 {
     public override IReadOnlyList<Card> Catalog => PartyCatalog.For(Key);
+    public override bool Matches(Card card, string submission) => card.SongFacts==null
+        ? base.Matches(card, submission) : MusicModule.MatchesTitle(card, submission);
+    public override bool CanCredit(Match match) =>
+        base.CanCredit(match) && (match.Card?.SongFacts==null || match.AnswerMatches==true);
     protected override int Points(Match match, string teamId) =>
         6 - PartyGameRules.RevealCount(5, match.InitialTotalTicks, match.TotalTicks);
 }

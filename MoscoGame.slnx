@@ -5,6 +5,7 @@
     <Project Path="src/MoscoGame.Core/MoscoGame.Core.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/MoscoGame.Amazon.Tests/MoscoGame.Amazon.Tests.csproj" />
     <Project Path="tests/MoscoGame.Cards.Tests/MoscoGame.Cards.Tests.csproj" />
     <Project Path="tests/MoscoGame.Core.Tests/MoscoGame.Core.Tests.csproj" />
   </Folder>

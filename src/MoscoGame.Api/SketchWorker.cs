@@ -81,7 +81,7 @@ public sealed partial class Rooms
                     AND state='running' AND produced<target FOR UPDATE
                 """,job.Batch,job.Revision,job.Owner.Id,o.Scope)==null) return;
             var approve=await ApprovingSketches(job.Owner.Id,job.Batch);
-            await CheckSketchScope(db,job.Owner,o.Scope,approve);
+            await CheckArchiveScope(db,job.Owner,o.Scope,approve);
             var json=Encode(card);
             var key=PersonSheet.Key(card.Answer);
             if(approve && !ValidSketch(json,key))

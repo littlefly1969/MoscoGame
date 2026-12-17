@@ -11,6 +11,8 @@ public sealed class Card
     public List<string> Forbidden { get; set; } = [];
     public List<string> Frames { get; set; } = [];
     public List<string> Items { get; set; } = [];
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? SongFacts { get; set; }
     public PhotoCredit? PhotoCredit { get; set; }
     public List<string> Variants { get; set; } = [];
     public string Explanation { get; set; } = "";
@@ -175,6 +177,8 @@ public sealed class ScoreMove
 
 public sealed class RoomView
 {
+    public bool SongClues { get; set; }
+    public bool SongArchive { get; set; }
     public int WordPasses { get; set; }
     public BoardView? Board { get; set; }
     public string Id { get; set; } = "";
@@ -233,6 +237,8 @@ public sealed class CardView
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public SketchView? Sketch { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? SongFacts { get; set; }
     public PhotoCredit? PhotoCredit { get; set; }
     public string[] MaskedWords { get; set; } = [];
     public List<string> Items { get; set; } = [];

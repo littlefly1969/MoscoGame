@@ -28,6 +28,8 @@ public static partial class Engine
                 b.Due is {} due && match.Phase!="suspended" && match.CancelVote==null && match.Phase!="finished"
                     ? (int)Math.Clamp((due-now).TotalMilliseconds,0,60000) : null,b.Notice,[..b.ReadyTeamIds]) : null,
             Id = match.Id, Name = match.Name, OwnerId = match.OwnerId, ViewerId = actorId,
+            SongClues = match.Game=="person" && (match.Board?.SongClues==true || match.Card?.SongFacts!=null),
+            SongArchive = match.Game=="music" && (match.Board?.SongArchive==true || match.Card?.SongFacts!=null),
             Phase = match.Phase, Game = match.Game, Revision = match.Revision, TeamId = teamId,
             Teams = match.Teams.Select(CopyTeam).ToList(),
             Members = match.Members.Select(CopyMember).ToList(),
@@ -332,6 +334,7 @@ public static partial class Engine
             Answer = answerVisible ? card.Answer : "",
             Variants = answerVisible ? [.. card.Variants] : [],
             Explanation = answerVisible ? card.Explanation : "",
+            SongFacts = answerVisible && phase=="closed" ? card.SongFacts?.ToArray() : null,
             PhotoCredit = answerVisible ? card.PhotoCredit : null,
             Forbidden = phase!="closed" && Show("forbidden") ? [.. card.Forbidden] : [],
             Frame = frame, FrameIndex = frameIndex,

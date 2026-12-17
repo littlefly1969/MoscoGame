@@ -51,7 +51,7 @@ public sealed partial class Rooms
              AND pub.state='approved' AND pub.answer_key=s.answer_key))
         """;
 
-    private static async Task CheckSketchScope(NpgsqlConnection db,Actor actor,string scope,bool publishing)
+    private static async Task CheckArchiveScope(NpgsqlConnection db,Actor actor,string scope,bool publishing)
     {
         if(scope=="private") return;
         if(scope!="global" || !actor.CanInvite ||
@@ -90,7 +90,7 @@ public sealed partial class Rooms
         var approved=0;
         if(enable)
         {
-            await CheckSketchScope(db,actor,batch.scope,true);
+            await CheckArchiveScope(db,actor,batch.scope,true);
             if(await db.Scalar("""
                 SELECT id FROM sketches WHERE batch_id=$1 AND owner_id=$2 AND scope=$3
                     AND state='approved' LIMIT 1

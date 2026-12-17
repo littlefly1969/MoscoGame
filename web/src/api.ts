@@ -24,7 +24,7 @@ export type PhotoCredit = { pageId: number; title: string; author: string; licen
 export type Card = { photoCredit?: PhotoCredit | null; id: string; game: Game; prompt: string; answer: string; forbidden: string[]; frames: string[]; items?: string[]; variants?: string[]; explanation?: string };
 export type Sketch = { durationMs:number; elapsedMs:number; steps:number; lines:number[][] };
 export type SketchFilter = {scope:string; category:string; difficulty:number; audience:string};
-export type CardView = { sketch?: Sketch; photoCredit?: PhotoCredit | null; maskedWords: string[]; items?: string[]; prompt: string; answer: string; forbidden: string[]; frame: string; frameIndex: number; explanation?: string };
+export type CardView = { songFacts?: string[] | null; sketch?: Sketch; photoCredit?: PhotoCredit | null; maskedWords: string[]; items?: string[]; prompt: string; answer: string; forbidden: string[]; frame: string; frameIndex: number; explanation?: string };
 export type Verdict = { version: number; teamId: string; subjectTeamId: string; value: 'correct' | 'wrong'; contested: boolean };
 export type Vote = { teamId: string; reason: string; yesTeamIds: string[]; noTeamIds: string[] };
 export type ScoreMove = {
@@ -73,6 +73,7 @@ export type Move = {
   skip?: boolean;
   policies?: GamePolicies;
   sketchFilter?: SketchFilter;
+  songClues?: boolean; songArchive?: boolean; zoomPhotos?: boolean;
   morphImports?: boolean; portraits?: boolean; portraitScope?: PortraitScope; category?: string; maskId?: string; portraitConsent?: boolean;
   personArchive?: boolean; generate?: boolean; provider?: 'chatgpt'; profile?: GenerationProfile; musicConsent?: boolean; echoSong?: boolean;
   cardId?: string;
@@ -82,6 +83,7 @@ export type Move = {
 };
 
 export type RoomView = RoomSummary & {
+  songClues?: boolean; songArchive?: boolean;
   board?: Board | null;
   policies?: GamePolicies; skipRemaining?: Record<string, number>;
   finalPhase?: boolean; finalSeconds?: number; frameCount?: number;

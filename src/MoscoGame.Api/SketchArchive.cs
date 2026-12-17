@@ -169,7 +169,7 @@ public sealed partial class Rooms
             SELECT card::text,state,scope FROM sketches WHERE id=$1 AND owner_id=$2 AND revision=$3 FOR UPDATE
             """,r=>new {card=Decode<Card>(r.GetString(0)),state=r.GetString(1),scope=r.GetString(2)},
             id,actor.Id,input.Revision)).SingleOrDefault()??throw Changed();
-        await CheckSketchScope(db,actor,row.scope,input.Action=="approve");
+        await CheckArchiveScope(db,actor,row.scope,input.Action=="approve");
         try
         {
             if(input.Action=="delete")

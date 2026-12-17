@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api, message, type Card, type PhotoCredit } from './api';
 
-type SearchResult = PhotoCredit & { wikipedia?: 'it' | 'en' };
+export type SearchResult = PhotoCredit & { wikipedia?: 'it' | 'en' };
 type Selection = { credit: PhotoCredit; mime: string; base64: string };
 const limit = 48 * 1024;
 const prefix = 'data:image/png;base64,';
@@ -48,6 +48,13 @@ async function normalize(source: string): Promise<string> {
   context.fillStyle = '#19273b'; context.fillRect(0, 0, c.width, c.height);
   context.drawImage(img, (c.width - w) / 2, (c.height - h) / 2, w, h);
   return c.toDataURL('image/png');
+}
+
+export async function selectZoomPhoto(pageId: number, signal?: AbortSignal) {
+  const result = await api<Selection>('/api/zoom/photos/select', { pageId }, signal);
+  if (result.credit.pageId !== pageId || (result.mime !== 'image/png' && result.mime !== 'image/jpeg'))
+    throw new Error('Fotografia non valida o formato non supportato.');
+  return { credit: result.credit, source: await normalize('data:' + result.mime + ';base64,' + result.base64) };
 }
 
 export async function makeZoomFrames(source: string, x: number, y: number) {
@@ -98,8 +105,7 @@ export function ZoomPhotoEditor({ initialAnswer, disabled, onSave }: {
     catch (issue) { setError(issue instanceof Error ? issue.message : message(issue)); }
     finally { setWorking(false); }
   };
-  const load = async (data: string, attribution?: PhotoCredit) => {
-    const normalized = await normalize(data);
+  const load = (normalized: string, attribution?: PhotoCredit) => {
     setSource(normalized); setCredit(attribution); setX(50); setY(50); invalidate();
   };
   return <section className="stack zoom-photo-editor" aria-label="Crea una carta Zoom fotografica">
@@ -126,9 +132,8 @@ export function ZoomPhotoEditor({ initialAnswer, disabled, onSave }: {
         <PhotoCreditLine credit={item} />
         <button type="button" className="button button-outline button-small" disabled={blocked}
           onClick={() => void task(async () => {
-            const result = await api<Selection>('/api/zoom/photos/select', { pageId: item.pageId });
-            if (result.mime !== 'image/png' && result.mime !== 'image/jpeg') throw new Error('Formato non supportato.');
-            await load('data:' + result.mime + ';base64,' + result.base64, result.credit);
+            const result = await selectZoomPhoto(item.pageId);
+            load(result.source, result.credit);
           })}>Visualizza fotografia</button>
       </li>)}
     </ul>}
@@ -141,7 +146,7 @@ export function ZoomPhotoEditor({ initialAnswer, disabled, onSave }: {
           if (!['image/jpeg','image/png'].includes(file.type) || file.size > 5 * 1024 * 1024)
             throw new Error('Usa un file JPEG o PNG di massimo 5 MiB.');
           const url = URL.createObjectURL(file);
-          try { await load(url); } finally { URL.revokeObjectURL(url); }
+          try { load(await normalize(url)); } finally { URL.revokeObjectURL(url); }
         });
       }} /></label>
     {source && <>

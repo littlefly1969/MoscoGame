@@ -22,7 +22,7 @@ public sealed record PartyProfile(string Topic = "", int Difficulty = 2, string 
 public sealed record SettingsChange(PartyProfile? Profile, Dictionary<string,string>? Instructions);
 internal sealed record MusicChoice(string Id,string Title,string Artist);
 internal sealed record ReviewedDeck(List<Card> Cards,string Model,PersonSheet[]? People=null, PlanReport? Report=null,
-    PersonIssue[]? Skipped=null);
+    PersonIssue[]? Skipped=null, SongSheet? Song=null);
 
 public sealed partial class Rooms
 {
@@ -86,24 +86,21 @@ public sealed partial class Rooms
 
     // The automatic reserve is the reviewed, family-friendly deck. Private imports
     // have no audience classification and are only used by explicit selection.
-    private static async Task<Card?> Reserve(NpgsqlConnection db,Match? m,string game,PartyProfile profile,int keep=0)
-    {
-        if (game=="morph") throw Fault.Invalid("Il Morphing richiede immagini già preparate.");
-        var candidates = await db.Rows("""
+    private static Task<List<string>> StarterCandidates(NpgsqlConnection db,string game,PartyProfile profile) =>
+        db.Rows("""
             SELECT data::text FROM starter_cards WHERE game=$1
             ORDER BY abs(difficulty-$2), CASE WHEN $3<>'' AND
                 (position(lower(theme) in lower($3))>0 OR position(lower($3) in lower(theme))>0)
                 THEN 0 ELSE 1 END, random()
             """,r=>r.GetString(0),game,profile.Difficulty,profile.Topic);
-        Card? preferred=null;
-        foreach (var json in candidates)
+
+    private static async Task<Card?> Reserve(NpgsqlConnection db,Match? m,string game,PartyProfile profile)
+    {
+        if (game=="morph") throw Fault.Invalid("Il Morphing richiede immagini già preparate.");
+        foreach (var json in await StarterCandidates(db,game,profile))
         {
             var card = JsonSerializer.Deserialize<Card>(json,Db.Json)!;
-            if (m==null || Engine.CardAvailable(m,card))
-            {
-                preferred??=card;
-                if(keep--<=0) return preferred;
-            }
+            if (m==null || Engine.CardAvailable(m,card)) return card;
         }
         return null;
     }
@@ -164,6 +161,8 @@ public sealed partial class Rooms
     private async Task<Preparation> Prepare(Actor actor,Match? match,string game,PartyProfile profile,
         string instructions,List<MusicChoice> choices,CancellationToken ct,bool echoSong=false)
     {
+        if(match!=null && game=="words")
+            throw Fault.Invalid("Prepara le carte di Parole vietate in archivio prima della partita.");
         Source source;
         try
         {
@@ -223,22 +222,14 @@ public sealed partial class Rooms
 
     private static async Task<Card?> NextWord(NpgsqlConnection db,Match m)
     {
-        var deck = await ReadDeck(db,m);
-        while (deck.Remaining.Count>0)
-        {
-            var card = deck.Remaining[0];
-            deck.Remaining.RemoveAt(0);
-            if (!Engine.CardAvailable(m,card)) continue;
-            await SaveDeck(db,m.Id,deck);
-            return card;
-        }
-        if (deck.Result?.SourceName=="chatgpt")
-        {
-            if (!deck.Profile.Fallback) return null;
-            await SaveDeck(db,m.Id,deck with { Result=Backup("Carte ChatGPT del turno esaurite.","words") });
-        }
-        // Do not consume the minimum one-card allocation of a later team.
-        int keep=m.Board?.Schedule.Skip(m.Turn).Count(game=>game=="words") ?? 0;
-        return await Reserve(db,m,"words",deck.Profile,keep);
+        var deck=await ReadDeck(db,m);
+        // The current turn is already counted. Leave at least one distinct
+        // word for each later team even after repeated passes or verdicts.
+        int later=m.Board?.Schedule.Skip(m.Turn).Count(game=>game=="words") ?? 0;
+        var next=await LocalWord(db,m,deck.Profile,later+1);
+        if(next==null) return null;
+        if(deck.Result!=next.Deck.Result || deck.Remaining.Count!=0)
+            await SaveDeck(db,m.Id,next.Deck);
+        return next.Card;
     }
 }

@@ -16,6 +16,11 @@ internal static partial class SelfTest
     private const string Access = "simulated-access";
     private const string Refresh = "simulated-refresh";
     private const string Scope = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
+    private const string SongCandidate = """
+        {"title":"Luna piena","artist":"Banda Blu","genre":"Pop","year":1995,"difficulty":3,
+        "clues":["Un singolo.","Un gruppo italiano.","Suoni acustici.","Una notte.","Una fase lunare."],
+        "facts":["Registrata a Roma."]}
+        """;
     private const string Candidate = """
         {"game":"quiz","prompt":"Quanto fa due più tre?","answer":"cinque","variants":["5"],
          "forbidden":[],"explanation":"La somma di due e tre è cinque."}
@@ -92,8 +97,8 @@ internal static partial class SelfTest
             provider.ExpectedRevocation = Refresh;
             provider.AllowPlan = false;
             await RejectAsync(() => openAi.SignInAsync(profile, consent: true, ct, CompleteInBrowser), "piano ChatGPT non è autorizzato");
-            // Two requests per sample, three rejected reviews, one revoked draft and one incomplete response.
-            Check(provider.ExchangeAttempts == 3 && provider.Responses == 2 * sampleCount + 8 && provider.Revocations == 2,
+            // Two requests per sample, four rejected reviews, one revoked draft and one incomplete response.
+            Check(provider.ExchangeAttempts == 3 && provider.Responses == 2 * sampleCount + 10 && provider.Revocations == 2,
                 "Richieste di scambio, inferenza e revoca delle sessioni");
 
             provider.AllowPlan=true;
@@ -116,6 +121,7 @@ internal static partial class SelfTest
         const string portrait = "ritratto_uno";
         var samples = new Dictionary<string, string>
         {
+            ["songbook"] = SongCandidate,
             ["people"] = """
                 {"people":[{"name":"Stella Verde","aliases":["Verde"],"category":"Teatro","nationality":"Italia",
                 "era":"Anni 90","difficulty":2,"profession":"Attrice","birthYear":1970,"biography":"Recita a teatro.",
@@ -149,6 +155,7 @@ internal static partial class SelfTest
             {
                 Difficulty = 3, Audience = "Generazione X", AdultsOnly = true, ExplicitContent = true,
                 Instructions = "Contesto personalizzato\nPer questa partita",
+                Songbook = game=="songbook"?new SongRequest(model,["Brezza"]):null,
                 Sketch = game=="sketch"?new SketchRequest("",["Pera"],false):null,
                 People = game=="people"?new PeopleRequest(1,["Nome precedente"],""):null,
                 Choices = game switch
@@ -170,6 +177,10 @@ internal static partial class SelfTest
                     "Vincoli di generazione e revisione separati");
                 using var payload = JsonDocument.Parse(user);
                 var p = payload.RootElement;
+                if (game == "songbook")
+                    Check(p.GetProperty("exclude")[0].GetString()=="Brezza" && !p.TryGetProperty("model",out _) &&
+                        instructions.Contains("clues") && instructions.Contains("facts") && !instructions.Contains(job.Instructions),
+                        "Esclusioni e vincoli della canzone in entrambi i messaggi");
                 if (game == "portrait")
                 {
                     var option = p.GetProperty("choices")[0];
@@ -192,6 +203,10 @@ internal static partial class SelfTest
                 Check(parsed.Game == "portrait" && parsed.Id == portrait && card.EnumerateObject().Count() == 1,
                     "Solo l'identificativo autorizzato del ritratto");
             }
+            if (game == "songbook")
+                Check(card.GetProperty("title").GetString()=="Luna piena" && card.GetProperty("clues").GetArrayLength()==5 &&
+                    card.GetProperty("facts").GetArrayLength()==1 && card.EnumerateObject().Count()==7,
+                    "Solo la scheda canzone revisionata");
             if (game == "words") Check(card.GetProperty("cards").GetArrayLength() == 2, "Mazzo completo dopo la revisione");
             if (game == "quiz")
             {
@@ -201,6 +216,12 @@ internal static partial class SelfTest
             }
         }
 
+        var songJob = PlanJob.Local("songbook","Pop anni Novanta") with { Difficulty=3 };
+        await RejectAsync(() => CardDraft.GenerateAsync(plan,session,model,songJob,json,ct),"Richiesta canzone");
+        provider.Outputs.Enqueue(samples["songbook"]);
+        provider.Outputs.Enqueue("{\"valid\":true,\"card\":" + samples["songbook"] + "}");
+        await RejectAsync(() => CardDraft.GenerateAsync(plan,session,model,
+            songJob with { Songbook=new SongRequest(model,["Luna piena"]) },json,ct),"esclusioni");
         provider.Outputs.Enqueue(samples["sketch"]);
         provider.Outputs.Enqueue("Una mela");
         var blind=PlanJob.Local("sketch","Tema privato") with { Sketch=new SketchRequest("",[],true) };
@@ -283,6 +304,7 @@ internal static partial class SelfTest
         private string redirect = "";
         private string nonce = "";
         private string challenge = "";
+        internal string ExpectedModel { get; set; } = "gpt-6.10-pro";
         internal string ExpectedBearer { get; set; } = Access;
         internal bool AllowPlan { get; set; } = true;
         internal string ExpectedRevocation { get; set; } = "rotated";
@@ -345,7 +367,7 @@ internal static partial class SelfTest
                     using (var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct)))
                     {
                         var input = body.RootElement;
-                        Check(input.GetProperty("model").GetString() == "gpt-6.10-pro" && !input.GetProperty("store").GetBoolean() &&
+                        Check(input.GetProperty("model").GetString() == ExpectedModel && !input.GetProperty("store").GetBoolean() &&
                             input.GetProperty("stream").GetBoolean() && input.GetProperty("input")[0].GetProperty("role").GetString() == "user" &&
                             input.TryGetProperty("instructions", out _), "Contratto Responses");
                         var content=input.GetProperty("input")[0].GetProperty("content");

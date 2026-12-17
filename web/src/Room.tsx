@@ -66,7 +66,8 @@ export function Winners({ room }: { room: RoomView }) {
       {winners.length > 0 && <p>{winners.join(' · ')}</p>}
       {room.board && <span>{room.board.history.length} turni giocati · {new Set(room.board.history.map(h=>h.game)).size} tipi di prova</span>}
       {room.card?.answer && <span>Ultima soluzione · <strong>{room.card.answer}</strong>
-        {(room.game === 'music' || room.game === 'morph') && room.card.explanation && <> · {room.card.explanation}</>}</span>}
+        {(room.game === 'music' || room.songClues || room.game === 'morph') && room.card.explanation && <> · {room.card.explanation}</>}</span>}
+      {room.card?.songFacts?.map(fact => <p key={fact}>{fact}</p>)}
       {room.card?.photoCredit && <PhotoCreditLine credit={room.card.photoCredit} />}
       {room.simultaneous && <SimultaneousResults room={room} />}
     </section>
@@ -155,7 +156,8 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
 }) {
   if (isPreparing(room)) return <BoardStage room={room} syncedAt={syncedAt} live={live} send={send} disabled={disabled} />;
   if (!room.game) return null;
-  const game = games[room.game];
+  const game = room.songClues ? { ...games[room.game], title: 'Indovina la canzone',
+    direction: 'Cinque indizi, dal più difficile al più facile. Trova il titolo.' } : games[room.game];
   const closed = room.phase === 'roundEnd' || room.phase === 'finished';
   const executor = room.executorId === room.viewerId;
   const card = room.card;
@@ -241,6 +243,7 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
         {closed && secret && <div className="solution">
           <span>Soluzione</span><strong>{secret}</strong>
           {card?.explanation && <p>{card.explanation}</p>}
+          {card?.songFacts?.map(fact => <p key={fact}>{fact}</p>)}
           {card?.photoCredit && <PhotoCreditLine credit={card.photoCredit} />}
         </div>}
         {room.game === 'words' && !closed && !card?.answer && room.lastCard?.answer && <p className="hint">

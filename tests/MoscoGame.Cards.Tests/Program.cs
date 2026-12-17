@@ -175,6 +175,33 @@ foreach (var (game, payload) in fixtures)
                 "trasformazione con dieci PNG verificati");
     }
 }
+var song=new SongSheet("L’estate","Banda Blu","Pop",1995,2,
+    ["Una chitarra apre il brano.","Un gruppo italiano.","Ha vinto un premio.","Parla del mare.","Evoca una stagione."],
+    ["Fu registrata a Roma."]);
+var songRequest=new SongRequest("gpt-test",["Inverno"]);
+var songJson=JsonSerializer.SerializeToElement(song,jsonOptions);
+var reviewedSong=SongSheet.Read(songJson,songRequest,2);
+Assert(reviewedSong.Title==song.Title && reviewedSong.Clues.SequenceEqual(song.Clues) &&
+    reviewedSong.Facts.SequenceEqual(song.Facts),"scheda canzone completa");
+foreach (var invalid in new[]
+{
+    song with {Artist=" "}, song with {Title="Titolo - Artista"}, song with {Genre="<rock>"},
+    song with {Year=DateTime.UtcNow.Year+1}, song with {Difficulty=4}, song with {Clues=song.Clues[..4]},
+    song with {Clues=["Indovina l'Estate!",..song.Clues[1..]]},
+    song with {Clues=["Il brano della Bànda Blu.",..song.Clues[1..]]},
+    song with {Clues=["Un gruppo italiano!",..song.Clues[1..]]},
+    song with {Facts=[]}, song with {Facts=["Uno","Due","Tre","Quattro"]},
+    song with {Facts=["Verificato su Amazon Music."]}, song with {Facts=[song.Clues[0]]},
+    song with {Facts=["https://example.invalid"]}, song with {Facts=[new string('a',241)]}
+})
+    await ExpectFailure(() => Task.FromResult(SongSheet.Read(JsonSerializer.SerializeToElement(invalid,jsonOptions),songRequest,2)), "");
+await ExpectFailure(() => Task.FromResult(SongSheet.Read(songJson,songRequest,3)),"Difficoltà");
+await ExpectFailure(() => Task.FromResult(SongSheet.Read(songJson,songRequest with {Exclude=["L'ESTATE — banda blu"]},2)),"esclusioni");
+await ExpectFailure(() => Task.FromResult(SongSheet.Read(songJson,songRequest with {Model="modello non valido"},2)),"Modello");
+var forged=JsonSerializer.SerializeToElement(new { song.Title,song.Artist,song.Genre,song.Year,song.Difficulty,
+    song.Clues,song.Facts,amazonVerified=true },jsonOptions);
+await ExpectFailure(() => Task.FromResult(SongSheet.Read(forged,songRequest,2)),"Formato");
+
 var echoSong = PlanCards.Parse("echoSong", """{"title":"L’estate","artist":"Banda Blu"}""");
 Assert(echoSong.Game=="music" && echoSong.Answer=="L’estate" && echoSong.Explanation=="Banda Blu", "titolo e artista per Echo");
 Assert(PlanCards.ParseDeck("words", objectOne).Count == 1, "singola carta parole");

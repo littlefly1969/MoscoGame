@@ -63,6 +63,8 @@ builder.Services.AddHostedService<ClockWorker>();
 builder.Services.AddHostedService<BoardWorker>();
 builder.Services.AddHostedService<PersonWorker>();
 builder.Services.AddHostedService<SketchWorker>();
+builder.Services.AddSingleton<AmazonCatalog>();
+builder.Services.AddHostedService<PreparedWorker>();
 builder.Services.AddSignalR(o=>o.MaximumReceiveMessageSize=4096);
 builder.Services.AddRateLimiter(options =>
 {
@@ -189,6 +191,7 @@ app.MapHub<GameHub>("/hub");
 Rooms.MapPlayers(app);
 Rooms.MapPeople(app);
 Rooms.MapSketches(app);
+Rooms.MapPrepared(app);
 EchoRemote.Map(app);
 ChatLink.Map(app);
 Identity.Map(app);

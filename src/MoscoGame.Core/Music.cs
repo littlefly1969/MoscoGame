@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace MoscoGame.Core;
 
 internal sealed class MusicModule() : ProgressiveModule("music", 30, 12)
@@ -8,7 +10,25 @@ internal sealed class MusicModule() : ProgressiveModule("music", 30, 12)
         // A near-match or an erroneous alias must not make the artist a valid title.
         if (response == AnswerMatching.Normalize(card.Explanation) &&
             response != AnswerMatching.Normalize(card.Answer)) return false;
-        return base.Matches(card, submission);
+        if (base.Matches(card, submission)) return true;
+
+        // Only a player's title may gain or lose one leading Italian article.
+        // Keep the original text so numeric signs and decimal separators stay significant.
+        var shorter = WithoutArticle(submission);
+        foreach (var title in card.Variants.Prepend(card.Answer))
+        {
+            var target = WithoutArticle(title);
+            if (shorter is null && target is not null && AnswerMatching.Matches(submission, [target])) return true;
+            if (shorter is not null && target is null && AnswerMatching.Matches(shorter, [title])) return true;
+        }
+        return false;
+    }
+
+    private static string? WithoutArticle(string value)
+    {
+        var prefix = Regex.Match(value, @"^\s*(?:(?:il|lo|la|i|gli|le|un|uno|una)\s+|(?:l|un)['’]\s*)",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        return prefix.Success ? value[prefix.Length..] : null;
     }
 
     public override bool CanCredit(Match match) => base.CanCredit(match) && match.AnswerMatches == true;

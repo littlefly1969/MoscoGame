@@ -133,6 +133,19 @@ async function profile() {
 
     await host.getByLabel('Modalità di gioco').selectOption('manual');
     const start = host.locator('.start-panel');
+    const roomId=await host.evaluate(async()=> (await (await fetch('/api/rooms')).json())[0].id);
+    await host.route('**/api/players',route=>route.fulfill({json:[
+      {id:'echo',name:'Echo Studio',online:true,tracks:0,roomId:'',echoRoom:roomId}
+    ]}));
+    await start.locator('input[value="music"]').check();
+    await selectSource(start).selectOption('generate');
+    await start.getByLabel('Lettore audio').selectOption('echo');
+    assert.equal(await start.getByLabel('Scelta dei brani').inputValue(),'free');
+    assert.ok(await button(host,'Avvia la partita').isDisabled());
+    await start.getByLabel(/Autorizzo la riproduzione automatica/).check();
+    assert.ok(await button(host,'Avvia la partita').isEnabled());
+    await start.locator('input[value="quiz"]').check();
+    await host.unroute('**/api/players');
     await selectSource(start).selectOption('generate');
     assert.equal(await audience(start).inputValue(), family);
     assert.equal(await difficulty(start).inputValue(), '1');

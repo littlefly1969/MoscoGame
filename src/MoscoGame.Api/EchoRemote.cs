@@ -9,12 +9,13 @@ internal static class EchoRemote
     internal sealed record Register(string Name);
     internal sealed record Playlist(string Songs);
     internal sealed record Assign(string RoomId);
-    internal sealed record Command(string Action,string? TrackId=null,string? After=null,string? OutputKey=null,bool Confirm=false);
+    internal sealed record Command(string Action,string? TrackId=null,string? After=null,string? OutputKey=null,bool Confirm=false,bool Compare=false);
     internal sealed record Output(string Key,string Name,bool Group,bool Current);
-    internal sealed record Receipt(string RequestId,bool Accepted,string? Code=null,int RemainingMs=0,Output[]? Outputs=null);
+    internal sealed record TrackLabel(string Title,string Artist);
+    internal sealed record Receipt(string RequestId,bool Accepted,string? Code=null,int RemainingMs=0,Output[]? Outputs=null,TrackLabel? Observed=null);
     private sealed record Entry(string Id,string Title,string Artist);
     private sealed record Selection(string Title,string Artist,int DurationMs=1);
-    private sealed record Work(string RequestId,string Action,Selection? Song,string? After,string? OutputKey);
+    private sealed record Work(string RequestId,string Action,Selection? Song,string? After,string? OutputKey,bool Compare);
     private sealed class Channel
     {
         internal TaskCompletionSource<Work>? Listening;
@@ -103,6 +104,11 @@ internal static class EchoRemote
         _ => "Comando non confermato. Controlla l’Echo."
     };
 
+    private static bool DisplayLabel(string? value) =>
+        value is {Length: >0 and <=256} && value.Any(char.IsLetterOrDigit) &&
+        !value.Contains("://") && !value.Any(c=>char.IsControl(c) ||
+            char.GetUnicodeCategory(c)==System.Globalization.UnicodeCategory.Format);
+
     private static async Task<object> Send(string id,Command input,Selection? song,CancellationToken ct)
     {
         var response=new TaskCompletionSource<Receipt>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -114,12 +120,18 @@ internal static class EchoRemote
             channel=current;
             channel.Result=response;
             channel.Request=Identity.Id();
-            channel.Listening.TrySetResult(new(channel.Request,input.Action,song,input.After,input.OutputKey));
+            channel.Listening.TrySetResult(new(channel.Request,input.Action,song,input.After,input.OutputKey,input.Compare));
             channel.Listening=null;
         }
         try
         {
-            var result=await response.Task.WaitAsync(TimeSpan.FromSeconds(song==null?9:13),ct);
+            // Native worker: up to 4 s for transition, 6 s for search, 15 s for confirmation.
+            var result=await response.Task.WaitAsync(TimeSpan.FromSeconds(song==null?9:28),ct);
+            // Only the owner who requested this audition receives a comparison.
+            // Never route it through a room, persistent state or generic error logs.
+            if(!result.Accepted && song!=null && input.Compare && result.Code=="different" &&
+                result.Observed is {} observed && DisplayLabel(observed.Title) && DisplayLabel(observed.Artist))
+                return new {accepted=false,code="different",observed};
             if (!result.Accepted)
                 throw new Fault(503,result.Code==null && input.Action is ("outputs" or "select" or "track" or "advance")
                     ? "Aggiorna il connettore Echo .NET per usare questa funzione." : Failure(result.Code));
@@ -249,6 +261,7 @@ internal static class EchoRemote
                 SELECT p.tracks::text FROM echo_remotes e JOIN music_players p ON p.id=e.id
                 WHERE e.id=$1 AND e.owner_id=$2 AND p.room_id IS NULL
                 """,id,owner.Id) ?? throw Fault.Denied();
+            if(input.Compare && input.Action is not ("track" or "advance"))throw Fault.Invalid("Confronto non disponibile.");
             Selection? song=null;
             if(input.Action=="select")
             {

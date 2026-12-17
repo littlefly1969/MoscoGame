@@ -64,6 +64,25 @@ before advancing. A game, output change, pause or a different recording interrup
 Closing the page or ending a sequence does not stop Alexa's own queue. Use **Pausa audio**.
 The game timer and the game playlist remain independent of auditions.
 
+## Manual playback comparison
+
+If playback still differs at the end of verification, the private control panel shows the
+requested and observed title and artist side by side. Only manual track commands with
+`compare` enabled can receive this response. The queue stops advancing. The saved songs
+are unchanged and playback may continue. The comparison is never sent to the game,
+printed to logs or written to the database.
+
+## Slow Echo starts
+
+Both manual previews and game starts submit a single play request. After Alexa accepts it,
+the connector checks playback immediately and allows up to 15 seconds for matching metadata.
+It retries only status reads. Search submission has its own six-second limit. During a game
+the worker keeps polling the regia and cancels a stale start if the command, round, window
+or track changes. The five-second liveness check stays active. The server allows 25 seconds
+overall for an Echo game start, including network transit. Listening time starts only after
+confirmation and the two-second position tolerance still applies. Local audio players, pause
+and resume keep their previous deadlines. Update the server and native worker together.
+
 ## Italian playback and command errors
 
 At session startup and refresh the worker reads `/api/endpoints` on the Italian Alexa site.

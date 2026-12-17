@@ -9,7 +9,7 @@ namespace MoscoGame.Api;
 public record RoomName(string Name);
 public record RequestInfo(string RequestId, long? Revision, bool Generate, string? CardId, string? Topic, int? Difficulty, string? Provider = null, string? PlayerId = null,
     PartyProfile? Profile=null, bool MusicConsent=false, bool Portraits=false, string MaskId="",
-    string PortraitScope="all", string Category="", bool PortraitConsent=false, bool PersonArchive=false);
+    string PortraitScope="all", string Category="", bool PortraitConsent=false, bool PersonArchive=false, bool EchoSong=false);
 public record DeviceTeam(string TeamId, string? ControllerId = null);
 public record ControllerName(string Name);
 public record Press(string RequestId, string Window);
@@ -34,10 +34,15 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         if (Engine.UntilFinalTicks(m) is long untilFinal) ticks=Math.Min(ticks,untilFinal);
         var due = m.ClockStartedAt?.AddTicks(ticks);
         if (!Monitoring(m)) return due;
-        var check = DateTimeOffset.UtcNow.AddSeconds(1);
+        var now = DateTimeOffset.UtcNow;
+        var check = now.AddSeconds(1);
         if (m.MusicPendingSince is {} pending)
         {
-            var deadline = pending.AddSeconds(m.Phase=="musicPause" ? 2 : 8);
+            // Check the earlier local deadline once. Advance resolves the player type.
+            // Avoid requeuing an expired local deadline for a still-pending Echo.
+            var deadline = pending.AddSeconds(MusicDeadlineSeconds(m.Phase,false));
+            if (deadline<=now && m.Phase=="musicStart")
+                deadline=pending.AddSeconds(MusicDeadlineSeconds(m.Phase,true));
             if (deadline<check) check=deadline;
         }
         return due<check ? due : check;
@@ -236,6 +241,9 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             throw Fault.Invalid("Comando incompleto.");
         if (info.PersonArchive && (move.Type!="start" || move.Game!="person" || info.Generate || info.Portraits || !string.IsNullOrEmpty(info.CardId)))
             throw Fault.Invalid("Seleziona l’archivio personaggi soltanto per Indovina chi sono.");
+        if (info.EchoSong && (!info.Generate || !info.MusicConsent || info.Portraits ||
+            !(move.Type=="start" && move.Game=="music" || move.Type=="board" && move.Board?.Weights?.ContainsKey("music")==true)))
+            throw Fault.Invalid("Autorizza la scelta automatica di un brano su Echo per la prova musicale.");
         if (info.Generate && !string.IsNullOrEmpty(info.CardId))
             throw Fault.Invalid("Seleziona una sola sorgente per la carta.");
         Card? card = null;
@@ -279,12 +287,12 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 else if (move.Game=="music")
                 {
                     if (!info.MusicConsent) throw Fault.Invalid("Autorizza l’invio dei metadati dei brani a ChatGPT.");
-                    choices = await Choices(read,before,info.PlayerId ?? "",move.Seconds);
+                    choices = await Choices(read,before,info.PlayerId ?? "",move.Seconds,info.EchoSong);
                 }
             }
             if (cast!=null)
                 (prepared,sequence)=await PreparePortrait(actor,cast,info,profile,instructions,move.Seconds,ct);
-            else prepared = await Prepare(actor,before,move.Game,profile,instructions,choices,ct);
+            else prepared = await Prepare(actor,before,move.Game,profile,instructions,choices,ct,info.EchoSong);
             card = prepared.Card;
         }
         using var admission=sequence;
@@ -326,7 +334,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             {
                 if (!string.IsNullOrEmpty(info.CardId))
                     throw Fault.Invalid("Seleziona unicamente il lettore audio.");
-                card = await Acquire(db,m,info.PlayerId ?? "",move.Seconds,false,card?.Id);
+                card = await Acquire(db,m,info.PlayerId ?? "",move.Seconds,false,card,info.EchoSong);
             }
             else if (info.CardId is {Length: > 0})
             {

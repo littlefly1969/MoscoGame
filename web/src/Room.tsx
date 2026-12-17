@@ -320,7 +320,7 @@ function Console({ room, send, disabled }: Controls) {
           enterKeyHint="send" autoFocus={responding} aria-describedby="answer-help" onChange={event => setAnswer(event.target.value)} /></label>
         <p id="answer-help" className="hint">{room.game === 'discover'
           ? 'Scrivi la frase esatta, inclusi accenti e punteggiatura.'
-          : room.game === 'music' ? 'Scrivi solo il titolo della canzone. Il nome dell’artista da solo non vale.'
+          : room.game === 'music' ? 'Scrivi il titolo. Puoi aggiungere o omettere un articolo iniziale italiano. È ammesso un refuso in una parola di almeno cinque lettere. Il solo artista non vale.'
           : 'È ammesso un piccolo refuso nelle parole di almeno cinque lettere.'}</p>
         <button className="button button-primary" disabled={disabled || !answer.trim()}>Conferma risposta<ArrowRight size={19} aria-hidden="true" /></button>
       </form>}

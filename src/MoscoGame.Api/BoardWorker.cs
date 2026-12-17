@@ -71,7 +71,7 @@ public sealed partial class Rooms
             Settings settings;
             List<MusicChoice> choices=[];
             string game;
-            bool ai;
+            bool ai,echoSong;
             await using(var db=await pool.OpenConnectionAsync(ct))
             {
                 m=await Load(db,id,false);
@@ -81,13 +81,14 @@ public sealed partial class Rooms
                 profile=(await ReadDeck(db,m)).Profile;
                 settings=await ReadSettings(db,m.OwnerId);
                 ai=b.Generate && (game!="music" || b.MusicConsent);
+                echoSong=game=="music" && b.EchoSong;
                 if(game=="music" && ai)
-                    choices=await Choices(db,m,b.Player,0);
+                    choices=await Choices(db,m,b.Player,0,echoSong);
             }
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromMinutes(3));
             var prepared=ai ? await Prepare(new Actor(m.OwnerId,"","user",""),m,game,profile,
-                settings.For(game),choices,timeout.Token)
+                settings.For(game),choices,timeout.Token,echoSong)
                 : new Preparation(new(profile,new("catalog","Catalogo automatico.","",false),[]),null);
             // Select a reserve now, then revalidate against all intervening
             // draws (especially multi-card word rounds) at the actual start.
@@ -124,13 +125,14 @@ public sealed partial class Rooms
         b.Generate=info.Generate;
         b.Player=info.PlayerId ?? "";
         b.MusicConsent=info.MusicConsent;
+        b.EchoSong=info.EchoSong;
         if(!b.Options.Weights.ContainsKey("music")) b.Player="";
         if(b.Player.Length>128) throw Fault.Invalid("Seleziona un lettore valido.");
         if(b.Options.Weights.ContainsKey("music"))
         {
             if(b.Generate && !b.MusicConsent) throw Fault.Invalid("Autorizza l’invio dei metadati dei brani a ChatGPT.");
-            var tracks=await Choices(db,m,b.Player,0);
-            if(tracks.Count<b.Schedule.Count(g=>g=="music"))
+            var tracks=await Choices(db,m,b.Player,0,b.EchoSong);
+            if(!b.EchoSong && tracks.Count<b.Schedule.Count(g=>g=="music"))
                 throw Fault.Invalid("Il lettore non ha abbastanza brani per tutti i turni musicali.");
         }
         if(!b.Generate)
@@ -179,7 +181,7 @@ public sealed partial class Rooms
             await RequireReleased(db,m.Id);
             var card=prepared.Card;
             if(game=="music")
-                card=await Acquire(db,m,b.Player,0,false,card?.Id);
+                card=await Acquire(db,m,b.Player,0,false,card,b.EchoSong);
             else if(card==null || !Engine.CardAvailable(m,card))
             {
                 if(prepared.Deck.Result?.SourceName=="chatgpt" && !profile.Fallback) throw Fault.Invalid("Carta esaurita.");

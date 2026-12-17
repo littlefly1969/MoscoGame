@@ -15,3 +15,10 @@
   .echo-list li { grid-template-columns: minmax(0, 1fr) auto; gap: .35rem; }
   .echo-number { display: none; }
 }
+.echo-compare { min-width: 0; border-left: .2rem solid var(--coral); padding-left: .75rem; }
+.echo-compare table { width: 100%; table-layout: fixed; border-collapse: collapse; margin: .6rem 0; }
+.echo-compare th, .echo-compare td { padding: .5rem .3rem; text-align: left; vertical-align: top;
+  overflow-wrap: anywhere; border-bottom: 1px solid var(--line); }
+.echo-compare th { font-size: .88rem; color: var(--muted); }
+.echo-compare thead th:first-child { width: 23%; }
+.echo-compare td:last-child { color: var(--lemon); }

@@ -214,6 +214,7 @@ def exercise(case):
     case.assertIsNone(connector.poll())
     options = dict(game="music", seconds=30, playerId=player_id, generate=True, provider="chatgpt", profile=PROFILE)
     case.move(owner, other, "start", status=400, **options)
+    case.move(owner, other, "start", status=409, musicConsent=True, echoSong=True, **options)
     case.assertIsNone(connector.poll())
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
         future = pool.submit(case.move, owner, other, "start", musicConsent=True, **options)

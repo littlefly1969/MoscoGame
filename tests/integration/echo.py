@@ -4,6 +4,66 @@ import concurrent.futures
 import time
 import uuid
 from run import MoscoGameIntegration, loopback_origin
+from chatlink import Connector, PROFILE
+
+
+def free_choice(case, board):
+    owner, opponent, device = case.register(), case.register(), case.browser()
+    expect = case.expect
+    room, _ = case.teams(owner, [[owner], [opponent]])
+    tv = case.pair_tv(owner, room)
+    remote = expect(owner.request("POST","/api/echo",{"name":"Studio"}))
+    key = expect(device.request("POST","/api/echo/activate",{},
+        headers={"Authorization":"Bearer "+remote["token"]}))["token"]
+    headers = {"Authorization":"Bearer "+key,"X-Mosco-Player":str(uuid.uuid4())}
+    def audio(action="poll", data=None):
+        return expect(device.request("POST","/api/player/"+action,data or {},headers=headers))
+    url = "/api/echo/"+remote["id"]
+    connector = Connector(case,owner)
+    case.assertIsNone(connector.poll())
+    profile = {**PROFILE,"topic":"Pop anni Novanta","difficulty":3}
+    options = dict(playerId=remote["id"],generate=True,profile=profile,echoSong=True)
+    case.room_view(tv,room["id"])
+    case.assertEqual(audio()["command"],"idle")
+    case.move(owner,room,"start",status=400,game="music",**options)
+    case.move(owner,room,"start",status=409,game="music",musicConsent=True,**options)
+    case.assertIsNone(connector.poll())
+    expect(owner.request("POST",url+"/assign",{"roomId":room["id"]}))
+    options["musicConsent"]=True
+    title={"title":"Notte segreta","artist":"I Velieri"}
+    if board:
+        case.move(owner,room,"board",board={"weights":{"music":1},"countdown":1},rounds=1,**options)
+        job=connector.claim(concurrent.futures.Future(),"echoSong")
+        connector.result(job,title)
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            future=pool.submit(case.move,owner,room,"start",game="music",**options)
+            job=connector.claim(future,"echoSong")
+            connector.result(job,title)
+            started=future.result()
+            case.assertEqual(started["generationResult"]["source"],"chatgpt")
+            case.assertNotIn(title["title"],str(started))
+    case.assertEqual(job["topic"],profile["topic"])
+    case.assertEqual(job["difficulty"],3)
+    case.assertEqual(job["audience"],profile["audience"])
+    case.assertFalse(job["choices"])
+    case.assertNotIn(remote["id"],str(job))
+    for _ in range(60):
+        view=case.room_view(tv,room["id"])
+        case.assertNotIn(title["title"],str(view))
+        case.assertNotIn(title["artist"],str(view))
+        work=audio()
+        if work["command"]=="play":
+            break
+        time.sleep(.15)
+    case.assertEqual(work["command"],"play")
+    case.assertEqual(work["song"],{**title,"durationMs":30000})
+    case.assertEqual(expect(owner.request("GET","/api/echo"))[0]["songs"],"")
+    ack={field:work[field] for field in ("trackId","window","activity","positionMs")}
+    audio("ack",{**ack,"state":"playing"})
+    case.assertEqual(case.room_view(tv,room["id"])["phase"],"playing")
+    expect(owner.request("POST",url+"/revoke",{}))
+    print("OK: ChatGPT to empty Echo, verified playback, private song, board =",board)
 
 
 def run(case):
@@ -66,15 +126,18 @@ def run(case):
         expect(owner.request("POST",url+"/command",{"action":"track"}),400)
         expect(owner.request("POST",url+"/command",{**play,"trackId":"removed"}),409)
 
-        def exchange(request,reply,status=200):
+        def exchange(request,reply,status=200,delay=0):
             listener=pool.submit(post,"listen")
             observe()
-            result=pool.submit(owner.request,"POST",url+"/command",request)
+            result=pool.submit(owner.request,"POST",url+"/command",request,timeout=34)
             work=listener.result()["job"]
             case.assertEqual(work["action"],request["action"])
+            if delay:
+                time.sleep(delay)
             post("ack",200,{"requestId":work["requestId"],**reply})
             return work,expect(result.result(),status)
-        job,verified=exchange(play,{"accepted":True,"code":"verified","remainingMs":63000})
+        # Cross the old 13-second transport deadline without a second command.
+        job,verified=exchange(play,{"accepted":True,"code":"verified","remainingMs":63000},delay=14)
         case.assertEqual(job["song"]["title"],"Notte")
         case.assertEqual(job["song"]["artist"],"Alba")
         case.assertEqual(verified["session"],job["requestId"])
@@ -85,6 +148,18 @@ def run(case):
         exchange(play,{"accepted":True},503)
         _,issue=exchange(play,{"accepted":False,"code":"different"},503)
         case.assertIn("altro titolo",issue["error"])
+        expect(stranger.request("POST",url+"/command",{**play,"compare":True}),403)
+        expect(owner.request("POST",url+"/command",{"action":"pause","compare":True}),400)
+        report={"title":"Nuvole (Live)","artist":"Banda Blu e Ospite"}
+        reply={"accepted":False,"code":"different","observed":{**report,"serial":"private"}}
+        work,compared=exchange({**play,"compare":True},reply)
+        case.assertTrue(work["compare"])
+        case.assertEqual(compared,{"accepted":False,"code":"different","observed":report})
+        _,legacy=exchange(play,reply,503)
+        case.assertNotIn("Nuvole",str(legacy))
+        _,invalid=exchange({**play,"compare":True},{**reply,"observed":{**report,"title":"bad\nlabel"}},503)
+        case.assertNotIn("observed",invalid)
+        case.assertEqual(expect(owner.request("GET","/api/echo"))[0]["tracks"],saved)
         _,issue=exchange(play,{"accepted":False,"code":"private value"},503)
         case.assertNotIn("private value",str(issue))
         item={"key":uuid.uuid4().hex,"group":True,"name":"Cinema","current":False}
@@ -131,7 +206,20 @@ def run(case):
         case.assertEqual(msg["song"]["title"],"Cielo blu")
         ack={field:msg[field] for field in ("trackId","window","activity","positionMs")}
         audio("ack",{**ack,"state":state})
+    # During Echo startup the display and connector remain live, but the
+    # listening clock must not run even after the old eight-second deadline.
+    initial=audio("poll",{})
+    for _ in range(6):
+        time.sleep(1.5)
+        pending=audio("poll",{})
+        case.assertEqual(pending["command"],"play")
+        case.assertEqual(pending["window"],initial["window"])
+        screen=case.room_view(tv,game["id"])
+        case.assertEqual(screen["phase"],"musicStart")
+        case.assertEqual(screen["remainingMs"],30000)
+        case.assertNotIn("Cielo blu",str(screen))
     confirm("play","playing")
+    case.assertEqual(case.room_view(owner,game["id"])["phase"],"playing")
     case.assertNotIn("Cielo blu",str(case.room_view(tv,game["id"])))
     case.move(stranger,case.room_view(stranger,game["id"]),"buzz")
     confirm("pause","paused")
@@ -151,3 +239,5 @@ if __name__ == "__main__":
     fixture.base_url=args.base_url
     fixture.ca_file=args.ca_file
     run(fixture)
+    free_choice(fixture,False)
+    free_choice(fixture,True)

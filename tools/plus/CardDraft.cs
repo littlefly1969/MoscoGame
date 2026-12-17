@@ -22,14 +22,14 @@ internal sealed record PlanJob(string Id, string Game, string Topic, int Difficu
         People?.Validate();
         if ((Game=="people")!=(People!=null)) throw new InvalidOperationException("Lotto non valido.");
         if (!Guid.TryParseExact(Id, "N", out _) ||
-            Game is not ("quiz" or "words" or "draw" or "lips" or "discover" or "morph" or "music" or "portrait" or "guillotine" or "zoom" or "mime" or "person" or "order" or "people") ||
+            Game is not ("quiz" or "words" or "draw" or "lips" or "discover" or "morph" or "music" or "echoSong" or "portrait" or "guillotine" or "zoom" or "mime" or "person" or "order" or "people") ||
             Topic is not { Length: <= 300 } || Topic.Any(char.IsControl) ||
             Difficulty is < 1 or > 3 || !Text(Audience, 100) || (ExplicitContent && !AdultsOnly) ||
             Instructions is not { Length: <= 1200 } ||
             Instructions.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')) ||
-            Choices is null || (Game is "music" or "portrait" ? Choices.Length is < 1 or > 100 : Choices.Length != 0) ||
+            Choices is null || (Game is "music" or "portrait" ? Choices.Length is < 1 or > 100 : Game=="echoSong" ? Choices.Length>100 : Choices.Length != 0) ||
             Choices.Any(c => c is null || !Text(c.Id, 128) || !Text(c.Title, 100) || !Text(c.Artist, 100)) ||
-            (Game == "portrait" && Choices.Any(c => !Metadata(c.Title) || !Metadata(c.Artist) ||
+            (Game is ("portrait" or "echoSong") && Choices.Any(c => !Metadata(c.Title) || !Metadata(c.Artist) ||
                 c.Id.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch is not '-' and not '_'))) ||
             Choices.Select(c => c.Id).Distinct(StringComparer.Ordinal).Count() != Choices.Length)
             throw new InvalidOperationException("Parametri della prova non validi.");

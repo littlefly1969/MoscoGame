@@ -82,7 +82,7 @@ internal static partial class SelfTest
             Check(model == "gpt-6.10-pro", "Modello generale più recente fra quelli visibili");
             Check(await openAi.SelectModelAsync(session, "gpt-6.9", ct) == "gpt-6.9", "Modello esplicito");
             await RejectAsync(() => openAi.SelectModelAsync(session, "gpt-7", ct), "Nessun modello");
-            await TestCardsAsync(openAi, session, model, provider, json, temporary.Path, ct);
+            var sampleCount = await TestCardsAsync(openAi, session, model, provider, json, temporary.Path, ct);
             await RejectAsync(() => openAi.CompleteAsync(session, model, "Prova", "Prova", ct), "prima della conferma");
             Check(await openAi.RenewIfDueAsync(session,ct) == session, "Rispetto della durata della sessione");
             session = await openAi.RenewIfDueAsync(session with { Expires = DateTimeOffset.UtcNow },ct);
@@ -92,12 +92,13 @@ internal static partial class SelfTest
             provider.ExpectedRevocation = Refresh;
             provider.AllowPlan = false;
             await RejectAsync(() => openAi.SignInAsync(profile, consent: true, ct, CompleteInBrowser), "piano ChatGPT non è autorizzato");
-            Check(provider.ExchangeAttempts == 3 && provider.Responses == 26 && provider.Revocations == 2,
+            // Two requests per sample, three rejected reviews, one revoked draft and one incomplete response.
+            Check(provider.ExchangeAttempts == 3 && provider.Responses == 2 * sampleCount + 8 && provider.Revocations == 2,
                 "Richieste di scambio, inferenza e revoca delle sessioni");
 
             provider.AllowPlan=true;
             await TestServerAsync(openAi,provider,temporary.Path,ct);
-            Console.WriteLine("Test locale superato. OAuth simulato, modello, nove modalità, correzione, rifiuto e revoca prima della revisione.");
+            Console.WriteLine($"Test locale superato. OAuth simulato, modello, {sampleCount} modalità, correzione, rifiuto e revoca prima della revisione.");
             return 0;
         }
         catch (Exception failure)
@@ -107,7 +108,7 @@ internal static partial class SelfTest
         }
     }
 
-    private static async Task TestCardsAsync(OpenAiPlan plan, OpenAiPlan.Session session, string model,
+    private static async Task<int> TestCardsAsync(OpenAiPlan plan, OpenAiPlan.Session session, string model,
         SimulatedOpenAi provider, JsonSerializerOptions json, string directory, CancellationToken ct)
     {
         const string draft = "bozza malformata da riparare";
@@ -129,6 +130,7 @@ internal static partial class SelfTest
             ["draw"] = """{"game":"draw","prompt":"Ombrello","answer":"Ombrello","explanation":"Arco, manico e gocce di pioggia."}""",
             ["lips"] = """{"game":"lips","prompt":"","answer":"Buona mattina"}""",
             ["discover"] = """{"game":"discover","prompt":"In cucina","answer":"Aspetta che bolla"}""",
+            ["echoSong"] = """{"title":"Nuvole","artist":"Banda Blu"}""",
             ["music"] = JsonSerializer.Serialize(new { choiceId = track }),
             ["portrait"] = JsonSerializer.Serialize(new { choiceId = portrait }),
             ["morph"] = """
@@ -221,6 +223,7 @@ internal static partial class SelfTest
         await PlanConnector.PerformAsync(server, plan, session, model, quiz, ct);
         Check(provider.Responses == before + 1 && revoked.Polls == 1 && revoked.Results == 0,
             "Revoca rispettata fra generazione e revisione");
+        return samples.Count;
     }
 
     private sealed class RevokedJob : HttpMessageHandler

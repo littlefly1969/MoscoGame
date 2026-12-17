@@ -44,6 +44,19 @@ suite
 for check in echo guests screens chatlink song portraits people management; do
   python3 -B "tests/integration/$check.py" --ca-file "$tmp/localhost.pem"
 done
+# Check the actual per-thread affinity against the CPUs permitted to this Linux runner.
+python3 - "$tmp/api.log" <<'PY'
+import os, re, sys
+if sys.platform == 'linux' and sys.byteorder == 'little':
+    allowed = sorted(os.sched_getaffinity(0))
+    if allowed and max(allowed) < 1024:
+        order = [cpu for cpu in (0, 2, 4) if cpu in allowed]
+        expected = (order + [cpu for cpu in allowed if cpu not in order] + ['auto'] * 3)[:3]
+        with open(sys.argv[1]) as log:
+            actual = re.findall(r'Affinità verificata ([0-9a-z,]+)\.', log.read())
+        assert actual and set(actual) == {','.join(map(str, expected))}, (expected, actual)
+        print('OK: Morphing CPU', actual[0], 'on', len(actual), 'renders')
+PY
 suite --prepare-checkpoint "$tmp/checkpoint.json"
 check_proxy direct
 kill -TERM "$pid"

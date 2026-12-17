@@ -21,7 +21,8 @@ public sealed record PartyProfile(string Topic = "", int Difficulty = 2, string 
 
 public sealed record SettingsChange(PartyProfile? Profile, Dictionary<string,string>? Instructions);
 internal sealed record MusicChoice(string Id,string Title,string Artist);
-internal sealed record ReviewedDeck(List<Card> Cards,string Model,PersonSheet[]? People=null);
+internal sealed record ReviewedDeck(List<Card> Cards,string Model,PersonSheet[]? People=null, PlanReport? Report=null,
+    PersonIssue[]? Skipped=null);
 
 public sealed partial class Rooms
 {
@@ -30,9 +31,9 @@ public sealed partial class Rooms
     {
         public string For(string game) => Instructions.GetValueOrDefault(game) ?? PlanCards.DefaultInstructions(game);
     }
-    private sealed record Source(string SourceName,string Message,string Model,bool RequestedAI)
+    private sealed record Source(string SourceName,string Message,string Model,bool RequestedAI,PlanReport? Report=null)
     {
-        public object Public() => new { source=SourceName,Message,Model,RequestedAI };
+        public object Public() => new { source=SourceName,Message,Model,RequestedAI,Report };
     }
     private sealed record RoundDeck(PartyProfile Profile,Source? Result,List<Card> Remaining);
     private sealed record Preparation(RoundDeck Deck,Card? Card);
@@ -142,9 +143,9 @@ public sealed partial class Rooms
         return null;
     }
 
-    private static Source Backup(string reason,string game) => new("fallback",
+    private static Source Backup(string reason,string game,PlanReport? report=null) => new("fallback",
         reason+(game=="music" ? " Scelta dal catalogo del lettore." :
-            " Uso il catalogo per famiglie con la difficoltà disponibile più vicina."),"",true);
+            " Uso il catalogo per famiglie con la difficoltà disponibile più vicina."),report?.Model??"",true,report);
 
     private static PartyProfile Resolve(PartyProfile? input,string? topic,int? difficulty,PartyProfile saved)
     {
@@ -160,28 +161,33 @@ public sealed partial class Rooms
     }
 
     private async Task<Preparation> Prepare(Actor actor,Match? match,string game,PartyProfile profile,
-        string instructions,List<MusicChoice> choices,CancellationToken ct)
+        string instructions,List<MusicChoice> choices,CancellationToken ct,bool echoSong=false)
     {
         Source source;
         try
         {
             // The model only sees ephemeral positions in this request, never stable player keys.
             var aliases = choices.Select((choice,i)=>choice with { Id=$"t{i+1}" }).ToList();
-            var result = await chat.Generate(actor,game,profile,instructions,aliases,ct);
-            if (game=="music")
+            var result = await chat.Generate(actor,echoSong?"echoSong":game,profile,instructions,aliases,ct);
+            if (echoSong)
+            {
+                // A server-issued key distinguishes this round from saved tracks at restore.
+                result.Cards[0].Id="ai-"+Identity.Id();
+            }
+            else if (game=="music")
             {
                 var index = aliases.FindIndex(c=>c.Id==result.Cards[0].Id);
                 if (index<0) throw new Fault(503,"La selezione musicale non è valida.");
                 result.Cards[0].Id = choices[index].Id;
             }
-            var usable = result.Cards.Where(c=>match==null || game=="music" || Engine.CardAvailable(match,c)).ToList();
+            var usable = result.Cards.Where(c=>match==null || (game=="music" && !echoSong) || Engine.CardAvailable(match,c)).ToList();
             if (usable.Count==0) throw new Fault(503,"La carta è già uscita in questa partita.");
-            source = new("chatgpt","Carta generata e revisionata con ChatGPT.",result.Model,true);
+            source = new("chatgpt",echoSong ? "Brano scelto e revisionato con ChatGPT per Echo." : "Carta generata e revisionata con ChatGPT.",result.Model,true,result.Report);
             return new(new(profile,source,usable.Skip(1).ToList()),usable[0]);
         }
         catch (Fault error) when (profile.Fallback && error.Status is 403 or 503 or 504 && !ct.IsCancellationRequested)
         {
-            source = Backup(error.Message,game);
+            source = Backup(error.Message,game,error.Report);
         }
         // Never hold a PostgreSQL connection while waiting for the local connector.
         return new(new(profile,source,[]),null);
@@ -203,7 +209,8 @@ public sealed partial class Rooms
             {
                 card=await ReservePerson(db,null,actor.Id,profile);
                 if (card!=null) prepared=prepared with { Deck=prepared.Deck with { Result=new("fallback",
-                    "Indizi dall’archivio dei personaggi approvati.","",true) } };
+                    prepared.Deck.Result!.Message+" Indizi dall’archivio dei personaggi approvati.",
+                    prepared.Deck.Result.Model,true,prepared.Deck.Result.Report) } };
             }
             card ??= await Reserve(db,null,input.Game,profile) ?? throw Fault.Invalid("Nessuna carta di riserva.");
         }

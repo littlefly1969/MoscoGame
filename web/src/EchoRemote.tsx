@@ -48,7 +48,7 @@ export function EchoRemote({rooms,roomId}: {rooms?: RoomSummary[]; roomId?: stri
   if (roomId && !devices.length) return null;
   const content = <div className="stack">
     <p className="hint">{roomId ? 'I pulsanti della coda agiscono sull’audio di Alexa. Usa Le mie risorse per provare i brani.' :
-      'Salva i brani e ascoltali qui prima di giocare. Per Indovina la canzone assegna l’Echo a una partita e selezionalo come lettore audio.'}</p>
+      'Assegna l’Echo alla partita. Con ChatGPT personale puoi giocare senza preparare la lista. Per scegliere tu i brani, salvali e ascoltali qui.'}</p>
     {!roomId && <>
       <form className="stack" onSubmit={event => {event.preventDefault(); void send('',{name});}}>
         <label>Nome Echo<input required maxLength={32} placeholder="Echo salotto" value={name} onChange={event => setName(event.target.value)} /></label>

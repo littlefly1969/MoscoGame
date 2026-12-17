@@ -143,10 +143,19 @@ public sealed partial class Rooms
         return valid;
     }
 
-    private static async Task<List<MusicChoice>> Choices(NpgsqlConnection db,Match m,string id,int seconds)
+    private static async Task<List<MusicChoice>> Choices(NpgsqlConnection db,Match m,string id,int seconds,bool echoSong=false)
     {
         if (await db.Scalar("SELECT id FROM rooms WHERE id=$1 AND tv_seen>clock_timestamp()-interval '7 seconds'",m.Id)==null)
             throw Fault.Invalid("Collega la TV prima della prova musicale.");
+        if (echoSong)
+        {
+            await RequireEcho(db,id,m);
+            // No saved playlist, device IDs or unrelated card content in this job.
+            return m.UsedCardKeys.Where(k=>k.StartsWith("music:",StringComparison.Ordinal))
+                .TakeLast(100).Select(k=>k.Split(':'))
+                .Where(k=>k.Length==3 && k[1].Length is >0 and <=100 && k[2].Length is >0 and <=100)
+                .Select(k=>new MusicChoice("",k[1],k[2])).ToList();
+        }
         var catalog=await db.Scalar("""
             SELECT tracks::text FROM music_players WHERE id=$1 AND owner_id=$2 AND (room_id IS NULL OR room_id=$3)
               AND seen>clock_timestamp()-interval '5 seconds'
@@ -156,7 +165,18 @@ public sealed partial class Rooms
         return Playable(m,tracks,seconds).Select(c=>new MusicChoice(c.Id,c.Answer,c.Explanation)).ToList();
     }
 
-    private static async Task<Card> Acquire(NpgsqlConnection db, Match m, string id, int seconds, bool restore, string? choice=null)
+    private static async Task RequireEcho(NpgsqlConnection db,string id,Match m)
+    {
+        if (await db.Scalar("""
+            SELECT p.id FROM music_players p JOIN echo_remotes e ON e.id=p.id
+            WHERE p.id=$1 AND p.owner_id=$2 AND e.owner_id=$2 AND e.room_id=$3 AND e.expires IS NULL
+              AND (p.room_id IS NULL OR p.room_id=$3) AND p.seen>clock_timestamp()-interval '5 seconds'
+            """,id,m.OwnerId,m.Id)==null)
+            throw new Fault(409,"Seleziona un Echo online assegnato a questa partita.");
+    }
+
+    private static async Task<Card> Acquire(NpgsqlConnection db, Match m, string id, int seconds, bool restore,
+        Card? choice=null,bool echoSong=false)
     {
         if (await db.Scalar("SELECT id FROM rooms WHERE id=$1 AND tv_seen>clock_timestamp()-interval '7 seconds'",m.Id)==null)
             throw Fault.Invalid("Collega la TV alla partita e attendi che sia aggiornata.");
@@ -168,18 +188,32 @@ public sealed partial class Rooms
                 RETURNING tracks::text
             """,m.Id,id,m.OwnerId) ?? throw new Fault(409,"Lettore occupato o scollegato.");
         var tracks = JsonSerializer.Deserialize<Track[]>(catalog,Db.Json)!;
-        if (restore)
+        // The player row is locked. Recheck assignment after inference or board prefetch.
+        var generated=restore ? m.Card : choice;
+        var fromAi=generated?.Id.StartsWith("ai-",StringComparison.Ordinal)==true;
+        if (echoSong || (restore && fromAi)) await RequireEcho(db,id,m);
+        if (restore && !fromAi)
         {
             if (!tracks.Any(t=>t.Id==m.Card?.Id && t.Title==m.Card.Answer && t.Artist==m.Card.Explanation))
                 throw Fault.Invalid("Il brano originale non è più disponibile. Proponi l’annullamento.");
             return m.Card!;
         }
-        var valid=Playable(m,tracks,seconds);
+        if (restore || (echoSong && choice!=null))
+        {
+            if (!fromAi || generated is not {Game:"music"} || !Label(generated.Answer) || !Label(generated.Explanation))
+                throw Fault.Invalid("Brano ChatGPT non valido.");
+            if (restore) return generated;
+            if (!Engine.CardAvailable(m,generated)) throw Fault.Invalid("Brano già giocato.");
+        }
         m.MusicPlayer=id;
         m.MusicActivity=Identity.Id();
         m.MusicPosition=0;
         m.MusicAnchorTicks=(seconds==0 ? m.Timings.Find(t=>t.Game=="music")?.Seconds ?? 30 : seconds)*TimeSpan.TicksPerSecond;
-        if (choice!=null) return valid.Find(c=>c.Id==choice) ??
+        if (echoSong && choice!=null) return choice;
+        if (echoSong && tracks.Length==0)
+            throw new Fault(503,"ChatGPT non ha fornito un brano valido e la lista Echo di riserva è vuota.");
+        var valid=Playable(m,tracks,seconds);
+        if (choice!=null) return valid.Find(c=>c.Id==choice.Id) ??
             throw new Fault(409,"Il catalogo del lettore è cambiato. Riprova con il catalogo aggiornato.");
         return valid[RandomNumberGenerator.GetInt32(valid.Count)];
     }

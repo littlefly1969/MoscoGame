@@ -45,6 +45,7 @@ async function run() {
     await post('/api/chat/result',{id:job.id,reviewed:true,model,card:{people:[person]}},token);
     await open();
     await page.getByLabel('Carica una foto').waitFor();
+    await button('Riprova dalla prima pagina').waitFor();
     const image = await page.evaluate(() => {
       const canvas=document.createElement('canvas');
       canvas.width=canvas.height=480;

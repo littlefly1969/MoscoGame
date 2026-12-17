@@ -15,6 +15,7 @@ public sealed class BoardState
     public string Player { get; set; } = "";
     public bool Generate { get; set; }
     public bool MusicConsent { get; set; }
+    public bool EchoSong { get; set; }
 }
 public sealed record BoardView(BoardOptions Options,List<PlayedTurn> History,int? DelayMs,string Notice);
 

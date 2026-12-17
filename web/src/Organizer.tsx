@@ -165,11 +165,11 @@ export function CardLibrary() {
 
 type AudioPlayer = { echoRoom?: string | null; id: string; name: string; online: boolean; roomId: string; tracks: number };
 
-function playerStatus(player: AudioPlayer, roomId: string) {
+function playerStatus(player: AudioPlayer, roomId: string, allowEmptyEcho: boolean) {
   if (player.echoRoom != null && player.echoRoom !== roomId) return 'Assegna a questa partita';
   if (!player.online) return 'Offline';
   if (player.roomId && player.roomId !== roomId) return 'Occupato';
-  if (!player.tracks) return 'Nessun brano';
+  if (!player.tracks && !(allowEmptyEcho && player.echoRoom === roomId)) return 'Nessun brano';
   return '';
 }
 
@@ -212,7 +212,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const [board, setBoard] = useState(defaults);
   const music = automatic ? !!board.weights.music : game === 'music';
   const { players, status } = usePlayers(music);
-  const playerReady = players.some(player => player.id === playerId && !playerStatus(player, room.id));
+  const [freeChoice,setFreeChoice] = useState(true);
   const [seconds, setSeconds] = useState(games.quiz.seconds);
   const [responseSeconds, setResponseSeconds] = useState(games.quiz.response);
   const [rounds, setRounds] = useState(3);
@@ -224,6 +224,9 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const personArchive = game === 'person' && source === 'people';
   const archive = usePortraitSource(room.id, portraits);
   const generate = source === 'generate' || (portraits && archive.ai);
+  const echo = music && generate && players.find(p=>p.id === playerId)?.echoRoom === room.id;
+  const echoSong = echo && freeChoice;
+  const playerReady = players.some(p => p.id === playerId && !playerStatus(p, room.id, echoSong));
   const { settings } = useChatSettings(generate);
   const [cards, setCards] = useState<Card[]>([]);
   const initial = room.phase === 'lobby';
@@ -266,11 +269,11 @@ export function StartPanel({ room, send, disabled }: Controls) {
         if (blocked) return;
         setStarting(true);
         void send(automatic ? {
-          type:'board',board,rounds,policies,profile,generate,musicConsent,playerId:music ? playerId : undefined
+          type:'board',board,rounds,policies,profile,generate,musicConsent,echoSong,playerId:music ? playerId : undefined
         } : {
           playerId: music ? playerId : undefined,
           profile: profile.audience.trim() ? profile : room.generationProfile, provider: generate ? 'chatgpt' : undefined,
-          musicConsent: generate && music ? musicConsent : undefined,
+          echoSong, musicConsent: generate && music ? musicConsent : undefined,
           type: 'start', game, memberId: publicGame ? undefined : selectedExecutor || undefined, seconds, passes: game === 'words' ? passes : undefined,
           responseSeconds: publicGame && !simultaneous ? responseSeconds : undefined, rounds: initial ? rounds : undefined,
           policies, generate, personArchive, cardId: source && !generate && !portraits && !personArchive ? source : undefined,
@@ -353,26 +356,38 @@ export function StartPanel({ room, send, disabled }: Controls) {
           </section>}
           {music && <>
             <label>Lettore audio
-              <select value={playerReady ? playerId : ''} onChange={event => { setPlayerId(event.target.value); setMusicConsent(false); }} required>
+              <select value={playerReady || echo ? playerId : ''} onChange={event => { setPlayerId(event.target.value); setMusicConsent(false); setFreeChoice(true); }} required>
                 <option value="">Scegli un lettore</option>
                 {players.map(player => {
-                  const unavailable = playerStatus(player, room.id);
+                  const unavailable = playerStatus(player, room.id, generate);
                   return <option key={player.id} value={player.id} disabled={!!unavailable}>
-                    {player.name} · {unavailable || (player.tracks === 1 ? '1 brano' : player.tracks + ' brani')}
+                    {player.name} · {unavailable || (player.tracks === 0 ? 'Scelta libera con ChatGPT' : player.tracks === 1 ? '1 brano' : player.tracks + ' brani')}
                   </option>;
                 })}
               </select>
             </label>
             {status && <p className="hint" role="status">{status}</p>}
-            <p className="hint">Associa la TV e tieni il tabellone in primo piano. Per Alexa usa Le mie risorse → Telecomando Echo. Seleziona un Echo assegnato alla partita con i brani salvati. Per i file locali apri /audio.</p>
+            {echo && <>
+              <label>Scelta dei brani
+                <select value={freeChoice ? 'free' : 'list'} onChange={event=>{
+                  setFreeChoice(event.target.value==='free'); setMusicConsent(false);
+                }}>
+                  <option value="free">Scelta libera su Amazon Music</option>
+                  <option value="list" disabled={!players.find(p=>p.id===playerId)?.tracks}>Solo dalla lista salvata</option>
+                </select>
+              </label>
+              {echoSong && <p className="hint">ChatGPT propone titolo e artista secondo tema, pubblico, difficoltà e istruzioni musicali. Alexa cerca il brano. Il tempo parte solo dopo la verifica. La lista rimane invariata.</p>}
+            </>}
+            <p className="hint">Tieni la TV collegata. Assegna l’Echo alla partita in Le mie risorse → Telecomando Echo. {generate ? 'Per la scelta libera puoi lasciare vuota la lista.' : 'Salva i brani oppure scegli ChatGPT personale come fonte.'} Per i file locali apri /audio.</p>
           </>}
           {generate && <>
-            <GenerationPanel game={game} profile={profile} change={setProfile} portraits={portraits}
+            <GenerationPanel game={game} echoSong={echoSong} profile={profile} change={setProfile} portraits={portraits}
               instructions={automatic ? undefined : portraits && settings?.instructions.morph === settings?.defaults.morph ? undefined : settings?.instructions[game]} />
             <p className="hint">{automatic ? 'Il profilo vale per tutte le prove. Ogni gioco usa le proprie istruzioni.' : 'Le scelte valgono da questa prova. Puoi cambiarle prima di ogni turno.'}</p>
             {music && <label className="check-label">
               <input type="checkbox" required checked={musicConsent} onChange={event => setMusicConsent(event.target.checked)} />
-              Autorizzo l’invio a ChatGPT dei titoli e degli artisti disponibili sul lettore.
+              {echoSong ? 'Autorizzo la riproduzione automatica su Echo e l’invio a ChatGPT dei titoli e degli artisti già giocati per evitare ripetizioni.'
+                : 'Autorizzo l’invio a ChatGPT dei titoli e degli artisti disponibili sul lettore.'}
             </label>}
           </>}
           {!ready && <p className="hint">Aggiungi almeno due squadre e attendi che in ciascuna entri almeno una persona.</p>}

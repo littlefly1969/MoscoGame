@@ -25,6 +25,22 @@ Una notifica di autorizzazione può precedere il salvataggio del profilo. Se il 
 
 Per un errore finale comunica solo la sigla `CHAT_…` mostrata dal programma. Il servizio stampa la stessa sigla in `docker compose logs ai`. La fase distingue il ritorno dal browser (`CALLBACK`), la configurazione (`DISCOVERY`), lo scambio del codice (`TOKEN`), la verifica dell’identità (`IDENTITY`), i permessi del piano (`PERMISSIONS`), la selezione del modello (`MODELS`) e il salvataggio cifrato (`SAVE`). Il suffisso `HTTP_…` indica lo stato ricevuto dal servizio esterno. Non condividere codici monouso, link di accesso, credenziali o log completi. Per verificare l’esito genera un’anteprima senza ripiego sul catalogo.
 
+## Verifica dalla regia
+
+In **Le mie risorse → ChatGPT personale**, la dicitura **Profilo sul server** indica che è presente una sessione salvata. La regia non invia richieste di generazione all’apertura.
+
+- **Controlla stato** interroga il catalogo dei modelli di OpenAI e cerca il modello del profilo. Se usi il connettore sul PC, controlla solo la presenza del connettore.
+- **Test completo ChatGPT** invia una domanda di calcolo di prova attraverso lo stesso percorso delle carte, con le istruzioni standard. Consuma fino a due richieste, non usa il catalogo di riserva e non salva la carta. Il pulsante **Interrompi** annulla l’attesa. Le richieste già partite possono consumare quota.
+
+Un HTTP 2xx conferma la ricezione di una risposta. La generazione richiede eventi con testo e la conferma `response.completed`, anche se manca l’intestazione `text/event-stream`. Se ricevi `STREAM_HTML` verifica che la rete del servizio AI permetta di raggiungere OpenAI senza pagine intermedie. `STREAM_EMPTY` segnala un corpo vuoto, `STREAM_JSON` un documento senza eventi, `STREAM_ERROR` un errore strutturato. Per la diagnosi condividi solo fase, stato HTTP e codice mostrati in regia. I tentativi non vengono ripetuti automaticamente.
+- **Diagnostica ChatGPT** nell’anteprima e nella partita dell’organizzatore mostra i tempi per generazione, revisione e l’esito del controllo finale. Le durate del connettore escludono il tragitto browser-server. Un connettore PC precedente resta compatibile ma va aggiornato per trasmettere i tempi. Il risultato della prova in corso viene sostituito dalla prova successiva.
+
+Per i personaggi si preparano fino a quattro schede per volta. Bozza e revisione hanno ciascuna un limite di 131.072 caratteri, comprese le sequenze di escape JSON. Per le altre prove restano 16.384 caratteri. `TEXT_SIZE` indica testo troppo lungo, `EVENT_SIZE` un singolo evento troppo grande, `STREAM_SIZE` il superamento del limite complessivo del flusso. Il comando **Riprendi** sul lotto in pausa conserva le schede già preparate e richiede quelle mancanti.
+
+Per i lotti, il revisore riceve gli errori locali della bozza nella seconda chiamata. Se la revisione contiene il numero previsto di schede ma alcune sono incompatibili, il server salva quelle valide e sospende il lotto. La regia mostra la posizione nel gruppo, il campo e, quando disponibile, il numero dell’indizio. **Riprendi** richiede le sole schede mancanti. Una risposta con numero di schede errato o interamente invalida viene respinta. I messaggi di diagnosi non contengono nomi né testi delle schede.
+
+Per segnalare un problema bastano fase, modello, tempi e codice `CHAT_…`, con l’eventuale stato HTTP e il codice riconosciuto del servizio. I codici `GENERATE` e `REVIEW` distinguono le due richieste. `VALIDATE_REJECTED` indica una bocciatura esplicita, `VALIDATE_JSON` una risposta illeggibile e `VALIDATE_INVALID` una carta incompatibile. Un errore di accesso HTTP 403 non implica da solo una sessione scaduta. Non condividere token, link di accesso o log completi. Il servizio non ritenta automaticamente una generazione.
+
 ## Alternativa sul PC con .NET 10
 
 Per eseguire le richieste dal PC usa **Usa il connettore sul PC** se disponibile. Servono il .NET SDK 10, un browser sullo stesso dispositivo e una connessione a OpenAI. I passaggi seguenti riguardano solo questa modalità.

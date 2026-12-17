@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -11,6 +10,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using MoscoGame.Cards;
 
 namespace MoscoGame.Plus;
 
@@ -290,63 +290,24 @@ internal sealed partial class OpenAiPlan(HttpClient http)
         return selected;
     }
 
-    internal async Task<string> CompleteAsync(Session session, string model, string instructions, string user, CancellationToken ct)
+    internal async Task<string> CompleteAsync(Session session, string model, string instructions, string user,
+        CancellationToken ct, int textLimit = PlanCards.MaxCardChars)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(75));
         using var request = Authorized(HttpMethod.Post, Resource + "/responses", session);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
-        request.Content = JsonContent.Create(new
+        // The JSON body is small. Send a known Content-Length, also over HTTP/1.1.
+        request.Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(new
         {
             model, instructions,
             input = new[] { new { role = "user", content = user } },
             store = false, stream = true
-        });
+        }));
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
         await RequireSuccessAsync(response, "Generazione", deadline.Token);
-        if (!string.Equals(response.Content.Headers.ContentType?.MediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("OpenAI non ha restituito un flusso di eventi.");
-
-        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(deadline.Token), Encoding.UTF8);
-        var content = new StringBuilder();
-        var eventData = new StringBuilder();
-        var characters = 0;
-        while (await reader.ReadLineAsync(deadline.Token) is { } line)
-        {
-            characters += line.Length;
-            if (characters > JsonLimit || content.Length > 16 * 1024)
-                throw new InvalidOperationException("La risposta ChatGPT supera la dimensione prevista.");
-            if (line.StartsWith("data:", StringComparison.Ordinal))
-            {
-                if (eventData.Length > 0)
-                    eventData.Append('\n');
-                eventData.Append(line.AsSpan(line.Length > 5 && line[5] == ' ' ? 6 : 5));
-                continue;
-            }
-            if (line.Length != 0 || eventData.Length == 0)
-                continue;
-
-            var data = eventData.ToString();
-            if (data == "[DONE]")
-                break;
-            using var item = JsonDocument.Parse(data, new JsonDocumentOptions { MaxDepth = 24 });
-            eventData.Clear();
-            switch (String(item.RootElement, "type"))
-            {
-                case "response.output_text.delta":
-                    content.Append(String(item.RootElement, "delta"));
-                    break;
-                case "response.completed":
-                    if (content.Length > 0)
-                        return content.ToString();
-                    throw new InvalidOperationException("ChatGPT ha completato la richiesta senza una carta.");
-                case "response.failed":
-                case "response.incomplete":
-                case "error":
-                    throw new InvalidOperationException("ChatGPT non ha completato la risposta.");
-            }
-        }
-        throw new InvalidOperationException("Il flusso ChatGPT è terminato prima della conferma di completamento.");
+        return await ReadInferenceAsync(response, textLimit, deadline.Token);
     }
 
     internal async Task RevokeAsync(Session session)
@@ -385,7 +346,7 @@ internal sealed partial class OpenAiPlan(HttpClient http)
         return await ReadContentAsync(response, ct);
     }
 
-    private sealed class ReplyTooLarge() : InvalidOperationException("La risposta OpenAI supera la dimensione prevista.");
+    internal sealed class ReplyTooLarge() : InvalidOperationException("La risposta OpenAI supera la dimensione prevista.");
 
     private static async Task<JsonDocument> ReadContentAsync(HttpResponseMessage response, CancellationToken ct,
         int limit = JsonLimit)

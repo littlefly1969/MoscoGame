@@ -60,11 +60,11 @@ public sealed partial class Rooms
                 var index=choices.FindIndex(c=>c.Id==result.Cards[0].Id);
                 if (index<0) throw new Fault(503,"La selezione del volto non è valida.");
                 selected=cast.Options[index];
-                source=new("chatgpt","Personaggio scelto e verificato da ChatGPT.",result.Model,true);
+                source=new("chatgpt","Personaggio scelto e verificato da ChatGPT.",result.Model,true,result.Report);
             }
             catch (Fault error) when (profile.Fallback && error.Status is 403 or 503 or 504 && !ct.IsCancellationRequested)
             {
-                source=new("fallback",error.Message+" Uso un volto dell’archivio.","",true);
+                source=new("fallback",error.Message+" Uso un volto dell’archivio.",error.Report?.Model??"",true,error.Report);
             }
         }
         if (!await RenderSlots.WaitAsync(TimeSpan.FromSeconds(4),ct))

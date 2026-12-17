@@ -1,11 +1,104 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using MoscoGame.Cards;
 using Microsoft.AspNetCore.WebUtilities;
 
 namespace MoscoGame.Plus;
 
 internal static partial class SelfTest
 {
+    private static async Task TestPeopleStreamAsync(PersonalPlans api, string binding,
+        SimulatedOpenAi provider, CancellationToken ct)
+    {
+        static string[] Items(int count, int length, char fill = 'a') =>
+            Enumerable.Range(1,count).Select(i => i.ToString().PadRight(length,fill)).ToArray();
+        var before = provider.Responses;
+        int filled = 0;
+        foreach (var count in new[] { 4, 4, 2 })
+        {
+            var request = new PeopleRequest(count, [], "");
+            var job = PlanJob.Local("people","Teatro") with { People = request };
+            var people = Enumerable.Range(filled, count).Select(i =>
+                new PersonSheet($"Interprete {i}", Items(8,80), "Teatro", "Italia", "Oggi", 3, "Attore",
+                    1970, new string('è',600), Items(5,160), Items(4,240), Items(5,240,'ò'))).ToArray();
+            var card = JsonSerializer.Serialize(new { people }, JsonSerializerOptions.Web);
+            Check(card.Length > PlanCards.MaxCardChars, "Schede oltre il limite di una carta");
+            // Split the text into small deltas, as in a real stream with per-token metadata.
+            var stream = new StringBuilder();
+            for (int i=0; i<card.Length; i+=4)
+            {
+                var delta = card.Substring(i,Math.Min(4,card.Length-i));
+                stream.Append("event: response.output_text.delta\ndata: ")
+                    .Append(JsonSerializer.Serialize(new { type="response.output_text.delta", delta,
+                        sequence_number=i/4, output_index=0, content_index=0 })).Append("\n\n");
+            }
+            stream.Append("data: {\"type\":\"response.completed\"}\n\n");
+            Check(stream.Length > 256*1024,"Metadati oltre il vecchio limite");
+            provider.NextReply = new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                { Content = new StringContent(stream.ToString(),Encoding.UTF8,"text/event-stream") };
+            provider.Outputs.Enqueue("{\"valid\":true,\"card\":"+card+"}");
+            var result = await api.Generate(binding,job,ct);
+            using var reviewInput = JsonDocument.Parse(provider.Inputs[^1].Input);
+            var sheets = PersonSheet.Read(result.Card,request);
+            Check(reviewInput.RootElement.GetProperty("draft").GetString()==card &&
+                result.Report.Matches(result.Model,true) && sheets[^1].Biography==people[^1].Biography &&
+                sheets[^1].Clues[^1]==people[^1].Clues[^1],"Bozza, revisione e consegna senza tagli");
+            filled += sheets.Length;
+        }
+        Check(filled==10 && provider.Responses==before+6 && provider.Outputs.Count==0,
+            "Dieci personaggi in tre gruppi senza chiamate extra");
+    }
+
+    private static async Task TestPersonChecks(PersonalPlans api, string binding,
+        SimulatedOpenAi provider, CancellationToken ct)
+    {
+        var request=new PeopleRequest(2,[],"");
+        var job=PlanJob.Local("people","Sport") with { People=request };
+        var first=new PersonSheet("Marco Rossi",["Rossi"],"Sport","Italia","Oggi",2,"Atleta",
+            1970,"Biografia",[],["Un primato"],["Nel prossimo turno","Due","Tre","Quattro","Cinque"]);
+        first.Validate(); // "prossimo" contains "rossi" but never reveals the answer.
+        var second=first with { Name="Stella Verde", Aliases=["Verde"] };
+        var bad=second with { Clues=["Uno","Due","La parola VÉRDE!","Quattro","Cinque"] };
+        string Batch(params PersonSheet[] people) => JsonSerializer.Serialize(new { people },JsonSerializerOptions.Web);
+        void Pair(string draft,string review)
+        {
+            provider.Outputs.Enqueue(draft);
+            provider.Outputs.Enqueue("{\"valid\":true,\"card\":"+review+"}");
+        }
+        var before=provider.Responses;
+        Pair(Batch(first,bad),Batch(first,second));
+        var fixedResult=await api.Generate(binding,job,ct);
+        using var review=JsonDocument.Parse(provider.Inputs[^1].Input);
+        var hints=review.RootElement.GetProperty("validation");
+        Check(hints.GetArrayLength()==1 && hints[0].GetString()!.Contains("Scheda 2") &&
+            hints[0].GetString()!.Contains("indizio 3") && !hints[0].GetString()!.Contains("Verde") &&
+            PersonSheet.ReadDelivery(fixedResult.Card,request).People.Length==2,"Correzione mirata del secondo personaggio");
+
+        Pair("bozza incompleta",Batch(first,bad));
+        var partialResult=await api.Generate(binding,job,ct);
+        var partial=PersonSheet.ReadDelivery(partialResult.Card,request);
+        Check(partial.People.Single().Name==first.Name && partial.Skipped.Single()==new PersonIssue(2,"reveal",3) &&
+            !partialResult.Card.GetRawText().Contains("Verde"),"Consegna solo le schede valide");
+
+        Pair(Batch(first),Batch(first with { Facts=[] },bad));
+        try { await api.Generate(binding,job,ct); throw new InvalidOperationException("Schede errate accettate"); }
+        catch (PlanError error) when (error.Report is {} report)
+        {
+            Check(report.Matches(fixedResult.Model,false) && report.Issue==new PersonIssue(1,"facts") &&
+                error.Message.Contains("curiosità") && !error.Message.Contains(first.Name) &&
+                !(report with {Issue=new PersonIssue(2,"private")}).Matches(fixedResult.Model,false),
+                "Diagnosi circoscritta a posizione e regola");
+        }
+        Check(provider.Responses==before+6,"Nessun tentativo aggiuntivo per i personaggi");
+        using var missing=JsonDocument.Parse(Batch(first));
+        try { PersonSheet.ReadDelivery(missing.RootElement,request); throw new Exception("Gruppo incompleto accettato"); }
+        catch (PersonValidationException e) when (e.Issue.Rule=="count") { }
+        using var forged=JsonDocument.Parse("""{"people":[],"skipped":[{"sheet":9,"rule":"private"}]}""");
+        try { PersonSheet.ReadDelivery(forged.RootElement,request); throw new Exception("Scarto non verificato"); }
+        catch (PersonValidationException e) when (e.Issue.Rule=="count") { }
+    }
+
     private static async Task TestServerAsync(OpenAiPlan plan,SimulatedOpenAi provider,string root,CancellationToken ct)
     {
         var data=Directory.CreateDirectory(Path.Combine(root,"vault")).FullName;
@@ -100,6 +193,106 @@ internal static partial class SelfTest
             PrepareCard();
             var generated=await api.Generate(second,job,ct);
             Check(generated.Card.GetProperty("answer").GetString()=="cinque","Solo il token del secondo organizzatore");
+            Check(generated.Report.Matches(generated.Model,true), "Tempi di generazione e revisione");
+            var beforeTest=provider.Responses;
+            Check((await api.Models(second,ct)).Contains(generated.Model) && provider.Responses==beforeTest,
+                "Controllo modelli senza inferenza");
+            async Task CheckFailure(string stage,string reason,string? code=null,int? status=null)
+            {
+                try { await api.Generate(second,job,ct); }
+                catch (PlanError ex) when (ex.Status==503 && ex.Report is {} report)
+                {
+                    Check(report.Stage==stage && report.Reason==reason && report.ProviderCode==code &&
+                        report.Matches(generated.Model,false) && ex.Message==report.Describe() &&
+                        (status==null || (report.HttpStatus==status && ex.Message.Contains($"HTTP {status}"))) &&
+                        !ex.Message.Contains("private") && !ex.Message.Contains("cinque"),"Diagnosi "+stage+" "+reason);
+                    return;
+                }
+                throw new InvalidOperationException("Errore di generazione non classificato");
+            }
+            provider.NextReply=new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.BadRequest)
+            {
+                Content=new StringContent("""{"error":{"code":"unsupported_model","message":"private"}}""")
+            };
+            await CheckFailure("generate","http","unsupported_model");
+            provider.NextReply=new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.Forbidden)
+            {
+                Content=new StringContent("""{"error":{"code":"private"}}""")
+            };
+            await CheckFailure("generate","access");
+            Check(api.GetStatus(second).Online,"Un rifiuto di accesso non cancella la sessione");
+            provider.NextReply=new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content=new StringContent("data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"rate_limit_exceeded\"}}}\n\n",
+                    Encoding.UTF8,"text/event-stream")
+            };
+            await CheckFailure("generate","quota","rate_limit_exceeded",200);
+
+            void Reply(string body,string? type)
+            {
+                var content=new StringContent(body,Encoding.UTF8,type ?? "text/plain");
+                if (type==null) content.Headers.ContentType=null;
+                provider.NextReply=new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content=content };
+            }
+            var delta="data: "+System.Text.Json.JsonSerializer.Serialize(new { type="response.output_text.delta",
+                delta=Candidate })+"\r\n\r\n";
+            var done="data: {\"type\":\"response.completed\"}\r\n\r\n";
+            foreach (var type in new string?[] { null,"application/json","application/octet-stream","text/plain" })
+            {
+                var count=provider.Responses;
+                Reply(": keep-alive\r\nevent: response.output_text.delta\r\n"+delta+done,type);
+                provider.Outputs.Enqueue("{\"valid\":true,\"card\":"+Candidate+"}");
+                var accepted=await api.Generate(second,job,ct);
+                Check(accepted.Card.GetProperty("answer").GetString()=="cinque" && provider.Responses==count+2 &&
+                    accepted.Report.Matches(generated.Model,true),"Eventi completi con intestazione assente o errata");
+            }
+            var attempts=provider.Responses;
+            Reply(" \n<html>private</html>","text/html");
+            await CheckFailure("generate","stream_html",status:200);
+            Reply("",null);
+            await CheckFailure("generate","stream_empty",status:200);
+            Reply("private","text/plain");
+            await CheckFailure("generate","stream",status:200);
+            Reply(Candidate,"application/json");
+            await CheckFailure("generate","stream_json",status:200);
+            Reply("{\n\"error\":{\"code\":\"unsupported_model\",\"message\":\"private\"}\n}","application/json");
+            await CheckFailure("generate","stream_error","unsupported_model",200);
+            Reply("""{"error":{"code":"private"}}""","text/event-stream");
+            await CheckFailure("generate","stream_error",status:200);
+            Reply(delta+"data: [DONE]\n\n","text/plain");
+            await CheckFailure("generate","incomplete",status:200);
+            Reply(delta+"data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"rate_limit_exceeded\"}}}\n\n"+done,null);
+            await CheckFailure("generate","quota","rate_limit_exceeded",200);
+            Reply(new string('x',262145),"text/plain");
+            await CheckFailure("generate","event_size");
+            Check(provider.Responses==attempts+9 && provider.Outputs.Count==0,"Nessun nuovo tentativo o revisione dopo un errore");
+            Reply("data: "+new string('x',140000)+"\ndata: "+new string('y',140000)+"\n\n","text/event-stream");
+            await CheckFailure("generate","event_size");
+            Reply(string.Concat(Enumerable.Repeat(":"+new string('x',4095)+"\n",1024)),"text/event-stream");
+            await CheckFailure("generate","stream_size");
+            provider.Outputs.Enqueue(new string('x',PlanCards.MaxCardChars+1));
+            await CheckFailure("generate","text_size");
+            provider.Outputs.Enqueue(Candidate);
+            provider.Outputs.Enqueue(new string('x',PlanCards.MaxCardChars+1));
+            await CheckFailure("review","text_size");
+            await CheckFailure("generate","incomplete");
+            provider.Outputs.Enqueue(Candidate);
+            await CheckFailure("review","incomplete");
+            foreach (var (review,reason) in new[] {
+                ("private","json"), ("""{"valid":false}""","rejected"), ("""{"valid":true}""","format"),
+                ("""{"valid":true,"card":{"game":"quiz","answer":"private"}}""","invalid") })
+            {
+                provider.Outputs.Enqueue(Candidate);
+                provider.Outputs.Enqueue(review);
+                await CheckFailure("validate",reason);
+            }
+            await TestPeopleStreamAsync(api, second, provider, ct);
+            await TestPersonChecks(api, second, provider, ct);
+            var trace=new PlanTrace { Model=generated.Model };
+            trace.Begin("generate");
+            var timeout=trace.Finish(new OperationCanceledException());
+            Check(timeout.Reason=="timeout" && timeout.GenerationMs!=null && timeout.ReviewMs==null,
+                "Timeout distinto dalla revisione mai eseguita");
             provider.ExpectedBearer="updated";
             PrepareCard();
             await api.Generate(first,job,ct);

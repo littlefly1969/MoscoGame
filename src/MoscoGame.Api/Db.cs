@@ -7,6 +7,7 @@ namespace MoscoGame.Api;
 public sealed class Fault(int status, string message) : Exception(message)
 {
     public int Status => status;
+    internal MoscoGame.Cards.PlanReport? Report { get; init; }
     public static Fault Invalid(string message) => new(400, message);
     public static Fault Denied() => new(403, "Operazione non consentita.");
     public static Fault Unauthorized() => new(401, "Sessione assente o scaduta.");

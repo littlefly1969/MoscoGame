@@ -107,7 +107,8 @@ internal sealed class PlanVault : IDisposable
     }
 }
 
-internal sealed class PlanError(int status,string detail) : Exception(detail)
+internal sealed class PlanError(int status,string detail, MoscoGame.Cards.PlanReport? report=null) : Exception(detail)
 {
     internal int Status { get; }=status;
+    internal MoscoGame.Cards.PlanReport? Report { get; }=report;
 }

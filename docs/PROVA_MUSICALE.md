@@ -2,6 +2,16 @@
 
 Per il controllo automatico dal server usa [Telecomando Echo](../tools/alexa/SERVER.md). Ogni organizzatore collega il suo dispositivo, sceglie la partita e salva il proprio elenco di titoli. In alternativa usa il [connettore sul PC](../tools/alexa/README.md). Scegli un solo lettore per prova.
 
+## Brani scelti da ChatGPT per Echo
+
+1. In **Le mie risorse** collega ChatGPT personale, associa Echo e assegnalo alla partita. Puoi lasciare la lista vuota.
+2. Collega la TV. Scegli **Indovina la canzone** nel turno singolo oppure includila nel tabellone.
+3. Come fonte scegli **ChatGPT personale**, seleziona il lettore Echo e lascia **Scelta libera su Amazon Music**. In alternativa, **Solo dalla lista salvata** limita la scelta ai brani preparati.
+4. Imposta tema, difficoltà e pubblico. Per esempio, usa come tema «Pop italiano anni Novanta, singoli da classifica». Puoi personalizzare anche le istruzioni della prova nelle preferenze ChatGPT.
+5. Autorizza la riproduzione e avvia. Per ogni turno musicale ChatGPT propone e revisiona un brano. Nella scelta libera riceve fino a 100 coppie titolo e artista già giocate come esclusioni. La lista salvata resta privata e invariata. Se la generazione fallisce, la riserva può scegliere un brano salvato solo se abilitata e disponibile.
+
+Alexa cerca il brano su Amazon Music. Disponibilità, versione e contenuto effettivo dipendono dal servizio. Per controllare in anticipo cosa può partire, usa la lista salvata. Se Alexa non conferma titolo, artista o avvio, la partita si sospende senza penalità. Il ripristino conserva la stessa carta.
+
 ## Avvio e risposte
 
 Il connettore Echo verifica titolo e artista e attende fino a 15 secondi dopo la richiesta accettata. Il tempo di gioco parte solo dopo la conferma, con audio attivo, posizione entro i primi due secondi e durata residua sufficiente. Negli ascolti manuali la regia mostra al proprietario le eventuali differenze tra richiesta e riproduzione, senza cambiare la lista.

@@ -24,10 +24,15 @@ class Handler(socketserver.StreamRequestHandler):
                 env={"OPENBLAS_NUM_THREADS": "1", "OPENCV_IO_MAX_IMAGE_PIXELS": "16000000"},
                 check=True,
             )
-            if len(result.stdout) <= MAX_OUTPUT:
+            if 0 < len(result.stdout) <= MAX_OUTPUT:
                 self.wfile.write(result.stdout)
+                return
+            error = "format"
+        except subprocess.TimeoutExpired:
+            error = "timeout"
         except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
-            return
+            error = "worker"
+        self.wfile.write(json.dumps({"photos": [], "error": error}).encode())
 
 
 if __name__ == "__main__":

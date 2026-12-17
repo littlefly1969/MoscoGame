@@ -40,7 +40,14 @@ export type GenerationProfile = {
   adultsOnly: boolean; explicitContent: boolean; fallback: boolean;
 };
 
+export type PlanReport = {
+  model: string; stage: string; reason: string;
+  generationMs: number | null; reviewMs: number | null; totalMs: number;
+  httpStatus?: number | null; providerCode?: string | null;
+};
+
 export type GenerationResult = {
+  report?: PlanReport | null;
   source: 'chatgpt' | 'fallback' | 'catalog' | 'manual' | 'archive';
   model: string; message: string; requestedAI?: boolean;
 };
@@ -63,7 +70,7 @@ export type Move = {
   skip?: boolean;
   policies?: GamePolicies;
   portraits?: boolean; portraitScope?: PortraitScope; category?: string; maskId?: string; portraitConsent?: boolean;
-  personArchive?: boolean; generate?: boolean; provider?: 'chatgpt'; profile?: GenerationProfile; musicConsent?: boolean;
+  personArchive?: boolean; generate?: boolean; provider?: 'chatgpt'; profile?: GenerationProfile; musicConsent?: boolean; echoSong?: boolean;
   cardId?: string;
   playerId?: string;
   rules?: VisibilityRule[];
@@ -90,7 +97,7 @@ export type RoomView = RoomSummary & {
 };
 
 export class ApiError extends Error {
-  constructor(public readonly status: number, message: string) {
+  constructor(public readonly status: number, message: string, public readonly report?: PlanReport) {
     super(message);
     this.name = 'ApiError';
   }
@@ -105,7 +112,7 @@ export async function api<T>(path: string, body?: unknown, signal?: AbortSignal,
   const close = () => request.abort();
   if (signal?.aborted) close();
   signal?.addEventListener('abort', close, { once: true });
-  const generating = path === '/api/generate' || (typeof body === 'object' && body !== null &&
+  const generating = path === '/api/generate' || path === '/api/chat/test' || (typeof body === 'object' && body !== null &&
     (('generate' in body && body.generate === true) || ('portraits' in body && body.portraits === true)));
   const echoSong = path.startsWith('/api/echo/') && path.endsWith('/command') &&
     typeof body === 'object' && body !== null && 'action' in body &&
@@ -123,7 +130,7 @@ export async function api<T>(path: string, body?: unknown, signal?: AbortSignal,
     if (!response.ok) {
       const problem = await response.json().catch(() => null);
       const detail = response.status === 401 ? 'Accedi per continuare.' : 'Operazione non riuscita.';
-      throw new ApiError(response.status, typeof problem?.error === 'string' ? problem.error : detail);
+      throw new ApiError(response.status, typeof problem?.error === 'string' ? problem.error : detail, problem?.report);
     }
     if (response.status === 204) return undefined as T;
     return await response.json() as T;

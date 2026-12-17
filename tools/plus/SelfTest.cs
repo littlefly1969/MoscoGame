@@ -129,6 +129,7 @@ internal static partial class SelfTest
             ["draw"] = """{"game":"draw","prompt":"Ombrello","answer":"Ombrello","explanation":"Arco, manico e gocce di pioggia."}""",
             ["lips"] = """{"game":"lips","prompt":"","answer":"Buona mattina"}""",
             ["discover"] = """{"game":"discover","prompt":"In cucina","answer":"Aspetta che bolla"}""",
+            ["echoSong"] = """{"title":"Nuvole","artist":"Banda Blu"}""",
             ["music"] = JsonSerializer.Serialize(new { choiceId = track }),
             ["portrait"] = JsonSerializer.Serialize(new { choiceId = portrait }),
             ["morph"] = """
@@ -276,6 +277,7 @@ internal static partial class SelfTest
         internal bool RejectGrant { get; set; }
         internal int CatalogPadding { get; set; }
         internal int ExchangeAttempts { get; private set; }
+        internal HttpResponseMessage? NextReply { get; set; }
         internal int Responses => Inputs.Count;
         internal List<(string Instructions, string Input)> Inputs { get; } = [];
         internal Queue<string> Outputs { get; } = new();
@@ -325,6 +327,9 @@ internal static partial class SelfTest
                         .Select(slug => new { visibility = slug == "gpt-7" ? "hidden" : "list", slug, display_name = slug }) });
                 case "POST " + Resource + "/responses":
                     CheckBearer(request);
+                    Check(request.Content?.Headers.ContentType?.ToString() == "application/json" &&
+                        request.Content.Headers.ContentLength is > 0 &&
+                        request.Headers.Accept.Any(x => x.MediaType == "text/event-stream"), "Invio JSON con lunghezza nota");
                     using (var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct)))
                     {
                         var input = body.RootElement;
@@ -333,6 +338,7 @@ internal static partial class SelfTest
                             input.TryGetProperty("instructions", out _), "Contratto Responses");
                         Inputs.Add((input.GetProperty("instructions").GetString()!, input.GetProperty("input")[0].GetProperty("content").GetString()!));
                     }
+                    if (NextReply is {} reply) { NextReply=null; return reply; }
                     return Outputs.TryDequeue(out var output) ? Events(output, completed: true) : Events(Candidate, completed: false);
                 case "POST " + Issuer + "/api/accounts/oauth/revoke":
                     var revokeForm = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(ct));

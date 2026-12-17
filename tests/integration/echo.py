@@ -4,6 +4,66 @@ import concurrent.futures
 import time
 import uuid
 from run import MoscoGameIntegration, loopback_origin
+from chatlink import Connector, PROFILE
+
+
+def free_choice(case, board):
+    owner, opponent, device = case.register(), case.register(), case.browser()
+    expect = case.expect
+    room, _ = case.teams(owner, [[owner], [opponent]])
+    tv = case.pair_tv(owner, room)
+    remote = expect(owner.request("POST","/api/echo",{"name":"Studio"}))
+    key = expect(device.request("POST","/api/echo/activate",{},
+        headers={"Authorization":"Bearer "+remote["token"]}))["token"]
+    headers = {"Authorization":"Bearer "+key,"X-Mosco-Player":str(uuid.uuid4())}
+    def audio(action="poll", data=None):
+        return expect(device.request("POST","/api/player/"+action,data or {},headers=headers))
+    url = "/api/echo/"+remote["id"]
+    connector = Connector(case,owner)
+    case.assertIsNone(connector.poll())
+    profile = {**PROFILE,"topic":"Pop anni Novanta","difficulty":3}
+    options = dict(playerId=remote["id"],generate=True,profile=profile,echoSong=True)
+    case.room_view(tv,room["id"])
+    case.assertEqual(audio()["command"],"idle")
+    case.move(owner,room,"start",status=400,game="music",**options)
+    case.move(owner,room,"start",status=409,game="music",musicConsent=True,**options)
+    case.assertIsNone(connector.poll())
+    expect(owner.request("POST",url+"/assign",{"roomId":room["id"]}))
+    options["musicConsent"]=True
+    title={"title":"Notte segreta","artist":"I Velieri"}
+    if board:
+        case.move(owner,room,"board",board={"weights":{"music":1},"countdown":1},rounds=1,**options)
+        job=connector.claim(concurrent.futures.Future(),"echoSong")
+        connector.result(job,title)
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            future=pool.submit(case.move,owner,room,"start",game="music",**options)
+            job=connector.claim(future,"echoSong")
+            connector.result(job,title)
+            started=future.result()
+            case.assertEqual(started["generationResult"]["source"],"chatgpt")
+            case.assertNotIn(title["title"],str(started))
+    case.assertEqual(job["topic"],profile["topic"])
+    case.assertEqual(job["difficulty"],3)
+    case.assertEqual(job["audience"],profile["audience"])
+    case.assertFalse(job["choices"])
+    case.assertNotIn(remote["id"],str(job))
+    for _ in range(60):
+        view=case.room_view(tv,room["id"])
+        case.assertNotIn(title["title"],str(view))
+        case.assertNotIn(title["artist"],str(view))
+        work=audio()
+        if work["command"]=="play":
+            break
+        time.sleep(.15)
+    case.assertEqual(work["command"],"play")
+    case.assertEqual(work["song"],{**title,"durationMs":30000})
+    case.assertEqual(expect(owner.request("GET","/api/echo"))[0]["songs"],"")
+    ack={field:work[field] for field in ("trackId","window","activity","positionMs")}
+    audio("ack",{**ack,"state":"playing"})
+    case.assertEqual(case.room_view(tv,room["id"])["phase"],"playing")
+    expect(owner.request("POST",url+"/revoke",{}))
+    print("OK: ChatGPT to empty Echo, verified playback, private song, board =",board)
 
 
 def run(case):
@@ -179,3 +239,5 @@ if __name__ == "__main__":
     fixture.base_url=args.base_url
     fixture.ca_file=args.ca_file
     run(fixture)
+    free_choice(fixture,False)
+    free_choice(fixture,True)

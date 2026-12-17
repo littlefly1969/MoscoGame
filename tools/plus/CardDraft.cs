@@ -22,14 +22,14 @@ internal sealed record PlanJob(string Id, string Game, string Topic, int Difficu
         People?.Validate();
         if ((Game=="people")!=(People!=null)) throw new InvalidOperationException("Lotto non valido.");
         if (!Guid.TryParseExact(Id, "N", out _) ||
-            Game is not ("quiz" or "words" or "draw" or "lips" or "discover" or "morph" or "music" or "portrait" or "guillotine" or "zoom" or "mime" or "person" or "order" or "people") ||
+            Game is not ("quiz" or "words" or "draw" or "lips" or "discover" or "morph" or "music" or "echoSong" or "portrait" or "guillotine" or "zoom" or "mime" or "person" or "order" or "people") ||
             Topic is not { Length: <= 300 } || Topic.Any(char.IsControl) ||
             Difficulty is < 1 or > 3 || !Text(Audience, 100) || (ExplicitContent && !AdultsOnly) ||
             Instructions is not { Length: <= 1200 } ||
             Instructions.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')) ||
-            Choices is null || (Game is "music" or "portrait" ? Choices.Length is < 1 or > 100 : Choices.Length != 0) ||
+            Choices is null || (Game is "music" or "portrait" ? Choices.Length is < 1 or > 100 : Game=="echoSong" ? Choices.Length>100 : Choices.Length != 0) ||
             Choices.Any(c => c is null || !Text(c.Id, 128) || !Text(c.Title, 100) || !Text(c.Artist, 100)) ||
-            (Game == "portrait" && Choices.Any(c => !Metadata(c.Title) || !Metadata(c.Artist) ||
+            (Game is ("portrait" or "echoSong") && Choices.Any(c => !Metadata(c.Title) || !Metadata(c.Artist) ||
                 c.Id.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch is not '-' and not '_'))) ||
             Choices.Select(c => c.Id).Distinct(StringComparer.Ordinal).Count() != Choices.Length)
             throw new InvalidOperationException("Parametri della prova non validi.");
@@ -38,8 +38,19 @@ internal sealed record PlanJob(string Id, string Game, string Topic, int Difficu
 
 internal static class CardDraft
 {
+    private static string[] ReviewChecks(string draft, PeopleRequest request)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(draft, new JsonDocumentOptions { MaxDepth=12, AllowDuplicateProperties=false });
+            return PersonSheet.Inspect(doc.RootElement,request).Skipped.Select(x=>x.Describe()).ToArray();
+        }
+        catch (PersonValidationException error) { return [error.Issue.Describe()]; }
+        catch (JsonException) { return ["Bozza JSON illeggibile. Ricostruisci il gruppo completo."]; }
+    }
+
     internal static async Task<JsonElement> GenerateAsync(OpenAiPlan openAi, OpenAiPlan.Session session, string model,
-        PlanJob job, JsonSerializerOptions json, CancellationToken ct, Func<Task>? beforeReview = null)
+        PlanJob job, JsonSerializerOptions json, CancellationToken ct, Func<Task>? beforeReview = null, PlanTrace? trace = null)
     {
         job.Validate();
         // Keep account and job identifiers local. Never splice organiser text into developer instructions.
@@ -48,25 +59,38 @@ internal static class CardDraft
             job.Game, job.Topic, job.Difficulty, job.Audience, job.AdultsOnly, job.ExplicitContent,
             job.Instructions, job.Choices, count=job.People?.Count, exclude=job.People?.Exclude, draft
         };
+        var textLimit = PlanCards.MaxOutputChars(job.People);
+        trace?.Begin("generate");
         var candidate = await openAi.CompleteAsync(session, model, PlanCards.GenerationPrompt(job.Game),
-            JsonSerializer.Serialize(Input(null), json), ct);
+            JsonSerializer.Serialize(Input(null), json), ct, textLimit);
 
         // A malformed draft can still be repaired. Only the complete second response can leave the connector.
         ct.ThrowIfCancellationRequested();
+        trace?.Begin("delivery");
         if (beforeReview != null) await beforeReview();
+        trace?.Begin("review");
+        var reviewInput = JsonSerializer.SerializeToNode(Input(candidate),json)!.AsObject();
+        if (job.People!=null)
+            reviewInput["validation"] = JsonSerializer.SerializeToNode(ReviewChecks(candidate,job.People),json);
         var review = await openAi.CompleteAsync(session, model, PlanCards.ReviewPrompt(job.Game),
-            JsonSerializer.Serialize(Input(candidate), json), ct);
+            reviewInput.ToJsonString(json), ct, textLimit);
+        trace?.Begin("validate");
         using var result = JsonDocument.Parse(review, new JsonDocumentOptions { MaxDepth = 12, AllowDuplicateProperties = false });
         var root = result.RootElement;
+        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("valid", out var decision) &&
+            decision.ValueKind == JsonValueKind.False)
+            throw new PlanFailure("rejected", "La revisione automatica ha respinto la carta.");
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("valid", out var accepted) ||
             accepted.ValueKind != JsonValueKind.True || !root.TryGetProperty("card", out var card) ||
-            card.ValueKind != JsonValueKind.Object || card.GetRawText().Length > 16384)
-            throw new InvalidOperationException("La revisione automatica ha respinto la carta o non ha restituito una carta completa.");
+            card.ValueKind != JsonValueKind.Object || card.GetRawText().Length > textLimit)
+            throw new PlanFailure("format", "La revisione automatica ha respinto la carta o non ha restituito una carta completa.");
 
         if (job.People!=null)
         {
-            PersonSheet.Read(card,job.People);
-            return card.Clone();
+            // Forward only validated fields, independent of extra payload or whitespace.
+            var group = PersonSheet.Inspect(card, job.People);
+            if (group.People.Length==0) throw new PersonValidationException(group.Skipped[0]);
+            return JsonSerializer.SerializeToElement(group, JsonSerializerOptions.Web);
         }
         var parsed = PlanCards.ParseDeck(job.Game, card.GetRawText());
         if ((job.Game is "music" or "portrait") && !job.Choices.Any(choice => choice.Id == parsed[0].Id))

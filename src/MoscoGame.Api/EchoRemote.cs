@@ -76,8 +76,55 @@ internal static class EchoRemote
     // Serialize a manual request with game acquisition, without blocking the player's heartbeats.
     internal static async Task Reserve(NpgsqlConnection db,string id)
     {
-        if(await db.Scalar("SELECT 'ok'::text WHERE pg_try_advisory_xact_lock(hashtextextended($1, 8471))",id)==null)
-            throw new Fault(409,"Comando Echo in corso. Attendi la conferma prima di riprovare.");
+        if(await db.Scalar("SELECT 'ok'::text WHERE pg_try_advisory_xact_lock(hashtextextended($1, 8471))",id)!=null)
+        {
+            lock(Gate) if(!ManualCommands.Contains(id)) return;
+        }
+        throw new Fault(409,"Comando Echo in corso. Attendi la conferma prima di riprovare.");
+    }
+
+    // The single API instance owns the connectors. Transfer the exclusion from the
+    // short transaction to a per-device lease before returning the database connection.
+    private static readonly HashSet<string> ManualCommands=[];
+    private sealed class ManualLease(string id) : IDisposable
+    {
+        private bool held;
+        public void Claim()
+        {
+            lock(Gate)
+            {
+                if(!ManualCommands.Add(id)) throw Fault.Stale();
+                held=true;
+            }
+        }
+        public void Dispose()
+        {
+            lock(Gate) if(held) ManualCommands.Remove(id);
+        }
+    }
+
+    private static Selection? ValidateCommand(Command input,string catalog)
+    {
+        if(input.Compare && input.Action is not ("track" or "advance"))throw Fault.Invalid("Confronto non disponibile.");
+        Selection? song=null;
+        if(input.Action=="select")
+        {
+            if(!input.Confirm || !Guid.TryParseExact(input.OutputKey,"N",out _) || input.TrackId!=null || input.After!=null)
+                throw Fault.Invalid("Seleziona e conferma un’uscita disponibile.");
+        }
+        else if(input.OutputKey!=null || input.Confirm)throw Fault.Invalid("Comando audio non valido.");
+        else if(input.Action is "track" or "advance")
+        {
+            if(string.IsNullOrEmpty(input.TrackId) ||
+                (input.Action=="advance" ? input.After?.Length!=32 : input.After!=null))
+                throw Fault.Invalid("Selezione del brano non valida.");
+            var track=JsonSerializer.Deserialize<Entry[]>(catalog,Db.Json)?.FirstOrDefault(t=>t.Id==input.TrackId)
+                ?? throw new Fault(409,"Brano non presente nella lista salvata. Aggiorna Echo.");
+            song=new(track.Title,track.Artist);
+        }
+        else if(input.Action is not ("outputs" or "play" or "pause" or "next" or "previous") || input.TrackId!=null || input.After!=null)
+            throw Fault.Invalid("Comando audio non valido.");
+        return song;
     }
 
     private static string Failure(string? code) => code switch
@@ -254,35 +301,21 @@ internal static class EchoRemote
         });
         app.MapPost("/api/echo/{id}/command",async (string id,Command input,HttpContext c,Identity auth,NpgsqlDataSource pool)=>{
             var owner=await auth.Authenticate(c);
-            await using var db=await pool.OpenConnectionAsync(c.RequestAborted);
-            await using var tx=await db.BeginTransactionAsync(c.RequestAborted);
-            await Reserve(db,id);
-            var catalog=await db.Scalar("""
-                SELECT p.tracks::text FROM echo_remotes e JOIN music_players p ON p.id=e.id
-                WHERE e.id=$1 AND e.owner_id=$2 AND p.room_id IS NULL
-                """,id,owner.Id) ?? throw Fault.Denied();
-            if(input.Compare && input.Action is not ("track" or "advance"))throw Fault.Invalid("Confronto non disponibile.");
-            Selection? song=null;
-            if(input.Action=="select")
+            Selection? song;
+            using var lease=new ManualLease(id);
+            await using(var db=await pool.OpenConnectionAsync(c.RequestAborted))
+            await using(var tx=await db.BeginTransactionAsync(c.RequestAborted))
             {
-                if(!input.Confirm || !Guid.TryParseExact(input.OutputKey,"N",out _) || input.TrackId!=null || input.After!=null)
-                    throw Fault.Invalid("Seleziona e conferma un’uscita disponibile.");
+                await Reserve(db,id);
+                var catalog=await db.Scalar("""
+                    SELECT p.tracks::text FROM echo_remotes e JOIN music_players p ON p.id=e.id
+                    WHERE e.id=$1 AND e.owner_id=$2 AND p.room_id IS NULL
+                    """,id,owner.Id) ?? throw Fault.Denied();
+                song=ValidateCommand(input,catalog);
+                lease.Claim();
+                await tx.CommitAsync(c.RequestAborted);
             }
-            else if(input.OutputKey!=null || input.Confirm)throw Fault.Invalid("Comando audio non valido.");
-            else if(input.Action is "track" or "advance")
-            {
-                if(string.IsNullOrEmpty(input.TrackId) ||
-                    (input.Action=="advance" ? input.After?.Length!=32 : input.After!=null))
-                    throw Fault.Invalid("Selezione del brano non valida.");
-                var track=JsonSerializer.Deserialize<Entry[]>(catalog,Db.Json)?.FirstOrDefault(t=>t.Id==input.TrackId)
-                    ?? throw new Fault(409,"Brano non presente nella lista salvata. Aggiorna Echo.");
-                song=new(track.Title,track.Artist);
-            }
-            else if(input.Action is not ("outputs" or "play" or "pause" or "next" or "previous") || input.TrackId!=null || input.After!=null)
-                throw Fault.Invalid("Comando audio non valido.");
-            var response=await Send(id,input,song,c.RequestAborted);
-            await tx.CommitAsync();
-            return response;
+            return await Send(id,input,song,c.RequestAborted);
         });
         app.MapPost("/api/echo/{id}/assign",async (string id,Assign input,HttpContext c,Identity auth,NpgsqlDataSource pool)=>{
             var owner=await auth.Authenticate(c);

@@ -78,6 +78,7 @@ docker run -d --name mosco-ci-apache --network host -e "EDGE_PORT=$edge_port" \
       sed -Ei "s/^#(LoadModule (ssl|socache_shmcb|headers|proxy|proxy_http)_module .*)/\\1/; s/^Listen 80$/Listen $EDGE_PORT/" conf/httpd.conf
       echo "Include /etc/moscogame/apache.conf" >> conf/httpd.conf
       echo "LogLevel warn ssl:info" >> conf/httpd.conf
+      mkdir -p /var/log/apache2
       httpd -t
       exec httpd-foreground'
 play() {
@@ -89,7 +90,7 @@ echo 'Public HTTPS on Apache, HTTP on the private network'
 play
 # An intentionally non-secret marker must never be logged as a query or header.
 curl --noproxy '*' --resolve "game.test:$edge_port:127.0.0.1" --cacert "$tmp/edge/fullchain.pem"     --fail "https://game.test:$edge_port/health?mosco-ci-secret-marker=1" >/dev/null
-docker exec mosco-ci-apache sh -ec 'grep -F "/health" /var/log/moscogame-apache-access.log; ! grep -F mosco-ci-secret-marker /var/log/moscogame-apache-access.log'
+docker exec mosco-ci-apache sh -ec 'grep -F "/health" /var/log/apache2/moscogame-access.log; ! grep -F mosco-ci-secret-marker /var/log/apache2/moscogame-access.log'
 docker exec mosco-ci-nginx sh -ec 'grep -F "/health" /var/log/nginx/moscogame-access.log; ! grep -F mosco-ci-secret-marker /var/log/nginx/moscogame-access.log' 
 
 # Move TLS to Nginx without changing the app or database.

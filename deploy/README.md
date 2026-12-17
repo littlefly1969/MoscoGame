@@ -135,23 +135,7 @@ Riferimenti tecnici · [Porte Docker](https://docs.docker.com/engine/network/por
 
 PostgreSQL 18 è fissato al digest dell'indice multiarch ufficiale, identico nelle prove CI e nei due Compose. Per aggiornarlo, modificare deliberatamente i tre riferimenti in un solo commit e verificare migrazione, avvio e ripristino prima del rilascio. Non cambiare major version senza un piano di migrazione.
 
-Gli access log MoscoGame registrano IP, orario, metodo, percorso senza query string, esito, dimensione e durata. Non registrano cookie, header Authorization, corpo delle richieste o query. Apache usa `/var/log/moscogame-apache-access.log`; Nginx usa `/var/log/nginx/moscogame-access.log`. Installare e verificare la rotazione sui server che ospitano i proxy, ad esempio in `/etc/logrotate.d/moscogame-apache` (Ubuntu):
-
-```
-/var/log/moscogame-apache-access.log {
-    daily
-    rotate 7
-    missingok
-    notifempty
-    compress
-    delaycompress
-    create 0640 root adm
-    sharedscripts
-    postrotate
-        systemctl reload apache2
-    endscript
-}
-```
+Gli access log MoscoGame registrano IP, orario, metodo, percorso senza query string, esito, dimensione e durata. Non registrano cookie, header Authorization, corpo delle richieste o query. Apache scrive in `/var/log/apache2/moscogame-access.log` e Nginx in `/var/log/nginx/moscogame-access.log`. Su Ubuntu verificare con `sudo logrotate --debug /etc/logrotate.conf` che la regola di Apache includa `/var/log/apache2/*.log`. Su altri sistemi predisporre la directory e la rotazione prima di ricaricare il proxy. Se si aggiorna un impianto esistente, rigenerare e installare il virtual host aggiornato, verificare con `sudo apachectl configtest` e ricaricare Apache. Conservare la regola dedicata al vecchio log finché il vecchio percorso riceve scritture. Evitare di aggiungere una seconda regola sul nuovo file.
 
 Per Nginx verificare che la regola distribuita dal pacchetto includa `/var/log/nginx/*.log`; mantenere sette rotazioni giornaliere e riaprire i file con il meccanismo della distribuzione. Evitare regole sovrapposte. Proteggere i log anche da utenti non amministratori. I log contengono indirizzi IP; limitare la conservazione ai fini di sicurezza e verificare la politica dei backup. Anche i log di errore degli altri proxy vanno controllati.
 

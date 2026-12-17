@@ -194,6 +194,16 @@ def run(case):
     expect(case.move_request(owner,game["id"],params),409)
     expect(owner.request("POST",url+"/assign",{"roomId":game["id"]}))
     params = case.payload(game,"start",game="music",playerId=second["id"],seconds=30)
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        listen = pool.submit(post,"listen")
+        observe()
+        manual = pool.submit(send)
+        pending = listen.result()["job"]
+        expect(case.move_request(owner,game["id"],params),409)
+        expect(owner.request("POST",url+"/command",{"action":"next"}),409)
+        case.assertEqual(audio("poll",{})["command"],"idle")
+        post("ack",200,{"requestId":pending["requestId"],"accepted":True})
+        case.assertTrue(manual.result()["accepted"])
     expect(case.move_request(owner,game["id"],params))
     expect(owner.request("POST",url+"/command",{"action":"next"}),403)
     expect(owner.request("POST",url+"/command",{"action":"outputs"}),403)

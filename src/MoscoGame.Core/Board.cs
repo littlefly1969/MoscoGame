@@ -2,7 +2,7 @@ namespace MoscoGame.Core;
 
 public sealed record BoardOptions(Dictionary<string,int> Weights, int Interval=8, int Countdown=3,
     string Confirmation="all", bool Rotate=true, bool Variety=true, int WordPasses=WordsModule.DefaultPasses);
-public sealed record PlayedTurn(int Turn,string TeamId,string Game,string ExecutorId);
+public sealed record PlayedTurn(int Turn,string TeamId,string Game,string ExecutorId,string? ForcedBy=null,string[]? MissingTeams=null);
 public sealed class BoardState
 {
     public required BoardOptions Options { get; set; }
@@ -10,6 +10,7 @@ public sealed class BoardState
     public List<PlayedTurn> History { get; set; } = [];
     public DateTimeOffset? Due { get; set; }
     public List<string> ReadyTeamIds { get; set; } = [];
+    public string? ForcedBy { get; set; }
     public List<string> Unavailable { get; set; } = [];
     public bool TechnicalStop { get; set; }
     public string Notice { get; set; } = "";
@@ -91,11 +92,14 @@ public static partial class Engine
 
     public static bool BetweenTurns(string phase) => phase is "preparing" or "boardReady" or "countdown" or "boardBlocked";
 
+    public static bool BoardReady(Match m) => m.Board is {} b &&
+        (b.ForcedBy==m.OwnerId || m.Teams.All(t=>b.ReadyTeamIds.Contains(t.Id)));
+
     public static void PrepareTurn(Match m,DateTimeOffset now)
     {
         var board=m.Board!;
         Require((m.Phase is "roundEnd" or "preparing" ||
-            (m.Phase=="countdown" && board.ReadyTeamIds.Count!=m.Teams.Count))
+            (m.Phase=="countdown" && !BoardReady(m)))
             && m.CancelVote==null,"Preparazione non disponibile.");
         m.Card=m.LastCard=null;
         m.Strokes.Clear();
@@ -121,6 +125,7 @@ public static partial class Engine
         m.ExecutorId=executor;
         board.Notice="";
         board.ReadyTeamIds.Clear();
+        board.ForcedBy=null;
         board.Due=null;
         SetPhase(m,"boardReady",now);
         if(m.Turn==0) RotateWindow(m);
@@ -140,6 +145,14 @@ public static partial class Engine
         var board=m.Board!;
         board.ReadyTeamIds.Add(teamId);
         if(board.ReadyTeamIds.Count<m.Teams.Count) return;
+        BeginCountdown(m,now);
+    }
+
+    private static void BeginCountdown(Match m,DateTimeOffset now,string? forcedBy=null)
+    {
+        var board=m.Board!;
+        board.ForcedBy=forcedBy;
+        if(forcedBy!=null) board.Notice="Avvio di emergenza confermato dalla regia.";
         board.Due=now.AddSeconds(board.Options.Countdown);
         SetPhase(m,"countdown",now);
     }
@@ -148,12 +161,14 @@ public static partial class Engine
     {
         var board=m.Board!;
         Require(m.Phase=="countdown" && board.Due<=now && card.Game==board.Schedule[m.Turn]
-            && m.Teams.All(t=>board.ReadyTeamIds.Contains(t.Id)),
+            && BoardReady(m),
             "Attendi la partenza del turno.");
         Start(m,new Move {Game=m.Game,MemberId=m.ExecutorId,
             Passes=m.Game=="words" ? board.Options.WordPasses : null},now,card);
+        var missing=board.ForcedBy==null ? null : m.Teams.Where(t=>!board.ReadyTeamIds.Contains(t.Id)).Select(t=>t.Id).ToArray();
+        board.History.Add(new(m.Turn,m.CurrentTeamId,m.Game,m.ExecutorId,board.ForcedBy,missing));
         board.ReadyTeamIds.Clear();
-        board.History.Add(new(m.Turn,m.CurrentTeamId,m.Game,m.ExecutorId));
+        board.ForcedBy=null;
         board.Unavailable.Clear();
         board.Due=null;
     }

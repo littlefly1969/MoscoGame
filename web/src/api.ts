@@ -6,13 +6,13 @@ export type BoardOptions = {
   weights: Partial<Record<Game, number>>; interval: number; countdown: number;
   confirmation: 'auto' | 'executor' | 'all'; rotate: boolean; variety: boolean; wordPasses?: number;
 };
-export type Board = { readyTeamIds: string[]; options: BoardOptions; history: { turn: number; teamId: string; game: Game; executorId: string }[];
+export type Board = { readyTeamIds: string[]; options: BoardOptions; history: { turn: number; teamId: string; game: Game; executorId: string; forcedBy?: string|null; missingTeams?: string[]|null }[];
   delayMs: number | null; notice: string };
 export type Phase = 'preparing' | 'boardReady' | 'countdown' | 'boardBlocked' | 'lobby' | 'playing' | 'answering' | 'verdict' | 'ready' | 'paused'
   | 'pauseVote' | 'finished' | 'suspended' | 'roundEnd' | 'musicStart' | 'musicResume' | 'musicPause';
 export type Point = number[];
 export type Stroke = Point[];
-export type Action = 'board' | 'changeExecutor' | 'confirmReady' | 'retryBoard' | 'team' | 'join' | 'official' | 'start' | 'buzz' | 'submit' | 'propose'
+export type Action = 'board' | 'changeExecutor' | 'confirmReady' | 'forceReady' | 'retryBoard' | 'team' | 'join' | 'official' | 'start' | 'buzz' | 'submit' | 'propose'
   | 'accept' | 'reject' | 'cancel' | 'yes' | 'no' | 'pause' | 'resume' | 'suspend' | 'restore'
   | 'finish' | 'stroke' | 'clear' | 'undo' | 'pass' | 'withdraw' | 'visibility';
 export type RoomSummary = { id: string; name: string; phase: Phase; revision: number; ownerId: string };

@@ -9,8 +9,8 @@ public sealed partial class Rooms
     private static async Task<List<Card>> ImportedMorphs(NpgsqlConnection db,Match m)
     {
         var rows=await db.Rows("""
-            SELECT data::text FROM cards WHERE owner_id=$1 AND data->>'game'='morph' ORDER BY random()
-            """, r=>JsonSerializer.Deserialize<Card>(r.GetString(0),Db.Json)!,m.OwnerId);
+            SELECT id,data->>'answer' FROM cards WHERE owner_id=$1 AND data->>'game'='morph'
+            """, r=>new Card { Id=r.GetString(0), Game="morph", Answer=r.GetString(1) },m.OwnerId);
         return rows.Where(card=>Engine.CardAvailable(m,card)).DistinctBy(Engine.CardKey).ToList();
     }
 
@@ -45,7 +45,8 @@ public sealed partial class Rooms
         var board=m.Board!;
         if(board.MorphImports)
         {
-            var card=(await ImportedMorphs(db,m)).FirstOrDefault() ?? throw Fault.Invalid("Sequenze esaurite.");
+            // Keep only the identity and key in the job. ActivateMorph loads frames under lock.
+            var card=(await ImportedMorphs(db,m)).OrderBy(_=>Random.Shared.Next()).FirstOrDefault() ?? throw Fault.Invalid("Sequenze esaurite.");
             var prepared=new Preparation(new(profile,new("archive","Sequenza PNG importata.","",false),[]),card);
             await db.Exec("UPDATE board_jobs SET payload=$3::jsonb WHERE room_id=$1 AND ticket=$2",
                 m.Id,ticket,JsonSerializer.Serialize(prepared,Db.Json));
@@ -73,7 +74,9 @@ public sealed partial class Rooms
             var raw=await db.Scalar("""
                 SELECT data::text FROM cards WHERE owner_id=$1 AND id=$2 AND data->>'game'='morph' FOR SHARE
                 """,m.OwnerId,card.Id) ?? throw Fault.Stale();
-            return JsonSerializer.Deserialize<Card>(raw,Db.Json)!;
+            var current=JsonSerializer.Deserialize<Card>(raw,Db.Json)!;
+            if(current.Id!=card.Id || Engine.CardKey(current)!=Engine.CardKey(card)) throw Fault.Stale();
+            return current;
         }
         // A mask or portrait may have been withdrawn while the teams were getting ready.
         var locked=await db.Rows("""

@@ -4,6 +4,7 @@ using System.Text.Json;
 
 namespace MoscoGame.Cards;
 
+// Still used by Zoom. Non-zoom sequences are for legacy connector compatibility only.
 // The model specifies only bounded integers. No fonts, links, source code,
 // arbitrary SVG or external media are accepted from the connector.
 internal static class PlanMorph

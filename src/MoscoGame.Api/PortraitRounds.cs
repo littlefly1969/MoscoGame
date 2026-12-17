@@ -57,9 +57,12 @@ public sealed partial class Rooms
                 if (label.Length>100) label=label[..(char.IsHighSurrogate(label[99]) ? 99 : 100)];
                 return new MusicChoice($"p{i+1}",p.Info.Name,label);
             }).ToList();
-            var result=await chat.Generate(actor,"portrait",profile,instructions,choices,ct);
+            const string retry=" Disattiva «Fai scegliere il volto a ChatGPT» per usare direttamente l’archivio.";
+            ReviewedDeck result;
+            try { result=await chat.Generate(actor,"portrait",profile,instructions,choices,ct); }
+            catch(Fault f) { throw new Fault(f.Status,f.Message+retry) {Report=f.Report}; }
             var index=choices.FindIndex(c=>c.Id==result.Cards[0].Id);
-            if (index<0) throw new Fault(503,"La selezione del volto non è valida.");
+            if (index<0) throw new Fault(503,"La selezione del volto non è valida."+retry);
             selected=cast.Options[index];
             source=new("chatgpt","Personaggio scelto e verificato da ChatGPT.",result.Model,true,result.Report);
         }

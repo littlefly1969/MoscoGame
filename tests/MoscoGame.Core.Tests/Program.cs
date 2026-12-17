@@ -439,6 +439,7 @@ static void BoardTests()
             Board=new(new() { [game]=1 },Confirmation:"auto") },0);
         Engine.PrepareTurn(test.Match,test.At(1));
         Equal("boardReady",test.Match.Phase);
+        test.Illegal("owner","forceReady",1);
         test.Illegal("mate","confirmReady",1);
         test.Send("p1","confirmReady",1);
         test.SaveAndLoad();
@@ -485,13 +486,18 @@ static void BoardTests()
     room.Illegal("mate","confirmReady",1);
     room.Send("p0","changeExecutor",1,member:"mate");
     room.Send("p0","confirmReady",2);
-    room.Send("p1","confirmReady",2);
+    room.Illegal("p1","forceReady",2);
+    room.Send("owner","forceReady",2);
+    room.SaveAndLoad();
+    Equal(1,room.Match.Board!.ReadyTeamIds.Count);
     var secret=new Card {Id="testword",Game="words",Answer="Segreto"};
     MustReject(()=>Engine.Launch(room.Match,secret,room.At(4)));
     room.Send("owner","suspend",4);
     room.Send("owner","restore",7);
     MustReject(()=>Engine.Launch(room.Match,secret,room.At(9)));
     Engine.Launch(room.Match,secret,room.At(10));
+    Equal("owner",room.Match.Board!.History.Single().ForcedBy!);
+    Equal(room.Match.Teams[1].Id,room.Match.Board.History.Single().MissingTeams!.Single());
     Equal("",room.View("tv",10).Card!.Answer);
     Equal("Segreto",room.View("mate",10).Card!.Answer);
     Equal(5,room.View("mate",10).RemainingPasses);

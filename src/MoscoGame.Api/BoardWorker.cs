@@ -194,7 +194,7 @@ public sealed partial class Rooms
                 prepared=new(new(profile,Backup("Generazione non disponibile.",game),[]),null);
             if(prepared==null) throw Fault.Invalid("Preparazione non disponibile.");
             // Older saved countdowns may predate the all-team readiness gate.
-            if(m.Phase!="countdown" || b.ReadyTeamIds.Count!=m.Teams.Count)
+            if(m.Phase!="countdown" || !Engine.BoardReady(m))
             {
                 Engine.PrepareTurn(m,now);
                 return m;

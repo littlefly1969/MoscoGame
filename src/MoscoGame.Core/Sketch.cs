@@ -66,7 +66,7 @@ public static class Sketch
     {
         var lines=ink.Select(Sample).ToList();
         var steps=lines.Sum(a=>a.Length/2-1+4)-4;
-        int budget=(int)Math.Ceiling(steps*Math.Min(1d,(elapsedMs+(playing?1400:0))/(double)durationMs));
+        int budget=(int)Math.Ceiling(steps*Math.Min(1d,(elapsedMs+(playing?400:0))/(double)durationMs));
         List<int[]> visible=[];
         foreach(var line in lines)
         {

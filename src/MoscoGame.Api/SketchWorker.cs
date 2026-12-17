@@ -37,7 +37,7 @@ public sealed partial class Rooms
                     coalesce(d.id,''),coalesce(d.card->>'answer',''),coalesce(d.revision,0)
                 FROM sketch_batches b JOIN accounts a ON a.id=b.owner_id
                 LEFT JOIN sketches d ON d.batch_id=b.id AND d.state='redraw'
-                WHERE (b.state='running' AND b.produced<b.target) OR d.id IS NOT NULL
+                WHERE (b.state='running' AND b.produced<b.target) OR (d.id IS NOT NULL AND b.state<>'paused')
                 ORDER BY b.turn_at,d.created LIMIT 1
                 """,r=>new SketchTask(r.GetString(0),new Actor(r.GetString(1),r.GetString(2),"user","",
                     config.GetValue("MOSCO_INVITE_ONLY",false) && r.GetBoolean(3)),Decode<SketchOptions>(r.GetString(4)),

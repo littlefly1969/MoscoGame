@@ -6,13 +6,13 @@ export type BoardOptions = {
   weights: Partial<Record<Game, number>>; interval: number; countdown: number;
   confirmation: 'auto' | 'executor' | 'all'; rotate: boolean; variety: boolean; wordPasses?: number; sketchSeconds?: number;
 };
-export type Board = { readyTeamIds: string[]; options: BoardOptions; history: { turn: number; teamId: string; game: Game; executorId: string }[];
+export type Board = { readyTeamIds: string[]; options: BoardOptions; history: { turn: number; teamId: string; game: Game; executorId: string; forcedBy?: string|null; missingTeams?: string[]|null }[];
   delayMs: number | null; notice: string };
 export type Phase = 'preparing' | 'boardReady' | 'countdown' | 'boardBlocked' | 'lobby' | 'playing' | 'answering' | 'verdict' | 'ready' | 'paused'
   | 'pauseVote' | 'finished' | 'suspended' | 'roundEnd' | 'musicStart' | 'musicResume' | 'musicPause';
 export type Point = number[];
 export type Stroke = Point[];
-export type Action = 'board' | 'changeExecutor' | 'confirmReady' | 'retryBoard' | 'team' | 'join' | 'official' | 'start' | 'buzz' | 'submit' | 'propose'
+export type Action = 'board' | 'changeExecutor' | 'confirmReady' | 'forceReady' | 'retryBoard' | 'team' | 'join' | 'official' | 'start' | 'buzz' | 'submit' | 'propose'
   | 'accept' | 'reject' | 'cancel' | 'yes' | 'no' | 'pause' | 'resume' | 'suspend' | 'restore'
   | 'finish' | 'stroke' | 'clear' | 'undo' | 'pass' | 'withdraw' | 'visibility';
 export type RoomSummary = { id: string; name: string; phase: Phase; revision: number; ownerId: string };
@@ -210,7 +210,8 @@ export function useRoom(id: string, television = false) {
       if (scope.signal.aborted) return;
       const view = current.current;
       const progressive = !!view && ['morph', 'discover', 'zoom', 'person', 'sketch'].includes(view.game) && view.phase === 'playing';
-      const interval = view?.board?.delayMs != null ? Math.min(1000, Math.max(300, view.board.delayMs + 40)) : progressive ? Math.max(100, (view.remainingMs % 1000 || 1000) + 35)
+      const interval = view?.board?.delayMs != null ? Math.min(1000, Math.max(300, view.board.delayMs + 40))
+        : progressive && view.game === 'sketch' ? 300 : progressive ? Math.max(100, (view.remainingMs % 1000 || 1000) + 35)
         : view?.phase.startsWith('music') ? 1000 : television ? 2000 : 5000;
       // Reread eligibility and the booking token at the server's final phase boundary.
       const untilFinal = view?.phase === 'playing' && !view.finalPhase && view.finalSeconds

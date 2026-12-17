@@ -39,6 +39,7 @@ public static partial class Engine
             case "policies": ConfigurePolicies(match, ValidatePolicies(move.Policies)); break;
             case "board": ConfigureBoard(match,move,now); break;
             case "changeExecutor": ChangeExecutor(match,move.MemberId); break;
+            case "forceReady": BeginCountdown(match,now,actorId); break;
             case "confirmReady": ConfirmReady(match,teamId,now); break;
             case "retryBoard": Retry(match,now); break;
             case "start": Start(match, move, now, card); break;

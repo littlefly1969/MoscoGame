@@ -107,6 +107,8 @@ public static partial class Engine
             if(match.Phase=="boardReady" && match.ExecutorId.Length>0 && (owner || official && teamId==match.CurrentTeamId)
                 && match.Members.Count(p=>p.TeamId==match.CurrentTeamId)>2) actions.Add("changeExecutor");
             if (match.Phase=="boardBlocked" && (owner || official)) actions.Add("retryBoard");
+            if (match.Phase=="boardReady" && owner && match.Board!.ReadyTeamIds.Count>0)
+                actions.Add("forceReady");
             if (match.Phase=="boardReady" && official && !match.Board!.ReadyTeamIds.Contains(teamId))
                 actions.Add("confirmReady");
             return actions;

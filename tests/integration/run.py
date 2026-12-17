@@ -537,7 +537,10 @@ class MoscoGameIntegration(unittest.TestCase):
         for card_id in ids:
             self.expect(owner.request("DELETE", "/api/cards/" + card_id), 204, json_body=False)
         partial = self.move(owner, ready, "confirmReady")
-        self.move(self.bruno, partial, "confirmReady")
+        self.move(self.bruno, partial, "forceReady", status=403)
+        forced = self.move(owner, partial, "forceReady")
+        self.assertEqual(forced["phase"], "countdown")
+        self.assertEqual(len(forced["board"]["readyTeamIds"]), 1)
         blocked = wait("boardBlocked")
         self.assertIsNone(blocked["card"])
         self.assertEqual(blocked["turn"], 0)

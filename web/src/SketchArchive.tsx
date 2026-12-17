@@ -137,7 +137,7 @@ function Review({item,submit,busy}:{item:Item;submit:Submit;busy:boolean}) {
         <button className={btn} type="button" onClick={()=>setConfirm('delete')}>Elimina</button>
       </div>
       {confirm && <div className="stack">
-        <p>{confirm==='delete'?'Eliminare definitivamente questa carta?':'Ridisegnare la soluzione salvata con il piano ChatGPT? La carta tornerà in bozza. Le modifiche non salvate andranno perse.'}</p>
+        <p>{confirm==='delete'?'Eliminare definitivamente questa carta?':'Ridisegnare la soluzione salvata con il piano ChatGPT? Se il lotto è in pausa, la richiesta attenderà la ripresa. Su un lotto già fermato o concluso partirà come richiesta singola. La carta tornerà in bozza. Le modifiche non salvate andranno perse.'}</p>
         <div className="button-row"><button type="button" className={btn} disabled={busy} onClick={()=>action(confirm)}>Conferma</button>
         <button type="button" className={btn} onClick={()=>setConfirm('')}>Annulla</button></div>
       </div>}
@@ -200,7 +200,7 @@ export function SketchArchive() {
       {active?<div className="stack sketch-source">
         <strong>{active.options.topic} · {active.produced} di {active.options.target} disegni preparati</strong>
         <progress value={active.produced} max={active.options.target}/>
-        <p>{active.state==='paused'?'Lotto in pausa. ':'Preparazione in corso. '}{active.reason}</p>
+        <p>{active.state==='paused'?'Lotto in pausa, comprese le rigenerazioni in coda. ':'Preparazione in corso. '}{active.reason}</p>
         <div className="button-row">
           <button className={btn} disabled={busy} onClick={()=>void submit('/batch/'+active.id+(active.state==='running'?'/pause':'/resume'),{})}>
             {active.state==='running'?'Pausa lotto':'Riprendi lotto'}</button>

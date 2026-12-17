@@ -110,6 +110,8 @@ export function PortraitSource({ source, profile, change, automatic }: {
           <input type="checkbox" checked={source.ai} onChange={event => source.setAI(event.target.checked)} />
           Fai scegliere il volto a ChatGPT
         </label>}
+        {source.ai && <p className="hint">Se ChatGPT non risponde, la prova si ferma anche con la riserva attiva.
+          Disattiva «Fai scegliere il volto a ChatGPT» per usare direttamente l’archivio.</p>}
         {source.ai && <label className="check-label">
           <input type="checkbox" required checked={source.consent} onChange={event => source.setConsent(event.target.checked)} />
           Autorizzo l’invio a ChatGPT dei nomi e dei dati descrittivi dei candidati. Le foto restano sul server di gioco.

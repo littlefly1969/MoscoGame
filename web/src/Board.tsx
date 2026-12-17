@@ -145,6 +145,13 @@ export function BoardStage({ room, syncedAt, live, send, disabled }: {
         : <>
           <p>Squadre pronte · {board.readyTeamIds.length}/{room.teams.length}</p>
           <p>In attesa di {waiting.map(t => t.name).join(', ')}</p>
+          {room.actions.includes('forceReady') && <details key={room.revision}>
+            <summary>Telefono fuori uso?</summary>
+            <p>La regia può far partire il conto alla rovescia senza l’OK di {waiting.map(t=>t.name).join(', ')}.
+              Controlla che possano giocare. L’intervento sarà registrato nella cronologia.</p>
+            <button type="button" className="button button-danger" disabled={disabled}
+              onClick={()=>void send?.({type:'forceReady'})}>Conferma avvio di emergenza</button>
+          </details>}
           {room.actions.includes('confirmReady') &&
             <button className="button button-primary" disabled={disabled} onClick={()=>void send?.({type:'confirmReady'})}>Sono pronto</button>}
         </>}
@@ -166,6 +173,8 @@ export function History({room}: {room: RoomView}) {
       <h3>{t.name}</h3>
       <ol>{history.filter(h=>h.teamId===t.id).map(h=><li key={h.turn}>
         {games[h.game].title}
+        {h.forcedBy && <div>Avvio di emergenza · {room.members.find(p=>p.id===h.forcedBy)?.name || 'Regia'}
+          {' '}· senza OK di {room.teams.filter(t=>h.missingTeams?.includes(t.id)).map(t=>t.name).join(', ')}</div>}
         {h.executorId && <> · {room.members.find(p=>p.id===h.executorId)?.name}</>}
         {room.teams.map(team=>{
           const score=scores.get(h.turn)?.get(team.id);

@@ -59,10 +59,17 @@ public sealed partial class Rooms
         var state=action switch {"pause"=>"paused","resume"=>"running","cancel"=>"cancelled",
             _=>throw Fault.Invalid("Comando non valido.")};
         await using var db=await pool.OpenConnectionAsync();
+        await using var tx=await db.BeginTransactionAsync();
         if(await db.Exec("""
             UPDATE sketch_batches SET state=$3,reason='',attempts=0,revision=revision+1
             WHERE id=$1 AND owner_id=$2 AND state IN ('running','paused') AND state<>$3
             """,id,actor.Id,state)!=1) throw Changed();
+        if(state=="cancelled")
+            await db.Exec("""
+                UPDATE sketches SET state='draft',revision=revision+1,note=''
+                WHERE batch_id=$1 AND state='redraw'
+                """,id);
+        await tx.CommitAsync();
         return new {state};
     }
 

@@ -88,6 +88,21 @@ async function run(){
     await tv.waitForTimeout(700);
     assert.notEqual(await image(tv),first);
     assert.ok(!(await tv.locator('body').innerText()).includes('Mela'));
+    await button(a,'Prenota').click();
+    await a.getByLabel('Soluzione').fill('pomo');
+    const visibleOnTv=selector=>tv.locator(selector).evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight);
+    await tv.locator('.booked-strip').waitFor();
+    assert.ok(await visibleOnTv('.booked-strip'));
+    const paused=await image(tv);
+    await tv.waitForTimeout(500);
+    assert.ok(paused===await image(tv),'Drawing should stay still while answering');
+    await button(a,'Conferma risposta').click();
+    await button(b,'Proponi successo').click();
+    await button(a,'Accetta').click();
+    await tv.locator('.solution').filter({hasText:'Mela'}).waitFor();
+    await tv.locator('.score-num').filter({hasText:/^3$/}).waitFor();
+    assert.ok(await visibleOnTv('.solution'));
+    assert.ok(await visibleOnTv('.sketch-canvas'));
     assert.deepEqual(errors,[]);
     console.log('OK: mobile sketch review, preview playback, manual launch, animated TV and phone.');
   } finally {await browser.close();}

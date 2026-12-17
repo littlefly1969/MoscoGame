@@ -182,7 +182,7 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
         {room.simultaneous ? <strong>Tutte le squadre</strong> : mainTeam && <><TeamMark index={teamIndex(room, mainTeam.id)} />Turno di <strong>{mainTeam.name}</strong></>}
         {!closed && room.finalPhase && <span className="last-chance" role="status">Ultima possibilità</span>}
       </div>
-      <div className={`stage-content content-${room.game}`}>
+      <div className={`stage-content content-${room.game}`} data-phase={closed ? 'closed' : room.phase}>
         {room.game === 'music' && !closed && <MusicStage room={room} live={live} />}
         {room.game === 'music' && closed && room.roundOutcome === 'cancelled' && <p>Ascolto annullato.</p>}
         {room.game === 'discover' && (card?.maskedWords?.length

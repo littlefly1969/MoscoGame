@@ -257,7 +257,7 @@ public sealed partial class Rooms
             points=mask.info.Points;
         }
         if (!await RenderSlots.WaitAsync(0,ct)) throw new Fault(429,"Anteprima occupata. Riprova tra poco.");
-        try { return new {frames=PortraitRenderer.Render(source,points,input.Rgb,input.Points,10,ct)}; }
+        try { return new {frames=await PortraitRenderer.RenderAsync(source,points,input.Rgb,input.Points,10,logger,ct)}; }
         finally { RenderSlots.Release(); }
     }
 }

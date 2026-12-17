@@ -360,7 +360,12 @@ export function StartPanel({ room, send, disabled }: Controls) {
             </select>
           </label>}
           {(boardMorph || morph) && <p className="hint">Il Morphing usa solo le immagini già preparate nella fonte scelta. Ogni personaggio esce una sola volta per partita.</p>}
-          {portraits && <PortraitSource source={archive} profile={profile} change={setProfile} automatic={automatic} />}
+          {portraits && <>
+            <PortraitSource source={archive} profile={profile} change={setProfile} automatic={automatic} />
+            <p className="hint" role="status">{starting
+              ? 'Preparazione del Morphing in corso. Il tempo di gioco partirà a sequenza pronta.'
+              : 'Dalla maschera al volto, un fotogramma al secondo su TV e telefoni.'}</p>
+          </>}
           {personArchive && <section className="gen-panel stack" aria-label="Archivio personaggi approvati">
             <h3>Indizi revisionati</h3>
             <p className="hint">Il server sceglie tra i personaggi globali o tuoi, già approvati e attivi, senza mostrarne il nome prima della prova.</p>
@@ -412,7 +417,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
         </fieldset>
         <button type="submit" className="button button-primary"
           disabled={blocked}>
-          {automatic ? 'Avvia il tabellone' : starting && generate ? 'Preparazione della prova…' : initial ? 'Avvia la partita' : 'Avvia la prova'}
+          {automatic ? 'Avvia il tabellone' : starting && (generate || portraits) ? 'Preparazione della prova…' : initial ? 'Avvia la partita' : 'Avvia la prova'}
           <ArrowRight size={20} aria-hidden="true" />
         </button>
       </form>

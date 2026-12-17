@@ -38,17 +38,40 @@ dotnet tools/plus/bin/Release/net10.0/MoscoGame.Plus.dll serve >"$tmp/worker.log
 worker=$!
 for _ in {1..100}; do if [[ -S "$MOSCO_PLAN_SOCKET" ]]; then break; fi; sleep .1; done
 [[ -S "$MOSCO_PLAN_SOCKET" ]] || { cat "$tmp/worker.log"; exit 1; }
-export MOSCO_KNOWN_PROXIES=''
+export MOSCO_KNOWN_PROXIES='' MOSCO_MORPH_CPUS=''
 start_api
 suite
 for check in echo guests screens chatlink song portraits people sketches management; do
   python3 -B "tests/integration/$check.py" --ca-file "$tmp/localhost.pem"
 done
+# With no explicit affinity the scheduler must remain free to choose all three cores.
+grep -Fq 'Affinità verificata auto,auto,auto.' "$tmp/api.log"
 suite --prepare-checkpoint "$tmp/checkpoint.json"
 check_proxy direct
 kill -TERM "$pid"
 wait "$pid"
 unset pid
+# Exercise actual affinity on Linux runners with three distinct allowed cores.
+MOSCO_MORPH_CPUS=$(python3 - <<'PYCPU'
+from pathlib import Path
+import os, sys
+cores = {}
+if sys.platform == 'linux' and sys.byteorder == 'little':
+    for cpu in sorted(os.sched_getaffinity(0)):
+        if cpu >= 1024: break
+        root = Path(f"/sys/devices/system/cpu/cpu{cpu}/topology")
+        try:
+            key = tuple(int((root / name).read_text()) for name in ("physical_package_id","core_id"))
+        except (OSError,ValueError):
+            continue
+        if min(key) >= 0: cores.setdefault(key,cpu)
+        if len(cores)==3:
+            print(','.join(map(str,cores.values())))
+            break
+PYCPU
+)
+# Invalid affinity must also leave every worker on automatic scheduling.
+export MOSCO_MORPH_CPUS=${MOSCO_MORPH_CPUS:-0,0,0}
 export MOSCO_KNOWN_PROXIES=127.0.0.1
 start_api
 suite --verify-checkpoint "$tmp/checkpoint.json"
@@ -63,3 +86,7 @@ if [[ "${MOSCO_BROWSER_TEST:-0}" == 1 ]]; then
   node tests/browser/sketches.cjs
 fi
 check_proxy trusted
+expected=$MOSCO_MORPH_CPUS
+if [[ $expected == 0,0,0 ]]; then expected=auto,auto,auto; fi
+python3 -B tests/integration/portraits.py --ca-file "$tmp/localhost.pem"
+grep -Fq "Affinità verificata $expected." "$tmp/api.log"

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, message, type GenerationProfile, type PortraitScope } from './api';
+import { initialMask, rememberMask } from './portraitMask';
 
 type Entry = {
   id: string; name: string; mine: boolean; personId: string; active: boolean; mask: boolean;
@@ -14,7 +15,11 @@ export function usePortraitSource(roomId: string, enabled: boolean) {
   const [items, setItems] = useState<Entry[]>();
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
-  const [maskId, setMaskId] = useState('');
+  const [maskId, selectMask] = useState('');
+  function setMaskId(id: string) {
+    rememberMask(id);
+    selectMask(id);
+  }
   const [scope, setScope] = useState<PortraitScope>('mine');
   const [category, setCategory] = useState('');
   const [ai, setAI] = useState(false);
@@ -50,7 +55,7 @@ export function usePortraitSource(roomId: string, enabled: boolean) {
   const categories = [...new Set(faces.map(item => item.category).filter(Boolean))].sort();
   const candidates = faces.filter(item => !category || item.category === category);
   const count = new Set(candidates.map(item => item.name.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim())).size;
-  const mask = masks.find(item => item.id === maskId) ?? masks.find(item => item.mine) ?? masks[0];
+  const mask = masks.find(item => item.id === maskId) ?? initialMask(masks);
   const ready = !!mask && count > 0 && (!ai || consent);
 
   return {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { Images, RefreshCw, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { api, message } from './api';
 import { Notice } from './ui';
+import { initialMask, rememberMask } from './portraitMask';
 import './portraits.css';
 
 const size = 480;
@@ -176,7 +177,9 @@ type EditProps = {
 
 export function Editor({ review, draft, count, roomId, canPublish, onSave, skip, busy }: EditProps) {
   const [mask, setMask] = useState('');
-  const [masks, setMasks] = useState<Entry[]>([]);
+  const [masks, setMasks] = useState<Entry[]>();
+  const [maskError, setMaskError] = useState(false);
+  const previewRequest = useRef<AbortController | null>(null);
   const [frames, setFrames] = useState<string[]>([]);
   const [frame, setFrame] = useState(0);
   const [rendering, setRendering] = useState(false);
@@ -185,8 +188,12 @@ export function Editor({ review, draft, count, roomId, canPublish, onSave, skip,
   useEffect(() => {
     if (!reviewing) return;
     const controller = new AbortController();
-    void api<Listing>('/api/portraits', undefined, controller.signal).then(result =>
-      setMasks(result.items.filter(x => x.active && x.mask))).catch(() => undefined);
+    void api<Listing>('/api/portraits', undefined, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      const available = result.items.filter(x => x.active && x.mask);
+      setMasks(available);
+      setMask(initialMask(available)?.id ?? '');
+    }).catch(() => { if (!controller.signal.aborted) setMaskError(true); });
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.repeat) {
         e.preventDefault();
@@ -197,10 +204,10 @@ export function Editor({ review, draft, count, roomId, canPublish, onSave, skip,
     return () => { controller.abort(); window.removeEventListener('keydown', key); };
   }, [reviewing]);
   useEffect(() => {
-    if (!frames.length) return;
-    const timer = window.setInterval(() => setFrame(i => (i + 1) % frames.length), 300);
-    return () => window.clearInterval(timer);
-  }, [frames]);
+    if (frame + 1 >= frames.length) return;
+    const timer = window.setTimeout(() => setFrame(i => i + 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [frames, frame]);
   const [values, setValues] = useState(draft);
   const [scope, setScope] = useState<Scope>(review?.scope ?? (roomId ? 'room' : 'private'));
   const [consent, setConsent] = useState(false);
@@ -297,19 +304,26 @@ export function Editor({ review, draft, count, roomId, canPublish, onSave, skip,
         onChange={event => setCrop({ ...crop, [key]: event.target.valueAsNumber })} />
     </label>;
 
-  useEffect(() => setFrames([]), [crop, points, mask]);
+  useEffect(() => {
+    setFrames([]);
+    setRendering(false);
+    return () => previewRequest.current?.abort();
+  }, [crop, points, mask]);
   async function preview() {
-    if (!canvas.current || !image || rendering) return;
+    if (!canvas.current || !image || rendering || !masks) return;
+    const request = new AbortController();
+    previewRequest.current = request;
     setRendering(true);
     setError('');
     try {
       const result = await api<{frames: string[]}>('/api/people/preview', {
         maskId: mask, points, rgb: pixels(paint(canvas.current, image, crop)),
-      });
+      }, request.signal);
+      if (request.signal.aborted) return;
       setFrame(0);
       setFrames(result.frames);
-    } catch (issue) { setError(describe(issue)); }
-    finally { setRendering(false); }
+    } catch (issue) { if (!request.signal.aborted) setError(describe(issue)); }
+    finally { if (!request.signal.aborted) setRendering(false); }
   }
 
   async function save() {
@@ -405,14 +419,22 @@ export function Editor({ review, draft, count, roomId, canPublish, onSave, skip,
         {field('source', scope === 'global' ? 'Fonte obbligatoria' : 'Fonte')}
         {field('license', scope === 'global' ? 'Licenza obbligatoria' : 'Licenza')}
         {review && <div className="face-preview stack">
-          <label>Maschera per la prova<select value={mask} onChange={e => setMask(e.target.value)}>
-            <option value="">Maschera di prova</option>
-            {masks.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+          <label>Maschera per la prova<select disabled={!masks} value={mask} onChange={e => {
+            setMask(e.target.value);
+            rememberMask(e.target.value);
+          }}>
+            <option value="">{masks ? 'Maschera di esempio' : maskError ? 'Archivio non disponibile' : 'Caricamento…'}</option>
+            {masks?.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select></label>
-          <button type="button" className="button button-outline" disabled={!image || !!pointError(points)}
-            onClick={() => frames.length ? setFrames([]) : void preview()}>
-            {rendering ? 'Preparazione…' : frames.length ? 'Ferma anteprima' : 'Prova il Morphing'}</button>
-          {frames.length > 0 && <img alt="Anteprima del Morphing" src={'data:image/png;base64,' + frames[frame]} />}
+          {maskError && <p role="alert">Non riesco a leggere le maschere. Riapri la scheda per riprovare.</p>}
+          {masks && !mask && <p className="hint">L’esempio vale solo per l’anteprima. Per giocare carica una maschera nell’archivio volti.</p>}
+          <button type="button" className="button button-outline" disabled={!image || !masks || rendering || !!pointError(points)}
+            onClick={() => frames.length && frame === frames.length - 1 ? setFrame(0) : frames.length ? setFrames([]) : void preview()}>
+            {rendering ? 'Preparazione…' : frames.length ? frame === frames.length - 1 ? 'Rivedi anteprima' : 'Ferma anteprima' : 'Prova il Morphing'}</button>
+          {frames.length > 0 && <>
+            <img alt="Anteprima del Morphing" src={'data:image/png;base64,' + frames[frame]} />
+            <small>Fotogramma {frame + 1} / {frames.length} · 1 al secondo</small>
+          </>}
         </div>}
         <label className="check-label"><input type="checkbox" checked={consent}
           onChange={event => setConsent(event.target.checked)} />

@@ -844,6 +844,13 @@ static void Morphing()
     {
         Id = "morph-1", Game = "morph", Prompt = "Chi apparirà?", Answer = "Elia", Frames = frames,
     });
+    foreach (var actor in new[] { "tv", "p0", "p1" })
+        for (int i = 0; i < frames.Count; i++)
+        {
+            Equal(i, room.View(actor, i).Card!.FrameIndex);
+            Equal(frames[i], room.View(actor, i).Card!.Frame);
+            Equal(i, room.View(actor, i + 0.999).Card!.FrameIndex);
+        }
     Equal(0, room.View("tv", 0.999).Card!.FrameIndex);
     Equal(2, room.View("tv", 2.45).Card!.FrameIndex);
     var visible = JsonSerializer.Serialize(room.View("tv", 2.45));

@@ -31,7 +31,7 @@ def photo(name, seed, *, mask=False, room_id=""):
     }
 
 
-def assert_endpoint(case, data_url, original):
+def decode_frame(case, data_url):
     # Decode the server's 8-bit RGB PNG with Sub row filter, independent of the C# renderer.
     image = base64.b64decode(data_url.split(",", 1)[1], validate=True)
     case.assertEqual(image[:8], b"\x89PNG\r\n\x1a\n")
@@ -45,14 +45,19 @@ def assert_endpoint(case, data_url, original):
         start += 12 + length
     rows = bytearray(zlib.decompress(stream))
     case.assertEqual(len(rows), 480 * 1441)
-    expected = base64.b64decode(original["rgb"])
+    rgb = bytearray()
     for row in range(480):
         offset = row * 1441
         case.assertEqual(rows[offset], 1)
         for i in range(offset + 4, offset + 1441):
             rows[i] = (rows[i] + rows[i - 3]) % 256
-        case.assertTrue(rows[offset + 1:offset + 1441] == expected[row * 1440:(row + 1) * 1440],
-                        f"Unexpected endpoint pixels at row {row}")
+        rgb.extend(rows[offset + 1:offset + 1441])
+    return rgb
+
+
+def assert_endpoint(case, data_url, original):
+    case.assertTrue(decode_frame(case, data_url) == base64.b64decode(original["rgb"]),
+                    "Unexpected endpoint pixels")
 
 
 def exercise(case):
@@ -104,6 +109,29 @@ def exercise(case):
     mask_status = f"{API}/{mask_id}/status"
     expect(opponent.request("POST", mask_status, {"active": False}), 403)
     expect(opponent.request("DELETE", f"{API}/{private_id}"), 403)
+
+    # A real archive mask, staggered landmarks and more frames than workers.
+    preview = dict(maskId=mask_id, points=[[x + 27, y - 9] for x, y in POINTS], rgb=personal["rgb"])
+    def render(user=owner, status=200):
+        return expect(user.request("POST", "/api/people/preview", preview), status)
+
+    render(opponent, 403)
+    frames = render()["frames"]
+    case.assertEqual(len(frames), 10)
+    case.assertEqual(len(set(frames)), 10)
+    case.assertTrue(frames == render()["frames"], "Non-deterministic sequence")
+    assert_endpoint(case, "data:image/png;base64," + frames[0], mask)
+    assert_endpoint(case, "data:image/png;base64," + frames[-1], personal)
+    # At t=4/9 the nose moves from (240,240) to (267,231) through grid point (252,236).
+    # Check that the sampled colours follow the moving landmark, not a flat dissolve.
+    middle = decode_frame(case, "data:image/png;base64," + frames[4])
+    source, target = (base64.b64decode(body["rgb"]) for body in (mask, personal))
+    t = 4/9
+    blend = t*t*(3-2*t)
+    for channel in range(3):
+        a = source[(240*480 + 240)*3 + channel]
+        b = target[(231*480 + 267)*3 + channel]
+        case.assertAlmostEqual(middle[(236*480 + 252)*3 + channel], a + (b-a)*blend, delta=2)
 
     options = dict(portraits=True, maskId=mask_id, portraitScope="all", category="Teatro",
                    policies={"defaults": POLICY, "overrides": {}}, seconds=4, responseSeconds=10,

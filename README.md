@@ -110,7 +110,9 @@ Il gioco alterna le squadre. Un successo fuori turno non sposta la rotazione. Do
 
 ## Carte e AI
 
-In **Regia → Le mie risorse → Archivio disegni AI** prepara da 1 a 200 bozze, verifica l’animazione e approva le carte una per volta. In partita scegli tema, pubblico e difficoltà. Anche con ChatGPT attivo per le altre prove, il disegno proviene unicamente dall’archivio. [Preparazione e regole](docs/DISEGNI.md).
+In **Regia → Le mie risorse → Archivio disegni AI** prepara da 1 a 200 disegni. L’elenco parte con le soluzioni coperte. Dopo aver esaminato e approvato almeno una carta di quel lotto, puoi scegliere **Approva le restanti** senza vedere i soggetti. In partita scegli tema, pubblico e difficoltà. Anche con ChatGPT attivo per le altre prove, il disegno proviene unicamente dall’archivio. [Preparazione e regole](docs/DISEGNI.md).
+
+Per i ritratti dei personaggi e le foto di Zoom la ricerca include Wikipedia in italiano e inglese. I volti richiedono sempre la revisione e l’approvazione individuale.
 
 Il catalogo comprende **328 carte originali** (258 preesistenti e 70 per le nuove prove). Le otto sequenze dimostrative sono escluse dalle partite di Morphing. Si possono importare sequenze PNG proprie già preparate. Per la modalità fotografica carica una maschera e un ritratto autorizzati in **Regia → Le mie risorse → Archivio volti e maschere**. Scegli **Morphing → Volti**. Il server prepara tutta la sequenza prima di avviare il tempo. Consulta [Archivio, tempi e penalità](docs/MORPHING.md).
 

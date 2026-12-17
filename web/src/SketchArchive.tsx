@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
-import {Paintbrush,Play,Pause,RotateCcw} from 'lucide-react';
+import {Eye,EyeOff,Paintbrush,Play,Pause,RotateCcw} from 'lucide-react';
 import {api,message,type Sketch} from './api';
 import {linkLabel,type LinkStatus} from './Generation';
 import {SketchCanvas,difficulty} from './Sketch';
@@ -7,12 +7,14 @@ import {SketchCanvas,difficulty} from './Sketch';
 const root='/api/sketches';
 const btn='button button-outline button-small';
 const states={draft:'Da approvare',approved:'Approvata',redraw:'In rigenerazione'};
-type Item={id:string;batch:string;answer:string;category:string;audience:string;difficulty:number;
-  scope:string;state:keyof typeof states;revision:number;note:string};
-type Detail={id:string;revision:number;model:string;variants:string[];review:string;sketch:Sketch};
-type Batch={id:string;state:string;reason:string;options:{topic:string;target:number;model:string;blindReview:boolean};produced:number};
+type Item={id:string;batch:string;ordinal:number;eligible:boolean;difficulty:number;
+  scope:string;state:keyof typeof states;revision:number};
+type Labels={answer:string;category:string;audience:string};
+type Detail=Labels & {id:string;revision:number;model:string;variants:string[];review:string;note:string;sketch:Sketch};
+type Batch={id:string;state:string;revision:number;approved:number;eligible:number;autoApprove:boolean;
+  options:{topic:string;target:number;scope:string};produced:number};
 type Archive={cards:Item[];batches:Batch[];canPublish:boolean;defaults:string};
-type Submit=(path:string,data:object,advance?:boolean)=>Promise<void>;
+type Submit=(path:string,data:object,action?:'next'|'bulk'|'manual')=>Promise<void>;
 
 function NewBatch({data,submit,busy}:{data:Archive;submit:Submit;busy:boolean}) {
   const [chat,setChat]=useState<LinkStatus>();
@@ -98,33 +100,34 @@ function Review({item,submit,busy}:{item:Item;submit:Submit;busy:boolean}) {
   useEffect(()=>{
     const c=new AbortController();
     void api<Detail>(root+path,undefined,c.signal).then(d=>{
-      if(d.revision!==item.revision) setError('Carta aggiornata. Aggiorna l’elenco.');
+      if(c.signal.aborted) return;
+      if(d.id!==item.id||d.revision!==item.revision) setError('Carta aggiornata. Aggiorna l’elenco.');
       else setDetail(d);
     }).catch(e=>{if(!c.signal.aborted)setError(message(e));});
     return ()=>c.abort();
-  },[path,item.revision]);
+  },[path,item.id,item.revision]);
   if(!detail) return <p>{error||'Apro il disegno…'}</p>;
-  const action=(name:string)=>void submit(path,{action:name,revision:detail.revision},name==='delete');
+  const action=(name:string)=>void submit(path,{action:name,revision:detail.revision},name==='delete'?'next':undefined);
   function save(e:FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form=new FormData(e.currentTarget);
     const command=((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null)?.value||'save';
     void submit(path,{...Object.fromEntries(form),revision:item.revision,action:command,
       variants:String(form.get('variants')).split(';').map(s=>s.trim()).filter(Boolean),
-      difficulty:Number(form.get('difficulty'))},command==='approve');
+      difficulty:Number(form.get('difficulty'))},command==='approve'?'next':undefined);
   }
   return <div className="stack sketch-review">
-    <div><h3>{item.answer}</h3><p className="hint">{states[item.state]} · {detail.model} · {item.scope==='global'?'Condivisa':'Privata'}</p></div>
+    <div><h3>{detail.answer}</h3><p className="hint">{states[item.state]} · {detail.model} · {item.scope==='global'?'Condivisa':'Privata'}</p></div>
     <Preview data={detail.sketch}/>
     <p><strong>Valutazione AI</strong> · {detail.review}</p>
-    {item.note && <p role="alert">{item.note}</p>}
+    {detail.note && <p role="alert">{detail.note}</p>}
     {item.state==='redraw'?<button className={btn} disabled={busy} onClick={()=>action('stop')}>Annulla rigenerazione</button>:
     <form className="stack" onSubmit={save}>
-      <label>Soluzione<input name="answer" defaultValue={item.answer} maxLength={80} required/></label>
+      <label>Soluzione<input name="answer" defaultValue={detail.answer} maxLength={80} required/></label>
       <label>Sinonimi separati da punto e virgola<input name="variants" defaultValue={detail.variants.join('; ')} maxLength={660}/></label>
       <div className="sketch-grid">
-        <label>Tema<input name="category" defaultValue={item.category} required maxLength={80}/></label>
-        <label>Pubblico<input name="audience" defaultValue={item.audience} required maxLength={80}/></label>
+        <label>Tema<input name="category" defaultValue={detail.category} required maxLength={80}/></label>
+        <label>Pubblico<input name="audience" defaultValue={detail.audience} required maxLength={80}/></label>
         <label>Difficoltà<select name="difficulty" defaultValue={item.difficulty}>{difficulty.slice(1).map((v,i)=>
           <option value={i+1} key={v}>{v}</option>)}</select></label>
       </div>
@@ -145,6 +148,53 @@ function Review({item,submit,busy}:{item:Item;submit:Submit;busy:boolean}) {
   </div>;
 }
 
+function cardRange(numbers:number[]) {
+  const ranges:string[]=[];
+  numbers.sort((a,b)=>a-b);
+  for(let i=0;i<numbers.length;i++){
+    const first=numbers[i];
+    while(numbers[i+1]===numbers[i]+1) i++;
+    ranges.push(first===numbers[i]?String(first):first+'–'+numbers[i]);
+  }
+  return ranges.join(', ');
+}
+
+function BatchApproval({batch,index,cards,busy,submit}:{batch:Batch;index:number;cards:Item[];busy:boolean;submit:Submit}) {
+  const [confirm,setConfirm]=useState(false);
+  const active=batch.state==='running'||batch.state==='paused';
+  const future=active?batch.options.target-batch.produced:0;
+  const count=batch.eligible+future;
+  const command='/batch/'+batch.id+'/';
+  if(!count || batch.autoApprove || (!active && batch.state!=='complete')) return null;
+  if(!batch.approved) return <p className="hint">Il lotto parte con la revisione manuale.
+    Esamina e approva almeno una carta per poter approvare le restanti senza vederle.</p>;
+  const numbers=cards.filter(c=>c.batch===batch.id&&c.eligible).map(c=>c.ordinal);
+  const label=count===1?'1 carta restante':count+' carte restanti';
+  return <section className="stack sketch-source">
+    <strong>Lotto {index} · {batch.options.topic} · {label}</strong>
+    {confirm?<div className="stack sketch-bulk-confirm">
+      <h3>Approvare {label} senza vedere le soluzioni?</h3>
+      <p>Lotto {index} · {batch.options.topic}</p>
+      {numbers.length>0 && <p>{numbers.length===1?'Carta pronta':'Carte pronte'} · n. {cardRange(numbers)}</p>}
+      {future>0 && <p>Ancora da generare · {future}. Ogni nuova carta idonea di questo lotto sarà approvata appena pronta.
+        Al riavvio del server la revisione torna manuale.</p>}
+      <p>Le carte saranno disponibili {batch.options.scope==='global'?'in tutte le regie':'solo nelle tue partite'}.
+        Le bozze modificate, ritirate o in rigenerazione restano escluse.</p>
+      <p><strong>L’approvazione in blocco è definitiva.</strong> Puoi ritirare le carte solo una alla volta.
+        {future>0 && ' Puoi interrompere le approvazioni future tornando alla revisione manuale.'}</p>
+      <div className="button-row">
+        <button className={btn} disabled={busy} onClick={()=>setConfirm(false)}>Annulla</button>
+        <button className="button button-primary" disabled={busy}
+          onClick={()=>void submit(command+'approve-rest',{revision:batch.revision},'bulk')}>Conferma approvazione</button>
+      </div>
+    </div>:<>
+      <p>Hai già approvato {batch.approved===1?'una carta':batch.approved+' carte'}.
+        Puoi continuare una carta alla volta oppure approvare tutte le restanti del lotto senza aprirle, anche se hai applicato filtri.</p>
+      <div className="button-row"><button className={btn} disabled={busy} onClick={()=>setConfirm(true)}>Approva le restanti</button></div>
+    </>}
+  </section>;
+}
+
 export function SketchArchive() {
   const [data,setData]=useState<Archive>();
   const [busy,setBusy]=useState(false);
@@ -152,55 +202,113 @@ export function SketchArchive() {
   const [notice,setNotice]=useState('');
   const [filter,setFilter]=useState('all');
   const [search,setSearch]=useState('');
-  const [batch,setBatch]=useState('');
+  const [batch,setBatch]=useState<string>();
   const [selected,setSelected]=useState('');
+  const [opened,setOpened]=useState('');
+  const [names,setNames]=useState<Map<string,Labels>>();
+  const [diagnosis,setDiagnosis]=useState('');
   const version=useRef(0);
   const review=useRef<HTMLDivElement>(null);
+
+  function mask() {
+    setNames(undefined);
+    setDiagnosis('');
+    setOpened('');
+    setSearch('');
+  }
+
   async function load() {
     const current=++version.current;
     try {
-      const fresh=await api<Archive>(root);
-      if(version.current===current) setData(fresh);
+      const fresh=await api<Archive>(root+'?blind=true');
+      if(version.current===current) {
+        setData(fresh);
+        setBatch(previous=>previous??fresh.batches[0]?.id??'');
+      }
     } catch(e) {if(version.current===current)setError(message(e));}
   }
+
+  // This is the only request for all solutions. Polling always uses the masked list.
+  async function revealNames() {
+    if(busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const full=await api<{cards:(Item & Labels)[];batches:{id:string;reason:string}[]}>(root);
+      setNames(new Map(full.cards.map(c=>[c.id+':'+c.revision,{answer:c.answer,category:c.category,audience:c.audience}])));
+      setDiagnosis(full.batches.find(b=>b.id===active?.id)?.reason??'');
+    } catch(e) {setError(message(e));}
+    finally {setBusy(false);}
+  }
+
   const active=data?.batches.find(b=>['running','paused'].includes(b.state));
-  const pending=active?.state==='running'||data?.cards.some(c=>c.state==='redraw');
+  const pending=active?.state==='running'||active?.autoApprove||data?.cards.some(c=>c.state==='redraw');
   useEffect(()=>{void load();return ()=>{version.current++;};},[]);
   useEffect(()=>{
     if(!pending||busy) return;
     const id=setInterval(()=>void load(),4000);
     return ()=>clearInterval(id);
   },[pending,busy]);
-  const cards=(data?.cards??[]).filter(c=>(filter==='all'||filter===c.state) && (!batch||batch===c.batch)
-    && (c.answer+' '+c.category+' '+c.audience).toLowerCase().includes(search.trim().toLowerCase()));
-  const item=cards.find(c=>c.id===selected)??cards[0];
-  const submit:Submit=async(path,body,advance=false)=>{
+
+  const lot=data?.batches.find(b=>b.id===batch);
+  const labels=(c:Item)=>names?.get(c.id+':'+c.revision);
+  const cards=(data?.cards??[]).filter(c=>{
+    if((filter!=='all' && filter!==c.state) || (batch && batch!==c.batch)) return false;
+    const label=labels(c);
+    return !search.trim() || !!label && (label.answer+' '+label.category+' '+label.audience)
+      .toLowerCase().includes(search.trim().toLowerCase());
+  });
+  if(batch) cards.sort((a,b)=>a.ordinal-b.ordinal);
+  const item=cards.find(c=>c.id===selected)??cards.find(c=>c.state==='draft')??cards[0];
+  const key=item?item.id+':'+item.revision:'';
+  const reviewing=!!key && opened===key;
+  const submit:Submit=async(path,body,action)=>{
     if(busy) return;
+    ++version.current;
     setBusy(true);setError('');setNotice('');
+    setNames(undefined);setSearch('');setDiagnosis('');
     try {
-      await api(root+path,body);
-      if(!path){setFilter('draft');setBatch('');setSearch('');setSelected('');}
-      if(advance) setSelected(cards.find(c=>c.state==='draft' && c.id!==item?.id)?.id??'');
-      setNotice(path?'Archivio aggiornato.':'Preparazione avviata. Puoi chiudere la regia.');
+      const result=await api<{id?:string;approved?:number}>(root+path,body);
+      if(!path || path.startsWith('/card/') || action==='bulk') setOpened('');
+      if(!path){setFilter('draft');setBatch(result.id);setSelected('');}
+      if(action==='next' && item){
+        setBatch(item.batch);
+        setSelected(data?.cards.filter(c=>c.batch===item.batch && c.state==='draft' && c.id!==item.id)
+          .sort((a,b)=>a.ordinal-b.ordinal)[0]?.id??'');
+      }
+      if(action==='bulk') {setFilter('all');setSelected('');}
+      setNotice(action==='bulk'?'Carte approvate ora nel lotto · '+result.approved:
+        action==='manual'?'Revisione manuale ripristinata.':
+        path?'Archivio aggiornato.':'Preparazione avviata. Puoi chiudere la regia.');
       await load();
-      if(advance) review.current?.scrollIntoView({block:'start'});
+      if(action==='next') review.current?.scrollIntoView({block:'start'});
     } catch(e) {setError(message(e));await load();}
     finally {setBusy(false);}
   };
-  // Keep the current review stable when a new card arrives at the front of the queue.
+  // Track only the ID. A new revision always needs another explicit opening.
   useEffect(()=>{if(item && item.id!==selected)setSelected(item.id);},[item,selected]);
   const draftCount=data?.cards.filter(c=>c.state==='draft').length??0;
   const approved=data?.cards.filter(c=>c.state==='approved').length??0;
   return <div className="stack sketch-archive">
     <div className="section-heading"><h3><Paintbrush size={20}/> Archivio disegni AI</h3>
-      <button className={btn} disabled={busy} onClick={()=>{setError('');void load();}}>Aggiorna elenco</button></div>
+      <button className={btn} disabled={busy} onClick={()=>{mask();setError('');void load();}}>Aggiorna elenco</button></div>
     {error && <p role="alert">{error}</p>}
     {!data? <p>Caricamento…</p>:<>
       <p>{draftCount} da approvare · {approved} in gioco</p>
       {active?<div className="stack sketch-source">
         <strong>{active.options.topic} · {active.produced} di {active.options.target} disegni preparati</strong>
         <progress value={active.produced} max={active.options.target}/>
-        <p>{active.state==='paused'?'Lotto in pausa, comprese le rigenerazioni in coda. ':'Preparazione in corso. '}{active.reason}</p>
+        <p>{active.state==='paused'?'Lotto in pausa, comprese le rigenerazioni in coda.':'Preparazione in corso.'}
+          {active.autoApprove?' Approvazione automatica attiva.':' Revisione manuale.'}</p>
+        {active.state==='paused' && (names
+          ? <p>{diagnosis || 'Nessun errore segnalato.'}</p>
+          : <p className="hint">Per vedere eventuali errori usa «Mostra soluzioni» in fondo all’archivio. Anche i dettagli degli errori possono svelare i disegni.</p>)}
+        {active.autoApprove && active.produced<active.options.target && <div className="stack">
+          <p>Le prossime carte idonee entreranno in gioco appena pronte. Se interrompi l’approvazione automatica,
+            le carte già approvate resteranno in gioco.</p>
+          <button className={btn} disabled={busy}
+            onClick={()=>void submit('/batch/'+active.id+'/manual',{revision:active.revision},'manual')}>Torna alla revisione manuale</button>
+        </div>}
         <div className="button-row">
           <button className={btn} disabled={busy} onClick={()=>void submit('/batch/'+active.id+(active.state==='running'?'/pause':'/resume'),{})}>
             {active.state==='running'?'Pausa lotto':'Riprendi lotto'}</button>
@@ -209,16 +317,40 @@ export function SketchArchive() {
           <NewBatch data={data} busy={busy} submit={submit}/></details>}
       <p role="status">{notice}</p>
       <div className="sketch-grid">
-        <label>Stato<select value={filter} onChange={e=>setFilter(e.target.value)}>
+        <label>Stato<select value={filter} disabled={busy} onChange={e=>{setOpened('');setFilter(e.target.value);}}>
           <option value="all">Tutte le carte</option>{Object.entries(states).map(([v,t])=><option value={v} key={v}>{t}</option>)}</select></label>
-        <label>Lotto<select value={batch} onChange={e=>setBatch(e.target.value)}><option value="">Tutti</option>
+        <label>Lotto<select value={batch??''} disabled={busy} onChange={e=>{mask();setBatch(e.target.value);setSelected('');}}><option value="">Tutti</option>
           {data.batches.map((b,i)=><option value={b.id} key={b.id}>{i+1} · {b.options.topic} ({b.produced}/{b.options.target})</option>)}</select></label>
-        <label>Cerca<input type="search" value={search} placeholder="Soggetto, tema o pubblico" onChange={e=>setSearch(e.target.value)}/></label>
       </div>
-      {item?<><label>Carte trovate · {cards.length}<select value={item.id} onChange={e=>setSelected(e.target.value)}>
-        {cards.map(c=><option key={c.id} value={c.id}>{c.answer} · {states[c.state]} · {c.category}</option>)}</select></label>
-        <div ref={review}><Review key={item.id+item.revision} item={item} submit={submit} busy={busy}/></div></>:
-        <p className="hint">{pending?'Le nuove bozze compariranno qui.':data.cards.length?'Nessuna carta con questi filtri.':'Prepara un lotto e verifica ogni disegno prima di usarlo in partita.'}</p>}
+      <div className="stack" ref={review}>
+        {lot && !reviewing && !names && (lot.options.scope!=='global'||data.canPublish) && <BatchApproval key={lot.id+':'+lot.revision} batch={lot}
+          index={data.batches.indexOf(lot)+1} cards={data.cards} busy={busy} submit={submit}/>}
+        {!lot && data.batches.length>0 && <p className="hint">Seleziona un lotto per gestire le approvazioni in gruppo.</p>}
+        {cards.length>0 && item?<><label>Carte trovate · {cards.length}<select value={item.id} disabled={busy}
+          onChange={e=>{setOpened('');setSelected(e.target.value);}}>
+          {cards.map(c=>{
+            const label=labels(c);
+            const number=(lot?'':'Lotto '+(data.batches.findIndex(b=>b.id===c.batch)+1)+' · ')+'Carta n. '+c.ordinal;
+            return <option key={c.id} value={c.id}>{number} · {states[c.state]}
+              {label?' · '+label.answer+' · '+label.category:''}</option>;
+          })}</select></label>
+          {reviewing?<><button className={btn} disabled={busy} onClick={mask}><EyeOff size={17}/>Nascondi carta</button>
+            <Review key={key} item={item} submit={submit} busy={busy}/></>:<>
+            <p className="hint">Esamina solo questa carta per vedere il disegno e la soluzione. Dopo l’approvazione la prossima resterà coperta.</p>
+            <button type="button" className="button button-primary" disabled={busy} onClick={()=>setOpened(key)}>
+              <Eye size={17} aria-hidden="true"/>Esamina carta</button>
+          </>}</>:<p className="hint">{pending?'Le nuove bozze compariranno qui.':data.cards.length?'Nessuna carta con questi filtri.':'Prepara un lotto e verifica i primi disegni prima di usarli in partita.'}</p>}
+      </div>
+      {(data.cards.length>0 || active?.state==='paused') && !reviewing && <div className="stack sketch-search">
+        {names?<><div className="button-row">
+          <button className={btn} disabled={busy} onClick={mask}><EyeOff size={16}/>Nascondi soluzioni</button>
+        </div>
+        <label>Cerca<input type="search" value={search} placeholder="Soggetto, tema o pubblico"
+          onChange={e=>{setSearch(e.target.value);setOpened('');}}/></label></>:
+        <><p className="hint">Per cercare per soggetto puoi mostrare le soluzioni di tutte le carte dell’archivio, comprese le bozze.</p>
+          <div className="button-row"><button className={btn} disabled={busy} onClick={()=>void revealNames()}>
+            <Eye size={16}/>Mostra soluzioni</button></div></>}
+      </div>}
     </>}
   </div>;
 }

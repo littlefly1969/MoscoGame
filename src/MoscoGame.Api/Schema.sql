@@ -212,6 +212,9 @@ CREATE TABLE IF NOT EXISTS sketch_batches (
     UNIQUE(id,owner_id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS sketch_active ON sketch_batches(owner_id) WHERE state IN ('running','paused');
+-- Generation has its own revision so a review decision does not discard an
+-- in-flight drawing.
+ALTER TABLE sketch_batches ADD COLUMN IF NOT EXISTS review_revision int NOT NULL DEFAULT 1;
 CREATE TABLE IF NOT EXISTS sketches (
     id text PRIMARY KEY, owner_id text NOT NULL, batch_id text NOT NULL,
     FOREIGN KEY(batch_id,owner_id) REFERENCES sketch_batches(id,owner_id) ON DELETE CASCADE,

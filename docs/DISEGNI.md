@@ -8,14 +8,25 @@ Tutte le squadre guardano la matita sullo schermo e si prenotano per rispondere.
 2. Collega il piano da **Regia → Le mie risorse → ChatGPT personale**. Apri **Archivio disegni AI → Nuovo lotto di disegni**. Prova anzitutto con due carte. Se il piano collegato sul server elenca GPT-6.3 Astra puoi selezionarlo esplicitamente. Il connettore PC usa il modello con cui è stato avviato.
 3. Imposta da 1 a 200 disegni, tema, difficoltà, pubblico, stile e colori. Le istruzioni aggiuntive valgono per il lotto. Attiva la condivisione solo se vuoi rendere disponibili le carte approvate alle altre regie e hai il permesso di pubblicare.
 4. Premi **Prepara i disegni**. Si può chiudere la pagina. La regia mostra quanti disegni sono stati prodotti e quanti sono stati approvati. Se il connettore segnala un errore o restituisce tre duplicati consecutivi il lotto si mette in pausa. Riprendilo dopo aver risolto il problema. La pausa sospende anche i ridisegni in coda per quel lotto. Una richiesta già inoltrata può completarsi. Fermare il lotto conserva le bozze già salvate e annulla i ridisegni pendenti. Dopo averlo fermato puoi chiedere un nuovo ridisegno singolo con **Rigenera** e conferma esplicita. Una richiesta già inoltrata può consumare il piano anche se il risultato viene scartato.
-5. Seleziona **Da approvare**. Controlla la figura completa e premi **Riproduci** per valutare l’ordine degli indizi. Il cursore permette di fermarsi in un punto preciso. Correggi la soluzione, inserisci fino a otto sinonimi separati da punto e virgola e controlla tema, pubblico e difficoltà. **Approva carta** salva le modifiche e rende disponibile quel disegno. La revisione passa alla prossima bozza.
+5. Seleziona **Da approvare** e premi **Esamina carta**. Controlla la figura completa e premi **Riproduci** per valutare l’ordine degli indizi. Il cursore permette di fermarsi in un punto preciso. Correggi la soluzione, inserisci fino a otto sinonimi separati da punto e virgola e controlla tema, pubblico e difficoltà. **Approva carta** salva le modifiche e rende disponibile quel disegno. La prossima bozza resta coperta finché non decidi di aprirla.
 6. In regia manuale scegli **Indovina cosa disegno** fra le sfide al pulsante. Nel tabellone automatico attiva la prova, scegli il peso e la durata. Sono disponibili filtri per archivio, tema, pubblico e difficoltà. La regia mostra la disponibilità complessiva. All’avvio il server esclude i soggetti già usati nella stessa partita.
+
+## Approvare il resto del lotto senza scoprire le risposte
+
+L’elenco mostra i numeri e lo stato delle carte. Usa **Esamina carta** solo per i disegni che vuoi controllare. **Mostra soluzioni** consente la ricerca per soggetto e svela i nomi. Lascialo disattivato se intendi giocare.
+
+1. Approva a mano almeno un disegno del lotto. Puoi controllarne altri, uno alla volta.
+2. Scegli il lotto e premi **Approva le restanti**. Verifica quanti disegni sono già pronti, quanti devono ancora essere generati e se saranno privati o condivisi. Il comando riguarda il lotto selezionato, anche quando l’elenco è filtrato.
+3. Premi **Conferma approvazione** per approvare le bozze idonee e le nuove carte dello stesso lotto man mano che superano i controlli. **Annulla** lascia la revisione manuale. Il server conserva il consenso solo in memoria per questo lotto. Puoi chiudere il browser. Un riavvio del server o un nuovo lotto ripristina la revisione manuale.
+4. Durante la generazione puoi scegliere **Torna alla revisione manuale** per le carte successive. Quelle già approvate restano disponibili. Per escluderne una usa **Ritira**.
+
+Le bozze salvate a mano, ritirate o passate dalla rigenerazione richiedono una decisione individuale. Un lotto fermato conserva le carte, con revisione individuale delle bozze rimaste. L’archivio registra solo lo stato di approvazione, senza distinguere il metodo usato. Tutti i disegni approvati partecipano alle stesse estrazioni. Per i volti l’approvazione rimane sempre individuale.
 
 ## Controllo dei disegni
 
 Ogni tentativo richiede al piano personale una generazione e una revisione. Nella modalità ordinaria il revisore verifica i tratti e può correggerli. La **verifica visiva senza soluzione**, facoltativa, sostituisce la seconda richiesta con una prova di riconoscimento. Il connettore crea un PNG dai tratti e invia soltanto l’immagine con una domanda neutra. Mostra in regia la risposta del modello. Il supporto alle immagini dipende dal modello e dal collegamento. Se il servizio rifiuta l’immagine, ferma il lotto e prepara le carte mancanti con la revisione ordinaria.
 
-Il valore della revisione è indicativo. Nessuna carta entra automaticamente in gioco. **Salva in bozza** e **Ritira** escludono una carta dalle estrazioni successive. **Rigenera** richiede allo stesso piano una nuova versione del soggetto salvato e riporta la carta in bozza. In caso di errore puoi ancora esaminare la versione precedente. **Elimina** rimuove la carta dall’archivio. I turni già iniziati mantengono la copia della carta in uso.
+Il valore della revisione è indicativo. La verifica visiva del modello e l’approvazione del lotto sono due scelte indipendenti. **Salva in bozza** e **Ritira** escludono una carta dalle estrazioni successive. **Rigenera** richiede allo stesso piano una nuova versione del soggetto salvato e riporta la carta in bozza. In caso di errore puoi ancora esaminare la versione precedente. **Elimina** rimuove la carta dall’archivio. I turni già iniziati mantengono la copia della carta in uso.
 
 ## Regole e tempi
 

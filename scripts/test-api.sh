@@ -41,11 +41,12 @@ for _ in {1..100}; do if [[ -S "$MOSCO_PLAN_SOCKET" ]]; then break; fi; sleep .1
 export MOSCO_KNOWN_PROXIES='' MOSCO_MORPH_CPUS='' MOSCO_FACES_SOCKET="$tmp/photos-test.sock"
 start_api
 suite
-for check in echo guests screens chatlink song portraits sketches management labs; do
+for check in echo guests screens chatlink song portraits management labs; do
   python3 -B "tests/integration/$check.py" --ca-file "$tmp/localhost.pem"
 done
 python3 -B tests/integration/people.py --ca-file "$tmp/localhost.pem" --mock-photo-socket "$MOSCO_FACES_SOCKET"
 unset MOSCO_FACES_SOCKET
+python3 -B tests/integration/sketches.py --ca-file "$tmp/localhost.pem" --prepare-restart "$tmp/sketch-test.json"
 # With no explicit affinity the scheduler must remain free to choose all three cores.
 grep -Fq 'Affinità verificata auto,auto,auto.' "$tmp/api.log"
 suite --prepare-checkpoint "$tmp/checkpoint.json"
@@ -77,6 +78,7 @@ export MOSCO_MORPH_CPUS=${MOSCO_MORPH_CPUS:-0,0,0}
 export MOSCO_KNOWN_PROXIES=127.0.0.1
 start_api
 suite --verify-checkpoint "$tmp/checkpoint.json"
+python3 -B tests/integration/sketches.py --ca-file "$tmp/localhost.pem" --verify-restart "$tmp/sketch-test.json"
 python3 -B tests/integration/concurrency.py --ca-file "$tmp/localhost.pem"
 if [[ "${MOSCO_BROWSER_TEST:-0}" == 1 ]]; then
   node tests/browser/smoke.cjs

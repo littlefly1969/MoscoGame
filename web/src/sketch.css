@@ -20,3 +20,6 @@
   .tv-game .content-sketch[data-phase=closed] { grid-template-columns:minmax(0,2fr) minmax(0,1fr); align-items:center; }
   .tv-game .content-sketch[data-phase=closed] .sketch-canvas { width:min(100%,68vh); }
 }
+.sketch-archive .sketch-bulk-confirm { border-top: 1px solid var(--line); padding-top: 1rem; }
+.sketch-archive .sketch-search { border-top: 1px solid var(--line); padding-top: 1rem; }
+.sketch-archive .sketch-source { min-width: 0; overflow-wrap: anywhere; }

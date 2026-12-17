@@ -28,5 +28,5 @@
     ProxyPassReverse "/" "@UPSTREAM@/"
     # Avoid logging SignalR query strings or invitation codes.
     LogFormat "%a %t %m %U %>s %B %D" mosco_safe
-    CustomLog /var/log/moscogame-apache-access.log mosco_safe
+    CustomLog /var/log/apache2/moscogame-access.log mosco_safe
 </VirtualHost>

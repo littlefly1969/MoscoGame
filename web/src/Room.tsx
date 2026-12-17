@@ -1,3 +1,4 @@
+import { SketchCanvas } from './Sketch';
 import { BoardStage, History, isPreparing } from './Board';
 import { Install, PhoneBar, SeatCode, usePhoneMode } from './Phone';
 import { EchoRemote } from './EchoRemote';
@@ -181,7 +182,7 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
         {room.simultaneous ? <strong>Tutte le squadre</strong> : mainTeam && <><TeamMark index={teamIndex(room, mainTeam.id)} />Turno di <strong>{mainTeam.name}</strong></>}
         {!closed && room.finalPhase && <span className="last-chance" role="status">Ultima possibilità</span>}
       </div>
-      <div className={`stage-content content-${room.game}`}>
+      <div className={`stage-content content-${room.game}`} data-phase={closed ? 'closed' : room.phase}>
         {room.game === 'music' && !closed && <MusicStage room={room} live={live} />}
         {room.game === 'music' && closed && room.roundOutcome === 'cancelled' && <p>Ascolto annullato.</p>}
         {room.game === 'discover' && (card?.maskedWords?.length
@@ -190,6 +191,9 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
         {room.game === 'quiz' && (card?.prompt
           ? <h3 className={`quiz-question ${card.prompt.length > 180 ? 'extended' : card.prompt.length > 70 ? 'long' : ''}`}>{card.prompt}</h3>
           : <p className="hint">Domanda non disponibile per il tuo ruolo.</p>)}
+        {room.game === 'sketch' && (card?.sketch
+          ? <SketchCanvas data={card.sketch} running={live && room.phase==='playing'} syncedAt={syncedAt} />
+          : <p className="hint">Disegno non disponibile per questo schermo.</p>)}
         {(room.game === 'morph' || room.game === 'zoom') && (publicFrame
           ? <figure className="morph-frame">
               <img src={publicFrame} alt={closed && card?.answer ? card.answer : room.game === 'zoom' ? 'Dettaglio ingrandito da riconoscere' : 'Figura in trasformazione'} />

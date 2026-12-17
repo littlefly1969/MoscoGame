@@ -130,7 +130,7 @@ public sealed partial class ChatLink
         var p=job.Profile;
         var result=await server.Call<ServerResult>("generate",new {id=Binding(actor,digest),
             job=new {job.Id,job.Game,p.Topic,p.Difficulty,p.Audience,p.AdultsOnly,p.ExplicitContent,
-                job.Instructions,job.Choices,job.People}},ct);
+                job.Instructions,job.Choices,job.People,job.Sketch}},ct);
         if (!result.Reviewed || await Digest(actor)!=digest)
             throw new Fault(503,"Collegamento ChatGPT cambiato o verifica non completata.");
         try { return ValidateResult(job.Game,job.Choices,result.Card,result.Model,job.People) with { Report=result.Report }; }

@@ -67,13 +67,14 @@ Apri MoscoGame via HTTPS e scegli **Installa MoscoGame**. Su iPhone usa Safari, 
 - Chiudere l’app conserva la sessione. Uscire esplicitamente in sala d’attesa libera il posto e annulla il codice. Durante la partita l’ospite che esce può rientrare solo con un codice già conservato. Per un account registrato usa le credenziali personali.
 - L’app richiede una connessione al server. In assenza di rete non conserva copie offline delle carte e non accetta comandi.
 
-## Le dodici prove
+## Le tredici prove
 
 | Prova | Chi gioca | Regola adottata nel prototipo |
 | --- | --- | --- |
 | Domande | Tutti | +3 alla squadra di turno, +2 a un'altra, −1 per risposta errata |
 | Parole vietate | Squadra di turno | Chi descrive e tutti gli avversari vedono la carta completa. +1 per successo, −1 per violazione concordata |
 | Disegno | Squadra di turno | Solo l'esecutore riceve il soggetto. Il disegno appare sugli altri schermi. +3 per successo |
+| [Indovina cosa disegno](docs/DISEGNI.md) | Tutti | La matita traccia un disegno approvato. La prenotazione lo ferma. Punteggio come nelle domande |
 | Morphing | Tutti | Una figura cambia ogni secondo. Una prenotazione ferma fotogramma e timer totale. Resta attivo il solo tempo di risposta |
 | Lettura delle labbra | Squadra di turno | L’esecutore articola in silenzio una frase. +3 per successo |
 | Scova la parola | Tutti | Un indizio e una sola frase nascosta. Ogni passo scopre tutte le occorrenze di una lettera. Punteggio come nelle domande |
@@ -95,6 +96,8 @@ Il gioco alterna le squadre. Un successo fuori turno non sposta la rotazione. Do
 [Schermata del telefono](docs/anteprima/quiz-phone.png) · [Schermata della TV](docs/anteprima/quiz-tv.png)
 
 ## Carte e AI
+
+In **Regia → Le mie risorse → Archivio disegni AI** prepara da 1 a 200 bozze, verifica l’animazione e approva le carte una per volta. In partita scegli tema, pubblico e difficoltà. Anche con ChatGPT attivo per le altre prove, il disegno proviene unicamente dall’archivio. [Preparazione e regole](docs/DISEGNI.md).
 
 Il catalogo comprende **328 carte originali** (258 preesistenti e 70 per le nuove prove). Le otto sequenze dimostrative sono escluse dalle partite di Morphing. Si possono importare sequenze PNG proprie già preparate. Per la modalità fotografica carica una maschera e un ritratto autorizzati in **Regia → Le mie risorse → Archivio volti e maschere**. Scegli **Morphing → Volti**. Il server prepara tutta la sequenza prima di avviare il tempo. Consulta [Archivio, tempi e penalità](docs/MORPHING.md).
 

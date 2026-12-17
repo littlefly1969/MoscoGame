@@ -22,6 +22,7 @@ var tests = new (string Name, Action Run)[]
     ("Lettura delle labbra e telefono ufficiale", LipReading),
     ("Scova la parola, tabellone e soluzione esatta", Discovery),
     ("Tolleranza di un solo refuso, varianti e numeri", TypoTolerance),
+    ("Disegno AI, rivelazione, prenotazione e ripresa", SketchRound),
     ("Morphing, fotogrammi e orologi indipendenti", Morphing),
     ("Musica, articolo iniziale e refusi nel titolo", MusicTitles),
     ("Musica, conferme audio e segretezza dei titoli", MusicPlayback),
@@ -416,11 +417,11 @@ static void SecretPrompt()
 static void BoardTests()
 {
     var random=new Random(3041);
-    string[] ids=["quiz","draw","words","morph","person","zoom","lips","guillotine","order","mime","music","discover"];
+    string[] ids=["quiz","draw","words","morph","person","zoom","lips","guillotine","order","mime","music","discover","sketch"];
     for(int count=0;count<5000;count++)
     {
         int rounds=random.Next(1,21), teams=random.Next(2,13);
-        var weights=ids.Take(random.Next(1,13)).ToDictionary(g=>g,_=>random.Next(1,101));
+        var weights=ids.Take(random.Next(1,ids.Length+1)).ToDictionary(g=>g,_=>random.Next(1,101));
         var plan=Engine.Plan(new(weights),rounds,teams,random);
         Equal(rounds*teams,plan.Count);
         foreach(var (game,weight) in weights)
@@ -790,6 +791,46 @@ static void TypoTolerance()
     Equal(false, Match("12345", "12346"));
     Equal(false, Match("6", "-6"));
     Equal(false, Match("7,5", "7 5"));
+}
+
+static void SketchRound()
+{
+    var room=new TestRoom();
+    int[][] ink=[[0,8,200,300,400,300],[0,6,400,300,500,140],[1,8,300,240,100,60,0],
+        [4,8,300,150,355,210,542,432,610,190]];
+    var card=new Card {Id="ink-one",Game="sketch",Answer="Segreto",Variants=["Sinonimo"],Ink=ink};
+    MustReject(()=>room.Start("sketch",0,seconds:9,card:card));
+    MustReject(()=>Sketch.Validate([[0,6,900,20,20,10],..ink]));
+    MustReject(()=>Sketch.Validate([[0,6,15,20,35,60,0],..ink]));
+    room.Start("sketch",0,seconds:20,card:card);
+    ink[0][0]=6;
+    var start=room.View("tv",0).Card!.Sketch!;
+    Equal(18000,start.DurationMs);
+    Equal(0,start.Lines[0][0]);
+    True(start.Lines.Count<ink.Length);
+    var limit=Sketch.Project(ink,start.DurationMs,400,false);
+    Equal(limit.Lines[0].Length,start.Lines[0].Length);
+    Equal(limit.Lines[0].Length,room.View("p0",0).Card!.Sketch!.Lines[0].Length);
+    var visible=JsonSerializer.Serialize(room.View("tv",1));
+    True(!visible.Contains("Segreto") && !visible.Contains("Sinonimo") && !visible.Contains("542"));
+    room.Illegal("p0","stroke",1);
+    room.Send("p1","buzz",3);
+    room.Send("owner","suspend",4);
+    room.SaveAndLoad();
+    Equal(3000,room.View("tv",40).Card!.Sketch!.ElapsedMs);
+    room.Send("owner","restore",50);
+    room.Send("p1","submit",51,value:"Altro");
+    room.Send("p0","propose",52,value:"wrong");
+    room.Send("p1","accept",53);
+    room.Send("p0","resume",54);
+    room.Send("p1","resume",55);
+    Equal(4000,room.View("p0",56).Card!.Sketch!.ElapsedMs);
+    room.Send("p0","buzz",57);
+    room.Send("p0","submit",58,value:"sinonimo");
+    room.Send("p1","propose",59,value:"correct");
+    room.Send("p0","accept",60);
+    Equal("Segreto",room.View("tv",61).Card!.Answer);
+    Equal(ink.Length,room.View("tv",61).Card!.Sketch!.Lines.Count);
 }
 
 static void Morphing()

@@ -1,4 +1,4 @@
-import { CircleHelp, Music2, PencilLine, ScanFace, Speech, TextSearch, VolumeX, Link2, Search, Drama, UserRound, ListOrdered } from 'lucide-react';
+import { CircleHelp, Paintbrush, Music2, PencilLine, ScanFace, Speech, TextSearch, VolumeX, Link2, Search, Drama, UserRound, ListOrdered } from 'lucide-react';
 
 export const games = {
   quiz: {
@@ -24,6 +24,14 @@ export const games = {
     public: false, seconds: 90, response: 10,
     color: 'mint',
     Icon: PencilLine,
+  },
+  sketch: {
+    title: 'Indovina cosa disegno',
+    description: 'La matita disegna per tutti. Prenotati per fermarla e scrivere la risposta.',
+    direction: 'Riconosci il disegno e prenotati',
+    public: true, seconds: 30, response: 10,
+    color: 'lemon',
+    Icon: Paintbrush,
   },
   morph: {
     title: 'Morphing',

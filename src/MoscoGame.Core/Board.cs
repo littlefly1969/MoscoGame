@@ -1,10 +1,12 @@
 namespace MoscoGame.Core;
 
 public sealed record BoardOptions(Dictionary<string,int> Weights, int Interval=8, int Countdown=3,
-    string Confirmation="all", bool Rotate=true, bool Variety=true, int WordPasses=WordsModule.DefaultPasses);
+    string Confirmation="all", bool Rotate=true, bool Variety=true, int WordPasses=WordsModule.DefaultPasses, int SketchSeconds=30);
 public sealed record PlayedTurn(int Turn,string TeamId,string Game,string ExecutorId,string? ForcedBy=null,string[]? MissingTeams=null);
+public sealed record SketchFilter(string Scope="all",string Category="",string Audience="",int Difficulty=0);
 public sealed class BoardState
 {
+    public SketchFilter? SketchFilter { get; set; }
     public required BoardOptions Options { get; set; }
     public required List<string> Schedule { get; set; }
     public List<PlayedTurn> History { get; set; } = [];
@@ -35,8 +37,9 @@ public static partial class Engine
     {
         Require(rounds is >=1 and <=20 && teams is >=2 and <=MaxTeams, "Numero di giri o squadre non valido.");
         Require(options.WordPasses is >=0 and <=10, "Sono consentiti da 0 a 10 salti per turno.");
+        Require(options.SketchSeconds is >=10 and <=180,"Per il disegno AI scegli da 10 a 180 secondi.");
         var weights=options.Weights;
-        Require(weights is {Count: >0 and <=12} && weights.All(p=>Games.Any(g=>g.Key==p.Key)
+        Require(weights is {Count: >0 and <=13} && weights.All(p=>Games.Any(g=>g.Key==p.Key)
             && p.Value is >=1 and <=100), "Seleziona almeno una prova con peso da 1 a 100.");
         Require(options.Interval is >=2 and <=60 && options.Countdown is >=1 and <=10 &&
             options.Confirmation is "auto" or "executor" or "all","Controlla intervallo, conto alla rovescia e conferme.");
@@ -164,6 +167,7 @@ public static partial class Engine
             && BoardReady(m),
             "Attendi la partenza del turno.");
         Start(m,new Move {Game=m.Game,MemberId=m.ExecutorId,
+            Seconds=m.Game=="sketch" ? board.Options.SketchSeconds : 0,
             Passes=m.Game=="words" ? board.Options.WordPasses : null},now,card);
         var missing=board.ForcedBy==null ? null : m.Teams.Where(t=>!board.ReadyTeamIds.Contains(t.Id)).Select(t=>t.Id).ToArray();
         board.History.Add(new(m.Turn,m.CurrentTeamId,m.Game,m.ExecutorId,board.ForcedBy,missing));

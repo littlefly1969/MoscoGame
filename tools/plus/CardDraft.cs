@@ -6,7 +6,7 @@ namespace MoscoGame.Plus;
 internal sealed record PlanChoice(string Id, string Title, string Artist);
 
 internal sealed record PlanJob(string Id, string Game, string Topic, int Difficulty, string Audience,
-    bool AdultsOnly, bool ExplicitContent, string Instructions, PlanChoice[] Choices, PeopleRequest? People = null)
+    bool AdultsOnly, bool ExplicitContent, string Instructions, PlanChoice[] Choices, PeopleRequest? People = null, SketchRequest? Sketch = null)
 {
     internal static PlanJob Local(string game, string topic) =>
         new(Guid.NewGuid().ToString("N"), game, topic, 2, "Famiglie", false, false, PlanCards.DefaultInstructions(game), []);
@@ -20,9 +20,11 @@ internal sealed record PlanJob(string Id, string Game, string Topic, int Difficu
             !s.Contains("data:", StringComparison.OrdinalIgnoreCase) && !s.Contains('<') && !s.Contains('>');
 
         People?.Validate();
+        Sketch?.Validate();
+        if ((Game=="sketch")!=(Sketch!=null)) throw new InvalidOperationException("Richiesta disegno non valida.");
         if ((Game=="people")!=(People!=null)) throw new InvalidOperationException("Lotto non valido.");
         if (!Guid.TryParseExact(Id, "N", out _) ||
-            Game is not ("quiz" or "words" or "draw" or "lips" or "discover" or "morph" or "music" or "echoSong" or "portrait" or "guillotine" or "zoom" or "mime" or "person" or "order" or "people") ||
+            Game is not ("quiz" or "words" or "draw" or "lips" or "discover" or "morph" or "music" or "echoSong" or "portrait" or "guillotine" or "zoom" or "mime" or "person" or "order" or "people" or "sketch") ||
             Topic is not { Length: <= 300 } || Topic.Any(char.IsControl) ||
             Difficulty is < 1 or > 3 || !Text(Audience, 100) || (ExplicitContent && !AdultsOnly) ||
             Instructions is not { Length: <= 1200 } ||
@@ -57,7 +59,7 @@ internal static class CardDraft
         object Input(string? draft) => new
         {
             job.Game, job.Topic, job.Difficulty, job.Audience, job.AdultsOnly, job.ExplicitContent,
-            job.Instructions, job.Choices, count=job.People?.Count, exclude=job.People?.Exclude, draft
+            job.Instructions, job.Choices, count=job.People?.Count, exclude=job.People?.Exclude ?? job.Sketch?.Exclude, draft
         };
         var textLimit = PlanCards.MaxOutputChars(job.People);
         trace?.Begin("generate");
@@ -69,6 +71,19 @@ internal static class CardDraft
         trace?.Begin("delivery");
         if (beforeReview != null) await beforeReview();
         trace?.Begin("review");
+        if (job.Sketch?.BlindReview==true)
+        {
+            // The recognition request is independent. No answer, metadata, prompt or previous response.
+            var sketch=PlanCards.Parse("sketch",candidate);
+            var guess=await openAi.CompleteAsync(session,model,
+                "Indovina il soggetto del disegno. Rispondi solo con un nome o una breve frase in italiano entro 100 caratteri. Se non è chiaro scrivi Incerto.",
+                "Cosa vedi?",ct,512,SketchRequest.Render(sketch.Ink!));
+            trace?.Begin("validate");
+            var checkedCard=JsonSerializer.SerializeToElement(new {game="sketch",answer=sketch.Answer,
+                variants=sketch.Variants,ink=sketch.Ink,review="Riconoscimento senza soluzione · "+guess.Trim()});
+            PlanCards.Parse("sketch",checkedCard.GetRawText());
+            return checkedCard;
+        }
         var reviewInput = JsonSerializer.SerializeToNode(Input(candidate),json)!.AsObject();
         if (job.People!=null)
             reviewInput["validation"] = JsonSerializer.SerializeToNode(ReviewChecks(candidate,job.People),json);

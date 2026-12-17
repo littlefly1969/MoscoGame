@@ -9,7 +9,8 @@ namespace MoscoGame.Api;
 public record RoomName(string Name);
 public record RequestInfo(string RequestId, long? Revision, bool Generate, string? CardId, string? Topic, int? Difficulty, string? Provider = null, string? PlayerId = null,
     PartyProfile? Profile=null, bool MusicConsent=false, bool Portraits=false, string MaskId="",
-    string PortraitScope="all", string Category="", bool PortraitConsent=false, bool PersonArchive=false, bool EchoSong=false, bool MorphImports=false);
+    string PortraitScope="all", string Category="", bool PortraitConsent=false, bool PersonArchive=false, bool EchoSong=false, bool MorphImports=false,
+    SketchFilter? SketchFilter=null);
 public record DeviceTeam(string TeamId, string? ControllerId = null);
 public record ControllerName(string Name);
 public record Press(string RequestId, string Window);
@@ -239,6 +240,8 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             move.Value is null || move.MemberId is null || move.Rules is null ||
             move.Rules.Any(r=>r?.Content == null || r.Phase == null || r.Audience == null))
             throw Fault.Invalid("Comando incompleto.");
+        if (move.Type=="start" && move.Game=="sketch" && (info.Generate || info.Portraits || !string.IsNullOrEmpty(info.CardId)))
+            throw Fault.Invalid("Indovina cosa disegno usa solo l’archivio dei disegni approvati.");
         if (info.PersonArchive && (move.Type!="start" || move.Game!="person" || info.Generate || info.Portraits || !string.IsNullOrEmpty(info.CardId)))
             throw Fault.Invalid("Seleziona l’archivio personaggi soltanto per Indovina chi sono.");
         if (info.EchoSong && (!info.Generate || !info.MusicConsent || (info.Portraits && move.Type!="board") ||
@@ -332,7 +335,12 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             var deck = prepared?.Deck ?? new RoundDeck(info.Profile?.Checked() ?? (await ReadDeck(db,m)).Profile,
                 string.IsNullOrEmpty(info.CardId) ? new("catalog","Carta dal catalogo.","",false)
                     : new("manual","Carta scelta dalla regia.","",false),[]);
-            if (move.Game=="music")
+            if (move.Game=="sketch")
+            {
+                card=await PickSketch(db,m,info.SketchFilter);
+                deck=deck with {Result=SketchSource()};
+            }
+            else if (move.Game=="music")
             {
                 if (!string.IsNullOrEmpty(info.CardId))
                     throw Fault.Invalid("Seleziona unicamente il lettore audio.");

@@ -291,7 +291,7 @@ internal sealed partial class OpenAiPlan(HttpClient http)
     }
 
     internal async Task<string> CompleteAsync(Session session, string model, string instructions, string user,
-        CancellationToken ct, int textLimit = PlanCards.MaxCardChars)
+        CancellationToken ct, int textLimit = PlanCards.MaxCardChars, string? image = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(75));
@@ -301,7 +301,8 @@ internal sealed partial class OpenAiPlan(HttpClient http)
         request.Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(new
         {
             model, instructions,
-            input = new[] { new { role = "user", content = user } },
+            input = new[] { new { role = "user", content = image==null ? (object)user :
+                new object[] {new {type="input_text",text=user},new {type="input_image",image_url=image}} } },
             store = false, stream = true
         }));
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");

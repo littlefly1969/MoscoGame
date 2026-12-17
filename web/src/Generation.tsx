@@ -12,7 +12,7 @@ export type LinkStatus = {
   serverAvailable?: boolean; server?: boolean; pending?: boolean; needsLogin?: boolean; unavailable?: boolean;
 };
 const savedEvent = 'mosco-chat-settings-saved';
-const gamesList = Object.keys(games) as Game[];
+const gamesList = Object.keys(games).filter(id=>id!=='sketch') as Game[];
 
 export const family: GenerationProfile = {
   topic: '', difficulty: 2, audience: 'Famiglie', adultsOnly: false, explicitContent: false, fallback: true,

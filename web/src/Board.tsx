@@ -58,6 +58,9 @@ export function BoardEditor({ board, change, rounds, setRounds, room }: {
       <label>Conto alla rovescia (s)<input type="number" min={1} max={10} required value={board.countdown || ''}
         onChange={e => change({...board,countdown:Number(e.target.value)})} /></label>
     </div>
+    {!!board.weights.sketch && <label>Durata di Indovina cosa disegno (s)
+      <input type="number" min={10} max={180} required value={board.sketchSeconds ?? 30}
+        onChange={event => change({...board,sketchSeconds:Number(event.target.value)})} /></label>}
     {!!board.weights.words && <WordPasses value={board.wordPasses}
       change={wordPasses => change({...board, wordPasses})} />}
     <p className="hint">Prima di ogni prova il telefono ufficiale di ogni squadra deve confermare «Sono pronto».</p>

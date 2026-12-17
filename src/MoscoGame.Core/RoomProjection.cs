@@ -314,8 +314,12 @@ public static partial class Engine
 
         var answerVisible = Show("answer") && !(card.Game == "music" && match.RoundOutcome == "cancelled");
         var promptVisible = Show("prompt") && (IsPublic(match) || answerVisible);
+        int duration = Math.Max(1,Milliseconds(match.InitialTotalTicks)*9/10);
         return new CardView
         {
+            Sketch = card.Game=="sketch" && card.Ink!=null && Show("drawing")
+                ? Sketch.Project(card.Ink,duration,phase=="closed" ? duration :
+                    Math.Clamp(Milliseconds(match.InitialTotalTicks-totalTicks),0,duration),match.Phase=="playing") : null,
             // A drawing or word prompt can itself be the secret.
             Prompt = promptVisible ? card.Prompt : "",
             Items = card.Game == "order" ? [.. match.OrderOptions] : !promptVisible ? [] : card.Game == "person" && phase != "closed"

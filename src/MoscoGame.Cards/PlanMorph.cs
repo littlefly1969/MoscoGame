@@ -131,16 +131,6 @@ internal static class PlanMorph
 
     private static string Encode(byte[] pixels, double t, List<Shape> shapes)
     {
-        using var output = new MemoryStream();
-        output.Write([137,80,78,71,13,10,26,10]);
-        Span<byte> header = stackalloc byte[13];
-        header.Clear();
-        BinaryPrimitives.WriteInt32BigEndian(header, Width);
-        BinaryPrimitives.WriteInt32BigEndian(header[4..], Height);
-        header[8] = 8; // Eight-bit palette index
-        header[9] = 3;
-        Chunk(output, "IHDR"u8, header);
-
         var palette = new byte[16 * 3];
         for (int i = 0; i < 16; i++)
         {
@@ -158,13 +148,28 @@ internal static class PlanMorph
                 palette[i * 3 + channel] = (byte)Math.Round(start + (end - start) * t);
             }
         }
+        return IndexedPng(pixels,palette,Width,Height);
+    }
+
+    internal static string IndexedPng(byte[] pixels,byte[] palette,int width,int height)
+    {
+        using var output = new MemoryStream();
+        output.Write([137,80,78,71,13,10,26,10]);
+        Span<byte> header = stackalloc byte[13];
+        header.Clear();
+        BinaryPrimitives.WriteInt32BigEndian(header, width);
+        BinaryPrimitives.WriteInt32BigEndian(header[4..], height);
+        header[8] = 8; // Eight-bit palette index
+        header[9] = 3;
+        Chunk(output, "IHDR"u8, header);
+
         Chunk(output, "PLTE"u8, palette);
         using var zipped = new MemoryStream();
         using (var zlib = new ZLibStream(zipped, CompressionLevel.Fastest, true))
-            for (int y = 0; y < Height; y++)
+            for (int y = 0; y < height; y++)
             {
                 zlib.WriteByte(0);
-                zlib.Write(pixels.AsSpan(y * Width, Width));
+                zlib.Write(pixels.AsSpan(y * width, width));
             }
         Chunk(output, "IDAT"u8, zipped.ToArray());
         Chunk(output, "IEND"u8, []);

@@ -1,3 +1,4 @@
+import { SketchCanvas } from './Sketch';
 import { BoardStage, History, isPreparing } from './Board';
 import { Install, PhoneBar, SeatCode, usePhoneMode } from './Phone';
 import { EchoRemote } from './EchoRemote';
@@ -190,6 +191,9 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
         {room.game === 'quiz' && (card?.prompt
           ? <h3 className={`quiz-question ${card.prompt.length > 180 ? 'extended' : card.prompt.length > 70 ? 'long' : ''}`}>{card.prompt}</h3>
           : <p className="hint">Domanda non disponibile per il tuo ruolo.</p>)}
+        {room.game === 'sketch' && (card?.sketch
+          ? <SketchCanvas data={card.sketch} running={live && room.phase==='playing'} syncedAt={syncedAt} />
+          : <p className="hint">Disegno non disponibile per questo schermo.</p>)}
         {(room.game === 'morph' || room.game === 'zoom') && (publicFrame
           ? <figure className="morph-frame">
               <img src={publicFrame} alt={closed && card?.answer ? card.answer : room.game === 'zoom' ? 'Dettaglio ingrandito da riconoscere' : 'Figura in trasformazione'} />

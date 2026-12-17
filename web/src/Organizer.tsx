@@ -10,6 +10,7 @@ import { PortraitSource, usePortraitSource } from './PortraitSource';
 import { Screens } from './Screens';
 import { family, GenerationBadge, GenerationPanel, useChatSettings } from './Generation';
 
+import { SketchSource, emptyFilter } from './Sketch';
 import { BoardEditor, defaults, WordPasses } from './Board';
 
 const gameIds = Object.keys(games) as Game[];
@@ -21,7 +22,7 @@ type Controls = {
 };
 
 function GameOptions({ cardsOnly = false, generating = false }: { cardsOnly?: boolean; generating?: boolean }) {
-  return <>{gameIds.filter(game => (!cardsOnly || game !== 'music') && (!generating || game !== 'morph'))
+  return <>{gameIds.filter(game => (!cardsOnly || (game !== 'music' && game !== 'sketch')) && (!generating || game !== 'morph'))
     .map(game => <option key={game} value={game}>{games[game].title}</option>)}</>;
 }
 
@@ -220,6 +221,8 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const [policies, setPolicies] = useState(room.policies ?? initialPolicies);
   const [source, setSource] = useState(room.generationResult?.requestedAI ? 'generate' : '');
   const morph = game === 'morph';
+  const [sketchFilter,setSketchFilter]=useState(emptyFilter);
+  const usesSketch=automatic ? !!board.weights.sketch : game==='sketch';
   const boardMorph = automatic && !!board.weights.morph;
   const [morphImports, setMorphImports] = useState(false);
   const portraits = room.isOwner && (boardMorph ? !morphImports : morph && source === 'portraits');
@@ -234,7 +237,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const initial = room.phase === 'lobby';
   const publicGame = games[game].public;
   const simultaneous = game === 'order';
-  const progressive = game === 'person' || game === 'zoom';
+  const progressive = game === 'sketch' || game === 'person' || game === 'zoom';
   const currentIndex = room.teams.findIndex(team => team.id === room.currentTeamId);
   const nextTeam = room.teams[(initial ? 0 : currentIndex + 1) % room.teams.length];
   const nextMembers = room.members.filter(member => member.teamId === nextTeam?.id);
@@ -271,13 +274,13 @@ export function StartPanel({ room, send, disabled }: Controls) {
         if (blocked) return;
         setStarting(true);
         void send(automatic ? {
-          type:'board',board,rounds,policies,profile,generate,musicConsent,echoSong,playerId:music ? playerId : undefined,
+          type:'board',board,rounds,sketchFilter:usesSketch?sketchFilter:undefined,policies,profile,generate,musicConsent,echoSong,playerId:music ? playerId : undefined,
           morphImports:boardMorph && morphImports,...archive.move
         } : {
           playerId: music ? playerId : undefined,
           profile: profile.audience.trim() ? profile : room.generationProfile, provider: generate ? 'chatgpt' : undefined,
           echoSong, musicConsent: generate && music ? musicConsent : undefined,
-          type: 'start', game, memberId: publicGame ? undefined : selectedExecutor || undefined, seconds, passes: game === 'words' ? passes : undefined,
+          type: 'start', game, sketchFilter:usesSketch?sketchFilter:undefined, memberId: publicGame ? undefined : selectedExecutor || undefined, seconds, passes: game === 'words' ? passes : undefined,
           responseSeconds: publicGame && !simultaneous ? responseSeconds : undefined, rounds: initial ? rounds : undefined,
           policies, generate, personArchive, cardId: source && !generate && !portraits && !personArchive ? source : undefined,
           ...archive.move,
@@ -303,7 +306,8 @@ export function StartPanel({ room, send, disabled }: Controls) {
                     setSeconds(id === 'morph' ? 30 : games[id].seconds);
                     setResponseSeconds(games[id].response);
                     setMusicConsent(false);
-                    if (id === 'morph') setSource('portraits');
+                    if (id === 'sketch') setSource('');
+                    else if (id === 'morph') setSource('portraits');
                     else if (source !== 'generate') setSource('');
                   }} />
                 <Icon size={22} aria-hidden="true" /><span>{title}</span>
@@ -338,7 +342,8 @@ export function StartPanel({ room, send, disabled }: Controls) {
           </div>
           </>}
           <PolicyEditor game={game} overview={automatic} seconds={seconds} value={policies} change={setPolicies} />
-          <label>Fonte della prova
+          {usesSketch && <SketchSource value={sketchFilter} change={setSketchFilter} />}
+          {game!=='sketch' && <label>Fonte della prova
             <select value={source} onChange={event => { setSource(event.target.value); setMusicConsent(false); }}>
               {!morph && <option value="">{automatic ? 'Catalogo di base e lettore per la musica' : music ? 'Catalogo del lettore' : 'Catalogo di base'}</option>}
               {morph && room.isOwner && <option value="portraits">Volti</option>}
@@ -347,7 +352,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
               {!automatic && !music && cards.filter(card => card.game === game).map(card =>
                 <option key={card.id} value={card.id}>{morph ? 'Sequenza PNG · ' + card.answer : card.prompt || card.answer}</option>)}
             </select>
-          </label>
+          </label>}
           {boardMorph && <label>Fonte del Morphing
             <select value={morphImports ? 'imports' : 'portraits'} onChange={event => setMorphImports(event.target.value === 'imports')}>
               <option value="portraits">Volti e maschera dell’archivio</option>

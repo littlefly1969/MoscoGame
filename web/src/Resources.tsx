@@ -1,3 +1,4 @@
+import { SketchArchive } from './SketchArchive';
 import { PersonBatches } from './PersonBatches';
 import { EchoRemote } from './EchoRemote';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -268,7 +269,7 @@ const resourceSections = [
   { id: 'tv', label: 'TV' }, { id: 'buttons', label: 'Pulsanti ESP32' },
   { id: 'echo', label: 'Telecomando Echo' }, { id: 'audio', label: 'Lettori audio' },
   { id: 'chat', label: 'ChatGPT personale' }, { id: 'portraits', label: 'Archivio volti e maschere' },
-  { id: 'people', label: 'Lotti personaggi' }
+  { id: 'people', label: 'Lotti personaggi' }, { id: 'sketches', label: 'Archivio disegni AI' }
 ] as const;
 type ResourceSection = typeof resourceSections[number]['id'];
 
@@ -289,6 +290,7 @@ export function Resources({rooms}: {rooms: RoomSummary[]}) {
         {selected === 'audio' && <Players />}
         {selected === 'chat' && <PersonalChat />}
         {selected === 'portraits' && <PortraitArchive />}
+        {selected === 'sketches' && <SketchArchive />}
         {selected === 'people' && <PersonBatches />}
       </section>
     </div>}

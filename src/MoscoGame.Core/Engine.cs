@@ -39,7 +39,7 @@ public static partial class Engine
             case "policies": ConfigurePolicies(match, ValidatePolicies(move.Policies)); break;
             case "board": ConfigureBoard(match,move,now); break;
             case "changeExecutor": ChangeExecutor(match,move.MemberId); break;
-            case "confirmReady": Countdown(match,now); break;
+            case "confirmReady": ConfirmReady(match,teamId,now); break;
             case "retryBoard": Retry(match,now); break;
             case "start": Start(match, move, now, card); break;
             case "finish": SetPhase(match, "finished", now); break;
@@ -56,6 +56,10 @@ public static partial class Engine
             case "accept": Accept(match, actorId, now, card); break;
             case "reject": match.Proposal!.Contested = true; break;
             case "pass": Pass(match, now, card); break;
+            case "withdraw":
+                ResetAttempt(match);
+                SetPhase(match, "playing", now);
+                break;
             case "cancel": Cancel(match, teamId, move.Value); break;
             case "pause": Pause(match, teamId, now); break;
             case "yes": VoteOnConsultation(match, actorId, teamId, yes: true, now); break;
@@ -165,7 +169,7 @@ public static partial class Engine
     {
         Require(match.Teams.Count >= 2 && match.Teams.All(team => team.OfficialId.Length > 0), "Servono almeno due squadre, ciascuna con un componente ufficiale.");
         Require(move.Rounds is >= 0 and <= 20, "Scegli da 1 a 20 giri. Con 0 mantieni il valore attuale.");
-        Require(move.Passes is null or (>= 0 and <= 10), "Sono consentiti tra 0 e 10 passaggi di carta.");
+        Require(move.Passes is null or (>= 0 and <= 10), "Sono consentiti da 0 a 10 salti per turno.");
         var module = Module(move.Game);
         var team = match.Teams[match.Turn % match.Teams.Count];
         if (module.Key == "mime") Require(match.Members.Count(member => member.TeamId == team.Id) >= 2, "Il Mimo richiede almeno due giocatori nella squadra di turno.");
@@ -293,7 +297,7 @@ public static partial class Engine
         return card;
     }
 
-    private static string CardKey(Card card) => card.Game == "music"
+    public static string CardKey(Card card) => card.Game == "music"
         ? $"music:{AnswerMatching.Normalize(card.Answer)}:{AnswerMatching.Normalize(card.Explanation)}"
         : $"{card.Game}:{AnswerMatching.Normalize((card.Game == "quiz" ? card.Prompt : card.Game == "order" ? PartyGameRules.OrderKey(card) : card.Answer) ?? "")}";
 
@@ -359,6 +363,12 @@ public static partial class Engine
     private static void Propose(Match match, string teamId, string value, string reason, DateTimeOffset now)
     {
         Require(value is "correct" or "wrong", "Indica se la prova è riuscita oppure no.");
+        if (match.Game == "words")
+        {
+            Require((teamId == match.CurrentTeamId) == (value == "correct"),
+                "Solo l’esecutore può dichiarare il successo e solo un’avversaria può segnalare un errore.");
+            reason = "";
+        }
         Require(value != "correct" || Module(match.Game).CanCredit(match), match.Game switch
         {
             "discover" => "La frase deve corrispondere esattamente.",

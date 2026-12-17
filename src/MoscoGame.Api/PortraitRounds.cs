@@ -15,27 +15,30 @@ public sealed partial class Rooms
     }
 
     private static async Task<Cast> Shortlist(NpgsqlConnection db,Actor actor,Match m,Move move,
-        RequestInfo input,PartyProfile profile)
+        RequestInfo input,PartyProfile profile,int limit=40)
     {
         if (move.Game!="morph" || move.Seconds is <4 or >60 || !string.IsNullOrEmpty(input.CardId) ||
-            input.PortraitScope is not ("all" or "private" or "room" or "global") ||
+            input.PortraitScope is not ("mine" or "all" or "private" or "room" or "global") ||
             input.Category is not {Length: <=80})
             throw Fault.Invalid("Controlla durata, archivio e categoria della prova.");
         if (input.Generate && !input.PortraitConsent)
             throw Fault.Invalid("Autorizza l’invio dei nomi e delle informazioni di gioco a ChatGPT.");
         var photos=await VisiblePortraits(db,actor,m.Id);
-        var mask=photos.SingleOrDefault(p=>p.Id==input.MaskId && p.Active && p.Mask) ?? throw Fault.Denied();
+        var masks=photos.Where(p=>p.Active && p.Mask).OrderByDescending(p=>p.Mine);
+        var mask=string.IsNullOrEmpty(input.MaskId)
+            ? masks.FirstOrDefault() ?? throw Fault.Invalid("Aggiungi una maschera attiva per il Morphing.")
+            : masks.SingleOrDefault(p=>p.Id==input.MaskId) ?? throw Fault.Denied();
         var difficulty=2*profile.Difficulty-1;
         var options=photos.Where(p=>!p.Mask && p.Active &&
-                (input.PortraitScope=="all" || p.Scope==input.PortraitScope) &&
+                (input.PortraitScope=="all" || input.PortraitScope=="mine" && p.Mine || p.Scope==input.PortraitScope) &&
                 (input.Category=="" || p.Info.Category==input.Category) &&
                 Engine.CardAvailable(m,p.AsCard()))
             .OrderBy(_=>Random.Shared.Next())
             .OrderBy(p=>Math.Abs(p.Info.Difficulty-difficulty))
             .ThenByDescending(p=>new[]{p.Info.Category,p.Info.Era,p.Info.Nationality}
                 .Any(s=>s.Length>0 && (profile.Topic+" "+profile.Audience).Contains(s,StringComparison.OrdinalIgnoreCase)))
-            .DistinctBy(p=>p.Info.Name,StringComparer.OrdinalIgnoreCase)
-            .Take(40).ToList();
+            .DistinctBy(p=>Engine.CardKey(p.AsCard()))
+            .Take(limit).ToList();
         if (options.Count==0)
             throw Fault.Invalid("Nessun volto inedito disponibile. Cambia categoria o aggiungi una fotografia.");
         return new(mask,options);
@@ -54,18 +57,11 @@ public sealed partial class Rooms
                 if (label.Length>100) label=label[..(char.IsHighSurrogate(label[99]) ? 99 : 100)];
                 return new MusicChoice($"p{i+1}",p.Info.Name,label);
             }).ToList();
-            try
-            {
-                var result=await chat.Generate(actor,"portrait",profile,instructions,choices,ct);
-                var index=choices.FindIndex(c=>c.Id==result.Cards[0].Id);
-                if (index<0) throw new Fault(503,"La selezione del volto non è valida.");
-                selected=cast.Options[index];
-                source=new("chatgpt","Personaggio scelto e verificato da ChatGPT.",result.Model,true,result.Report);
-            }
-            catch (Fault error) when (profile.Fallback && error.Status is 403 or 503 or 504 && !ct.IsCancellationRequested)
-            {
-                source=new("fallback",error.Message+" Uso un volto dell’archivio.",error.Report?.Model??"",true,error.Report);
-            }
+            var result=await chat.Generate(actor,"portrait",profile,instructions,choices,ct);
+            var index=choices.FindIndex(c=>c.Id==result.Cards[0].Id);
+            if (index<0) throw new Fault(503,"La selezione del volto non è valida.");
+            selected=cast.Options[index];
+            source=new("chatgpt","Personaggio scelto e verificato da ChatGPT.",result.Model,true,result.Report);
         }
         if (!await RenderSlots.WaitAsync(TimeSpan.FromSeconds(4),ct))
             throw new Fault(429,"Il server sta preparando altre prove. Riprova tra pochi secondi.");

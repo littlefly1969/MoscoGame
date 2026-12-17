@@ -52,7 +52,7 @@ export function linkLabel(status: LinkStatus) {
 
 type Fields = { profile: GenerationProfile; change: (next: GenerationProfile) => void };
 
-function ProfileFields({ profile, change }: Fields) {
+function ProfileFields({ profile, change, portraits }: Fields & { portraits?: boolean }) {
   const listId = useId();
   return <div className="gen-fields">
     <div className="gen-pair">
@@ -86,11 +86,11 @@ function ProfileFields({ profile, change }: Fields) {
       <label className="check-label"><input type="checkbox" checked={profile.explicitContent} disabled={!profile.adultsOnly}
         onChange={event => change({ ...profile, explicitContent: event.target.checked })} />Linguaggio esplicito</label>
     </div>
-    <label className="check-label"><input type="checkbox" checked={profile.fallback}
+    {!portraits && <><label className="check-label"><input type="checkbox" checked={profile.fallback}
       onChange={event => change({ ...profile, fallback: event.target.checked })} />Usa il catalogo se ChatGPT non risponde</label>
     <p className="hint">{profile.fallback
       ? 'Anche se la revisione fallisce, il gioco cerca una carta disponibile. Il tema può variare.'
-      : 'Se la generazione o la revisione falliscono, puoi riprovare o passare al catalogo.'}</p>
+      : 'Se la generazione o la revisione falliscono, puoi riprovare o passare al catalogo.'}</p></>}
   </div>;
 }
 
@@ -190,7 +190,7 @@ export function GenerationPanel({ game, profile, change, instructions, portraits
       : 'Il tuo piano ChatGPT genera una carta. Una seconda richiesta la verifica e può correggerla.'}</p>
     {status && (!status.linked || !status.online || status.compatible === false) &&
       <p className="gen-alert">Verifica il collegamento in Regia → Le mie risorse → ChatGPT personale.</p>}
-    <ProfileFields profile={profile} change={change} />
+    <ProfileFields profile={profile} change={change} portraits={portraits} />
     {instructions && <details className="gen-instructions">
       <summary>Istruzioni per {games[game].title}</summary>
       <p>{instructions}</p>

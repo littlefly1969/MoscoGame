@@ -11,8 +11,8 @@ export const games = {
   },
   words: {
     title: 'Parole vietate',
-    description: 'Fatti capire senza dire troppo.',
-    direction: 'Descrivi la parola senza usare le vietate',
+    description: 'Sono vietate anche la risposta e le parole che ne derivano.',
+    direction: 'Fai indovinare la parola a voce',
     public: false, seconds: 60, response: 10,
     color: 'coral',
     Icon: Speech,

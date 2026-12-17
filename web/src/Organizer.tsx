@@ -10,7 +10,7 @@ import { PortraitSource, usePortraitSource } from './PortraitSource';
 import { Screens } from './Screens';
 import { family, GenerationBadge, GenerationPanel, useChatSettings } from './Generation';
 
-import { BoardEditor, defaults } from './Board';
+import { BoardEditor, defaults, WordPasses } from './Board';
 
 const gameIds = Object.keys(games) as Game[];
 
@@ -20,8 +20,8 @@ type Controls = {
   disabled: boolean;
 };
 
-function GameOptions({ cardsOnly = false }: { cardsOnly?: boolean }) {
-  return <>{gameIds.filter(game => !cardsOnly || game !== 'music')
+function GameOptions({ cardsOnly = false, generating = false }: { cardsOnly?: boolean; generating?: boolean }) {
+  return <>{gameIds.filter(game => (!cardsOnly || game !== 'music') && (!generating || game !== 'morph'))
     .map(game => <option key={game} value={game}>{games[game].title}</option>)}</>;
 }
 
@@ -131,7 +131,7 @@ export function CardLibrary() {
             <label>Gioco<select value={game} onChange={event => {
               setGame(event.target.value as Game);
               setPreview(null);
-            }}><GameOptions cardsOnly /></select></label>
+            }}><GameOptions cardsOnly generating /></select></label>
             <p className="hint">Per Indovina la canzone scegli una partita e associa il lettore audio.</p>
             <GenerationPanel profile={profile} game={game} instructions={settings?.instructions[game]}
               change={next => { setDraft(next); setPreview(null); }} />
@@ -216,14 +216,16 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const [seconds, setSeconds] = useState(games.quiz.seconds);
   const [responseSeconds, setResponseSeconds] = useState(games.quiz.response);
   const [rounds, setRounds] = useState(3);
-  const [passes, setPasses] = useState(2);
+  const [passes, setPasses] = useState(room.wordPasses);
   const [policies, setPolicies] = useState(room.policies ?? initialPolicies);
   const [source, setSource] = useState(room.generationResult?.requestedAI ? 'generate' : '');
   const morph = game === 'morph';
-  const portraits = morph && room.isOwner && source === 'portraits';
+  const boardMorph = automatic && !!board.weights.morph;
+  const [morphImports, setMorphImports] = useState(false);
+  const portraits = room.isOwner && (boardMorph ? !morphImports : morph && source === 'portraits');
   const personArchive = game === 'person' && source === 'people';
   const archive = usePortraitSource(room.id, portraits);
-  const generate = source === 'generate' || (portraits && archive.ai);
+  const generate = source === 'generate' || (!automatic && portraits && archive.ai);
   const echo = music && generate && players.find(p=>p.id === playerId)?.echoRoom === room.id;
   const echoSong = echo && freeChoice;
   const playerReady = players.some(p => p.id === playerId && !playerStatus(p, room.id, echoSong));
@@ -269,7 +271,8 @@ export function StartPanel({ room, send, disabled }: Controls) {
         if (blocked) return;
         setStarting(true);
         void send(automatic ? {
-          type:'board',board,rounds,policies,profile,generate,musicConsent,echoSong,playerId:music ? playerId : undefined
+          type:'board',board,rounds,policies,profile,generate,musicConsent,echoSong,playerId:music ? playerId : undefined,
+          morphImports:boardMorph && morphImports,...archive.move
         } : {
           playerId: music ? playerId : undefined,
           profile: profile.audience.trim() ? profile : room.generationProfile, provider: generate ? 'chatgpt' : undefined,
@@ -300,7 +303,8 @@ export function StartPanel({ room, send, disabled }: Controls) {
                     setSeconds(id === 'morph' ? 30 : games[id].seconds);
                     setResponseSeconds(games[id].response);
                     setMusicConsent(false);
-                    if (source !== 'generate') setSource('');
+                    if (id === 'morph') setSource('portraits');
+                    else if (source !== 'generate') setSource('');
                   }} />
                 <Icon size={22} aria-hidden="true" /><span>{title}</span>
               </label>;
@@ -312,7 +316,9 @@ export function StartPanel({ room, send, disabled }: Controls) {
             {game === 'zoom' && <p>Ritagli PNG progressivi; una sola immagine per volta.</p>}
             {simultaneous && <p>3 punti per ogni ordine esatto; nessun vantaggio di velocità, una risposta per squadra.</p>}
           </div>
-          <p className="hint">{simultaneous
+          <p className="hint">{game === 'words'
+            ? 'Chi descrive preme Superata o Salta. Tutti gli avversari vedono la carta e il loro telefono ufficiale conferma o segnala un errore.'
+            : simultaneous
             ? 'Tutte le squadre rispondono in segreto dal telefono ufficiale, senza prenotarsi.'
             : publicGame
             ? 'Tutte le squadre possono prenotarsi. La più veloce risponde dal telefono ufficiale.'
@@ -323,7 +329,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
             <label>{morph ? 'Fotogrammi (s)' : 'Durata (s)'}<input type="number" min={morph ? 4 : progressive ? 10 : 1} max={morph ? 60 : progressive ? 180 : 600}
               value={Number.isFinite(seconds) ? seconds : ''} onChange={event => setSeconds(event.target.valueAsNumber)} required /></label>
             {publicGame && !simultaneous && <label>Risposta (s)<input type="number" min={1} max={180} value={responseSeconds} onChange={event => setResponseSeconds(event.target.valueAsNumber)} required /></label>}
-            {game === 'words' && <label>Passaggi<input type="number" min={0} max={10} value={passes} onChange={event => setPasses(event.target.valueAsNumber)} required /></label>}
+            {game === 'words' && <WordPasses value={passes} change={setPasses} />}
             {initial && <label>Giri<input type="number" min={1} max={20} value={rounds} onChange={event => setRounds(event.target.valueAsNumber)} required /></label>}
             {!publicGame && <label>Esecutore<select value={selectedExecutor} onChange={event => setExecutor(event.target.value)}>
               <option value="">Automatico</option>
@@ -334,15 +340,22 @@ export function StartPanel({ room, send, disabled }: Controls) {
           <PolicyEditor game={game} overview={automatic} seconds={seconds} value={policies} change={setPolicies} />
           <label>Fonte della prova
             <select value={source} onChange={event => { setSource(event.target.value); setMusicConsent(false); }}>
-              <option value="">{automatic ? 'Catalogo di base e lettore per la musica' : music ? 'Catalogo del lettore' : 'Catalogo di base'}</option>
+              {!morph && <option value="">{automatic ? 'Catalogo di base e lettore per la musica' : music ? 'Catalogo del lettore' : 'Catalogo di base'}</option>}
               {morph && room.isOwner && <option value="portraits">Volti</option>}
               {game === 'person' && <option value="people">Archivio personaggi approvati</option>}
-              <option value="generate">{morph || game === 'zoom' ? 'ChatGPT personale · illustrazioni geometriche' : 'ChatGPT personale'}</option>
+              {!morph && <option value="generate">{game === 'zoom' ? 'ChatGPT personale · illustrazioni geometriche' : 'ChatGPT personale'}</option>}
               {!automatic && !music && cards.filter(card => card.game === game).map(card =>
-                <option key={card.id} value={card.id}>{card.prompt || card.answer}</option>)}
+                <option key={card.id} value={card.id}>{morph ? 'Sequenza PNG · ' + card.answer : card.prompt || card.answer}</option>)}
             </select>
           </label>
-          {portraits && <PortraitSource source={archive} profile={profile} change={setProfile} />}
+          {boardMorph && <label>Fonte del Morphing
+            <select value={morphImports ? 'imports' : 'portraits'} onChange={event => setMorphImports(event.target.value === 'imports')}>
+              <option value="portraits">Volti e maschera dell’archivio</option>
+              <option value="imports">Le mie sequenze PNG importate</option>
+            </select>
+          </label>}
+          {(boardMorph || morph) && <p className="hint">Il Morphing usa solo le immagini già preparate nella fonte scelta. Ogni personaggio esce una sola volta per partita.</p>}
+          {portraits && <PortraitSource source={archive} profile={profile} change={setProfile} automatic={automatic} />}
           {personArchive && <section className="gen-panel stack" aria-label="Archivio personaggi approvati">
             <h3>Indizi revisionati</h3>
             <p className="hint">Il server sceglie tra i personaggi globali o tuoi, già approvati e attivi, senza mostrarne il nome prima della prova.</p>
@@ -381,9 +394,9 @@ export function StartPanel({ room, send, disabled }: Controls) {
             <p className="hint">Tieni la TV collegata. Assegna l’Echo alla partita in Le mie risorse → Telecomando Echo. {generate ? 'Per la scelta libera puoi lasciare vuota la lista.' : 'Salva i brani oppure scegli ChatGPT personale come fonte.'} Per i file locali apri /audio.</p>
           </>}
           {generate && <>
-            <GenerationPanel game={game} echoSong={echoSong} profile={profile} change={setProfile} portraits={portraits}
+            <GenerationPanel game={game} echoSong={echoSong} profile={profile} change={setProfile} portraits={!automatic && portraits}
               instructions={automatic ? undefined : portraits && settings?.instructions.morph === settings?.defaults.morph ? undefined : settings?.instructions[game]} />
-            <p className="hint">{automatic ? 'Il profilo vale per tutte le prove. Ogni gioco usa le proprie istruzioni.' : 'Le scelte valgono da questa prova. Puoi cambiarle prima di ogni turno.'}</p>
+            <p className="hint">{automatic ? 'Il Morphing usa sempre la sua fonte dedicata. Le altre prove seguono il profilo scelto.' : 'Le scelte valgono da questa prova. Puoi cambiarle prima di ogni turno.'}</p>
             {music && <label className="check-label">
               <input type="checkbox" required checked={musicConsent} onChange={event => setMusicConsent(event.target.checked)} />
               {echoSong ? 'Autorizzo la riproduzione automatica su Echo e l’invio a ChatGPT dei titoli e degli artisti già giocati per evitare ripetizioni.'
@@ -472,7 +485,11 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
   const [rule, setRule] = useState<VisibilityRule>({ content: 'forbidden', phase: 'playing', audience: 'opponents' });
   const blocked = disabled || busy;
   const profile = room.visibilityProfiles?.find(item => item.game === game);
-  useEffect(() => { setRules(profile?.rules ?? []); }, [game, profile?.version]);
+  useEffect(() => {
+    const current = profile?.rules ?? [];
+    setRules(game === 'words' ? current.filter(item => item.phase === 'closed') : current);
+    if (game === 'words') setRule({ content: 'answer', phase: 'closed', audience: 'all' });
+  }, [game, profile?.version]);
 
   const run = async (operation: () => Promise<void>) => {
     setBusy(true);
@@ -586,10 +603,11 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
           <h3>Visibilità dalla prossima prova</h3>
           <p className="hint">Profilo v{profile?.version ?? 1}. Se togli tutte le regole di un contenuto, tornano quelle predefinite. Per le prove pubbliche la soluzione resta segreta fino alla chiusura.</p>
           <label>Gioco<select value={game} onChange={event => { setGame(event.target.value as Game); setRules([]); }}><GameOptions /></select></label>
+          {game === 'words' && <p className="hint">Durante la prova la carta è riservata a chi descrive e agli avversari. Puoi cambiare la visibilità a carta chiusa.</p>}
           <div className="start-settings">
             {(Object.keys(ruleChoices) as (keyof VisibilityRule)[]).map((field, index) =>
               <label key={field}>{['Contenuto', 'Fase', 'Pubblico'][index]}
-                <select value={rule[field]} onChange={event => setRule({ ...rule, [field]: event.target.value })}>
+                <select disabled={game === 'words' && field === 'phase'} value={rule[field]} onChange={event => setRule({ ...rule, [field]: event.target.value })}>
                   {Object.entries(ruleChoices[field]).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
                 </select>
               </label>)}

@@ -8,7 +8,13 @@
 4. Scegli **Morphing → Fonte della prova → Volti**, quindi maschera, ambito e categoria. Con **Fai scegliere il volto a ChatGPT** autorizzi l’invio dei nomi e delle informazioni descrittive dei candidati. Per una prova interamente locale lascia la casella disattivata.
 5. Con 30 fotogrammi e 10 secondi finali la prova dispone di 40 secondi di gioco effettivo. Il server prepara e registra la sequenza completa prima di avviare il timer. Il fotogramma iniziale occupa il primo secondo e il trentesimo mostra il risultato. Il volto rimane fermo per gli ulteriori 10 secondi.
 
-Le figure illustrate, le figure geometriche create con ChatGPT e le sequenze PNG importate rimangono utilizzabili. Per queste sorgenti il motore distribuisce i fotogrammi già disponibili sui secondi selezionati. La sorgente **Volti** calcola ogni singolo passaggio dalle due immagini.
+## Scelta nel tabellone automatico
+
+Attiva **Morphing** e controlla **Fonte del Morphing**. Con **Volti e maschera dell’archivio** il filtro iniziale è **Solo i miei volti**, inclusi quelli preparati per la stanza. Le schede approvate entrano nel sorteggio se il ritratto è attivo. Scegli la maschera e, se serve, restringi la categoria. Con **Le mie sequenze PNG importate** si usano invece le sequenze del catalogo personale, in ordine casuale.
+
+Il server conta i soggetti diversi richiesti dal calendario e avvisa se mancano carte. Prima del via prepara la sequenza successiva e al momento di mostrarla ricontrolla che il materiale sia ancora disponibile. Il tabellone esclude le illustrazioni di esempio, la generazione AI e le carte di riserva per questa prova anche se attive per gli altri giochi.
+
+Ogni telefono ufficiale preme **Sono pronto** prima del conto alla rovescia. TV e telefoni mostrano lo stesso fotogramma. Tra i telefoni può prenotarsi solo quello ufficiale di una squadra ammessa. Il telefono vincitore scrive la risposta. Il sistema la confronta con il nome e le varianti e mostra l’esito del confronto. Le squadre confermano il risultato con la procedura delle prove pubbliche.
 
 ## Preparare un lotto di personaggi
 
@@ -57,7 +63,7 @@ I punti sono coordinate intere da 0 a 479 sul ritaglio. Il browser segnala possi
 
 Le immagini con lo stesso nome, proprietario, tipo e ambito sono raggruppate. La scelta scarta i nomi già usciti nella partita, preferisce la difficoltà più vicina e usa tema e pubblico per ordinare i candidati. La difficoltà della prova facile, media o difficile corrisponde ai livelli 1, 3 o 5 dell'archivio. A parità di criteri l'ordine è casuale.
 
-Con il [connettore personale aggiornato](../tools/plus/README.md) il piano ChatGPT valuta fino a 40 candidati, poi verifica la scelta. Al modello arrivano profilo, istruzioni, nomi, metadati di gioco e identificativi temporanei. Le immagini restano su MoscoGame. Con la riserva attiva, se il connettore è assente o la revisione fallisce, il server sceglie nello stesso elenco. Se nessuna foto soddisfa i filtri la regia può cambiarli prima di riprovare.
+Con il [connettore personale aggiornato](../tools/plus/README.md) il piano ChatGPT valuta fino a 40 candidati, poi verifica la scelta. Al modello arrivano profilo, istruzioni, nomi, metadati di gioco e identificativi temporanei. Le immagini restano su MoscoGame. Questa opzione è disponibile in regia manuale. Se la selezione assistita fallisce, riprova oppure disattiva la selezione assistita per usare direttamente l’archivio. Se nessuna foto soddisfa i filtri la regia può cambiarli prima di riprovare.
 
 ## Regole della partita
 
@@ -80,7 +86,7 @@ La migrazione è automatica. Il normale backup PostgreSQL comprende i ritagli no
 
 Il server usa una deformazione geometrica con cinque riferimenti mobili, otto ancoraggi del contorno e campionamento bilineare. Limita la preparazione a due sequenze concorrenti. Salva i PNG in una tabella separata e consegna soltanto il fotogramma visibile. A fine prova elimina le immagini intermedie. La sequenza successiva sostituisce quella precedente. Il tempo di preparazione dipende dalle foto e dal processore.
 
-I test automatici usano immagini sintetiche per verificare gli estremi pixel per pixel, la visibilità, i permessi, la prenotazione, le penalità, il finale, la selezione simulata e la riserva. Per il collaudo dell’installazione verifica anche due ritratti autorizzati sulla TV fisica, la qualità delle transizioni e il tempo di preparazione con più partite attive.
+I test automatici usano immagini sintetiche per verificare gli estremi pixel per pixel, la visibilità, i permessi, la prenotazione, le penalità, il finale, la selezione simulata e l’esclusione delle riserve. Per il collaudo dell’installazione verifica anche due ritratti autorizzati sulla TV fisica, la qualità delle transizioni e il tempo di preparazione con più partite attive.
 
 ### Conservazione, quote e diritti delle immagini
 

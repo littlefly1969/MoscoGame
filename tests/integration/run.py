@@ -440,10 +440,114 @@ class MoscoGameIntegration(unittest.TestCase):
         self.assertEqual(team_by_id(active, team_a)["score"], -1)
         self.assertEqual([entry["amount"] for entry in active["moves"]], [-1])
 
+    def portrait_options(self, owner, room):
+        from portraits import photo
+        def upload(name, seed, mask=False):
+            body = photo(name, seed, mask=mask, room_id=room["id"])
+            return self.expect(owner.request("POST", "/api/portraits", body))["id"]
+        mask_id = upload("Maschera", 5, True)
+        upload("Pietra Verde", 84)
+        return dict(portraits=True, maskId=mask_id, portraitScope="room")
+
+    def test_morph_board_archive_and_readiness(self):
+        from portraits import photo
+        room, _ = self.teams(self.host, [[self.host, self.alba], [self.bruno]])
+        tv = self.pair_tv(self.host, room)
+        room = self.room_view(self.host, room["id"])
+        self.move(self.host, room, "start", game="morph", status=400)
+        options = self.portrait_options(self.host, room)
+        board = dict(weights={"morph": 1}, interval=2, countdown=1, confirmation="auto")
+        args = dict(board=board, rounds=1, generate=True, profile={"difficulty": 1}, **options)
+        self.move(self.host, room, "board", status=400, **args)
+        second = {**photo("Luna Rossa", 171, room_id=room["id"]), "difficulty": 5}
+        self.expect(self.host.request("POST", "/api/portraits", second))
+        self.move(self.host, room, "board", **args)
+
+        def wait(phase):
+            end = time.monotonic() + 22
+            while time.monotonic() < end:
+                view = self.room_view(self.host, room["id"])
+                if view["phase"] == phase:
+                    return view
+                if view["phase"] == "boardBlocked":
+                    self.fail(view["board"]["notice"])
+                time.sleep(.15)
+            self.fail(f"Expected {phase}, got {view['phase']}")
+
+        for guess in ("Pietra Verde", "Luna Rossa"):
+            view = wait("boardReady")
+            self.assertIsNone(view["card"])
+            self.move(self.alba, view, "confirmReady", status=403)
+            partial = self.move(self.host, view, "confirmReady")
+            self.assertEqual(partial["phase"], "boardReady")
+            self.assertIsNone(self.room_view(tv, room["id"])["card"])
+            self.move(self.bruno, partial, "confirmReady")
+            view = wait("playing")
+            self.assertEqual(view["generationResult"]["source"], "archive")
+            self.assertFalse(view["generationResult"]["requestedAI"])
+            self.assertEqual(view["frameCount"], 30)
+            self.move(self.alba, view, "buzz", status=403)
+            view = self.move(self.host, view, "buzz")
+            for actor in (self.alba, self.bruno, tv):
+                observed = self.room_view(actor, room["id"])
+                self.assertEqual(observed["card"]["frame"], view["card"]["frame"])
+                self.assertTrue(observed["card"]["frame"].startswith("data:image/png;base64,"))
+                self.assertFalse(observed["card"]["answer"])
+                self.assertNotIn("submit", observed["actions"])
+            verdict = self.move(self.host, view, "submit", value=guess)
+            self.assertTrue(verdict["answerMatches"])
+            proposal = self.move(self.bruno, verdict, "propose", value="correct")
+            closed = self.move(self.host, proposal, "accept")
+            self.assertEqual(closed["card"]["answer"], guess)
+        self.assertEqual(closed["phase"], "finished")
+
+    def test_imported_morph_revoked_before_countdown(self):
+        import base64
+        import struct
+        import zlib
+
+        def chunk(name, data):
+            return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+
+        def frame(shade):
+            header = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
+            scan = zlib.compress(bytes([0, shade, 0, 0]))
+            png = bytes.fromhex("89504e470d0a1a0a") + chunk(b"IHDR", header) + chunk(b"IDAT", scan) + chunk(b"IEND", b"")
+            return "data:image/png;base64," + base64.b64encode(png).decode("ascii")
+
+        owner = self.register()
+        room, _ = self.teams(owner, [[owner], [self.bruno]])
+        config = dict(rounds=1, board={"weights": {"morph": 1}, "countdown": 1}, morphImports=True)
+        ids = []
+        for name in ("Primo", "Secondo"):
+            card = {"game": "morph", "answer": name, "frames": [frame(i) for i in range(4)]}
+            ids.append(self.expect(owner.request("POST", "/api/cards", card))["id"])
+        self.move(owner, room, "board", **config)
+
+        def wait(phase):
+            end = time.monotonic() + 10
+            while time.monotonic() < end:
+                view = self.room_view(owner, room["id"])
+                if view["phase"] == phase:
+                    return view
+                time.sleep(.15)
+            self.fail(f"Expected {phase}, got {view['phase']}")
+
+        ready = wait("boardReady")
+        for card_id in ids:
+            self.expect(owner.request("DELETE", "/api/cards/" + card_id), 204, json_body=False)
+        partial = self.move(owner, ready, "confirmReady")
+        self.move(self.bruno, partial, "confirmReady")
+        blocked = wait("boardBlocked")
+        self.assertIsNone(blocked["card"])
+        self.assertEqual(blocked["turn"], 0)
+        self.assertIn("Morphing", blocked["board"]["notice"])
+
     def test_morph_clocks_and_single_window_exclusion(self):
         room, (team_a, team_b) = self.teams(self.host, [[self.host], [self.bruno]])
         tv = self.pair_tv(self.host, room)
-        room = self.start(self.host, self.room_view(self.host, room["id"]), "morph", skip=True)
+        room = self.start(self.host, self.room_view(self.host, room["id"]), "morph", skip=True,
+                          **self.portrait_options(self.host, room))
         first_frame = room["card"]["frameIndex"]
         deadline = time.monotonic() + 4
         while room["card"]["frameIndex"] == first_frame and time.monotonic() < deadline:
@@ -578,8 +682,12 @@ class MoscoGameIntegration(unittest.TestCase):
             self.assertNotIn("payload", view)
             self.assertIsNone(view["card"])
             self.assertIsNone(view["lastCard"])
-            self.move(self.bruno if i == 0 else self.host, view, "confirmReady", status=403)
-            countdown = self.move(official, view, "confirmReady")
+            self.assertEqual(view["board"]["readyTeamIds"], [])
+            first = self.move(official, view, "confirmReady", window=view["window"])
+            self.assertEqual(first["phase"], "boardReady")
+            self.assertEqual(first["board"]["readyTeamIds"], [teams[i]])
+            self.move(official, first, "confirmReady", status=403)
+            countdown = self.move(self.bruno if i == 0 else self.host, view, "confirmReady", window=view["window"])
             self.assertEqual(countdown["phase"], "countdown")
             self.assertIsNone(countdown["card"])
             view = wait("playing")
@@ -611,11 +719,18 @@ class MoscoGameIntegration(unittest.TestCase):
         for actor in (self.bruno, self.guest, self.carla):
             view = self.room_view(actor, room["id"])
             self.assertEqual(view["card"]["forbidden"], forbidden)
-            self.assertFalse(view["card"].get("answer"))
+            self.assertEqual(view["card"]["answer"], initial_word)
 
-        room = self.move(self.host, room, "submit", value=initial_word)
-        room = self.move(self.bruno, room, "propose", value="correct")
-        room = self.move(self.host, room, "accept")
+        self.assertEqual(room["remainingPasses"], 3)
+        self.move(self.host, room, "submit", value=initial_word, status=403)
+        self.move(self.guest, room, "propose", value="wrong", status=403)
+        room = self.move(self.alba, room, "propose", value="correct")
+        self.move(self.guest, room, "accept", status=403)
+        self.move(self.host, room, "accept", status=403)
+        pending = room
+        room = self.move(self.bruno, room, "accept")
+        self.move(self.carla, pending, "accept", status=409)
+        self.assertIsNone(self.room_view(self.host, room["id"])["lastCard"])
         self.assertEqual(room["phase"], "playing")
         self.assertEqual(team_by_id(room, team_a)["score"], 1)
         final_card = self.room_view(self.alba, room["id"])
@@ -946,7 +1061,7 @@ class MoscoGameIntegration(unittest.TestCase):
         owner.identity = self.expect(owner.request("POST", "/api/register", credentials))
         opponent = self.register()
         room, (owner_team, _) = self.teams(owner, [[owner], [opponent]])
-        room = self.start(owner, room, "morph")
+        room = self.start(owner, room, "morph", **self.portrait_options(owner, room))
         room = self.move(owner, room, "buzz")
         room = self.move(owner, room, "submit", value="Tentativo")
         room = self.move(opponent, room, "propose", value="correct")
@@ -961,6 +1076,9 @@ class MoscoGameIntegration(unittest.TestCase):
         while automatic["phase"] != "playing" and time.monotonic() < deadline:
             time.sleep(.15)
             automatic = self.room_view(owner, automatic["id"])
+            if automatic["phase"] == "boardReady":
+                first = self.move(owner, automatic, "confirmReady")
+                self.move(opponent, first, "confirmReady")
         self.assertEqual(automatic["phase"], "playing")
         with path.open("x", encoding="utf-8") as file:
             json.dump(

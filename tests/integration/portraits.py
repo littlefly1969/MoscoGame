@@ -212,12 +212,13 @@ def exercise(case):
     case.assertEqual(closed["phase"], "roundEnd")
     case.assertEqual(case.room_view(tv, room["id"])["card"]["answer"], scoped["name"])
 
-    # No live connector. The fallback stays within the eligible archive in this second room.
+    # No live connector. An explicit AI choice cannot silently select a replacement.
     expect(owner.request("POST", "/api/chat/revoke", {}))
     backup = {**generated, "portraitConsent": True, "profile": {**PROFILE, "fallback": True},
               "policies": {"defaults": {**POLICY, "finalSeconds": 0}, "overrides": {}}}
-    offline = case.start(owner, second, "morph", **backup)
-    case.assertEqual(offline["generationResult"]["source"], "fallback")
+    case.move(owner, second, "start", game="morph", status=403, **backup)
+    offline = case.start(owner, second, "morph", **{**backup, "generate": False})
+    case.assertEqual(offline["generationResult"]["source"], "archive")
     case.assertEqual(offline["frameCount"], 4)
     case.assertEqual(offline["finalSeconds"], 0)
     case.assertLessEqual(offline["remainingMs"], 4000)
@@ -238,7 +239,7 @@ def exercise(case):
     case.assertEqual(direct["finalSeconds"], 2)
     case.move(owner, direct, "suspend")
 
-    print("OK: portrait archive rights, scoped selection, consent, single-frame privacy, timing and fallback.")
+    print("OK: portrait archive rights, scoped selection, consent, single-frame privacy, timing and no substitution.")
 
 
 if __name__ == "__main__":

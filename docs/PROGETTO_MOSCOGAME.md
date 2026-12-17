@@ -107,7 +107,7 @@ Le righe identificano contenuti; le colonne identificano relazioni e ruoli: esec
 
 **Proposta tecnica:** un profilo di visibilità dichiarativo e versionato, modificabile dalla configurazione del gioco senza riscrivere le regole del motore. Ogni partita usa una versione precisa; le modifiche sperimentali entrano in vigore all'avvio di un'attività successiva, con anteprima dei destinatari. Un cambiamento non può ritirare informazioni già viste.
 
-Le matrici della sezione 6 sono i profili iniziali da provare. In particolare, Taboo ammette che **tutti i componenti di tutte le squadre avversarie vedano le parole vietate**. Mostrare anche la parola obiettivo alle avversarie è una scelta separata, non implicita.
+Le matrici della sezione 6 sono i profili iniziali da provare. In Parole vietate tutti i componenti delle squadre avversarie vedono sia la soluzione sia le parole vietate.
 
 Il backend costruisce la vista autorizzata per destinatario e fase. URL, nomi file, miniature, log e cache seguono le stesse regole. Il profilo di visibilità non può concedere accesso a credenziali AI o dati amministrativi. Anche un accesso autenticato resta limitato alle sole partite e operazioni autorizzate.
 
@@ -227,7 +227,7 @@ Le soglie non sono intercambiabili. Una squadra temporaneamente non ammessa a pr
 
 ### 5.2 Proposta e accettazione dell'esito
 
-Una delle avversarie propone il superamento della prova o l'esito del tentativo. La squadra che ha eseguito la prova, oppure quella che ha risposto/vinto nella prova pubblica, accetta o contesta. Per confermare bastano queste due squadre; le altre non hanno un voto obbligatorio sull'esito ordinario.
+In Parole vietate il successo è proposto dall’esecutore e confermato da un’avversaria. Negli altri giochi con accordo una delle avversarie propone l’esito del tentativo. La squadra che ha eseguito la prova, oppure quella che ha risposto/vinto nella prova pubblica, accetta o contesta. Per confermare bastano queste due squadre; le altre non hanno un voto obbligatorio sull'esito ordinario.
 
 In caso di contestazione non si assegnano definitivamente i punti proposti. Le due squadre discutono e viene presentata una nuova versione della proposta fino all'accordo. Una modifica invalida l'accettazione della versione precedente. Il server verifica che una squadra non proponga e accetti da sola il proprio esito.
 
@@ -338,18 +338,19 @@ Le matrici seguenti descrivono profili iniziali configurabili. “Dopo chiusura�
 
 ### 6.1 Parole vietate
 
-L'esecutore descrive; i compagni indovinano. Tutti i componenti delle squadre avversarie possono vedere le parole vietate per controllare la prova. L'esito o la violazione vengono proposti da un'avversaria e accettati dalla squadra che gioca.
+Chi descrive vede subito la soluzione e le parole vietate. Evita anche le parole derivate dalla soluzione. I compagni indovinano a voce. La verifica spetta ai giocatori.
 
-| Contenuto | Esecutore | Compagni che indovinano | Tutte le avversarie e i loro componenti | TV |
-| --- | --- | --- | --- | --- |
-| Parola obiettivo | Sì | Dopo chiusura carta | Dopo chiusura carta, profilo da provare | Dopo chiusura carta |
-| Parole vietate | Sì | Dopo chiusura carta | Sì durante la prova | Dopo chiusura carta |
-| Timer e punteggio | Sì | Sì | Sì | Sì |
-| Proposta/esito e stato dell'accordo | Sì | Sì | Sì | Sì, senza segreti anticipati |
+| Telefono o schermo | Durante il turno | Comandi della carta |
+| --- | --- | --- |
+| Esecutore | Carta completa e tempo | Superata, Salta, Accetta errore, Rifiuta |
+| Compagni, incluso il telefono ufficiale se distinto dall’esecutore | Solo tempo | Nessuno |
+| Telefono ufficiale di ogni avversaria | Carta completa e tempo | OK, superata o Sbagliato |
+| Altri componenti delle avversarie | Carta completa e tempo | Nessuno |
+| TV | Tempo e stato della prova, eventuale soluzione precedente | Nessuno |
 
-La visibilità delle vietate a tutte le avversarie è il caso richiesto da predisporre. La visibilità dell'obiettivo alle avversarie resta configurabile e separata. L'accordo non implica che tutti i membri abbiano il permesso di inviare comandi ufficiali.
+**Superata** ferma il tempo e attende la conferma di un telefono ufficiale avversario. La conferma vale +1. **Salta** cambia subito carta a tempo in corso, senza consenso né variazioni di punteggio. Il limite per turno è configurabile da 0 a 10, con 3 come valore iniziale.
 
-Difficoltà modulabile per numero/forza delle vietate, astrattezza e tempo. La carta successiva arriva all'esecutore quando la precedente è chiusa. La gestione del tempo mentre si concorda ogni carta va specificata nel profilo del modulo. Il riconoscimento vocale non è necessario al primo rilascio.
+**Sbagliato** ferma il tempo anche quando è appena stato proposto un successo. Se chi descrive accetta, la squadra perde un punto. Se rifiuta, la squadra che ha segnalato può riproporre l’errore o ritirarlo per riprendere la stessa carta senza penalità. Il tempo resta fermo fino alla decisione. Dopo ogni accordo la carta cambia e il timer riparte dal valore residuo. Alla scadenza la carta rimasta irrisolta resta segreta.
 
 ### 6.2 Disegno
 

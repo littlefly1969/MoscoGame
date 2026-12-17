@@ -9,7 +9,7 @@ namespace MoscoGame.Api;
 public record RoomName(string Name);
 public record RequestInfo(string RequestId, long? Revision, bool Generate, string? CardId, string? Topic, int? Difficulty, string? Provider = null, string? PlayerId = null,
     PartyProfile? Profile=null, bool MusicConsent=false, bool Portraits=false, string MaskId="",
-    string PortraitScope="all", string Category="", bool PortraitConsent=false, bool PersonArchive=false, bool EchoSong=false);
+    string PortraitScope="all", string Category="", bool PortraitConsent=false, bool PersonArchive=false, bool EchoSong=false, bool MorphImports=false);
 public record DeviceTeam(string TeamId, string? ControllerId = null);
 public record ControllerName(string Name);
 public record Press(string RequestId, string Window);
@@ -241,9 +241,11 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             throw Fault.Invalid("Comando incompleto.");
         if (info.PersonArchive && (move.Type!="start" || move.Game!="person" || info.Generate || info.Portraits || !string.IsNullOrEmpty(info.CardId)))
             throw Fault.Invalid("Seleziona l’archivio personaggi soltanto per Indovina chi sono.");
-        if (info.EchoSong && (!info.Generate || !info.MusicConsent || info.Portraits ||
+        if (info.EchoSong && (!info.Generate || !info.MusicConsent || (info.Portraits && move.Type!="board") ||
             !(move.Type=="start" && move.Game=="music" || move.Type=="board" && move.Board?.Weights?.ContainsKey("music")==true)))
             throw Fault.Invalid("Autorizza la scelta automatica di un brano su Echo per la prova musicale.");
+        if (move.Type=="start" && move.Game=="morph" && !info.Portraits && string.IsNullOrEmpty(info.CardId))
+            throw Fault.Invalid("Per il Morphing scegli una maschera e i volti attivi oppure una sequenza PNG importata.");
         if (info.Generate && !string.IsNullOrEmpty(info.CardId))
             throw Fault.Invalid("Seleziona una sola sorgente per la carta.");
         Card? card = null;
@@ -309,11 +311,11 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             await Commit(db,tx,m,"system","tick",Identity.Id());
             throw Fault.Stale();
         }
-        // Simultaneous answers commute. A revision from before another team's
-        // answer is safe only in the same live server window. Never admit a
-        // previous-round, paused, cancelled or expired submission.
-        var simultaneous = move.Type=="submit" && m.Phase=="playing" && Engine.IsSimultaneousGame(m.Game)
-            && move.Window == m.Window && m.Window.Length>0 && info.Revision>=0 && info.Revision<=m.Revision;
+        // Parallel submissions and readiness votes commute only within the same
+        // server window. The engine still checks the actor and duplicate votes.
+        var sameWindow = move.Window == m.Window && m.Window.Length>0 && info.Revision>=0 && info.Revision<=m.Revision;
+        var simultaneous = sameWindow && ((move.Type=="submit" && m.Phase=="playing" && Engine.IsSimultaneousGame(m.Game))
+            || (move.Type=="confirmReady" && m.Phase=="boardReady"));
         if (m.Revision != info.Revision && !simultaneous) throw Fault.Stale();
         if (move.Type=="submit" && Engine.IsSimultaneousGame(m.Game) && !simultaneous) throw Fault.Stale();
         var view = Engine.View(m,actor.Id,now);

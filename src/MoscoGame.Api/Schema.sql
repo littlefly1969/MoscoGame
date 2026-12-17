@@ -184,6 +184,8 @@ CREATE TABLE IF NOT EXISTS board_jobs (
     slot int NOT NULL, game text NOT NULL, ticket text NOT NULL, payload jsonb,
     queued timestamptz NOT NULL DEFAULT now()
 );
+-- Keep the next rendered sequence separate from the current, playable frames.
+ALTER TABLE board_jobs ADD COLUMN IF NOT EXISTS morph_frames bytea[];
 CREATE INDEX IF NOT EXISTS pending_board ON board_jobs(queued) WHERE payload IS NULL;
 CREATE TABLE IF NOT EXISTS seat_codes (
     digest text PRIMARY KEY, room_id text NOT NULL REFERENCES rooms ON DELETE CASCADE,

@@ -36,7 +36,7 @@ public sealed partial class Rooms
         public object Public() => new { source=SourceName,Message,Model,RequestedAI,Report };
     }
     private sealed record RoundDeck(PartyProfile Profile,Source? Result,List<Card> Remaining);
-    private sealed record Preparation(RoundDeck Deck,Card? Card);
+    private sealed record Preparation(RoundDeck Deck,Card? Card,string MaskId="",string PhotoId="");
 
     private static async Task<Settings> ReadSettings(NpgsqlConnection db,string owner,bool locked=false)
     {
@@ -88,6 +88,7 @@ public sealed partial class Rooms
     // have no audience classification and are only used by explicit selection.
     private static async Task<Card?> Reserve(NpgsqlConnection db,Match? m,string game,PartyProfile profile,int keep=0)
     {
+        if (game=="morph") throw Fault.Invalid("Il Morphing richiede immagini già preparate.");
         var candidates = await db.Rows("""
             SELECT data::text FROM starter_cards WHERE game=$1
             ORDER BY abs(difficulty-$2), CASE WHEN $3<>'' AND
@@ -196,6 +197,7 @@ public sealed partial class Rooms
     private async Task<JsonObject> Preview(Actor actor,Generation input,CancellationToken ct)
     {
         RequireSubscription(input.Game,input.Provider);
+        if (input.Game=="morph") throw Fault.Invalid("Prepara i volti nell’archivio o importa una sequenza PNG.");
         if (input.Game=="music") throw Fault.Invalid("La prova musicale richiede il catalogo di un lettore in partita.");
         Settings settings;
         await using (var read = await pool.OpenConnectionAsync(ct)) settings = await ReadSettings(read,actor.Id);

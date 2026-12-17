@@ -4,9 +4,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 export type Game = 'quiz' | 'words' | 'draw' | 'morph' | 'lips' | 'discover' | 'music' | 'guillotine' | 'zoom' | 'mime' | 'person' | 'order';
 export type BoardOptions = {
   weights: Partial<Record<Game, number>>; interval: number; countdown: number;
-  confirmation: 'auto' | 'executor' | 'all'; rotate: boolean; variety: boolean;
+  confirmation: 'auto' | 'executor' | 'all'; rotate: boolean; variety: boolean; wordPasses?: number;
 };
-export type Board = { options: BoardOptions; history: { turn: number; teamId: string; game: Game; executorId: string }[];
+export type Board = { readyTeamIds: string[]; options: BoardOptions; history: { turn: number; teamId: string; game: Game; executorId: string }[];
   delayMs: number | null; notice: string };
 export type Phase = 'preparing' | 'boardReady' | 'countdown' | 'boardBlocked' | 'lobby' | 'playing' | 'answering' | 'verdict' | 'ready' | 'paused'
   | 'pauseVote' | 'finished' | 'suspended' | 'roundEnd' | 'musicStart' | 'musicResume' | 'musicPause';
@@ -14,7 +14,7 @@ export type Point = number[];
 export type Stroke = Point[];
 export type Action = 'board' | 'changeExecutor' | 'confirmReady' | 'retryBoard' | 'team' | 'join' | 'official' | 'start' | 'buzz' | 'submit' | 'propose'
   | 'accept' | 'reject' | 'cancel' | 'yes' | 'no' | 'pause' | 'resume' | 'suspend' | 'restore'
-  | 'finish' | 'stroke' | 'clear' | 'undo' | 'pass' | 'visibility';
+  | 'finish' | 'stroke' | 'clear' | 'undo' | 'pass' | 'withdraw' | 'visibility';
 export type RoomSummary = { id: string; name: string; phase: Phase; revision: number; ownerId: string };
 export type Identity = { id: string; name: string; role: 'user' | 'tv' | 'guest'; canInvite?: boolean; persistent?: boolean; roomId?: string };
 export type Team = { id: string; name: string; officialId: string; score: number };
@@ -56,7 +56,7 @@ export type GamePolicy = {
   penaltyPoints: number; skipWindows: number; finalSeconds: number; readmitFinal: boolean;
 };
 export type GamePolicies = { defaults: GamePolicy; overrides: Partial<Record<Game, GamePolicy>> };
-export type PortraitScope = 'all' | 'global' | 'private' | 'room';
+export type PortraitScope = 'mine' | 'all' | 'global' | 'private' | 'room';
 
 export type Move = {
   type: Action; board?: BoardOptions;
@@ -69,7 +69,7 @@ export type Move = {
   rounds?: number;
   skip?: boolean;
   policies?: GamePolicies;
-  portraits?: boolean; portraitScope?: PortraitScope; category?: string; maskId?: string; portraitConsent?: boolean;
+  morphImports?: boolean; portraits?: boolean; portraitScope?: PortraitScope; category?: string; maskId?: string; portraitConsent?: boolean;
   personArchive?: boolean; generate?: boolean; provider?: 'chatgpt'; profile?: GenerationProfile; musicConsent?: boolean; echoSong?: boolean;
   cardId?: string;
   playerId?: string;
@@ -87,7 +87,7 @@ export type RoomView = RoomSummary & {
   windowNumber: number; eligibleTeamIds: string[];
   simultaneous?: boolean; hasSubmitted?: boolean; submittedCount?: number;
   simultaneousResults?: { teamId: string; submitted: boolean; correct: boolean }[]; remainingMs: number; responseRemainingMs: number;
-  remainingPasses: number; turn: number; round: number; rounds: number; moves: ScoreMove[];
+  wordPasses: number; remainingPasses: number; turn: number; round: number; rounds: number; moves: ScoreMove[];
   roundOutcome?: 'correct' | 'wrong' | 'timeout' | 'cancelled' | ''; winners: string[]; actions: Action[]; card: CardView | null; lastCard: CardView | null;
   strokes: Stroke[]; submission: string; timedOut: boolean; answerMatches: boolean | null;
   canProposeCorrect: boolean; proposal: Verdict | null; pauseVote: Vote | null; cancelVote: Vote | null; resumeTeamIds: string[];

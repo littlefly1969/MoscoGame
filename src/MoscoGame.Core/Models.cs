@@ -173,6 +173,7 @@ public sealed class ScoreMove
 
 public sealed class RoomView
 {
+    public int WordPasses { get; set; }
     public BoardView? Board { get; set; }
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";

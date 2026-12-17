@@ -509,6 +509,17 @@ details > summary::marker { color: var(--lilac); }
 .empty-stage svg { color: var(--stage-accent); }
 .hidden-word { display: flex; align-items: center; flex-wrap: wrap; gap: .7rem; }
 .hidden-word strong, .revealed-word { color: var(--stage-accent); font: 800 1.55rem/1.1 var(--display); overflow-wrap: anywhere; }
+.word-clock { display: grid; place-items: center; min-height: min(60dvh, 30rem); }
+.word-clock .timer { text-align: center; gap: .55rem; }
+.word-clock .timer > span { font-size: 1.15rem; }
+.word-clock .timer > strong { font-size: clamp(4rem, 21vw, 8rem); }
+.word-card { display: grid; gap: .55rem; text-align: center; min-width: 0; }
+.word-card > p:first-child { color: var(--muted); font-weight: 700; }
+.word-card > strong { font: 800 clamp(1.8rem, 8vw, 3rem)/1.05 var(--display); overflow-wrap: anywhere; }
+.word-card .forbidden ul { justify-content: center; }
+.word-card .forbidden li { font-size: 1.1em; font-weight: 700; }
+.word-console .button { flex: 1 1 auto; min-height: 3.6rem; }
+.word-console .button-row:empty { display: none; }
 .forbidden { padding: .8rem .9rem; background: #482d3e; border: 1px solid #895466; border-radius: .75rem; }
 .forbidden h3 { color: #ffc9b9; }
 .forbidden ul { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .6rem; }

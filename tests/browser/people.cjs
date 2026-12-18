@@ -54,6 +54,18 @@ async function run() {
     await open();
     await page.getByLabel('Carica una foto').waitFor();
     await button('Riprova dalla prima pagina').waitFor();
+    await button('Sospendi').click();
+    const recover=button('Riprova le foto mancanti (1) e riprendi');
+    await recover.waitFor();
+    assert.ok(await page.getByRole('checkbox',{name:/fonti alternative per questo lotto/}).isChecked());
+    page.once('dialog',dialog=>dialog.accept());
+    const [recovery]=await Promise.all([
+      page.waitForResponse(r=>r.url().endsWith('/recover')),
+      recover.click()
+    ]);
+    assert.equal((await recovery.json()).count,1);
+    await button('Sospendi').waitFor();
+    await page.getByLabel('Carica una foto').waitFor();
     const image = await page.evaluate(() => {
       const canvas=document.createElement('canvas');
       canvas.width=canvas.height=480;

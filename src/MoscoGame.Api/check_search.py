@@ -197,7 +197,8 @@ class PhotoTests(unittest.TestCase):
         def row(index):
             return dict(image=base64.b64encode(str(index).encode()).decode(),
                         source=f"https://example.org/{index}")
-        def analyze(data, detector, source, license_text):
+        def analyze(data, detector, source, license_text, min_side):
+            self.assertEqual(min_side,112)
             score = 44 if data==b"0" else 71+int(data)
             return dict(info=dict(license=license_text,source=source,score=score,warning=""),
                         jpeg=data.decode())
@@ -216,6 +217,12 @@ class PhotoTests(unittest.TestCase):
             result=search.find_photos("Nome", 2, None, google=True, alternatives=True)
             self.assertEqual([x["jpeg"] for x in result["photos"]],list("12345"))
             self.assertFalse(search.add_distinct([{"jpeg":"a","_hash":1}],{"jpeg":"b","_hash":3}))
+            browser.return_value = dict(rows=[row(0)])
+            self.assertEqual(search.find_photos("Nome",0,None,google=True),
+                             dict(photos=[],google="filtered",googleChecked=1,googleFaces=1))
+            browser.return_value = dict(rows=[],error="noSource")
+            self.assertEqual(search.find_photos("Nome",0,None,google=True),
+                             dict(photos=[],google="noSource"))
 
     def test_alignment(self):
         try:

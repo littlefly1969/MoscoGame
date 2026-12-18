@@ -26,8 +26,25 @@ async function run(){
         await img.decode();
       }
     });
-    const results=await page.evaluate(collect);
-    assert.deepEqual(results.map(x=>x.source),['https://example.org/a','https://example.org/b']);
+    await page.evaluate(async ()=>{
+      const card=document.body.appendChild(document.createElement('div'));
+      card.dataset.docid='one';
+      card.innerHTML='<a href="https://www.google.com/search?udm=2" role="button" jsname="open" data-ved="test"><img></a><a href="https://example.org/c">Fonte</a>';
+      const canvas=document.createElement('canvas');
+      canvas.width=145;
+      canvas.height=205;
+      const img=card.querySelector('img');
+      img.src=canvas.toDataURL('image/jpeg');
+      await img.decode();
+      const other=document.body.appendChild(card.cloneNode(true));
+      other.dataset.docid='two';
+      other.lastChild.remove();
+      canvas.width=199;
+      other.querySelector('img').src=canvas.toDataURL('image/jpeg');
+      await other.querySelector('img').decode();
+    });
+    const {results}=await page.evaluate(collect);
+    assert.deepEqual(results.map(x=>x.source),['https://example.org/a','https://example.org/b','https://example.org/c']);
     console.log('OK: anteprime del browser, ordine, doppioni e origini.');
   } finally {await browser.close();}
 }

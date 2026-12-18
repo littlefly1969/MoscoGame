@@ -165,6 +165,7 @@ CREATE TABLE IF NOT EXISTS person_batches (
     turn_at timestamptz NOT NULL DEFAULT now(), created timestamptz NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS pending_batch ON person_batches(owner_id) WHERE state IN ('running','paused');
+ALTER TABLE person_batches ADD COLUMN IF NOT EXISTS photo_misses integer NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS person_drafts (
     id text PRIMARY KEY, batch_id text NOT NULL REFERENCES person_batches ON DELETE CASCADE,
     sheet jsonb NOT NULL, model text NOT NULL, state text NOT NULL DEFAULT 'search',

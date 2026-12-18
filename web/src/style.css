@@ -766,3 +766,6 @@ details > summary::marker { color: var(--lilac); }
 .resource-menu-review .button { justify-content: flex-start; text-align: left; }
 .resource-panel-review { min-width: 0; }
 @media (max-width: 680px) { .resource-layout-review { grid-template-columns: 1fr; } .resource-menu-review { flex-direction: row; flex-wrap: wrap; } }
+
+.team-start .handoff-check { display:flex; align-items:center; gap:.75rem; text-align:left; max-width:30rem; cursor:pointer; padding:.75rem; }
+.team-start .handoff-check input { flex:none; width:1.35rem; height:1.35rem; min-height:0; accent-color:var(--mint); }

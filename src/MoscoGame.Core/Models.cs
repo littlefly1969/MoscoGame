@@ -33,8 +33,12 @@ public sealed class Member
     public string TeamId { get; set; } = "";
 }
 
+// Retain the original point value, never the text of a rejected answer.
+public sealed record RejectedAnswer(string TeamId,int WindowNumber,int Points,string? PenaltyId);
+
 public sealed class Match
 {
+    public RejectedAnswer? LastError { get; set; }
     public List<string> PerformerHistory { get; set; } = [];
     public BoardState? Board { get; set; }
     public string Id { get; set; } = "";
@@ -181,6 +185,7 @@ public sealed class ScoreMove
 
 public sealed class RoomView
 {
+    public string CorrectionTeamId { get; set; } = "";
     public Dictionary<string,List<string>> TeamActions { get; set; } = [];
     public string ControllerId { get; set; } = "";
     public bool SongClues { get; set; }

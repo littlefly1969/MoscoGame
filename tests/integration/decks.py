@@ -106,6 +106,14 @@ def archive(case):
     for invalid in [{"mode": "unknown"}, {"mode": "ai", "decks": ["Calcolo"]},
                     mode(" "), {"mode": "ai", "topic": "T" * 151}, {"mode": "ai", "difficulty": 4}]:
         case.move(owner, room, "start", game="quiz", sources={"quiz": invalid}, status=400)
+    # A full first page is insufficient. Capacity must include the next
+    # page, and the same 39 cards must not satisfy a 40-turn schedule.
+    post("import", {"deck":"Esteso", "cards":[fixture_quiz(i) for i in range(101,140)]})
+    another, _ = case.teams(owner, [[owner], [other]])
+    large = dict(rounds=20, sources={"quiz":mode("Esteso")}, board={"weights":{"quiz":1}})
+    case.move(owner, another, "board", status=400, **large)
+    post("import", {"deck":"Esteso", "cards":[fixture_quiz(140)]})
+    case.move(owner, another, "board", **large)
     # Filtering must affect board capacity as well as manual draws.
     case.move(owner, room, "board", rounds=1, sources=source, board={"weights": {"quiz": 1}}, status=400)
     playing = case.start(owner, room, "quiz", sources=source)

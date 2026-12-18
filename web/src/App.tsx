@@ -299,6 +299,7 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError, onDeleted }: 
           <Library size={19} aria-hidden="true" />Carte e archivi<ArrowRight size={17} aria-hidden="true" />
         </Link>
       </div>
+      {rooms?.length===0 && <p className="hint">Al primo accesso gli archivi sono vuoti. In «Carte e archivi» importa un mazzo o collega ChatGPT per generare le carte dei giochi compatibili. Per il Morphing servono personaggi approvati con foto.</p>}
       <LabSetup ownerName={user.name} onCreated={id => navigate('/collaudo/' + id)} />
       <div className="dashboard-grid">
         <section className="sheet rooms-sheet" aria-labelledby="rooms-title">

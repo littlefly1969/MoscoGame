@@ -13,7 +13,7 @@ export type Phase = 'preparing' | 'boardReady' | 'countdown' | 'boardBlocked' | 
   | 'pauseVote' | 'finished' | 'suspended' | 'roundEnd' | 'musicStart' | 'musicResume' | 'musicPause';
 export type Point = number[];
 export type Stroke = Point[];
-export type Action = 'board' | 'changeExecutor' | 'confirmReady' | 'forceReady' | 'retryBoard' | 'team' | 'join' | 'official' | 'start' | 'buzz' | 'submit' | 'propose'
+export type Action = 'correctLast' | 'board' | 'changeExecutor' | 'confirmReady' | 'forceReady' | 'retryBoard' | 'team' | 'join' | 'official' | 'start' | 'buzz' | 'submit' | 'propose'
   | 'accept' | 'reject' | 'cancel' | 'yes' | 'no' | 'pause' | 'resume' | 'suspend' | 'restore'
   | 'finish' | 'stroke' | 'clear' | 'undo' | 'pass' | 'withdraw' | 'visibility' | 'repeat' | 'beginTeam' | 'answered'
   | 'turnMode' | 'controlMode' | 'addPlayer' | 'removePlayer';
@@ -94,6 +94,7 @@ export type Move = {
 export type RoomView = RoomSummary & {
   turnMode: 'auto' | 'team';
   controlMode: 'officials' | 'organizer';
+  correctionTeamId: string;
   controllerId: string;
   teamActions: Record<string, Action[]>;
   drawingMemberId: string;

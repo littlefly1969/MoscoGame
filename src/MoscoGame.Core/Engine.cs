@@ -70,6 +70,7 @@ public static partial class Engine
             case "finish": SetPhase(match, "finished", now); break;
             case "beginTeam": BeginTeam(match, move, now); break;
             case "answered": Propose(match, teamId, "correct", "", now); break;
+            case "correctLast": CorrectLast(match,actorId,now); break;
             case "buzz": Buzz(match, teamId, now); break;
             case "submit":
                 if (Module(match.Game) is SimultaneousModule simultaneous)
@@ -281,6 +282,7 @@ public static partial class Engine
         match.Timings.RemoveAll(candidate => candidate.Game == module.Key);
         match.Timings.Add(timing);
         match.Turn++;
+        match.LastError = null;
         match.Game = module.Key;
         match.CurrentTeamId = team.Id;
         match.ExecutorId = executor;
@@ -470,8 +472,24 @@ public static partial class Engine
         SetPhase(match, "playing", now);
     }
 
+    private static void CorrectLast(Match match,string actorId,DateTimeOffset now)
+    {
+        var attempt=match.LastError!;
+        match.AnswerTeamId=attempt.TeamId;
+        match.WindowNumber=attempt.WindowNumber;
+        match.AnswerMatches=true;
+        if (attempt.PenaltyId is {} id)
+        {
+            var penalty=match.Moves.Single(m=>m.Id==id && m.Turn==match.Turn && m.TeamId==attempt.TeamId);
+            AddScore(match,attempt.TeamId,-penalty.Amount,"Penalità restituita",actorId,false,id);
+        }
+        AddScore(match,attempt.TeamId,attempt.Points,"Corretta dalla regia",actorId,true);
+        Close(match,"correct",now);
+    }
+
     private static void Buzz(Match match, string teamId, DateTimeOffset now)
     {
+        match.LastError=null;
         match.AnswerTeamId = teamId;
         match.ResponseTicks = TimeSpan.FromSeconds(match.ResponseSeconds).Ticks;
         SetPhase(match, "answering", now);
@@ -549,6 +567,7 @@ public static partial class Engine
 
     internal static void Close(Match match, string outcome, DateTimeOffset now)
     {
+        match.LastError = null;
         match.RoundOutcome = outcome;
         if (match.Board is {} board) board.Due=now.AddSeconds(board.Options.Interval);
         match.ResumeTeamIds.Clear();

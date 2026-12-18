@@ -104,8 +104,8 @@ export function LobbyMode({room, send, disabled, field}: Controls & {field:keyof
 function playHint(game: Game, central: boolean) {
   switch (game) {
     case 'draw': return central
-      ? 'Si disegna su carta o sul telefono di un altro partecipante. La regia preme «Risposto» entro il tempo e registra il giudizio avversario.'
-      : 'Si disegna su carta o sul telefono di un partecipante che non sia caposquadra. Il caposquadra preme «Risposto» entro il tempo. Un caposquadra avversario conferma o rifiuta.';
+      ? 'Si disegna su carta o sul telefono di un altro partecipante. La regia preme «Risposto» entro il tempo e registra il giudizio avversario. Basta la conferma di una sola squadra avversaria.'
+      : 'Si disegna su carta o sul telefono di un partecipante che non sia caposquadra. Il caposquadra preme «Risposto» entro il tempo. Basta un solo caposquadra avversario per confermare o rifiutare.';
     case 'words': return central
       ? 'Chi descrive preme Superata o Salta. La regia raccoglie le conferme e le segnalazioni degli avversari.'
       : 'Chi descrive preme Superata o Salta. Tutti gli avversari vedono la carta e il loro telefono ufficiale conferma o segnala un errore.';
@@ -218,6 +218,8 @@ export function StartPanel({ room, send, disabled }: Controls) {
           <option value="manual">Regia manuale</option>
         </select>
       </label>}
+      {initial && editor.inventory?.games.every(g=>g.decks.every(d=>!d.count)) &&
+        <p className="hint">Nessuna carta disponibile. Importa un mazzo in «Carte e archivi» oppure collega ChatGPT e scegli «AI dinamica» per una prova compatibile.</p>}
       {initial && <LobbyMode field="turnMode" room={room} send={send} disabled={disabled || starting}/>}
       <form className="stack" onSubmit={event => {
         event.preventDefault();

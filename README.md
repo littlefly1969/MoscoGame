@@ -10,6 +10,13 @@ Una serata di giochi a squadre con regia, telefoni e schermo condiviso. Il tabel
 
 ![Pagina iniziale di MoscoGame](docs/anteprima/home.png)
 
+## Note di aggiornamento
+
+- Prima di aggiornare salva un backup del database PostgreSQL e verifica di poterlo ripristinare.
+- I mazzi iniziali sono stati rimossi. Le installazioni nuove partono con gli archivi vuoti. Le carte personali già salvate restano nel database. In **Carte e archivi** importa un mazzo o collega ChatGPT per i giochi compatibili.
+- Per il Morphing si usano solo le foto attive dei Personaggi approvati. Le sequenze importate in passato restano archiviate e sono escluse dalla pesca. Se una scheda aveva più foto, in **Personaggi → Schede approvate** controlla il contatore **Foto da scegliere**. Seleziona la scheda e usa **Aggiungi foto** per indicare il ritratto da usare.
+- Le carte importate hanno un limite per account di 5.000 carte e 128 MiB. Il limite complessivo predefinito è 1.024 MiB di contenuti JSONB memorizzati. Puoi regolarlo da 1 a 16.384 MiB con `MOSCO_CARDS_TOTAL_MIB` nell’ambiente di Compose. Se il limite viene superato, il server rifiuta l’intera importazione o modifica senza eliminare carte.
+
 ## Installazione su Ubuntu con Docker
 
 Per il server AMD64 seguire la [guida al rilascio dietro Apache e Nginx](deploy/README.md). GitHub Actions prepara l'immagine della piattaforma e la prova con entrambi i proxy. Il profilo server richiede HTTPS pubblico e registrazione su invito. Si può terminare TLS sul proxy di ingresso e successivamente passare da Apache a Nginx diretto mantenendo i container. Il profilo con TLS interno rimane disponibile. Il primo gestore genera sul server il proprio codice di attivazione. Solo chi vuole un account ha bisogno di un invito. Per giocare come ospite basta il codice della partita.
@@ -56,7 +63,7 @@ In sala d’attesa scegli chi comanda le prove e chi decide i turni. Le due scel
 
 Sotto la squadra inserisci **Nome senza telefono** e premi **Aggiungi giocatore**. Chi ha un telefono può invece entrare via QR o codice e scegliere la squadra. Per collegare una persona già inserita a mano, rimuovi il suo nome prima che entri, sempre in sala d’attesa. Per Disegno e Mimo servono due persone nella squadra di turno, anche senza dispositivi personali.
 
-Prima di **Avvia** passa il telefono che riceve la carta a chi deve eseguire la prova. Usa **Nascondi** sulle carte riservate prima di restituirlo. Se usi **Solo regia**, ogni conferma delle sezioni seguenti viene registrata sul telefono della regia per la squadra indicata. La regia deve quindi restare disponibile anche durante il tabellone automatico.
+Prima di **Avvia** passa il telefono che riceve la carta a chi deve eseguire la prova. Sul telefono condiviso chi gioca deve confermare di averlo ricevuto. Solo dopo può premere **Avvia**. Usa **Nascondi** sulle carte riservate prima di restituirlo. Se usi **Solo regia**, ogni conferma delle sezioni seguenti viene registrata sul telefono della regia per la squadra indicata. La regia deve quindi restare disponibile anche durante il tabellone automatico.
 
 ## Simulare più telefoni sullo stesso PC
 
@@ -142,6 +149,8 @@ In **Domande**, **Indovina cosa disegno**, **Scova la parola**, **Morphing**, **
 **Metti in ordine** mantiene gli invii simultanei e la correzione automatica alla chiusura. **Disegno** eseguito da un giocatore, **Mimo**, **Lettura delle labbra** e **Parole vietate** mantengono le conferme tra squadre.
 
 ### Ripeti prova
+
+Se il server ha rifiutato una risposta valida, l’organizzatore può scegliere **Correggi esito** e confermare la squadra indicata. La correzione è disponibile solo per l’ultimo errore, prima di una nuova prenotazione e della chiusura della prova. Non si può correggere una risposta scaduta. Il server restituisce l’eventuale penalità, assegna i punti previsti al momento della risposta, registra **Corretta dalla regia** e chiude la prova. Il testo scartato resta nascosto. Senza intervento la prova riparte automaticamente.
 
 Nel riepilogo di una prova valutata dal server, prima del turno successivo, la regia può premere **Ripeti prova**. La regia sceglie così lo stesso gioco per il turno successivo. Si pesca una nuova carta dalla stessa fonte e la rotazione passa alla squadra successiva. Tutte le squadre possono partecipare e i punti precedenti restano acquisiti. Sul tabellone la scelta sostituisce la prova prevista per quel turno e i telefoni ufficiali confermano di nuovo la partenza. Per i mazzi servono carte sufficienti anche per i turni già programmati. Il comando resta disponibile finché il riepilogo è aperto e la partita è in corso.
 

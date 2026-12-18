@@ -14,6 +14,7 @@ var tests = new (string Name, Action Run)[]
     ("Regia unica, ordine simultaneo per squadra", OrganizerOrder),
     ("Avvio delle prove di squadra a carta coperta", TeamReadiness),
     ("La visibilità del testo non svela il soggetto", SecretPrompt),
+    ("Correzione dell’ultimo errore e compensazione una sola volta", Correction),
     ("Quiz, valutazione automatica e rotazione", QuizAndRotation),
     ("Ripresa automatica e salto di una finestra", ProgressiveWindows),
     ("Scadenza, avviso e ripresa dopo ritardi o riavvio", FeedbackRecovery),
@@ -53,6 +54,53 @@ foreach (var test in tests)
 {
     test.Run();
     Console.WriteLine($"OK {test.Name}");
+}
+
+static void Correction()
+{
+    var room=new TestRoom();
+    room.Start("quiz",0);
+    room.Send("p1","buzz",1);
+    room.Send("p1","submit",2,"altro");
+    room.SaveAndLoad();
+    Equal(-1,room.Score(1));
+    foreach(var actor in new[]{"p0","p1","tv"})
+    {
+        Equal("",room.View(actor,2).CorrectionTeamId);
+        room.Illegal(actor,"correctLast",2);
+    }
+    Equal(room.Team(1),room.View("owner",2).CorrectionTeamId);
+    True(Engine.Tick(room.Match,room.At(4)));
+    room.Send("owner","correctLast",5);
+    Equal("roundEnd",room.Match.Phase);
+    Equal(2,room.Score(1));
+    Equal("Corretta dalla regia",room.Match.Moves.Last().Reason);
+    Equal("owner",room.Match.Moves.Last().ActorId);
+    Equal(room.Match.Moves[0].Id,room.Match.Moves[1].Reverses);
+    Equal("",room.View("tv",5).Submission);
+    room.Illegal("owner","correctLast",5);
+    room.Send("p0","cancel",6);
+    room.Send("p1","yes",7);
+    Equal(0,room.Score(1));
+
+    var next=new TestRoom();
+    next.Start("quiz",0,responseSeconds:3);
+    next.Send("p0","buzz",1);
+    next.Send("p0","submit",2,"altro");
+    next.Send("p1","buzz",4);
+    next.Illegal("owner","correctLast",4);
+    True(Engine.Tick(next.Match,next.At(7)));
+    next.Illegal("owner","correctLast",7);
+
+    var free=new TestRoom();
+    free.Match.PoliciesConfigured=true;
+    free.Match.Policies.Defaults.PenaltyPoints=0;
+    free.Start("quiz",0);
+    free.Send("p0","buzz",1);
+    free.Send("p0","submit",2,"altro");
+    free.Send("owner","correctLast",2);
+    Equal(3,free.Score(0));
+    Equal(1,free.Match.Moves.Count);
 }
 
 static void QuizAndRotation()

@@ -228,12 +228,15 @@ public sealed partial class Rooms
     {
         await using var db=await pool.OpenConnectionAsync();
         return await db.Rows("""
-            SELECT p.origin,p.sheet->>'name',p.scope,p.person_id,f.id IS NOT NULL,coalesce(f.active,false),d.revision
+            SELECT p.origin,p.sheet->>'name',p.scope,p.person_id,f.id IS NOT NULL,coalesce(f.active,false),d.revision,
+                p.portrait_id IS NULL AND EXISTS(
+                    SELECT 1 FROM portraits old WHERE old.person_id=p.person_id AND old.owner_id=p.owner_id
+                    AND old.scope=p.scope AND NOT old.mask AND old.room_id IS NULL OFFSET 1)
             FROM people p JOIN person_drafts d ON d.id=p.origin AND d.state='approved'
             LEFT JOIN portrait_catalog f ON f.id=p.portrait_id
             WHERE p.owner_id=$1 ORDER BY p.sheet->>'name'
             """,r=>new {id=r.GetString(0),name=r.GetString(1),scope=r.GetString(2),personId=r.GetString(3),
-                hasPhoto=r.GetBoolean(4),active=r.GetBoolean(5),revision=r.GetInt32(6)},actor.Id);
+                hasPhoto=r.GetBoolean(4),active=r.GetBoolean(5),revision=r.GetInt32(6),ambiguousPhoto=r.GetBoolean(7)},actor.Id);
     }
 
     private async Task<object> UpdatePersonPhoto(Actor actor,string origin,bool active,PortraitUpload? photo)

@@ -93,7 +93,16 @@ async function run(){
     await button('Prenota · '+blue.name).waitFor();
     await button('Prenota · '+green.name).waitFor();
     await fits();
-    const quizResult=await answer(green);
+    await move('Prenota · '+green.name,'buzz',green);
+    await host.getByLabel('Soluzione',{exact:true}).fill('Risposta da correggere');
+    const wrong=await move('Conferma risposta','submit',green);
+    assert.equal(wrong.phase,'feedback');
+    assert.equal(wrong.submission,'');
+    await button('Prenota · '+blue.name).waitFor();
+    assert.equal(await tv.getByText(/Correggi esito/).count(),0);
+    await host.getByText('Correggi esito · '+green.name,{exact:true}).click();
+    const quizResult=await move('Conferma risposta corretta','correctLast');
+    assert.equal(quizResult.moves.at(-1).reason,'Corretta dalla regia');
     assert.equal(quizResult.teams.find(t=>t.id===green.id).score,2);
 
     await radio('Disegno').check();
@@ -107,6 +116,8 @@ async function run(){
     await host.getByText('Verdi · Scegliete chi gioca',{exact:true}).waitFor();
     const support=host.getByRole('combobox',{name:'Supporto per disegnare'});
     assert.deepEqual(await support.locator('option').allTextContents(),['Carta e penna']);
+    assert.ok(await button('Avvia').isDisabled());
+    await host.getByRole('checkbox',{name:/Ho ricevuto il telefono/}).check();
     const live=await move('Avvia','beginTeam');
     assert.equal(live.card.answer,drawing.answer);
     await host.getByText(drawing.answer,{exact:true}).waitFor();

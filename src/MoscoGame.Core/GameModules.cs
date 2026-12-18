@@ -102,7 +102,10 @@ internal abstract class ProgressiveModule(string key, int seconds, int responseS
         match.AnswerMatches = null;
         match.ResponseTicks = 0;
         var reason = match.TimedOut ? "Tempo di risposta esaurito" : "Risposta errata";
+        var before = match.Moves.Count;
         Engine.Penalize(match, teamId, reason, "system");
+        match.LastError = match.TimedOut ? null : new(teamId,match.WindowNumber,Points(match,teamId),
+            match.Moves.Count==before ? null : match.Moves[^1].Id);
         Engine.SetPhase(match, "feedback", now);
     }
 }

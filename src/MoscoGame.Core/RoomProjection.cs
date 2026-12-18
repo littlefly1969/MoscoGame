@@ -48,6 +48,7 @@ public static partial class Engine
             SimultaneousResults = IsClosed(match.Phase) && match.RoundOutcome != "cancelled" && IsSimultaneousGame(match.Game)
                 ? ProjectSimultaneous(match, (SimultaneousModule)Module(match.Game)) : [],
             RemainingMs = Milliseconds(remainingTotal), ResponseRemainingMs = Milliseconds(CurrentResponse(match, now)),
+            CorrectionTeamId = actions.Contains("correctLast") ? match.LastError!.TeamId : "",
             WordPasses = match.Board?.Options.WordPasses ?? match.Timings.Find(t => t.Game == "words")?.Passes
                 ?? WordsModule.DefaultPasses,
             RemainingPasses = match.RemainingPasses, Turn = match.Turn, Rounds = match.Rounds,
@@ -188,6 +189,9 @@ public static partial class Engine
 
     private static void AddOwnerActions(Match match, List<string> actions)
     {
+        if (match.LastError!=null && match.Phase is "feedback" or "playing" or "musicResume"
+            && match.CancelVote==null && Module(match.Game) is ProgressiveModule)
+            actions.Add("correctLast");
         if (CanRepeat(match)) actions.Add("repeat");
         if (!IsClosed(match.Phase) || match.Phase == "roundEnd")
         {

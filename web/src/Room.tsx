@@ -201,6 +201,7 @@ type StageProps = {
 
 function TeamStart({room,syncedAt,live,disabled,send}: StageProps) {
   const [choice,setChoice]=useState('paper');
+  const [received,setReceived]=useState(false);
   if(!room.game) return null;
   const game=games[room.game];
   const draw=room.game==='draw';
@@ -210,6 +211,7 @@ function TeamStart({room,syncedAt,live,disabled,send}: StageProps) {
     room.teams.some(t=>t.id===person.teamId && t.officialId!==person.id)):[];
   const digital=draw && choice!=='paper';
   const unavailable=digital && !candidates.some(person=>person.id===choice);
+  const shared=room.executorId!==room.viewerId;
   const canBegin=controlsCard(room) && room.actions.includes('beginTeam');
   return <section className={'round-stage stage-'+game.color+' team-start'} aria-label={game.title}>
     <div className="stage-head">
@@ -241,7 +243,11 @@ function TeamStart({room,syncedAt,live,disabled,send}: StageProps) {
             : candidates.length ? 'Puoi usare anche uno dei telefoni disponibili nell’elenco, di qualsiasi squadra.'
             : 'Non ci sono altri telefoni disponibili come foglio.'}</p>
         </>}
-        <button className="button button-primary" disabled={disabled || !live || unavailable}
+        {shared && <label className="handoff-check">
+          <input type="checkbox" checked={received} onChange={event=>setReceived(event.target.checked)}/>
+          Ho ricevuto il telefono e sono io a eseguire la prova
+        </label>}
+        <button className="button button-primary" disabled={disabled || !live || unavailable || (shared && !received)}
           onClick={()=>void send({type:'beginTeam',value:draw?(digital?'sheet':'paper'):undefined,memberId:digital?choice:undefined})}>
           <Play size={22} aria-hidden="true"/>Avvia
         </button>
@@ -304,7 +310,7 @@ export function RoundStage(props: StageProps) {
   const {room,syncedAt,live,disabled=true,send}=props;
   if (isPreparing(room)) return <BoardStage room={room} syncedAt={syncedAt} live={live} send={send} disabled={disabled} />;
   if (!room.game) return null;
-  if (room.phase==='teamReady') return <TeamStart key={room.turn} {...props}/>;
+  if (room.phase==='teamReady') return <TeamStart key={room.window} {...props}/>;
   const game = room.songClues ? { ...games[room.game], title: 'Indovina la canzone',
     direction: 'Cinque indizi, dal più difficile al più facile. Trova il titolo.' } : games[room.game];
   const closed = room.phase === 'roundEnd' || room.phase === 'finished';
@@ -808,6 +814,12 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
             <RoundStage {...controls} live={connected} syncedAt={syncedAt} />
             {!isPreparing(room) && room.phase!=='roundEnd' && room.phase!=='teamReady' && room.game!=='draw' &&
               <GameControls key={`${room.turn}-${room.windowNumber}-${room.remainingPasses}`} {...controls} />}
+            {room.actions.includes('correctLast') && <details className="sheet" key={room.turn+'-'+room.correctionTeamId}>
+              <summary>Correggi esito · {teamName(room,room.correctionTeamId)}</summary>
+              <p>La risposta era corretta? La conferma restituisce l’eventuale penalità, assegna i punti della risposta e chiude la prova. Puoi farlo fino alla prossima prenotazione.</p>
+              <button type="button" className="button button-outline" disabled={disabled}
+                onClick={()=>void send({type:'correctLast'})}>Conferma risposta corretta</button>
+            </details>}
             {room.game === 'music' && !isPreparing(room) && room.phase !== 'roundEnd' && room.actions.includes('suspend') &&
               <button className="button button-outline" disabled={disabled} onClick={() => void send({ type: 'suspend' })}>
                 <CirclePause size={18} aria-hidden="true" />Fermo tecnico

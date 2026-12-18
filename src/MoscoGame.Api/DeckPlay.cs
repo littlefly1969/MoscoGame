@@ -9,7 +9,6 @@ public sealed partial class Rooms
     private static Source ArchiveSource()=>new("archive","Carta estratta dal mazzo selezionato.","",false);
 
     // One pool for both capacity checks and play. Never silently broaden the selection.
-    // Morphing uses a separate frame loader so we never scan PNGs to count cards.
     private static async Task<Card?> DrawCard(NpgsqlConnection db,Match m,string game,PartyProfile profile,
         string[] decks,int needed=1,bool peopleOnly=false)
     {
@@ -59,9 +58,9 @@ public sealed partial class Rooms
                 };
                 if(await db.Scalar(sql,entry.Id,entry.Origin=="people"?(object)entry.Json:entry.Revision)==null ||
                     await db.Scalar("""
-                        SELECT id FROM deck_entries WHERE origin=$1 AND id=$2 AND state='approved'
+                        SELECT id FROM deck_entries WHERE origin=$1 AND id=$2 AND state='approved' AND game=$5
                         AND (cardinality($3::text[])=0 OR deck=ANY($3)) AND (owner_id=$4 OR scope='global')
-                        """,entry.Origin,entry.Id,decks,m.OwnerId)==null) continue;
+                        """,entry.Origin,entry.Id,decks,m.OwnerId,game)==null) continue;
                 selected=card;
             }
             if(keys.Add(Engine.CardKey(card)) && keys.Count>=needed) return selected;

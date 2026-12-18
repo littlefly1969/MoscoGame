@@ -46,8 +46,6 @@
 .gen-result svg { flex: 0 0 auto; margin-top: .05rem; }
 .gen-result p { margin-top: .2rem; color: var(--cream); }
 .gen-backup { background: #392e2a; color: #ffc274; border-color: #896442; }
-.gen-frames { display: flex; flex-wrap: wrap; gap: .45rem; }
-.gen-frames img { width: clamp(4.5rem, 18%, 9rem); border-radius: .5rem; }
 .catalog-sheet .card-preview { overflow-wrap: anywhere; }
 
 .gen-account [role="status"] { color: var(--lilac); font-weight: 720; }

@@ -1,4 +1,4 @@
--- Schema v6 (room JSON v1). The admission lock makes simultaneous cold starts safe.
+-- Schema v7 (room JSON v1). The admission lock makes simultaneous cold starts safe.
 SELECT pg_advisory_xact_lock(46732491);
 CREATE TABLE IF NOT EXISTS accounts (
     id text PRIMARY KEY, name text NOT NULL, normalized text UNIQUE NOT NULL, hash text NOT NULL,
@@ -279,14 +279,33 @@ ALTER TABLE portraits ADD COLUMN IF NOT EXISTS plays bigint NOT NULL DEFAULT 0;
 ALTER TABLE people ADD COLUMN IF NOT EXISTS deck text NOT NULL DEFAULT '';
 ALTER TABLE people ADD COLUMN IF NOT EXISTS plays bigint NOT NULL DEFAULT 0;
 
--- A portrait follows its approved person until explicitly filed elsewhere.
--- Read old and new archives identically, without copying or rewriting photographs.
+-- Only people reviewed with a photo are playable. Prior releases allowed
+-- several standalone uploads with the same person identifier. Link only an
+-- unambiguous original, once. Others can be reviewed in the person editor.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='people'::regclass
+            AND attname='portrait_id' AND NOT attisdropped) THEN
+        ALTER TABLE people ADD COLUMN portrait_id text UNIQUE
+            REFERENCES portraits(id) ON UPDATE CASCADE ON DELETE SET NULL;
+        UPDATE people p SET portrait_id=f.photo
+        FROM (SELECT person_id,owner_id,scope,min(id) AS photo
+              FROM portraits WHERE NOT mask AND room_id IS NULL
+              GROUP BY person_id,owner_id,scope HAVING count(*)=1) f
+        WHERE f.person_id=p.person_id AND f.owner_id=p.owner_id AND f.scope=p.scope;
+        -- Re-render old queued rounds with the fixed opening and reviewed target.
+        -- Current frames, saved matches and historical source files are untouched.
+        UPDATE board_jobs SET payload=NULL,morph_frames=NULL WHERE game='morph';
+    END IF;
+END $$;
+
+-- Existing standalone files, masks and room photos remain stored but are
+-- not sources for a new game. Membership and deck come from the person.
 CREATE OR REPLACE VIEW portrait_catalog AS
-SELECT f.id,f.person_id,f.owner_id,f.scope,f.room_id,f.mask,f.active,f.metadata,f.plays,
-    coalesce(nullif(f.deck,''),nullif(p.deck,''),'Volti') AS deck,
-    p.person_id IS NOT NULL AS approved_person
-FROM portraits f LEFT JOIN people p ON NOT f.mask AND p.person_id=f.person_id
-    AND p.owner_id=f.owner_id AND p.scope=f.scope;
+SELECT f.id,p.person_id,p.owner_id,p.scope,f.room_id,f.mask,f.active,f.metadata,f.plays,
+    coalesce(nullif(p.deck,''),'Personaggi approvati') AS deck,true AS approved_person
+FROM people p JOIN portraits f ON f.id=p.portrait_id AND f.person_id=p.person_id
+    AND f.owner_id=p.owner_id AND f.scope=p.scope AND NOT f.mask AND f.room_id IS NULL;
 
 -- One projection of the source records, never a second copy of the playable pool.
 CREATE OR REPLACE VIEW deck_entries AS
@@ -294,7 +313,7 @@ SELECT 'import'::text AS origin, id, owner_id, data->>'game' AS game,
     coalesce(nullif(deck,''),'Carte importate') AS deck, 'private'::text AS scope,
     CASE WHEN active THEN 'approved' ELSE 'withdrawn' END AS state, revision, plays,
     0 AS difficulty, ''::text AS category, data AS body, NULL::text AS room_id
-FROM cards
+FROM cards WHERE data->>'game'<>'morph'
 UNION ALL
 SELECT CASE WHEN p.kind='song' THEN 'song' ELSE 'prepared' END, p.id, p.owner_id,
     CASE WHEN p.kind='song' THEN 'music' ELSE p.kind END,
@@ -305,11 +324,10 @@ UNION ALL
 SELECT 'sketch',id,owner_id,'sketch',coalesce(nullif(deck,''),'Disegni'),scope,state,revision,plays,
     difficulty,category,card,NULL FROM sketches
 UNION ALL
-SELECT 'portrait',id,owner_id,'morph',deck,scope,
-    CASE WHEN active THEN 'approved' ELSE 'withdrawn' END,1,plays,
-    (metadata->>'difficulty')::int,metadata->>'category',metadata,room_id FROM portrait_catalog WHERE NOT mask
-UNION ALL
-SELECT 'people',p.person_id,p.owner_id,'person',coalesce(nullif(p.deck,''),'Personaggi approvati'),p.scope,
-    CASE WHEN EXISTS(SELECT 1 FROM portraits f WHERE f.person_id=p.person_id AND f.owner_id=p.owner_id
-        AND f.scope=p.scope AND f.active AND NOT f.mask) THEN 'approved' ELSE 'withdrawn' END,
-    1,p.plays,(p.sheet->>'difficulty')::int,p.sheet->>'category',p.sheet,NULL FROM people p;
+SELECT 'people',p.person_id,p.owner_id,g.game,coalesce(nullif(p.deck,''),'Personaggi approvati'),p.scope,
+    CASE WHEN f.active THEN 'approved' ELSE 'withdrawn' END,
+    1,CASE WHEN g.game='morph' THEN f.plays ELSE p.plays END,
+    (p.sheet->>'difficulty')::int,p.sheet->>'category',p.sheet,NULL
+FROM people p LEFT JOIN portrait_catalog f ON p.portrait_id=f.id
+CROSS JOIN (VALUES ('person'),('morph')) AS g(game)
+WHERE g.game='person' OR f.id IS NOT NULL;

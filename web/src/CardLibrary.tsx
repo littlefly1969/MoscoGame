@@ -14,6 +14,7 @@ async function saveCards(cards:Card[],deck:string) {
   const game=cards[0]?.game;
   if (!gameIds.includes(game) || cards.some(c => c?.game!==game))
     throw invalid('Indica lo stesso gioco nel campo “game” di tutte le carte.');
+  if (game==='morph') throw invalid('Per il Morphing approva una scheda con foto in Personaggi.');
   if (game==='music'||game==='sketch')
     throw invalid('Usa la sezione dedicata per preparare canzoni e disegni AI.');
   if (cards.length>100) throw invalid('Importa fino a 100 carte per volta.');
@@ -80,7 +81,7 @@ export function CardLibrary({initial,manage,generate}: {
       });
     }}>
       <p>Carica una carta o un elenco JSON dello stesso gioco. Le carte entrano subito nel tuo mazzo privato dopo la verifica.</p>
-      <p className="hint">Fino a 100 carte e 900 KiB per volta. Per il Morphing puoi importare sequenze PNG. Usa gli archivi dedicati per i volti, i disegni AI e le canzoni.</p>
+      <p className="hint">Fino a 100 carte e 900 KiB per volta. Usa gli archivi dedicati per i disegni AI, le canzoni e i personaggi con foto del Morphing.</p>
       <fieldset className="stack" disabled={busy}>
         {deckName}
         <label>File JSON<input type="file" name="file" accept=".json,application/json"/></label>
@@ -92,7 +93,9 @@ export function CardLibrary({initial,manage,generate}: {
     {mode==='export' && <div className="stack">
       <p>Scegli il gioco, poi seleziona le carte e premi «Esporta JSON». Il file contiene anche le soluzioni.</p>
       <label>Gioco da esportare<select value={target} onChange={e=>setTarget(e.target.value as Game)}><GameOptions/></select></label>
-      <button className="button button-primary" onClick={()=>manage(target)}>Scegli le carte</button>
+      {target==='morph'?<p className="hint">Le foto del Morphing restano nell’archivio Personaggi.
+        Per esportare solo le schede scegli «{games.person.title}».</p>:
+        <button className="button button-primary" onClick={()=>manage(target)}>Scegli le carte</button>}
     </div>}
     {mode==='generate' && <>
       <label>Gioco<select value={game} disabled={busy} onChange={e=>{
@@ -101,7 +104,7 @@ export function CardLibrary({initial,manage,generate}: {
       {dedicated?<div className="stack">
         <p>{game==='music'?'Prepara le schede dei brani e gli indizi nell’archivio canzoni.':
           game==='sketch'?'Prepara e controlla i disegni nell’archivio disegni AI.':
-          'Scegli volti e personaggi approvati oppure importa una sequenza PNG.'}</p>
+          'Per il Morphing prepara schede Personaggi con foto. La maschera iniziale è sempre neutra.'}</p>
         <button className="button button-primary" onClick={()=>generate(game)}>
           {game==='music'?'Prepara canzoni':game==='sketch'?'Prepara disegni':'Prepara il Morphing'}
         </button>

@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text.Json;
 using MoscoGame.Cards;
 using MoscoGame.Core;
@@ -50,26 +51,47 @@ var custom = new Card
     Answer = "Scatola verde",
     Frames = [Pixel(10), Pixel(20), Pixel(40), Pixel(80)]
 };
-Assert(CardService.ParseImport(JsonSerializer.Serialize(custom, jsonOptions)).Frames.Count == 4, "PNG validi");
-custom.Frames[0] = Pixel(10)[..^8] + "abcdefgh";
-await ExpectFailure(() => ParseAsync(JsonSerializer.Serialize(custom, jsonOptions)), "Fotogramma PNG");
+// A previously importable sequence of valid PNGs must now be rejected, just
+// like a client trying to supply its own internal portrait frame keys.
+await ExpectFailure(() => ParseAsync(JsonSerializer.Serialize(custom, jsonOptions)), "Personaggi");
+await ExpectFailure(() => ParseAsync("""{"game":"morph","answer":"Ada"}"""), "Personaggi");
+await ExpectFailure(() => ParseAsync(JsonSerializer.Serialize(new
+{
+    game = "morph", answer = "Ada", frames = Enumerable.Range(1,4).Select(i => $"portrait:{i:x32}")
+})), "Personaggi");
+await ExpectFailure(() => ParseAsync(JsonSerializer.Serialize(new
+{
+    game = "draw", answer = "Fiore", frames = custom.Frames
+})), "fotogrammi");
 
-custom.Frames[0] = Pixel(10);
-var packageCards = new[] { custom, words, lips, board }
+var packageCards = new[] { words, lips, board }
     .Select(c=>new PackageCard(c,"Prove",2,"it","Famiglie","Organizzatore","Autorizzata")).ToArray();
 Assert(packageCards.Select(c=>CardService.Fingerprint(c.Card)).Distinct().Count()==packageCards.Length,
     "le impronte separano i giochi");
 await ExpectFailure(()=>Task.FromResult(CardPackages.Export("Duplicati",[packageCards[0],packageCards[0]])),"duplicate");
 var exported = CardPackages.Export("Mazzo di prova", packageCards);
 var preview = CardPackages.Preview(exported);
-Assert(preview.Rows.Count == packageCards.Length && preview.Rows.All(row => row.Error is null), "pacchetto con immagini");
+Assert(preview.Rows.Count == packageCards.Length && preview.Rows.All(row => row.Error is null), "pacchetto di prove testuali");
 var approved = CardPackages.Approve(preview, [1, preview.Rows.Count], "Valentina");
 Assert(approved.Count == 2 && approved.All(item => item.Info.Reviewer == "Valentina"), "approvazione selettiva");
 await ExpectFailure(() => Task.FromResult(CardPackages.Preview(exported.Replace("Prove", "Teatro"))), "checksum");
 
+var imageEntry = packageCards[0] with { Card = custom };
+await ExpectFailure(() => Task.FromResult(CardPackages.Export("Prove", [imageEntry])), "Personaggi");
+// Mixed legacy packages keep their eligible rows, even if an old image is present.
+var cards = new[] { imageEntry, packageCards[0] };
+var sha256 = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(cards,jsonOptions)));
+var legacy = CardPackages.Preview(JsonSerializer.Serialize(new
+{
+    manifest = new { version = 1, name = "Precedente", sha256, count = 2 }, cards
+}, jsonOptions));
+Assert(legacy.Rows[0].Error?.Contains("Personaggi") == true && legacy.Rows[1].Error is null, "importazione selettiva");
+await ExpectFailure(() => Task.FromResult(CardPackages.Approve(legacy, [1], "Anna")), "approvata");
+Assert(CardPackages.Approve(legacy, [2], "Anna").Single().Card.Game == "words", "carta ancora utilizzabile");
+
 // Personal subscription. Both passes carry immutable constraints in addition to
 // editable instructions. The public service and connector validate the same wire format.
-// A visual challenge can only use personal images. No legacy generated shapes or trusted SVGs.
+// The connector cannot create portrait frames or approve images.
 foreach (var game in new[]{"morph","portrait"})
 {
     await ExpectFailure(()=>Task.FromResult(PlanCards.GenerationPrompt(game)), "");
@@ -79,8 +101,8 @@ foreach (var game in new[]{"morph","portrait"})
     await ExpectFailure(()=>Task.FromResult(PlanCards.Parse(game,JsonSerializer.Serialize(custom,jsonOptions))), "");
 }
 var svg = new Card {Game="morph", Answer="Quadrato", Frames=Enumerable.Repeat("data:image/svg+xml;base64,PHN2Zy8+",4).ToList()};
-await ExpectFailure(()=>ParseAsync(JsonSerializer.Serialize(svg,jsonOptions)), "PNG");
-await ExpectFailure(()=>Task.FromResult(CardPackages.Export("Prove",[packageCards[0] with {Card=svg}])), "PNG");
+await ExpectFailure(()=>ParseAsync(JsonSerializer.Serialize(svg,jsonOptions)), "Personaggi");
+await ExpectFailure(()=>Task.FromResult(CardPackages.Export("Prove",[packageCards[0] with {Card=svg}])), "Personaggi");
 
 const string objectOne = """
     {"game":"words","answer":"Caffè","forbidden":["tazza","espresso","bar","zucchero","moka"]}
@@ -176,7 +198,7 @@ foreach (var (game, payload) in new (string, string)[]
 })
     await ExpectFailure(() => Task.FromResult(PlanCards.ParseDeck(game, payload)), "");
 
-Console.WriteLine("Verifiche carte superate. Importazione, pacchetti, generazione, immagini personali e regole delle prove.");
+Console.WriteLine("Verifiche carte superate. Importazione, pacchetti, generazione, blocco delle immagini importate e regole delle prove.");
 
 static Task<Card> ParseAsync(string json) => Task.FromResult(CardService.ParseImport(json));
 

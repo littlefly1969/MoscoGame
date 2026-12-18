@@ -8,8 +8,8 @@ namespace MoscoGame.Api;
 
 public record RoomName(string Name);
 public record RequestInfo(string RequestId, long? Revision, bool Generate, string? CardId, string? Topic, int? Difficulty, string? Provider = null, string? PlayerId = null,
-    PartyProfile? Profile=null, bool MusicConsent=false, bool Portraits=false, string MaskId="",
-    string PortraitScope="all", string Category="", bool PortraitConsent=false, bool PersonArchive=false, bool EchoSong=false, bool MorphImports=false,
+    PartyProfile? Profile=null, bool MusicConsent=false,
+    string PortraitScope="all", string Category="", bool PersonArchive=false, bool EchoSong=false,
     SketchFilter? SketchFilter=null, bool SongClues=false, bool SongArchive=false,
     Dictionary<string,GameSource>? Sources=null,bool LabMusicConsent=false);
 public record DeviceTeam(string TeamId, string? ControllerId = null);
@@ -311,12 +311,12 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                     throw Fault.Denied();
             }
         }
-        if(info.Portraits || info.MorphImports)
+        var morph=move.Type=="start" && move.Game=="morph";
+        if(morph || move.Type=="board" && move.Board?.Weights?.ContainsKey("morph")==true)
         {
-            var includesMorph=move.Type=="start" && move.Game=="morph" ||
-                move.Type=="board" && move.Board?.Weights?.ContainsKey("morph")==true;
-            if(!includesMorph || info.Portraits && info.MorphImports)
-                throw Fault.Invalid("Per il Morphing scegli una sola fonte fra volti e sequenze importate.");
+            if(!string.IsNullOrEmpty(info.CardId) || body.EnumerateObject().Any(p=>
+                p.Name.ToLowerInvariant() is "maskid" or "morphimports" or "portraits" or "portraitconsent"))
+                throw Fault.Invalid("Il Morphing usa le foto dei personaggi approvati. Aggiorna la regia.");
         }
         GameSource source=new();
         if(move.Type=="start")
@@ -328,16 +328,14 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         }
         else if(move.Type=="board" && info.Sources!=null)
             info=info with {Generate=Selection(info,"music").Mode=="ai"};
-        if (move.Type=="start" && move.Game=="sketch" && (info.Generate || info.Portraits || !string.IsNullOrEmpty(info.CardId)))
+        if (move.Type=="start" && move.Game=="sketch" && (info.Generate || !string.IsNullOrEmpty(info.CardId)))
             throw Fault.Invalid("Indovina cosa disegno usa solo l’archivio dei disegni approvati.");
-        if (info.PersonArchive && (move.Type!="start" || move.Game!="person" || info.Generate || info.Portraits || !string.IsNullOrEmpty(info.CardId)))
+        if (info.PersonArchive && (move.Type!="start" || move.Game!="person" || info.Generate || !string.IsNullOrEmpty(info.CardId)))
             throw Fault.Invalid("Seleziona l’archivio personaggi soltanto per Indovina chi sono.");
         info=ValidateSongSource(info,move);
-        if (info.EchoSong && (!info.Generate && !info.SongArchive || !info.MusicConsent || (info.Portraits && move.Type!="board") ||
+        if (info.EchoSong && (!info.Generate && !info.SongArchive || !info.MusicConsent ||
             !(move.Type=="start" && move.Game=="music" || move.Type=="board" && move.Board?.Weights?.ContainsKey("music")==true)))
             throw Fault.Invalid("Autorizza la scelta automatica di un brano su Echo per la prova musicale.");
-        if (move.Type=="start" && move.Game=="morph" && !info.Portraits && !info.MorphImports && string.IsNullOrEmpty(info.CardId))
-            throw Fault.Invalid("Per il Morphing scegli una maschera e i volti attivi oppure una sequenza PNG importata.");
         if (info.Generate && !string.IsNullOrEmpty(info.CardId))
             throw Fault.Invalid("Seleziona una sola sorgente per la carta.");
         Card? card = null;
@@ -345,7 +343,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         Sequence? sequence=null;
         Cast? cast=null;
         // Never hold the room lock during inference. Recheck revision and permissions at commit.
-        if (move.Type=="start" && (info.Generate || info.Portraits))
+        if (move.Type=="start" && (info.Generate || morph))
         {
             if(info.Generate) RequireSubscription(move.Game,info.Provider);
             PartyProfile profile;
@@ -374,8 +372,9 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 profile = Resolve(info.Profile,info.Topic,info.Difficulty,(await ReadDeck(read,before)).Profile);
                 profile=ApplyGuide(profile,source);
                 instructions=info.Generate ? Instructions(settings,move.Game,source) : "";
-                if (info.Portraits)
+                if (morph)
                 {
+                    if(move.Seconds==0) move.Seconds=before.Timings.Find(t=>t.Game=="morph")?.Seconds ?? 30;
                     cast=await Shortlist(read,actor,before,move,info,profile);
                 }
                 else if (move.Game=="music")
@@ -457,12 +456,6 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                     var origin=await db.Scalar("SELECT coalesce(nullif(deck,''),'Carte importate') FROM cards WHERE id=$1",info.CardId);
                     if(origin!=null) names=[origin];
                 }
-            }
-            else if(card==null && move.Game=="morph")
-            {
-                var candidates=await ImportedMorphs(db,m,names);
-                if(candidates.Count==0) throw Fault.Invalid("Nessuna sequenza disponibile nel mazzo scelto.");
-                card=await LoadImportedImage(db,m,candidates[Random.Shared.Next(candidates.Count)],names);
             }
             else if(card==null && !info.Generate)
                 card=await DrawCard(db,m,move.Game,profile,names,1,info.PersonArchive);

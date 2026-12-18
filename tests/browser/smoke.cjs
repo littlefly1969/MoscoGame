@@ -176,23 +176,19 @@ async function smoke() {
       await resources.click();
       console.log('OK: server connector socket, one-use code, private helper and revocation behind proxy.');
       await button(host,'Genera invito');
-      // Exercise the real two-proxy body limit with a synthetic normalized RGB upload.
-      const published = await host.evaluate(async () => {
+      // Preserve coverage of the real two-proxy request size limit using
+      // the Personaggi preview. No image is published or saved.
+      const frames = await host.evaluate(async () => {
         const points = [[145,170],[335,170],[240,250],[240,321],[240,413]];
-        const response = await fetch('/api/portraits', {
-          method: 'POST', headers: {'Content-Type':'application/json','X-Mosco':'1'},
-          body: JSON.stringify({name:'Test globale',mask:true,scope:'global',roomId:'',aliases:[],
-            active:true,consent:true,difficulty:2,category:'Test',nationality:'',era:'',
-            source:'Test sintetico',license:'CC0',points,rgb:btoa('abc'.repeat(480 * 480))})
+        const response = await fetch('/api/people/preview', {
+          method:'POST', headers:{'Content-Type':'application/json','X-Mosco':'1'},
+          body:JSON.stringify({points,rgb:btoa('abc'.repeat(480*480))})
         });
         if (!response.ok) return response.status;
-        const {id} = await response.json();
-        const listing = await (await fetch('/api/portraits')).json();
-        if (!listing.canPublish || !listing.items.some(x => x.id===id && x.scope==='global')) return false;
-        return (await fetch('/api/portraits/'+id,{method:'DELETE',headers:{'X-Mosco':'1'}})).ok;
+        return (await response.json()).frames.length;
       });
-      assert.equal(published,true);
-      console.log('OK: manager publishes and removes a global mask through the configured proxy chain.');
+      assert.equal(frames,10);
+      console.log('OK: neutral Morphing preview through the configured proxy chain.');
       await denyRegistration(invite);
       invite = await host.getByLabel('Invito monouso').inputValue();
       await button(host,'Nascondi invito');
@@ -294,7 +290,7 @@ async function smoke() {
       assert.equal(repeated.currentTeamId,repeated.teamId);
       assert.equal(repeated.teams.find(t=>t.id===repeated.teamId).score,5);
       await tv.locator('.score-num').filter({hasText:/^5$/}).waitFor();
-      await host.locator('.game-option').filter({hasText:'Metti in ordine'}).click();
+      await host.getByRole('radio',{name:'Metti in ordine',exact:true}).check();
       await button(host,'Avvia la prova');
       await phone.getByRole('heading',{name:'Il tuo ordine'}).waitFor();
       await tv.getByRole('list',{name:'Elementi da ordinare'}).waitFor();
@@ -305,13 +301,13 @@ async function smoke() {
       await tv.getByText('1 / 2 squadre hanno consegnato.',{exact:true}).waitFor();
       await button(host,'Conferma ordine definitivo');
       await tv.getByRole('region',{name:'Risultati delle squadre'}).waitFor();
-      await host.locator('.game-option').filter({hasText:'Ghigliottina'}).click();
+      await host.getByRole('radio',{name:'Ghigliottina',exact:true}).check();
       await button(host,'Avvia la prova');
       await tv.getByRole('list',{name:'Indizi visibili'}).waitFor();
       await check(tv,'ghigliottina-tv');
       await button(phone,'Prenota');
       await submitCorrect(phone,'Bianco');
-      await host.locator('.game-option').filter({hasText:'Indovina chi sono'}).click();
+      await host.getByRole('radio',{name:'Indovina chi sono',exact:true}).check();
       await host.getByLabel('Risposta (s)').fill('2');
       await button(host,'Avvia la prova');
       await button(phone,'Prenota');
@@ -321,7 +317,7 @@ async function smoke() {
       await button(host,'Prenota');
       await submitCorrect(host,'Curie');
     }
-    await host.locator('.game-option').filter({hasText:'Scova la parola'}).click();
+    await host.getByRole('radio',{name:'Scova la parola',exact:true}).check();
     await host.getByLabel('Durata (s)').fill('24');
     await button(host,'Avvia la prova');
     await tv.locator('.word-board .letter').first().waitFor();

@@ -13,9 +13,8 @@ public sealed partial class Rooms
             PlayerId:game=="music" ? request.PlayerId : null,MusicConsent:game=="music" && request.MusicConsent,
             LabMusicConsent:game=="music" && request.LabMusicConsent,
             EchoSong:request.EchoSong,SongArchive:request.SongArchive,SongClues:request.SongClues,
-            PersonArchive:request.PersonArchive,Portraits:request.Portraits,
-            MaskId:request.Portraits ? request.MaskId : "",PortraitScope:request.PortraitScope,
-            Category:request.Portraits ? request.Category : "",MorphImports:game=="morph" && !request.Portraits,
+            PersonArchive:request.PersonArchive,PortraitScope:request.PortraitScope,
+            Category:game=="morph" ? request.Category : "",
             SketchFilter:game=="sketch" ? request.SketchFilter : null,
             Sources:new() { [game]=source with {Decks=decks} });
 
@@ -39,9 +38,8 @@ public sealed partial class Rooms
         {
             var enough=game switch
             {
-                "morph" when !b.MorphImports => (await Shortlist(db,new Actor(m.OwnerId,"","user",""),m,
+                "morph" => (await Shortlist(db,new Actor(m.OwnerId,"","user",""),m,
                     new Move {Game="morph",Seconds=30},PortraitRequest(b),profile,remaining)).Options.Count>=remaining,
-                "morph" => (await ImportedMorphs(db,m)).Count>=remaining,
                 "sketch" => await PickSketch(db,m,b.SketchFilter,remaining)!=null,
                 _ => await DrawCard(db,m,game,profile,Names(b,game),remaining)!=null
             };

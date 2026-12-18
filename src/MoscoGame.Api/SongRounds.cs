@@ -18,7 +18,7 @@ public sealed partial class Rooms
         bool Includes(string game) => move.Type=="start" && move.Game==game ||
             move.Type=="board" && move.Board?.Weights?.ContainsKey(game)==true;
         if(info.SongClues && !Includes("person") || info.SongArchive && !Includes("music") ||
-            move.Type=="start" && (info.Portraits || info.PersonArchive || !string.IsNullOrEmpty(info.CardId)))
+            move.Type=="start" && (info.PersonArchive || !string.IsNullOrEmpty(info.CardId)))
             throw Fault.Invalid("Seleziona un’unica sorgente per la prova della canzone.");
         if(info.SongArchive && !info.MusicConsent)
             throw Fault.Invalid("Autorizza la riproduzione delle canzoni dall’archivio durante la partita.");

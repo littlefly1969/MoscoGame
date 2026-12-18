@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { UsersRound } from 'lucide-react';
 import { api, message } from './api';
 import { linkLabel, type LinkStatus } from './Generation';
-import { defaultPoints, Editor, type Draft } from './PortraitArchive';
+import { defaultPoints, PersonPhoto, type Draft, type PhotoUpload } from './PersonPhoto';
 import { Notice } from './ui';
 
 type Options = {
@@ -86,7 +86,7 @@ function Setup({queue, submit, busy}: {queue: Queue; submit: Submit; busy: boole
         <p className="hint">Le istruzioni restano disponibili per il prossimo lotto. Il formato e i controlli sono fissi.</p>
       </details>
       <div className="stack">
-        <strong>Ricerca dei volti · Wikipedia e Wikimedia Commons</strong>
+        <strong>Foto dei personaggi · Wikipedia e Wikimedia Commons</strong>
         <p className="hint">Per ogni personaggio ricevi fino a cinque proposte. Se manca un ritratto, il lotto continua e puoi caricare la foto a mano. Le immagini restano fuori da ChatGPT.</p>
       </div>
       <p className="hint">Puoi chiudere il browser. Se usi il connettore locale, lascialo acceso e aggiornato. Ogni scarto richiede un sostituto.</p>
@@ -157,14 +157,14 @@ function Review({item, scope, submit, busy}: {item: Summary; scope: Options['sco
   }, [selected]);
   if (!sheet || !detail) return <p>{error || 'Apertura scheda…'}</p>;
   const trim = (items: string[]) => items.map(s => s.trim()).filter(Boolean);
-  const act = async (action: string, photo?: object) => {
+  const act = async (action: string, photo?: PhotoUpload) => {
     if (action==='reject' && !window.confirm('Scartare ' + sheet.name + ' e richiedere un altro personaggio?')) return;
     heading.current?.scrollIntoView({block:'start'});
     await submit(path, {action,revision:detail.row.revision,photo,
       sheet:{...sheet,name:sheet.name.trim(),aliases:trim(sheet.aliases),works:trim(sheet.works),facts:trim(sheet.facts)}},
       ['approve','later','reject','retry'].includes(action));
   };
-  const draft: Draft|undefined = file && {...sheet, file, aliases:sheet.aliases.join('; '), mask:false,
+  const draft: Draft|undefined = file && {file,
     source:selected?.info.source ?? '', license:selected?.info.license ?? '', points:selected?.info.points ?? defaultPoints};
   const fields = <Fields sheet={sheet} change={setSheet} />;
   return <fieldset className="stack" disabled={busy}>
@@ -191,8 +191,10 @@ function Review({item, scope, submit, busy}: {item: Summary; scope: Options['sco
       }} /></label>
     </div>
     {error && <Notice error>{error}</Notice>}
-    {draft ? <Editor key={draft.file.name+draft.file.lastModified} draft={draft} count={1} canPublish={scope==='global'}
-      review={{scope,fields}} skip={() => {}} busy={busy} onSave={photo => act('approve',photo)} /> : fields}
+    {draft ? <PersonPhoto key={draft.file.name+draft.file.lastModified} draft={draft} scope={scope}
+      fields={fields} busy={busy} onSave={photo => act('approve',photo)}
+      issue={!sheet.name.trim()?'Indica il nome.':trim(sheet.aliases).length>8 || sheet.aliases.some(a=>a.trim().length>80)
+        ?'Usa fino a 8 alias di massimo 80 caratteri ciascuno.':''}/> : fields}
     <div className="button-row">
       <button className={btn} onClick={() => void act('save')}>Salva dati in bozza</button>
       <button className={btn} onClick={() => void act('later')}>Rimanda</button>
@@ -201,13 +203,22 @@ function Review({item, scope, submit, busy}: {item: Summary; scope: Options['sco
   </fieldset>;
 }
 
-function Approved({version,initialCard}: {version: number; initialCard?:string}) {
-  const [list, setList] = useState<{id:string; personId:string; name:string; scope:string}[]>([]);
+type ApprovedPerson = {
+  id:string; personId:string; name:string; scope:Options['scope']; active:boolean; hasPhoto:boolean; revision:number;
+};
+function Approved({version,initialCard,changed}: {version:number; initialCard?:string; changed?:()=>void}) {
+  const [list, setList] = useState<ApprovedPerson[]>([]);
+  const [file,setFile]=useState<File>();
   const [id, select] = useState('');
   const [revision, setRevision] = useState(0);
   const [sheet, setSheet] = useState<Sheet>();
   const [status, setStatus] = useState('');
   const [saving, setSaving] = useState(false);
+  const selected=list.find(row=>row.id===id);
+  const notify=()=>{
+    window.dispatchEvent(new Event('mosco-people-changed'));
+    changed?.();
+  };
   useEffect(() => {
     const control=new AbortController();
     void api<typeof list>(root+'/approved',undefined,control.signal).then(rows=>{
@@ -225,6 +236,7 @@ function Approved({version,initialCard}: {version: number; initialCard?:string})
   useEffect(() => {
     setStatus('');
     setSheet(undefined);
+    setFile(undefined);
     if (!id) return;
     const control=new AbortController();
     void api<Detail>(root+'/draft/'+id,undefined,control.signal).then(({row}) => {
@@ -240,24 +252,60 @@ function Approved({version,initialCard}: {version: number; initialCard?:string})
       await api(root+'/approved',{origin:id,revision,sheet:{...sheet,aliases:clean(sheet.aliases),
         works:clean(sheet.works),facts:clean(sheet.facts)}});
       setRevision(revision+1);
+      setList(old=>old.map(row=>row.id===id?{...row,revision:revision+1}:row));
       setStatus('Correzioni salvate.');
-      window.dispatchEvent(new Event('mosco-portraits-changed'));
+      notify();
     } catch (e) { setStatus(message(e)); }
     finally { setSaving(false); }
   };
+  const updatePhoto=async (photo?:PhotoUpload)=>{
+    if(!selected||saving)return;
+    const action=photo?'photo':'status';
+    setSaving(true);setStatus('');
+    try {
+      const result=await api<{active:boolean;revision:number}>(
+        root+'/approved/'+encodeURIComponent(id)+'/'+action,photo?{...photo,revision}:{active:!selected.active});
+      setList(old=>old.map(row=>row.id===id?{...row,active:result.active,hasPhoto:true,revision:result.revision}:row));
+      setRevision(result.revision);
+      setStatus(photo?'Foto salvata e attivata.':result.active?'Foto attivata.':'Foto disattivata.');
+      setFile(undefined);
+      notify();
+    } catch (e) {setStatus(message(e));}
+    finally {setSaving(false);}
+  };
   return <details open={initialCard?true:undefined}>
     <summary>Schede approvate · {list.length}</summary>
+    {list.some(row=>!row.hasPhoto) && <p className="hint">Scegli una scheda senza foto per aggiungere il ritratto mancante.</p>}
     <fieldset className="stack" disabled={saving}>
       <label>Scheda da rivedere<select value={id} onChange={e => select(e.target.value)}>
         <option value="">Scegli una scheda</option>
-        {list.map(row => <option key={row.id} value={row.id}>{row.name} · {row.scope==='global'?'Globale':'Personale'}</option>)}
+        {list.map(row => <option key={row.id} value={row.id}>{row.name} · {row.scope==='global'?'Globale':'Personale'}{!row.hasPhoto?' · Senza foto':!row.active?' · Foto disattivata':''}</option>)}
       </select></label>
-      {sheet && <>
-        <Fields sheet={sheet} change={setSheet} fixed />
-        <p className="hint">Per aggiungere un altro ritratto usa lo stesso nome e la stessa visibilità in Archivio volti e maschere.</p>
-        <button className={btn} onClick={() => void save()}>Salva correzioni</button>
-      </>}
       {status && <p role="status">{status}</p>}
+      {selected && sheet && <>
+        <div className="portrait-heading">
+          <strong>{!selected.hasPhoto?'Foto mancante':selected.active?'Foto attiva':'Foto disattivata'}</strong>
+          {selected.hasPhoto && !file && <button type="button" className={btn} onClick={()=>void updatePhoto()}>
+            {selected.active?'Disattiva foto':'Attiva foto'}
+          </button>}
+        </div>
+        <p className="hint">Disattivando la foto escludi la scheda sia dagli indizi sia dal Morphing. Puoi riattivarla in qualsiasi momento.</p>
+        <label className="people-file">{selected.hasPhoto?'Sostituisci foto':'Aggiungi foto'}
+          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={event=>{
+            const next=event.target.files?.[0];
+            if(next){setFile(next);setStatus('');}
+            event.target.value='';
+          }}/>
+        </label>
+        {file && <>
+          <PersonPhoto key={file.name+file.lastModified} scope={selected.scope} busy={saving}
+            draft={{file,license:'',source:'',points:defaultPoints}} onSave={updatePhoto}
+            saveLabel="Salva e attiva foto"/>
+          <button type="button" className={btn} onClick={()=>setFile(undefined)}>Annulla cambio foto</button>
+        </>}
+        <Fields sheet={sheet} change={setSheet} fixed />
+        <button type="button" className={btn} onClick={() => void save()}>Salva correzioni</button>
+      </>}
     </fieldset>
   </details>;
 }
@@ -300,7 +348,7 @@ function Panel({initialCard,changed}: {initialCard?:string;changed?:()=>void}) {
       await api(root+path,data);
       changed?.();
       if ('action' in data && data.action==='approve') {
-        window.dispatchEvent(new Event('mosco-portraits-changed'));
+        window.dispatchEvent(new Event('mosco-people-changed'));
         setNotice('Carta approvata e pubblicata.');
       }
       if ('action' in data && data.action==='save') setNotice('Dati della scheda salvati.');
@@ -316,7 +364,8 @@ function Panel({initialCard,changed}: {initialCard?:string;changed?:()=>void}) {
   return <div className="stack portrait-body">
     {error && <Notice error>{error}</Notice>}
     {notice && <Notice>{notice}</Notice>}
-    {queue && <Approved version={queue.batches[0]?.approved ?? 0} initialCard={initialCard} />}
+    <p className="hint">Approva una scheda con foto per usarla sia con gli indizi sia nel Morphing. Per il Morphing si parte sempre dalla maschera neutra.</p>
+    {queue && <Approved version={queue.batches[0]?.approved ?? 0} initialCard={initialCard} changed={changed}/>}
     {!queue ? <p>Caricamento…</p> : active ? <>
       <div className="portrait-heading">
         <strong>{active.approved} di {active.options.target} approvate</strong>

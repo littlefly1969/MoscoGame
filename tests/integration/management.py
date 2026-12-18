@@ -1,6 +1,6 @@
 """Owner deletion, data retention and self-account deletion."""
 import argparse
-from portraits import photo
+from portraits import approve_people
 from run import MoscoGameIntegration, fixture_quiz, loopback_origin
 
 
@@ -22,11 +22,11 @@ def check(case):
     expect(tv.request("DELETE", remove), 403)
     expect(owner.request("DELETE", remove, mosco=False), 403)
     expect(owner.request("DELETE", path + "?revision=-1"), 409)
-    private = expect(owner.request("POST", "/api/portraits", photo("Privata", 10)))["id"]
-    scoped = expect(owner.request("POST", "/api/portraits", photo("Stanza", 11, room_id=room["id"])))["id"]
-    usage = expect(owner.request("GET", "/api/portraits"))["usage"]
-    case.assertEqual(usage["count"], 2)
-    case.assertLess(usage["bytes"], 2 * 691200)
+    # Approved people are account data, independent of the lifetime of a room.
+    approve_people(case, owner, ("Volto Privato", 10, 1))
+    expect(owner.request("POST", "/api/chat/revoke", {}))
+    approved = expect(owner.request("GET", "/api/people/approved"))
+    case.assertTrue(approved[0]["active"] and approved[0]["hasPhoto"])
     expect(owner.request("POST", "/api/account/delete", {"password": owner.credentials["password"]}), 409)
     expect(owner.request("DELETE", remove), 204, json_body=False)
     expect(owner.request("GET", path), 403)
@@ -35,8 +35,8 @@ def check(case):
     expect(tv.request("GET", "/api/me"), 401)
     case.assertNotIn(room["id"], [x["id"] for x in expect(owner.request("GET", "/api/rooms"))])
     case.assertNotIn(room["id"], [x["id"] for x in expect(participant.request("GET", "/api/rooms"))])
-    case.assertEqual([x["id"] for x in expect(owner.request("GET", "/api/portraits"))["items"]], [private])
-    expect(owner.request("DELETE", "/api/portraits/" + scoped), 403)
+    case.assertEqual(expect(owner.request("GET", "/api/people/approved")), approved)
+    case.assertEqual(len(expect(owner.request("GET", "/api/portraits"))["items"]), 1)
 
     active, _ = case.teams(owner, [[owner], [participant]])
     active = case.start(owner, active, "quiz")
@@ -60,4 +60,4 @@ if __name__ == "__main__":
     case.base_url = loopback_origin(args.base_url)
     case.ca_file = args.ca_file
     check(case)
-    print("Owner-only deletion, revision, CSRF, live game, compressed portrait and account tests passed.")
+    print("Owner-only deletion, revision, CSRF, live game, approved person and account tests passed.")

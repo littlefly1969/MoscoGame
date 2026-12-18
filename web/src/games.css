@@ -57,8 +57,7 @@
   .listening .music-bars span { animation: none; transform: scaleY(.45); }
   .listening .music-bars span:nth-child(2n) { transform: scaleY(.85); }
 }
-.game-select { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.game-option, .winner-stage span { min-width: 0; overflow-wrap: anywhere; }
+.winner-stage span { min-width: 0; overflow-wrap: anywhere; }
 .silent-stage { min-height: 12rem; font: 680 clamp(1.2rem, 2.3vw, 2.25rem)/1.2 var(--display); }
 .silent-stage strong { color: var(--stage-accent); }
 
@@ -123,9 +122,6 @@
 @media (max-width: 420px) {
   .stage-head { padding-inline: .8rem; }
   .mode-icon { display: none; }
-}
-@media (max-width: 375px) {
-  .game-select { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 

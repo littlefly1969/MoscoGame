@@ -484,33 +484,23 @@ class MoscoGameIntegration(unittest.TestCase):
         self.assertEqual(team_by_id(active, team_a)["score"], -1)
         self.assertEqual([entry["amount"] for entry in active["moves"]], [-1])
 
-    def portrait_options(self, owner, room):
-        from portraits import photo
-        def upload(name, seed, mask=False):
-            body = photo(name, seed, mask=mask, room_id=room["id"])
-            return self.expect(owner.request("POST", "/api/portraits", body))["id"]
-        mask_id = upload("Maschera", 5, True)
-        upload("Pietra Verde", 84)
-        return dict(portraits=True, maskId=mask_id, portraitScope="room")
-
     def test_morph_board_archive_and_readiness(self):
-        from portraits import photo
-        room, _ = self.teams(self.host, [[self.host, self.alba], [self.bruno]])
-        tv = self.pair_tv(self.host, room)
-        room = self.room_view(self.host, room["id"])
-        self.move(self.host, room, "start", game="morph", status=400)
-        options = self.portrait_options(self.host, room)
+        from portraits import approve_people, assert_endpoint, assert_neutral, photo
+        owner = self.register()
+        room, _ = self.teams(owner, [[owner, self.alba], [self.bruno]])
+        tv = self.pair_tv(owner, room)
+        room = self.room_view(owner, room["id"])
+        self.move(owner, room, "start", game="morph", status=400)
         board = dict(weights={"morph": 1}, interval=2, countdown=1, confirmation="auto")
-        args = dict(board=board, rounds=1, generate=True, profile={"difficulty": 1}, **options)
-        self.move(self.host, room, "board", status=400, **args)
-        second = {**photo("Luna Rossa", 171, room_id=room["id"]), "difficulty": 5}
-        self.expect(self.host.request("POST", "/api/portraits", second))
-        self.move(self.host, room, "board", **args)
+        args = dict(board=board, rounds=1, generate=True, profile={"difficulty": 1})
+        self.move(owner, room, "board", status=400, **args)
+        approve_people(self, owner, ("Pietra Verde", 84, 1), ("Luna Rossa", 171, 5))
+        self.move(owner, room, "board", **args)
 
         def wait(phase):
             end = time.monotonic() + 22
             while time.monotonic() < end:
-                view = self.room_view(self.host, room["id"])
+                view = self.room_view(owner, room["id"])
                 if view["phase"] == phase:
                     return view
                 if view["phase"] == "boardBlocked":
@@ -518,11 +508,11 @@ class MoscoGameIntegration(unittest.TestCase):
                 time.sleep(.15)
             self.fail(f"Expected {phase}, got {view['phase']}")
 
-        for guess in ("Pietra Verde", "Luna Rossa"):
+        for guess, seed in (("Pietra Verde", 84), ("Luna Rossa", 171)):
             view = wait("boardReady")
             self.assertIsNone(view["card"])
             self.move(self.alba, view, "confirmReady", status=403)
-            partial = self.move(self.host, view, "confirmReady")
+            partial = self.move(owner, view, "confirmReady")
             self.assertEqual(partial["phase"], "boardReady")
             self.assertIsNone(self.room_view(tv, room["id"])["card"])
             self.move(self.bruno, partial, "confirmReady")
@@ -531,48 +521,25 @@ class MoscoGameIntegration(unittest.TestCase):
             self.assertFalse(view["generationResult"]["requestedAI"])
             self.assertEqual(view["frameCount"], 30)
             self.move(self.alba, view, "buzz", status=403)
-            view = self.move(self.host, view, "buzz")
+            view = self.move(owner, view, "buzz")
             for actor in (self.alba, self.bruno, tv):
                 observed = self.room_view(actor, room["id"])
                 self.assertEqual(observed["card"]["frame"], view["card"]["frame"])
                 self.assertTrue(observed["card"]["frame"].startswith("data:image/png;base64,"))
                 self.assertFalse(observed["card"]["answer"])
                 self.assertNotIn("submit", observed["actions"])
-            closed = self.submit_correct(self.host, view, guess)
+            assert_neutral(self, view["card"]["frame"])
+            closed = self.submit_correct(owner, view, guess)
+            assert_endpoint(self, closed["card"]["frame"], photo(seed))
             self.assertEqual(closed["card"]["answer"], guess)
         self.assertEqual(closed["phase"], "finished")
 
-    def test_imported_morph_revoked_before_countdown(self):
-        import base64
-        import struct
-        import zlib
-
-        def chunk(name, data):
-            return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
-
-        def frame(shade):
-            header = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
-            scan = zlib.compress(bytes([0, shade, 0, 0]))
-            png = bytes.fromhex("89504e470d0a1a0a") + chunk(b"IHDR", header) + chunk(b"IDAT", scan) + chunk(b"IEND", b"")
-            return "data:image/png;base64," + base64.b64encode(png).decode("ascii")
-
+    def test_morph_person_withdrawn_before_countdown(self):
+        from portraits import approve_people, set_active
         owner = self.register()
         room, _ = self.teams(owner, [[owner], [self.bruno]])
-        sources = {"morph": {"mode": "deck", "decks": ["Sequenze"]}}
-        config = dict(rounds=1, board={"weights": {"morph": 1}, "countdown": 1},
-                      morphImports=True, sources=sources)
-        # A third sequence in another deck cannot cover a missing or revoked subject.
-        self.import_cards(owner, {"game": "morph", "answer": "Altro", "frames": [frame(i) for i in range(8, 12)]})
-        ids = []
-        for name in ("Primo", "Secondo"):
-            card = {"game": "morph", "answer": name, "frames": [frame(i) for i in range(4)]}
-            ids.append(self.expect(owner.request("POST", "/api/cards?deck=Sequenze", card))["id"])
-            if len(ids) == 1:
-                self.move(owner, room, "board", status=400, **config)
-        practice, _ = self.teams(owner, [[owner], [self.bruno]])
-        playing = self.start(owner, practice, "morph", morphImports=True, sources=sources)
-        self.assertEqual(playing["generationResult"]["source"], "archive")
-        self.assertIn(playing["card"]["frame"], card["frames"])
+        records = approve_people(self, owner, ("Primo Volto", 13, 1), ("Secondo Volto", 14, 5))
+        config = dict(rounds=1, board={"weights": {"morph": 1}, "countdown": 1}, profile={"difficulty": 1})
         self.move(owner, room, "board", **config)
 
         def wait(phase):
@@ -585,8 +552,8 @@ class MoscoGameIntegration(unittest.TestCase):
             self.fail(f"Expected {phase}, got {view['phase']}")
 
         ready = wait("boardReady")
-        for card_id in ids:
-            self.expect(owner.request("DELETE", "/api/cards/" + card_id), 204, json_body=False)
+        # The second approved person must not silently replace the prepared target.
+        set_active(self, owner, records["Primo Volto"], False)
         partial = self.move(owner, ready, "confirmReady")
         self.move(self.bruno, partial, "forceReady", status=403)
         forced = self.move(owner, partial, "forceReady")
@@ -600,8 +567,9 @@ class MoscoGameIntegration(unittest.TestCase):
     def test_morph_clocks_and_single_window_exclusion(self):
         room, (team_a, team_b) = self.teams(self.host, [[self.host], [self.bruno]])
         tv = self.pair_tv(self.host, room)
-        room = self.start(self.host, self.room_view(self.host, room["id"]), "morph", skip=True,
-                          **self.portrait_options(self.host, room))
+        from portraits import approve_people
+        approve_people(self, self.host, ("Pietra Verde", 84, 1))
+        room = self.start(self.host, self.room_view(self.host, room["id"]), "morph", skip=True)
         first_frame = room["card"]["frameIndex"]
         deadline = time.monotonic() + 4
         while room["card"]["frameIndex"] == first_frame and time.monotonic() < deadline:
@@ -1119,7 +1087,9 @@ class MoscoGameIntegration(unittest.TestCase):
         self.import_cards(owner, *(fixture_quiz(i) for i in range(1, 5)))
         opponent = self.register()
         room, (owner_team, _) = self.teams(owner, [[owner], [opponent]])
-        room = self.start(owner, room, "morph", **self.portrait_options(owner, room))
+        from portraits import approve_people
+        approve_people(self, owner, ("Pietra Verde", 84, 1))
+        room = self.start(owner, room, "morph")
         room = self.move(owner, room, "buzz")
         suspended = self.move(owner, room, "suspend")
         self.assertEqual(suspended["phase"], "suspended")

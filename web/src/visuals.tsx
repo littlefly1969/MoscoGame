@@ -35,9 +35,9 @@ export const games = {
   },
   morph: {
     title: 'Morphing',
-    description: 'Riconosci la figura che si trasforma.',
+    description: 'Indovina quale personaggio si nasconde dietro la maschera.',
     direction: 'Riconosci il volto prima delle altre squadre',
-    public: true, seconds: 14, response: 8,
+    public: true, seconds: 30, response: 8,
     color: 'lilac',
     Icon: ScanFace,
   },

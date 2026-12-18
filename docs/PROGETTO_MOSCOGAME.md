@@ -324,7 +324,7 @@ Le matrici seguenti descrivono profili iniziali configurabili. “Dopo chiusura�
 | Lettura delle labbra | Di squadra | Una frase da articolare senza voce | 60 s |
 | Scova la parola | Pubblica | Indizio e frase nascosta | 60 s, risposta 20 s |
 | Domande | Pubblica | Domanda, soluzione, varianti, spiegazione e fonti necessarie | 30 s |
-| Morphing | Pubblica | Volti con maschera oppure sequenze PNG già importate | 4–60 secondi più l'eventuale tempo finale |
+| Morphing | Pubblica | Maschera neutra e foto dei Personaggi approvati | 4–60 secondi più l'eventuale tempo finale |
 | Indovina cosa disegno | Pubblica | Disegno progressivo già approvato | 30 s |
 | Indovina la canzone | Pubblica | Brano da riconoscere | 30 s |
 | Ghigliottina | Pubblica | Cinque parole da collegare | 60 s |
@@ -380,8 +380,8 @@ Le colonne possono sovrapporsi. Dopo un errore il testo inviato resta nascosto a
 
 **Meccanica confermata dall'utente, già sperimentata in un'altra prova:**
 
-1. Si parte dalla maschera scelta dalla regia o dal primo fotogramma della sequenza importata.
-2. Una sequenza di immagini trasforma progressivamente il volto iniziale nel volto di un personaggio famoso oppure di un'altra persona.
+1. Si parte dalla maschera neutra comune.
+2. Una sequenza di immagini trasforma progressivamente la maschera nella fotografia di una scheda Personaggi approvata.
 3. Si avanza di **un'immagine ogni secondo**.
 4. Quando una squadra ottiene la prenotazione, si congelano **sia il morphing sia il timer totale** al valore corrente.
 5. Parte soltanto il tempo di risposta configurato per il morphing.
@@ -399,7 +399,7 @@ Le colonne possono sovrapporsi. Dopo un errore il testo inviato resta nascosto a
 
 Il profilo di visibilità può essere modificato per le prove. La prima impostazione protegge i fotogrammi futuri: non si distribuisce al browser un archivio completo contenente già la soluzione o URL prevedibili del volto finale.
 
-Il server prepara la sequenza prima di avviare il timer. La regia sceglie i mazzi di volti attivi oppure le sequenze PNG personali. In assenza di maschere attive il server usa una maschera neutra come immagine di partenza. La scelta avviene fra soggetti inediti della fonte selezionata. Alla ripresa, le viste recuperano il fotogramma e il tempo residuo. I criteri di selezione e i requisiti delle immagini sono descritti nella [guida al Morphing](MORPHING.md).
+Il server prepara la sequenza prima di avviare il timer. La regia può filtrare i personaggi con foto per mazzo, ambito e categoria. Il server estrae un personaggio inedito. Alla ripresa, le viste recuperano il fotogramma e il tempo residuo. I criteri di selezione e i requisiti delle immagini sono descritti nella [guida al Morphing](MORPHING.md).
 
 ### 6.5 Lettura delle labbra
 
@@ -650,7 +650,7 @@ Il database mantiene separati i contenuti pubblici dalle viste di risposta. Un p
 
 Stati proposti: bozza, generata, verificata automaticamente, in revisione, approvata, respinta, in quarantena, ritirata. Le carte approvate sono disponibili per partite affidabili; modificare una carta crea una nuova revisione.
 
-Il formato di scambio per le carte testuali e le sequenze PNG è JSON. L'interfaccia consente una carta o un elenco dello stesso gioco. La verifica server precede l'importazione dell'intero gruppo. Il file esportato contiene anche le soluzioni e va custodito dalla regia.
+Il formato di scambio per le carte testuali è JSON. L'interfaccia consente una carta o un elenco dello stesso gioco. La verifica server precede l'importazione dell'intero gruppo. Il file esportato contiene anche le soluzioni e va custodito dalla regia.
 
 Il server verifica che i soggetti siano inediti nella partita. Se le carte non bastano per il calendario, la regia può modificare i filtri, ridurre i turni o aggiungere materiale prima di avviare il tabellone.
 

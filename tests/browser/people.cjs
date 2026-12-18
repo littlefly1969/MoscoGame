@@ -72,17 +72,12 @@ async function run() {
       ctx.fillRect(0,0,480,480);
       return canvas.toDataURL().split(',')[1];
     });
-    const mask = await post('/api/portraits', {
-      name:'Maschera sintetica', mask:true, aliases:[], scope:'private', roomId:'', category:'',
-      era:'', nationality:'', difficulty:1, source:'', license:'', active:true, consent:true,
-      points:[[157,177],[323,177],[240,253],[240,317],[240,404]], rgb:Buffer.alloc(480*480*3,98).toString('base64'),
-    });
     await page.getByLabel('Carica una foto').setInputFiles({name:'prova.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')});
     await page.getByText(/5 indizi ·/).click();
     await page.getByLabel('Indizio 1').fill('Una nuova frase');
     const request = page.waitForRequest(r => r.url().endsWith('/api/people/preview'));
     await button('Prova il Morphing').click();
-    assert.equal((await request).postDataJSON().maskId, mask.id);
+    assert.ok(!('maskId' in (await request).postDataJSON()));
     await page.getByAltText('Anteprima del Morphing').waitFor();
     await page.getByText('Fotogramma 1 / 10 · 1 al secondo').waitFor();
     await page.getByText('Fotogramma 2 / 10 · 1 al secondo').waitFor();
@@ -90,8 +85,21 @@ async function run() {
     await page.getByLabel(/Ho il consenso/).check();
     await button('Approva e continua').click();
     await page.getByText(/Lotto completato/).waitFor();
-    const items = (await (await page.request.get('/api/portraits')).json()).items;
-    assert.equal(items.find(item => !item.mask).name,person.name);
+    const [item] = await (await page.request.get('/api/people/approved')).json();
+    assert.equal(item.name,person.name);
+    assert.ok(item.hasPhoto && item.active);
+    const {cards} = await (await page.request.get('/api/decks/morph')).json();
+    assert.equal(cards.length,1);
+    assert.equal(cards[0].origin,'people');
+    await page.getByText('Schede approvate · 1',{exact:true}).click();
+    await page.getByLabel('Scheda da rivedere').selectOption(item.id);
+    const available=async ()=> (await (await page.request.get('/api/portraits?forGame=true')).json()).items;
+    await button('Disattiva foto').click();
+    await button('Attiva foto').waitFor();
+    assert.equal((await available()).length,0);
+    await button('Attiva foto').click();
+    await button('Disattiva foto').waitFor();
+    assert.equal((await available()).length,1);
     assert.deepEqual(errors,[]);
     console.log('OK: mobile review, page reload, corrections, preview, consent and publication.');
   } finally { await browser.close(); }

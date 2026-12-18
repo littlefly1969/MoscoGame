@@ -22,14 +22,16 @@ Il gioco usa il piano personale per generare e verificare una carta. Se la verif
 
 1. Prima di aggiornare salva un backup di PostgreSQL, della configurazione e delle chiavi usate dall'installazione. Segui la [procedura di rilascio](../deploy/README.md) conservando i volumi esistenti. Aggiorna anche il connettore sul PC se lo utilizzi.
 2. All'avvio il server applica [Schema.sql](../src/MoscoGame.Api/Schema.sql). La migrazione elimina `starter_cards`, la tabella delle vecchie carte fornite con il gioco. Aggiunge i campi per organizzare i mazzi e conteggiare gli utilizzi. La vista `deck_entries` legge gli archivi esistenti. Nessuna copia di carte viene creata al riavvio.
-3. In **Regia → Carte e archivi → Panoramica** verifica quantità e stati. Le importazioni precedenti senza nome di mazzo compaiono in **Carte importate**. Le altre raccolte mantengono i dati e le approvazioni nelle rispettive tabelle, con nomi come **Carte preparate**, **Disegni**, **Canzoni**, **Volti** e **Personaggi approvati**.
+3. In **Regia → Carte e archivi → Panoramica** verifica quantità e stati. Le importazioni precedenti senza nome di mazzo compaiono in **Carte importate**. Le altre raccolte mantengono i dati e le approvazioni nelle rispettive tabelle, con nomi come **Carte preparate**, **Disegni**, **Canzoni** e **Personaggi approvati**.
 4. Su una nuova installazione gli archivi sono vuoti. Importa una [carta di prova](../README.md#importare-una-carta) o genera e approva un lotto. In una partita già avviata la carta corrente rimane nel salvataggio. Per i turni successivi controlla la disponibilità nei mazzi scelti. Se il tabellone si blocca per mancanza di carte, aggiungile alla fonte indicata e premi **Riprova**.
 
 Le carte importate per prove ritirate rimangono in PostgreSQL. Il server le esclude dai conteggi, dagli elenchi e dalle nuove estrazioni. Per tornare alla versione precedente con il suo vecchio archivio di sistema usa il backup precedente alla migrazione. Limita l'accesso ai backup che contengono soluzioni, immagini e dati degli organizzatori.
 
-### Sequenze PNG
+### Aggiornamento del catalogo
 
-Per importare manualmente un morphing preparare da 4 a 12 immagini PNG in ordine, al massimo 48 KiB per fotogramma e 1 MiB per carta JSON. Impostare `game` a `morph`, `answer` alla soluzione e `frames` a un elenco di URI `data:image/png;base64,...`. Usare soltanto materiali autorizzati. Nella vista dei partecipanti compare solo il fotogramma consentito in quel momento. Il proprietario dell'archivio può sempre rivedere le proprie carte e conoscerne la soluzione. Per una gara fra squadre, affidare l'archivio a una regia esterna.
+Prima di aggiornare concludi le prove in corso e salva un backup di PostgreSQL. Se una partita comprende una prova ritirata ancora da giocare, prosegue in modalità manuale conservando squadre e punti. Se la prova ritirata era in corso, viene chiusa senza assegnare nuovi punti. Le carte storiche restano nel database.
+
+Per il [Morphing](MORPHING.md) verifica la foto nella scheda Personaggi. Il server collega le immagini già approvate quando la corrispondenza è univoca.
 
 ## Contratti principali
 

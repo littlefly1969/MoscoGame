@@ -251,7 +251,7 @@ public sealed partial class Rooms
                 ? "Generazione non riuscita. Controlla ChatGPT e le istruzioni, poi riprova."
                 : failed=="music" || UsesSongSheet(board,failed)
                     ? "Controlla brani disponibili, schede e lettore, poi riprova."
-                    : failed=="morph" ? "Controlla maschera e volti attivi o sequenze, poi riprova."
+                    : failed=="morph" ? "Controlla le foto dei personaggi approvati e i filtri, poi riprova."
                     : "Controlla i mazzi selezionati, aggiungi carte disponibili e riprova.");
         }
         return m;

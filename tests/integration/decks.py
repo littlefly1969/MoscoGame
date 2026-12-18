@@ -53,10 +53,16 @@ def archive(case):
     case.assertEqual(case.room_view(owner, room["id"])["phase"], "lobby")
     case.move(owner, room, "board", rounds=1, board={"weights": {"quiz": 1}}, status=400)
 
-    # Reject contradictory image sources in both paths, before drawing or rendering.
-    for action, args in [("start", {"game": "morph"}), ("board", {"board": {"weights": {"morph": 1}}})]:
-        case.move(owner, room, action, portraits=True, morphImports=True, status=400, **args)
-    case.move(owner, room, "start", game="quiz", morphImports=True, status=400)
+    # Four valid, distinct PNGs are not a playable card: only approved people have a photo.
+    from portraits import photo
+    portrait = photo(14)
+    trial = {"rgb": portrait["rgb"], "points": portrait["points"]}
+    frames = case.expect(owner.request("POST", "/api/people/preview", trial))["frames"]
+    imported = {"game": "morph", "answer": "Volto", "frames": ["data:image/png;base64," + f for f in frames[:4]]}
+    case.assertLess(len(json.dumps(imported)), 1024 * 1024)
+    case.expect(owner.request("POST", "/api/cards", imported), 400)
+    case.expect(owner.request("POST", path + "/morph/import", {"cards": [imported], "deck": "Prova"}), 400)
+    case.assertFalse(get(owner, "/morph")["cards"])
 
     # A rejected batch must not partially commit its valid first card.
     post("import", {"deck": "Prove", "cards": [fixture_quiz(8), FIXTURE_DRAW]}, 400)

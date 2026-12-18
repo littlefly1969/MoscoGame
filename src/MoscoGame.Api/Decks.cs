@@ -28,6 +28,7 @@ public sealed partial class Rooms
         group.MapPost("/{game}/export",async(string game,ExportSet body,HttpContext c,Identity auth,Rooms rooms)=>
         {
             var actor=await auth.Authenticate(c);
+            if(game=="morph") throw Fault.Invalid("Le foto restano nelle schede dei personaggi.");
             if(body.Ids is not {Length:>0 and <=100} || body.Ids.Any(id=>id is not {Length:>0 and <=128}))
                 throw Fault.Invalid("Seleziona da 1 a 100 carte.");
             return await rooms.DeckList(actor,game,true,"",false,body.Ids);
@@ -118,7 +119,7 @@ public sealed partial class Rooms
         {
             var (table,key)=items.Key switch {
                 "prepared" or "song"=>("prepared_cards","id"), "sketch"=>("sketches","id"),
-                "import"=>("cards","id"), "portrait"=>("portraits","id"),"people"=>("people","person_id"),
+                "import"=>("cards","id"),"people"=>("people","person_id"),
                 _=>throw Fault.Invalid("Origine sconosciuta.")};
             var count=await db.Exec($"""
                 UPDATE {table} SET deck=$1 WHERE owner_id=$2 AND {key} IN
@@ -136,7 +137,7 @@ public sealed partial class Rooms
         try
         {
             var card=CardService.ParseImport(input.GetRawText());
-            if(!AllGames.Contains(card.Game) || game!=null && game!=card.Game) throw Fault.Invalid("La carta appartiene a un altro gioco.");
+            if(!PlanCards.IsTextGame(card.Game) || game!=null && game!=card.Game) throw Fault.Invalid("La carta appartiene a un altro gioco.");
             card.Id=Identity.Id();
             return card;
         }
@@ -171,7 +172,7 @@ public sealed partial class Rooms
 
     private async Task<object> ChangeImport(Actor actor,string game,string action,EditImport body)
     {
-        if(!AllGames.Contains(game) || body.Id?.StartsWith("import:",StringComparison.Ordinal)!=true || action is not ("edit" or "withdraw" or "approve"))
+        if(!PlanCards.IsTextGame(game) || body.Id?.StartsWith("import:",StringComparison.Ordinal)!=true || action is not ("edit" or "withdraw" or "approve"))
             throw Fault.Invalid("Operazione non valida per questa carta.");
         string id=body.Id[7..];
         await using var db=await pool.OpenConnectionAsync();

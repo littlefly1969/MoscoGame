@@ -16,12 +16,34 @@ public sealed class AmazonCatalog(HttpClient http, IConfiguration config)
 {
     private static readonly Uri Search = new("https://api.music.amazon.com/v2/search/tracks"
         + "?territory=IT&first=20&fields%5Btrack%5D=title%2Cid%2Cartists&fields%5Bartist%5D=name");
-    private readonly string token = config["MOSCO_AMAZON_MUSIC_TOKEN"] ?? "";
+    private readonly string path = config["MOSCO_AMAZON_MUSIC_TOKEN_FILE"] ?? "";
     private readonly string device = config["MOSCO_AMAZON_MUSIC_DEVICE_ID"] ?? "";
     private readonly bool authorized = string.Equals(config["MOSCO_AMAZON_MUSIC_AUTHORIZED"],"true",StringComparison.OrdinalIgnoreCase);
 
-    public bool Configured => authorized && token.Length is > 0 and <= 8192 && token.All(c=>c is >= '!' and <= '~')
-        && Identifier(device);
+    private static bool ValidToken(string token) => token.Length is > 0 and <= 8192 &&
+        token.All(c=>c is >= '!' and <= '~');
+
+    public bool Configured => authorized && Identifier(device) &&
+        (path.Length==0 ? ValidToken(config["MOSCO_AMAZON_MUSIC_TOKEN"] ?? "") : Path.IsPathFullyQualified(path));
+
+    // Reopen on every check so an atomic rename is visible without restarting
+    // game. A configured file always wins, even if it is missing or malformed.
+    private async Task<string> ReadToken(CancellationToken ct)
+    {
+        if(path.Length==0) return config["MOSCO_AMAZON_MUSIC_TOKEN"] ?? "";
+        await using var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete,
+            4096,FileOptions.Asynchronous|FileOptions.SequentialScan);
+        const int max=8192+2; // printable ASCII, optionally followed by LF or CRLF
+        var bytes=new byte[max+1];
+        int count=await file.ReadAtLeastAsync(bytes,max+1,false,ct);
+        if(count>max) return "";
+        if(count>0 && bytes[count-1]=='\n')
+        {
+            count--;
+            if(count>0 && bytes[count-1]=='\r') count--;
+        }
+        return Encoding.UTF8.GetString(bytes,0,count);
+    }
 
     private static bool Identifier(string value) => value.Length is >0 and <=128 &&
         value.All(c=>char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
@@ -45,6 +67,8 @@ public sealed class AmazonCatalog(HttpClient http, IConfiguration config)
         limit.CancelAfter(TimeSpan.FromSeconds(6));
         try
         {
+            var token=await ReadToken(limit.Token);
+            if(!ValidToken(token)) return Unavailable("Token Amazon Music assente o non valido.");
             using var request = new HttpRequestMessage(HttpMethod.Post, Search);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             request.Headers.Add("X-Amzn-Device-Id",device);
@@ -74,7 +98,7 @@ public sealed class AmazonCatalog(HttpClient http, IConfiguration config)
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         { return Unavailable("Tempo scaduto durante la ricerca nel catalogo Amazon Music."); }
-        catch (Exception e) when (e is HttpRequestException or IOException or JsonException or InvalidOperationException
+        catch (Exception e) when (e is UnauthorizedAccessException or NotSupportedException or HttpRequestException or IOException or JsonException or InvalidOperationException
             or ArgumentException or FormatException)
         { return Unavailable(); }
     }

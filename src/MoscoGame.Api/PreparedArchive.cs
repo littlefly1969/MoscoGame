@@ -72,11 +72,12 @@ public sealed partial class Rooms
             var active=batchApprovals.GetValueOrDefault((actor.Id,kind));
             batches=await db.Rows("""
                 SELECT b.id,b.state,b.reason,b.options::text,b.produced,b.revision,
-                    (SELECT count(*)::int FROM prepared_cards c WHERE c.batch_id=b.id AND c.state='approved')
+                    (SELECT count(*)::int FROM prepared_cards c WHERE c.batch_id=b.id AND c.state='approved'),b.created<$3
                 FROM prepared_batches b WHERE b.owner_id=$1 AND b.kind=$2 ORDER BY b.created DESC
                 """,r=>new {id=r.GetString(0),state=r.GetString(1),reason=r.GetString(2),options=Decode<PrepOptions>(r.GetString(3)),
                     produced=r.GetInt32(4),revision=r.GetInt32(5),approved=r.GetInt32(6),
-                    approving=active==r.GetString(0) && r.GetString(1)=="running"},actor.Id,kind);
+                    beforeRestart=r.GetBoolean(7),approving=active==r.GetString(0) && r.GetString(1)=="running"},
+                    actor.Id,kind,reviewSessionStart);
         }
         finally { reviewGate.Release(); }
 

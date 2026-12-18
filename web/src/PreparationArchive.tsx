@@ -7,6 +7,7 @@ import './preparation.css';
 
 type Kind = 'words' | 'song';
 type Batch = {
+  beforeRestart: boolean;
   id: string; state: 'running' | 'paused' | 'complete' | 'cancelled'; reason: string;
   produced: number; approved: number; revision: number; approving?: boolean;
   options: { target: number; topic: string; scope: 'private' | 'global' };
@@ -329,6 +330,9 @@ export function PreparationArchive({kind}: {kind: Kind}) {
         <strong>{active.state==='paused'?'Lotto in pausa':'Preparazione in corso'} · {active.produced} di {active.options.target}</strong>
         <progress value={active.produced} max={active.options.target} aria-label="Carte preparate"/>
         {active.reason && <p>{active.reason}</p>}
+        {song && active.beforeRestart && !active.approving && active.approved>0 &&
+          <p role="status">Il server si è riavviato dopo l’avvio del lotto. Le carte già approvate restano in gioco.
+            Per approvare anche le altre in blocco, scegli «Approva le restanti».</p>}
         {song && active.approving && active.state==='running' && <div className="stack prep-automatic">
           <strong>Approvazione automatica attiva</strong>
           <p>Le nuove canzoni entreranno in gioco appena pronte. Se torni alla revisione manuale, quelle già approvate resteranno in gioco.</p>

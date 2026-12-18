@@ -52,6 +52,8 @@ COPY --from=faces /opt/faces /opt/faces
 RUN /opt/faces/bin/python -I /opt/faces/search.py --check && /opt/faces/bin/python -I /opt/faces/check_search.py
 LABEL org.opencontainers.image.source="https://github.com/littlefly1969/MoscoGame"
 WORKDIR /app
+# Only public deploy files, for SSH updates from a pinned image.
+COPY deploy/compose.yaml deploy/transport-http.yaml deploy/transport-tls.yaml deploy/run.sh deploy/echo.sh deploy/echo-native.sh deploy/upgrade.sh /opt/mosco-deploy/
 COPY --from=publish /out/ ./
 COPY --from=web /web/dist/ wwwroot/
 COPY --from=publish /worker/ /worker/

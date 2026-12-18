@@ -245,6 +245,7 @@ def exercise(case, checkpoint=None):
         edit_card("Nuvola","approve")
         post("/batch/"+fresh+"/approve-rest",revision())
         case.assertTrue(summary()["autoApprove"])
+        case.assertFalse(summary()["beforeRestart"])
         checkpoint.write_text(json.dumps({"login":owner.credentials,"id":fresh}))
     else:
         post("/batch/"+fresh+"/cancel",{})
@@ -261,6 +262,7 @@ def check_restart(case, checkpoint):
     batch=next(b for b in archive["batches"] if b["id"]==batch_id)
     case.assertEqual(batch["approved"],1)
     case.assertFalse(batch["autoApprove"])
+    case.assertTrue(batch["beforeRestart"])
     case.expect(owner.request("POST","/api/sketches/batch/"+batch_id+"/cancel",{}))
     checkpoint.unlink()
     print("OK: sketch approvals survive a restart, temporary consent does not.")

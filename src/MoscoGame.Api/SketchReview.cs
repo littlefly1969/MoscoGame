@@ -11,6 +11,9 @@ public sealed partial class Rooms
 
     // At most one unfinished batch per owner and archive. The API holds the exclusive
     // worker lease. Neither a restart nor an old revision can restore consent.
+    // A restart notice only tells when the batch began. Never persist or infer
+    // how the owner approved an individual card.
+    private readonly DateTime reviewSessionStart=DateTime.UtcNow;
     private readonly Dictionary<(string Owner,string Kind),string> batchApprovals=new();
     private readonly SemaphoreSlim reviewGate=new(1,1);
 

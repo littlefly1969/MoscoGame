@@ -54,7 +54,7 @@ In **Dispositivi e regole**, registra ogni pulsante una volta e scrivi la creden
 
 Ogni finestra aperta dal pannello conserva il proprio ruolo anche dopo un aggiornamento. Aprire due volte lo stesso riquadro mostra lo stesso giocatore. Per giocatori diversi scegli riquadri diversi. Tutte le finestre richiedono la sessione dell’organizzatore. Tieni il pannello sul tuo PC perché include anche le carte private.
 
-Il collaudo usa il motore di gioco e occupa un posto tra le partite attive. Puoi sospenderlo o terminarlo ed eliminarlo dalla regia. Non prevede codici d’ingresso, dispositivi fisici o prove musicali. Se scegli la generazione con IA, la richiesta è reale e può consumare credito.
+Ogni organizzatore può tenere aperte due simulazioni oltre alle 20 partite reali. Il collaudo usa il motore di gioco. Puoi sospenderlo o terminarlo ed eliminarlo dalla regia. Non prevede codici d’ingresso, dispositivi fisici o prove musicali. Se scegli la generazione con IA, la richiesta è reale e può consumare credito.
 
 ## Tabellone automatico
 

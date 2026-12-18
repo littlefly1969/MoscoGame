@@ -7,10 +7,11 @@ using MoscoGame.Api;
 // No real credentials, network calls or Echo commands.
 var handler = new CatalogHandler();
 using var client = new HttpClient(handler);
-AmazonCatalog Catalog(string authorized="true", string device="test-device", string token="Atza|test") =>
+AmazonCatalog Catalog(string authorized="true", string device="test-device", string token="Atza|test",string path="") =>
     new(client,new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?> {
         ["MOSCO_AMAZON_MUSIC_AUTHORIZED"]=authorized,
         ["MOSCO_AMAZON_MUSIC_DEVICE_ID"]=device,
+        ["MOSCO_AMAZON_MUSIC_TOKEN_FILE"]=path,
         ["MOSCO_AMAZON_MUSIC_TOKEN"]=token
     }).Build());
 
@@ -42,6 +43,33 @@ async Task<AmazonMatch> Check(string body,string expected,HttpStatusCode status=
     if (expected!="matched") Assert(result.Id=="" && result.Artist=="" && result.Title=="");
     return result;
 }
+
+// Same singleton and same path, with an external token rotation between calls.
+var folder=Directory.CreateTempSubdirectory("mosco-catalog-");
+try
+{
+    var file=Path.Combine(folder.FullName,"token");
+    var rotating=Catalog(path:file);
+    handler.Status=HttpStatusCode.OK;
+    handler.Body="""{"items":[]}""";
+    Assert((await rotating.Check(title,artist,default)).Status=="unavailable");
+    foreach(var invalid in new[]{"","test\ninjected","test\n\n"," token","è",new string('a',8193)})
+    {
+        File.WriteAllText(file,invalid);
+        Assert((await rotating.Check(title,artist,default)).Status=="unavailable");
+    }
+    Assert(handler.Count==0);
+    File.WriteAllText(file,"Atza|test\n");
+    Assert((await rotating.Check(title,artist,default)).Status=="missing");
+    File.WriteAllText(file+".new","Atza|next\r\n");
+    File.Move(file+".new",file,true);
+    handler.ExpectedToken="Atza|next";
+    Assert((await rotating.Check(title,artist,default)).Status=="missing");
+    File.Delete(file);
+    Assert((await rotating.Check(title,artist,default)).Status=="unavailable" && handler.Count==2);
+    handler.ExpectedToken="Atza|test";
+}
+finally { folder.Delete(true); }
 
 var match=await Check("""
     {"items":[
@@ -75,6 +103,7 @@ static void Assert(bool condition)
 
 sealed class CatalogHandler : HttpMessageHandler
 {
+    public string ExpectedToken { get; set; }="Atza|test";
     public int Count { get; private set; }
     public HttpStatusCode Status { get; set; }
     public string Body { get; set; }="";
@@ -84,7 +113,7 @@ sealed class CatalogHandler : HttpMessageHandler
         if (request.Method!=HttpMethod.Post ||
             request.RequestUri?.GetLeftPart(UriPartial.Path)!="https://api.music.amazon.com/v2/search/tracks" ||
             !request.RequestUri.Query.Contains("territory=IT") ||
-            request.Headers.Authorization?.ToString()!="Bearer Atza|test" ||
+            request.Headers.Authorization?.ToString()!="Bearer "+ExpectedToken ||
             !request.Headers.TryGetValues("X-Amzn-Device-Id",out var device) || device.Single()!="test-device" ||
             request.Headers.Contains("x-api-key") || request.Content?.Headers.ContentType?.MediaType!="application/json")
             throw new Exception("Richiesta non conforme ad Amazon Music Search V2.");

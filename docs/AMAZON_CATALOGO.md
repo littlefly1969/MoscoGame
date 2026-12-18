@@ -10,9 +10,12 @@ Solo il servizio `game` riceve queste variabili. Usa un gestore di segreti o il 
 |---|---|
 | `MOSCO_AMAZON_MUSIC_AUTHORIZED` | `true` solo dopo l’autorizzazione specifica di Amazon |
 | `MOSCO_AMAZON_MUSIC_DEVICE_ID` | Identificativo stabile e univoco dell’installazione, ad esempio un UUID |
-| `MOSCO_AMAZON_MUSIC_TOKEN` | Token di accesso Login with Amazon con ambito `music::catalog`, senza il prefisso `Bearer` |
+| `MOSCO_AMAZON_MUSIC_TOKEN_FILE` | Percorso nel container, ad esempio `/run/mosco-amazon/token`. Il servizio rilegge il file a ogni verifica. |
+| `MOSCO_AMAZON_MUSIC_TOKEN` | Token statico di accesso Login with Amazon. Viene utilizzato soltanto quando il percorso del file è vuoto. |
 
-Il [token LWA](https://developer.amazon.com/docs/music/API_web_LWA.html) scade normalmente dopo un’ora. Il rinnovo è esterno a MoscoGame. Dopo ogni modifica alle variabili ricrea il servizio `game` per applicarle. Non inserire password, cookie Alexa o token di rinnovo in questi campi.
+Il [token LWA](https://developer.amazon.com/docs/music/API_web_LWA.html) scade normalmente dopo un’ora. Il rinnovo è esterno a MoscoGame. Per la rotazione senza riavvio, configura una sola volta la variabile del percorso e lascia vuota quella del token statico. Applica la configurazione quando non ci sono partite in corso. Non inserire password, cookie Alexa o token di rinnovo in questi campi.
+
+Compose monta in sola lettura la directory dedicata `deploy/amazon-token/` (in locale `amazon-token/`) in `/run/mosco-amazon/`. Il gestore esterno scrive nella stessa directory un file temporaneo con il solo token di accesso, ambito `music::catalog`, senza prefisso `Bearer`. Limita i permessi al gestore e all’utente di `game` e sostituisci `token` con una rinomina atomica. Il controllo successivo legge subito il nuovo token. Se il file configurato manca, è illeggibile o contiene caratteri non validi, la ricerca resta indisponibile. Le partite e le approvazioni restano operative.
 
 ## Cosa viene verificato
 

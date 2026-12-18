@@ -108,11 +108,18 @@ def check_labs(case):
         "teams": [{"name": f"Team {i}", "players": [f"Test {i}{j}" for j in range(4)]} for i in range(6)],
     }))
     case.assertEqual(len(other["seats"]), 24)
+    expect(owner.request("POST", "/api/labs", setup), 429)
     foreign = endpoint(other["seats"][0])
     expect(owner.request("GET", foreign), 403)
     expect(owner.request("POST", foreign + "/connection", {"online": False}), 403)
     expect(owner.request("POST", foreign + "/moves", case.payload(room, "official", memberId=mario["id"])), 403)
     expect(owner.request("DELETE", f"/api/rooms/{other['id']}?revision={other['revision']}"), 204, json_body=False)
+
+    # Closing one lab frees its slot, even under concurrent creation.
+    pair = case.parallel(*(lambda: owner.request("POST", "/api/labs", setup) for _ in range(2)))
+    case.assertCountEqual([r.status for r in pair], [200, 429])
+    new_lab = expect(next(r for r in pair if r.status == 200))
+    expect(owner.request("DELETE", f"/api/rooms/{new_lab['id']}?revision={new_lab['revision']}"), 204, json_body=False)
 
     # One physical cookie, four distinct participants and a read-only TV.
     room = case.start(owner, room, "lips")
@@ -192,6 +199,14 @@ def check_labs(case):
     expect(owner.request("GET", path), 403)
     expect(owner.request("GET", url), 403)
     case.assertEqual([x["id"] for x in expect(owner.request("GET", "/api/rooms"))], [real["id"]])
+
+    # The 20 standard rooms and two simulations use independent slots.
+    for _ in range(19):
+        case.create_room(owner)
+    expect(owner.request("POST", "/api/labs", setup))
+    expect(owner.request("POST", "/api/labs", setup))
+    expect(owner.request("POST", "/api/rooms", {"name":"Oltre il limite"}), 429)
+    expect(owner.request("POST", "/api/labs", setup), 429)
 
 
 if __name__ == "__main__":

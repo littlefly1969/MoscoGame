@@ -174,20 +174,21 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         return Engine.Create(Identity.Id(),name,actor.Id);
     }
 
-    // Both kinds of room share the same per-owner lock and quota.
+    // The owner lock serializes concurrent creations. Simulations have their own quota.
     private async Task InsertRoom(NpgsqlConnection db, Match m, bool lab)
     {
         await db.Exec("SELECT id FROM accounts WHERE id=$1 FOR UPDATE",m.OwnerId);
-        var quota = config.GetValue("MaxActiveRoomsPerOwner",20);
+        var quota = lab ? config.GetValue("MaxActiveLabsPerOwner",2) : config.GetValue("MaxActiveRoomsPerOwner",20);
         // The legacy column is NOT NULL and unique. A lowercase lab marker can
         // never match a normalized (uppercase) admission code.
         var code=lab ? "lab:"+m.Id : Identity.Code();
         if (await db.Exec("""
             INSERT INTO rooms(id,owner_id,code,state,lab)
             SELECT $1,$2,$3,$4::jsonb,$6 WHERE
-              (SELECT count(*) FROM rooms WHERE owner_id=$2 AND state->>'phase'<>'finished') < $5
+              (SELECT count(*) FROM rooms WHERE owner_id=$2 AND lab=$6 AND state->>'phase'<>'finished') < $5
             """,m.Id,m.OwnerId,code,JsonSerializer.Serialize(m,Db.Json),quota,lab) != 1)
-            throw new Fault(429,"Limite di partite aperte raggiunto.");
+            throw new Fault(429,lab ? "Limite di simulazioni aperte raggiunto. Termina o elimina un collaudo dalla regia."
+                : "Limite di partite aperte raggiunto.");
         await db.Exec("INSERT INTO participants VALUES($1,$2)",m.Id,m.OwnerId);
     }
 

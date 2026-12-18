@@ -61,6 +61,9 @@ services:
       MOSCO_FINISHED_DAYS: "${MOSCO_FINISHED_DAYS:-0}"
       MOSCO_AMAZON_MUSIC_AUTHORIZED: "${MOSCO_AMAZON_MUSIC_AUTHORIZED:-false}"
       MOSCO_AMAZON_MUSIC_DEVICE_ID: "${MOSCO_AMAZON_MUSIC_DEVICE_ID:-}"
+      MaxActiveLabsPerOwner: "${MaxActiveLabsPerOwner:-2}"
+      MaxActiveRoomsPerOwner: "${MaxActiveRoomsPerOwner:-20}"
+      MOSCO_AMAZON_MUSIC_TOKEN_FILE: "${MOSCO_AMAZON_MUSIC_TOKEN_FILE:-}"
       MOSCO_AMAZON_MUSIC_TOKEN: "${MOSCO_AMAZON_MUSIC_TOKEN:-}"
       MOSCO_AI_DAILY_REQUESTS: "${MOSCO_AI_DAILY_REQUESTS:-40}"
       MOSCO_AI_ENABLED: "${MOSCO_AI_ENABLED:-false}"
@@ -71,6 +74,7 @@ services:
     volumes:
       - ./certs/game.pfx:/certs/game.pfx:ro
       - faces-socket:/run/mosco-faces:ro
+      - ./amazon-token:/run/mosco-amazon:ro
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]

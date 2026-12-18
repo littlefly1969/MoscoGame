@@ -22,3 +22,12 @@
 **/*.key
 **/*.pem
 **/*.pfx
+!deploy/
+deploy/**
+!deploy/compose.yaml
+!deploy/transport-http.yaml
+!deploy/transport-tls.yaml
+!deploy/run.sh
+!deploy/echo.sh
+!deploy/echo-native.sh
+!deploy/upgrade.sh

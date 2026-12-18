@@ -85,7 +85,7 @@ public sealed partial class Rooms
     }
 
     private record SketchBatchSummary(string Id,string State,string Reason,SketchOptions Options,int Produced,
-        int Revision,bool AutoApprove,int Approved=0,int Eligible=0);
+        int Revision,bool AutoApprove,bool BeforeRestart,int Approved=0,int Eligible=0);
 
     private async Task<object> SketchList(Actor actor,bool blind)
     {
@@ -99,15 +99,15 @@ public sealed partial class Rooms
         {
             var active=batchApprovals.GetValueOrDefault((actor.Id,"sketch"));
             batches=await db.Rows("""
-                SELECT id,state,reason,options::text,produced,review_revision
+                SELECT id,state,reason,options::text,produced,review_revision,created<$2
                 FROM sketch_batches WHERE owner_id=$1 ORDER BY (state IN ('running','paused')) DESC,created DESC
                 """,r=>
                 {
                     var options=Decode<SketchOptions>(r.GetString(3));
                     if(blind) options=options with {Instructions=""};
                     return new SketchBatchSummary(r.GetString(0),r.GetString(1),blind?"":r.GetString(2),
-                        options,r.GetInt32(4),r.GetInt32(5),active==r.GetString(0));
-                },actor.Id);
+                        options,r.GetInt32(4),r.GetInt32(5),active==r.GetString(0),r.GetBoolean(6));
+                },actor.Id,reviewSessionStart);
         }
         finally { reviewGate.Release(); }
         var cards=await db.Rows($"""

@@ -24,6 +24,10 @@ Le bozze salvate a mano, ritirate o passate dalla rigenerazione richiedono una d
 
 ## Controllo dei disegni
 
+Il contatore **Intero archivio** comprende tutti i lotti. Se il lotto selezionato è vuoto o i filtri nascondono alcune bozze, **Mostra tutte le bozze** seleziona **Tutti** e **Da approvare**, azzera la ricerca e ricopre le soluzioni.
+
+Prima della revisione ordinaria il connettore controlla la bozza. Comunica al revisore la prima regola violata e, quando riguarda un tratto, il suo numero. Il revisore può correggere il disegno o confermare una bozza valida. Il connettore e il server ricontrollano sempre il risultato. Se la verifica fallisce, la regia mostra il motivo anche con le soluzioni nascoste. **Riprendi lotto** riparte dal conteggio salvato. Per gli errori precedenti all’aggiornamento il dettaglio del controllo non è recuperabile.
+
 Ogni tentativo richiede al piano personale una generazione e una revisione. Nella modalità ordinaria il revisore verifica i tratti e può correggerli. La **verifica visiva senza soluzione**, facoltativa, sostituisce la seconda richiesta con una prova di riconoscimento. Il connettore crea un PNG dai tratti e invia soltanto l’immagine con una domanda neutra. Mostra in regia la risposta del modello. Il supporto alle immagini dipende dal modello e dal collegamento. Se il servizio rifiuta l’immagine, ferma il lotto e prepara le carte mancanti con la revisione ordinaria.
 
 Il valore della revisione è indicativo. La verifica visiva del modello e l’approvazione del lotto sono due scelte indipendenti. **Salva in bozza** e **Ritira** escludono una carta dalle estrazioni successive. **Rigenera** richiede allo stesso piano una nuova versione del soggetto salvato e riporta la carta in bozza. In caso di errore puoi ancora esaminare la versione precedente. **Elimina** rimuove la carta dall’archivio. I turni già iniziati mantengono la copia della carta in uso.

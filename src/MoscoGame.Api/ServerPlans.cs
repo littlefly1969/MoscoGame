@@ -141,6 +141,12 @@ public sealed partial class ChatLink
         if (!result.Reviewed || await Digest(actor)!=digest)
             throw new Fault(503,"Collegamento ChatGPT cambiato o verifica non completata.");
         try { return ValidateResult(job,result.Card,result.Model) with { Report=result.Report }; }
+        catch (SketchValidationException ex)
+        {
+            var report=(result.Report ?? new PlanReport(result.Model,"validate","invalid",null,null,0))
+                with {Stage="validate",Reason="invalid",DrawingIssue=ex.Issue};
+            throw new Fault(503,report.Describe()) { Report=report };
+        }
         catch (PersonValidationException ex)
         {
             throw new Fault(503,$"Controllo carta · {ex.Issue.Describe()} (CHAT_VALIDATE_INVALID).")

@@ -1,3 +1,5 @@
+using MoscoGame.Core;
+
 namespace MoscoGame.Cards;
 
 // Shared by the private worker and the optional PC connector. Never forward a
@@ -6,6 +8,7 @@ public sealed record PlanReport(string Model, string Stage, string Reason,
     long? GenerationMs, long? ReviewMs, long TotalMs, int? HttpStatus = null, string? ProviderCode = null)
 {
     public PersonIssue? Issue { get; init; }
+    public SketchIssue? DrawingIssue { get; init; }
 
     public static string? KnownCode(string? code) => code switch
     {
@@ -26,6 +29,7 @@ public sealed record PlanReport(string Model, string Stage, string Reason,
     // never use telemetry as proof of a successful generation.
     public bool Matches(string model, bool success) =>
         (Issue == null || !success && Stage == "validate" && Reason == "invalid" && Issue.IsValid()) &&
+        (DrawingIssue == null || Issue==null && !success && Stage=="validate" && Reason=="invalid" && DrawingIssue.IsValid()) &&
         Model == model && TotalMs is >= 0 and <= 120000 &&
         GenerationMs is not < 0 && ReviewMs is not < 0 &&
         (GenerationMs ?? 0) <= TotalMs && (ReviewMs ?? 0) <= TotalMs - (GenerationMs ?? 0) &&
@@ -68,6 +72,7 @@ public sealed record PlanReport(string Model, string Stage, string Reason,
             "incomplete" => "risposta interrotta o incompleta", "rejected" => "carta respinta dal revisore",
             "format" => "la revisione non contiene una carta completa",
             "invalid" when Issue?.IsValid()==true => Issue.Describe(),
+            "invalid" when DrawingIssue?.IsValid()==true => DrawingIssue.Describe(),
             "invalid" => "dati incompatibili con le regole della prova",
             _ => "operazione non riuscita"
         };

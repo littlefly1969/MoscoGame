@@ -11,7 +11,7 @@ type Item={id:string;batch:string;ordinal:number;eligible:boolean;difficulty:num
   scope:string;state:keyof typeof states;revision:number};
 type Labels={answer:string;category:string;audience:string};
 type Detail=Labels & {id:string;revision:number;model:string;variants:string[];review:string;note:string;sketch:Sketch};
-type Batch={id:string;state:string;revision:number;approved:number;eligible:number;autoApprove:boolean;beforeRestart:boolean;
+type Batch={id:string;state:string;reason:string;revision:number;approved:number;eligible:number;autoApprove:boolean;beforeRestart:boolean;
   options:{topic:string;target:number;scope:string};produced:number};
 type Archive={cards:Item[];batches:Batch[];canPublish:boolean;defaults:string};
 type Submit=(path:string,data:object,action?:'next'|'bulk'|'manual')=>Promise<void>;
@@ -166,6 +166,7 @@ function BatchApproval({batch,index,cards,busy,submit}:{batch:Batch;index:number
   const count=batch.eligible+future;
   const command='/batch/'+batch.id+'/';
   if(!count || batch.autoApprove || (!active && batch.state!=='complete')) return null;
+  if(!batch.produced) return null;
   if(!batch.approved) return <p className="hint">Il lotto parte con la revisione manuale.
     Esamina e approva almeno una carta per poter approvare le restanti senza vederle.</p>;
   const numbers=cards.filter(c=>c.batch===batch.id&&c.eligible).map(c=>c.ordinal);
@@ -223,7 +224,7 @@ export function SketchArchive() {
       const fresh=await api<Archive>(root+'?blind=true');
       if(version.current===current) {
         setData(fresh);
-        setBatch(previous=>previous??fresh.batches[0]?.id??'');
+        setBatch(previous=>previous??(fresh.batches[0]?.produced?fresh.batches[0].id:''));
       }
     } catch(e) {if(version.current===current)setError(message(e));}
   }
@@ -279,7 +280,7 @@ export function SketchArchive() {
       if(action==='bulk') {setFilter('all');setSelected('');}
       setNotice(action==='bulk'?'Carte approvate ora nel lotto · '+result.approved:
         action==='manual'?'Revisione manuale ripristinata.':
-        path?'Archivio aggiornato.':'Preparazione avviata. Puoi chiudere la regia.');
+        path?'Archivio aggiornato.':'');
       await load();
       if(action==='next') review.current?.scrollIntoView({block:'start'});
     } catch(e) {setError(message(e));await load();}
@@ -289,21 +290,25 @@ export function SketchArchive() {
   useEffect(()=>{if(item && item.id!==selected)setSelected(item.id);},[item,selected]);
   const draftCount=data?.cards.filter(c=>c.state==='draft').length??0;
   const approved=data?.cards.filter(c=>c.state==='approved').length??0;
+  const hiddenDrafts=draftCount-cards.filter(c=>c.state==='draft').length;
+  function showDrafts() {
+    mask();setFilter('draft');setBatch('');setSelected('');
+  }
   return <div className="stack sketch-archive">
     <div className="section-heading"><h3><Paintbrush size={20}/> Archivio disegni AI</h3>
       <button className={btn} disabled={busy} onClick={()=>{mask();setError('');void load();}}>Aggiorna elenco</button></div>
     {error && <p role="alert">{error}</p>}
     {!data? <p>Caricamento…</p>:<>
-      <p>{draftCount} da approvare · {approved} in gioco</p>
+      <p>Intero archivio · {draftCount} da approvare · {approved} in gioco</p>
       {active?<div className="stack sketch-source">
         <strong>{active.options.topic} · {active.produced} di {active.options.target} disegni preparati</strong>
         <progress value={active.produced} max={active.options.target}/>
-        <p>{active.state==='paused'?'Lotto in pausa, comprese le rigenerazioni in coda.':'Preparazione in corso.'}
+        <p>{active.state==='paused'?'Lotto in pausa, comprese le rigenerazioni in coda.':'Preparazione in corso. Puoi chiudere la regia.'}
           {active.autoApprove?' Approvazione automatica attiva.':' Revisione manuale.'}</p>
         {active.beforeRestart && !active.autoApprove && active.approved>0 &&
           <p role="status">Il server si è riavviato dopo l’avvio del lotto. Le carte già approvate restano in gioco.
             Per approvare anche le altre in blocco, scegli «Approva le restanti».</p>}
-        {active.state==='paused' && (names
+        {active.state==='paused' && (active.reason ? <p role="alert">{active.reason}</p> : names
           ? <p>{diagnosis || 'Nessun errore segnalato.'}</p>
           : <p className="hint">Per vedere eventuali errori usa «Mostra soluzioni» in fondo all’archivio. Anche i dettagli degli errori possono svelare i disegni.</p>)}
         {active.autoApprove && active.produced<active.options.target && <div className="stack">
@@ -318,7 +323,7 @@ export function SketchArchive() {
           <button className={btn} disabled={busy} onClick={()=>void submit('/batch/'+active.id+'/cancel',{})}>Ferma e conserva le carte</button>
         </div></div>:<details open={!data.cards.length}><summary>Nuovo lotto di disegni</summary>
           <NewBatch data={data} busy={busy} submit={submit}/></details>}
-      <p role="status">{notice}</p>
+      {active?.state!=='paused' && <p role="status">{notice}</p>}
       <div className="sketch-grid">
         <label>Stato<select value={filter} disabled={busy} onChange={e=>{setOpened('');setFilter(e.target.value);}}>
           <option value="all">Tutte le carte</option>{Object.entries(states).map(([v,t])=><option value={v} key={v}>{t}</option>)}</select></label>
@@ -326,6 +331,12 @@ export function SketchArchive() {
           {data.batches.map((b,i)=><option value={b.id} key={b.id}>{i+1} · {b.options.topic} ({b.produced}/{b.options.target})</option>)}</select></label>
       </div>
       <div className="stack" ref={review}>
+        {hiddenDrafts>0 && <div className="stack">
+          <p className="hint">{lot && !lot.produced?'Il lotto selezionato non ha ancora prodotto disegni. ':''}
+            {hiddenDrafts===1?'Una bozza è esclusa dai filtri.':hiddenDrafts+' bozze sono escluse dai filtri.'}</p>
+          <div className="button-row"><button type="button" className={btn} disabled={busy} onClick={showDrafts}>
+            Mostra tutte le bozze ({draftCount})</button></div>
+        </div>}
         {lot && !reviewing && !names && (lot.options.scope!=='global'||data.canPublish) && <BatchApproval key={lot.id+':'+lot.revision} batch={lot}
           index={data.batches.indexOf(lot)+1} cards={data.cards} busy={busy} submit={submit}/>}
         {!lot && data.batches.length>0 && <p className="hint">Seleziona un lotto per gestire le approvazioni in gruppo.</p>}
@@ -342,7 +353,9 @@ export function SketchArchive() {
             <p className="hint">Esamina solo questa carta per vedere il disegno e la soluzione. Dopo l’approvazione la prossima resterà coperta.</p>
             <button type="button" className="button button-primary" disabled={busy} onClick={()=>setOpened(key)}>
               <Eye size={17} aria-hidden="true"/>Esamina carta</button>
-          </>}</>:<p className="hint">{pending?'Le nuove bozze compariranno qui.':data.cards.length?'Nessuna carta con questi filtri.':'Prepara un lotto e verifica i primi disegni prima di usarli in partita.'}</p>}
+          </>}</>:!hiddenDrafts && <p className="hint">{active?.state==='paused' && (!batch||batch===active.id) && !active.produced
+            ?'Riprendi il lotto per preparare il primo disegno.':pending?'Le nuove bozze compariranno qui.':
+            data.cards.length?'Nessuna carta con questi filtri.':'Prepara un lotto e verifica i primi disegni prima di usarli in partita.'}</p>}
       </div>
       {(data.cards.length>0 || active?.state==='paused') && !reviewing && <div className="stack sketch-search">
         {names?<><div className="button-row">

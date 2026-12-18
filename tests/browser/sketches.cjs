@@ -39,13 +39,17 @@ async function run(){
       await host.getByLabel('Numero di disegni').fill(String(count));
       await button(host,'Prepara i disegni').click();
     };
-    const generate=async card=>{
+    const claim=async ()=>{
       let job;
       for(let i=0;i<80 && !job;i++){
         job=(await poll()).job;
         if(!job) await host.waitForTimeout(100);
       }
       assert.equal(job?.game,'sketch');
+      return job;
+    };
+    const generate=async card=>{
+      const job=await claim();
       await post('/api/chat/result',{id:job.id,reviewed:true,model,card},token);
     };
     await newBatch(1);
@@ -158,6 +162,25 @@ async function run(){
     await noSpoilers(hidden);
     assert.equal(approvals().length,1);
     assert.equal(new Set(opened().map(([,url])=>url)).size,1);
+    // A failed first drawing must not hide drafts from previous batches or reveal solutions.
+    await newBatch(1);
+    await generate({...card,answer:'Orologio',variants:[]});
+    await button(host,'Aggiorna elenco').click();
+    await archive.getByText(/1 da approvare · 4 in gioco/).waitFor();
+    await newBatch(10);
+    const failed=await claim();
+    await post('/api/chat/result',{id:failed.id,model,card:null,reviewed:false,report:{
+      model,stage:'validate',reason:'invalid',generationMs:10,reviewMs:20,totalMs:32,
+      drawingIssue:{rule:'bounds',stroke:3}}},token);
+    await archive.getByText(/tratto 3.*CHAT_VALIDATE_INVALID/).waitFor();
+    assert.ok(!(await archive.innerText()).includes('Puoi chiudere la regia'));
+    await button(archive,'Mostra tutte le bozze (1)').click();
+    await archive.getByText(/Carte trovate · 1/).waitFor();
+    await button(archive,'Esamina carta').waitFor();
+    await noSpoilers(['Orologio',...hidden]);
+    assert.equal(new Set(opened().map(([,url])=>url)).size,1);
+    await button(archive,'Ferma e conserva le carte').click();
+    await archive.getByText('Nuovo lotto di disegni',{exact:true}).waitFor();
     assert.ok(await host.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     assert.deepEqual(errors,[]);
     console.log('OK: mobile sketch review, private batch approval, preview playback, animated TV and phone.');

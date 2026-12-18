@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using MoscoGame.Cards;
+using MoscoGame.Core;
 using Microsoft.AspNetCore.WebUtilities;
 
 namespace MoscoGame.Plus;
@@ -48,6 +49,56 @@ internal static partial class SelfTest
         }
         Check(filled==10 && provider.Responses==before+6 && provider.Outputs.Count==0,
             "Dieci personaggi in tre gruppi senza chiamate extra");
+    }
+
+    private static async Task TestSketchChecks(PersonalPlans api,string binding,SimulatedOpenAi provider,CancellationToken ct)
+    {
+        const string good="""
+            {"game":"sketch","answer":"Lampada","variants":["Lume"],"review":"Contorni chiari.",
+             "ink":[[0,6,400,200,130,80,0],[0,6,400,280,400,380],[1,8,300,380,500,380],[0,6,400,120,400,90]]}
+            """;
+        const string confirmed="""{"valid":true,"unchanged":true}""";
+        var bad=good.Replace("500,380","500,580");
+        var job=PlanJob.Local("sketch","Oggetti quotidiani") with { Sketch=new SketchRequest("",[],false) };
+        var before=provider.Responses;
+        provider.Outputs.Enqueue(bad);
+        provider.Outputs.Enqueue("{\"valid\":true,\"card\":"+good+"}");
+        var fixedCard=await api.Generate(binding,job,ct);
+        using var request=JsonDocument.Parse(provider.Inputs[^1].Input);
+        var hint=request.RootElement.GetProperty("validation")[0].GetString()!;
+        Check(hint.Contains("tratto 3") && hint.Contains("480") && !hint.Contains("Lampada") &&
+            fixedCard.Card.GetProperty("ink")[2][5].GetInt32()==380,"Correzione mirata di un tratto fuori foglio");
+        provider.Outputs.Enqueue(good);
+        provider.Outputs.Enqueue(confirmed);
+        Check((await api.Generate(binding,job,ct)).Card.GetProperty("answer").GetString()=="Lampada",
+            "Conferma esplicita di un disegno valido");
+        foreach(var blind in new[]{false,true})
+        {
+            provider.Outputs.Enqueue(bad);
+            if(!blind) provider.Outputs.Enqueue(confirmed);
+            try
+            {
+                await api.Generate(binding,job with {Sketch=new SketchRequest("",[],blind)},ct);
+                throw new Exception("Disegno fuori foglio accettato");
+            }
+            catch(PlanError error) when(error.Report is {} report)
+            {
+                Check(report.Matches(fixedCard.Model,false) && report.DrawingIssue==new SketchIssue("bounds",3) &&
+                    !error.Message.Contains("Lampada") && error.Message.Contains("tratto 3") &&
+                    !(report with {DrawingIssue=new("private",3)}).Matches(fixedCard.Model,false) &&
+                    !(report with {DrawingIssue=new("bounds",65)}).Matches(fixedCard.Model,false),
+                    "Diagnosi circoscritta al tratto anche in verifica visiva");
+            }
+        }
+        Check(provider.Responses==before+7,"Nessuna chiamata extra per i disegni");
+        foreach(var (input,rule) in new[]{
+            (good.Replace("Lume","Làmpada"),"variants"),(good.Replace("130,80","130,240"),"ellipse"),
+            (good.Replace("0,6","0,1"),"width"),(good.Replace("1,8","7,8"),"color"),
+            (good.Replace("1,8","1,8.5"),"shape"),(good.Replace("Contorni chiari.",new string('x',181)),"review")})
+        {
+            try { PlanCards.Parse("sketch",input); throw new Exception("Errore ignorato nel disegno"); }
+            catch(SketchValidationException e) when(e.Issue.Rule==rule) { }
+        }
     }
 
     private static async Task TestPersonChecks(PersonalPlans api, string binding,
@@ -297,6 +348,7 @@ internal static partial class SelfTest
             provider.ExpectedModel=generated.Model;
             await TestPeopleStreamAsync(api, second, provider, ct);
             await TestPersonChecks(api, second, provider, ct);
+            await TestSketchChecks(api, second, provider, ct);
             var trace=new PlanTrace { Model=generated.Model };
             trace.Begin("generate");
             var timeout=trace.Finish(new OperationCanceledException());

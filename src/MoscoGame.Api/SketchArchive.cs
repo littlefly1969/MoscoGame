@@ -87,6 +87,20 @@ public sealed partial class Rooms
     private record SketchBatchSummary(string Id,string State,string Reason,SketchOptions Options,int Produced,
         int Revision,bool AutoApprove,bool BeforeRestart,int Approved=0,int Eligible=0);
 
+    private static string SketchReason(string reason,bool blind)
+    {
+        // Never expose arbitrary diagnostics in the masked list.
+        if(reason.StartsWith("sketch:",StringComparison.Ordinal) &&
+            reason.Split(':') is [_,var rule,var position] && int.TryParse(position,out var stroke))
+        {
+            var issue=new SketchIssue(rule,stroke);
+            if(issue.IsValid()) return $"Controllo disegno · {issue.Describe()} (CHAT_VALIDATE_INVALID).";
+        }
+        if(reason=="Controllo carta · dati incompatibili con le regole della prova (CHAT_VALIDATE_INVALID).")
+            return "Disegno non valido (CHAT_VALIDATE_INVALID). Il dettaglio non è disponibile per questo tentativo. Riprendi il lotto per riprovare.";
+        return blind?"":reason;
+    }
+
     private async Task<object> SketchList(Actor actor,bool blind)
     {
         await using var db=await pool.OpenConnectionAsync();
@@ -105,7 +119,7 @@ public sealed partial class Rooms
                 {
                     var options=Decode<SketchOptions>(r.GetString(3));
                     if(blind) options=options with {Instructions=""};
-                    return new SketchBatchSummary(r.GetString(0),r.GetString(1),blind?"":r.GetString(2),
+                return new SketchBatchSummary(r.GetString(0),r.GetString(1),SketchReason(r.GetString(2),blind),
                         options,r.GetInt32(4),r.GetInt32(5),active==r.GetString(0),r.GetBoolean(6));
                 },actor.Id,reviewSessionStart);
         }

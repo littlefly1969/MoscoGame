@@ -1,5 +1,6 @@
 using System.Text.Json;
 using MoscoGame.Cards;
+using MoscoGame.Core;
 
 namespace MoscoGame.Plus;
 
@@ -73,11 +74,12 @@ internal static class CardDraft
         ct.ThrowIfCancellationRequested();
         trace?.Begin("delivery");
         if (beforeReview != null) await beforeReview();
-        trace?.Begin("review");
         if (job.Sketch?.BlindReview==true)
         {
             // The recognition request is independent. No answer, metadata, prompt or previous response.
+            trace?.Begin("validate");
             var sketch=PlanCards.Parse("sketch",candidate);
+            trace?.Begin("review");
             var guess=await openAi.CompleteAsync(session,model,
                 "Indovina il soggetto del disegno. Rispondi solo con un nome o una breve frase in italiano entro 100 caratteri. Se non è chiaro scrivi Incerto.",
                 "Cosa vedi?",ct,512,SketchRequest.Render(sketch.Ink!));
@@ -87,9 +89,17 @@ internal static class CardDraft
             PlanCards.Parse("sketch",checkedCard.GetRawText());
             return checkedCard;
         }
+        trace?.Begin("review");
         var reviewInput = JsonSerializer.SerializeToNode(Input(candidate),json)!.AsObject();
         if (job.People!=null)
             reviewInput["validation"] = JsonSerializer.SerializeToNode(ReviewChecks(candidate,job.People),json);
+        if (job.Sketch!=null)
+        {
+            string[] checks=[];
+            try { PlanCards.Parse("sketch",candidate); }
+            catch (SketchValidationException ex) { checks=[ex.Issue.Describe()]; }
+            reviewInput["validation"]=JsonSerializer.SerializeToNode(checks,json);
+        }
         var review = await openAi.CompleteAsync(session, model, PlanCards.ReviewPrompt(job.Game),
             reviewInput.ToJsonString(json), ct, textLimit);
         trace?.Begin("validate");
@@ -99,7 +109,17 @@ internal static class CardDraft
             decision.ValueKind == JsonValueKind.False)
             throw new PlanFailure("rejected", "La revisione automatica ha respinto la carta.");
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("valid", out var accepted) ||
-            accepted.ValueKind != JsonValueKind.True || !root.TryGetProperty("card", out var card) ||
+            accepted.ValueKind != JsonValueKind.True)
+            throw new PlanFailure("format", "La revisione automatica non contiene una decisione valida.");
+        if (job.Sketch!=null && root.TryGetProperty("unchanged",out var unchanged))
+        {
+            if (unchanged.ValueKind!=JsonValueKind.True || root.EnumerateObject().Count()!=2)
+                throw new PlanFailure("format","Conferma del disegno ambigua.");
+            // The reviewer cannot override the local checks, even by confirming an invalid draft.
+            PlanCards.Parse("sketch",candidate);
+            return JsonSerializer.Deserialize<JsonElement>(candidate);
+        }
+        if (!root.TryGetProperty("card", out var card) ||
             card.ValueKind != JsonValueKind.Object || card.GetRawText().Length > textLimit)
             throw new PlanFailure("format", "La revisione automatica ha respinto la carta o non ha restituito una carta completa.");
 

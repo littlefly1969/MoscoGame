@@ -186,6 +186,7 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
             pending = job;
         }
         ReviewedDeck? deck = null;
+        SketchIssue? rejectedDrawing = null;
         var invalid = false;
         if (input.Card.ValueKind != JsonValueKind.Null)
         {
@@ -194,6 +195,11 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
                 if (!input.Reviewed || input.Model!=pending.ClaimedModel) throw new InvalidOperationException();
                 deck=ValidateResult(pending,input.Card,pending.ClaimedModel!);
             }
+            catch (SketchValidationException ex)
+            {
+                invalid=true;
+                rejectedDrawing=ex.Issue;
+            }
             catch (Exception ex) when (ex is InvalidOperationException or JsonException or ArgumentException or FormatException)
             { invalid=true; }
         }
@@ -201,8 +207,11 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
         {
             if (!slots.TryGetValue(digest,out var slot) || slot.Pending != pending ||
                 pending.Completion.Task.IsCompleted) throw Expired();
-            if (!invalid && input.Model==pending.ClaimedModel && input.Report is {} report &&
-                report.Matches(pending.ClaimedModel!,deck!=null))
+            if (rejectedDrawing!=null)
+                pending.Failure=new PlanReport(pending.ClaimedModel!,"validate","invalid",null,null,0)
+                    { DrawingIssue=rejectedDrawing };
+            else if (!invalid && input.Model==pending.ClaimedModel && input.Report is {} report &&
+                (report.DrawingIssue==null || pending.Game=="sketch") && report.Matches(pending.ClaimedModel!,deck!=null))
             {
                 if (deck!=null) deck=deck with { Report=report };
                 else pending.Failure=report;

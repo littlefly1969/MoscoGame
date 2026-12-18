@@ -158,3 +158,24 @@
 .sheet-subject {width:100%;height:4rem;margin-bottom:.6rem;line-height:1.12;}
 .sheet-subject strong {overflow:auto;max-height:100%;overflow-wrap:anywhere;color:var(--mint);}
 .tv-game .team-wait {min-height:36vh;}
+/* Keep the entire pad in view while drawing with a phone held sideways. */
+@media (orientation:landscape) and (max-height:550px) {
+  .phone-game:has(.drawing-editable) {width:min(calc(100% - 1rem),70rem);padding-block:.3rem;}
+  .phone-game:has(.drawing-editable) .phone-bar {margin-bottom:.3rem;}
+  .phone-game .round-stage:has(.drawing-editable) {
+    display:grid;
+    grid-template-columns:minmax(12.5rem, .85fr) minmax(0,1.65fr);
+    gap:.4rem;
+    padding:.45rem;
+    align-content:start;
+  }
+  .phone-game .round-stage:has(.drawing-editable) .turn-byline {display:none;}
+  .phone-game .round-stage:has(.drawing-editable) .stage-head {padding:0;gap:.2rem;}
+  .phone-game .round-stage:has(.drawing-editable) .timer strong {font-size:1.55rem;}
+  .phone-game .round-stage:has(.drawing-editable) :is(.stage-content,.drawing-surface,.drawing-surface > div,.drawing) {display:contents;}
+  .phone-game .drawing-editable {grid-column:2;grid-row:1/7;justify-self:center;align-self:start;width:min(100%,calc(147dvh - 8rem));}
+  .phone-game .content-draw:has(.drawing-editable) .hint {font-size:.82rem;}
+  .phone-game .sheet-subject {height:3rem;margin:0;}
+  .phone-game .drawing-tools {margin:0;gap:.35rem;}
+  .phone-game .drawing-tools .button {font-size:.76rem;padding:.3rem .5rem;min-height:2.2rem;}
+}

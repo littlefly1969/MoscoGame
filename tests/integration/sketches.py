@@ -46,8 +46,13 @@ def exercise(case, checkpoint=None):
 
     propose("Fuori",ink+[[1,8,900,20,225,222]],400)
     wait(lambda:get()["batches"][0]["state"]=="paused")
+    failure=get("?blind=true")["batches"][0]["reason"]
+    case.assertIn("tratto 5",failure)
+    case.assertIn("CHAT_VALIDATE_INVALID",failure)
+    case.assertNotIn("Fuori",failure)
     case.assertFalse(get()["cards"])
     post(batch+"resume",{})
+    case.assertFalse(get("?blind=true")["batches"][0]["reason"])
     propose("Luna")
     wait(lambda:len(get()["cards"])==1)
     post(batch+"pause",{})

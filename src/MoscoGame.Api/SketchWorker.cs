@@ -113,10 +113,16 @@ public sealed partial class Rooms
                     UPDATE sketches SET state='draft',revision=revision+1,note=$3
                     WHERE id=$1 AND revision=$2 AND state='redraw'
                     """,job.Redraw,job.CardRevision,reason);
-            else await db.Exec("""
+            else
+            {
+                // Persist a rule ID instead of provider text so it can also be shown with solutions hidden.
+                if(ex is Fault { Report.DrawingIssue: {} issue } && issue.IsValid())
+                    reason=$"sketch:{issue.Rule}:{issue.Stroke}";
+                await db.Exec("""
                 UPDATE sketch_batches SET state='paused',reason=$3,revision=revision+1,review_revision=review_revision+1
                 WHERE id=$1 AND revision=$2 AND state='running'
                 """,job.Batch,job.Revision,reason);
+            }
         }
     }
 }

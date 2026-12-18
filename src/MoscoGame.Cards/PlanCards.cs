@@ -61,7 +61,14 @@ public static class PlanCards
         Restituisci {"valid":true,"card":...} con in card l'intero oggetto definitivo, anche se invariato.
         Se non puoi produrre una carta verificabile e compatibile, restituisci soltanto {"valid":false}.
         """
-        + "\n" + Rules + "\n" + Format(game);
+        + "\n" + Rules + "\n" + Format(game) + (game=="sketch" ? """
+
+        Verifica anche le connessioni e le proporzioni. Correggi gli errori segnalati in validation
+        e ricontrolla ogni tratto. Per questa prova è ammessa una sola eccezione.
+        Se la bozza è già corretta e validation è vuoto puoi confermarla
+        senza ricopiarla con {"valid":true,"unchanged":true}. Se modifichi qualcosa restituisci
+        la carta completa corretta in card.
+        """ : "");
 
     private static string Format(string game)
     {
@@ -88,7 +95,9 @@ public static class PlanCards
             return """
                 Crea una sola illustrazione vettoriale originale. Escludi i soggetti di exclude e i loro sinonimi.
                 Formato esatto {"game":"sketch","answer":"...","variants":["..."],"ink":[...],"review":"..."}.
-                Soluzione in italiano e 0-8 sinonimi distinti, massimo 80 caratteri ciascuno. In review valuta
+                Soluzione in italiano e 0-8 sinonimi distinti, massimo 80 caratteri ciascuno. Non ripetere
+                la soluzione in variants, neppure cambiando accenti, maiuscole, spazi o punteggiatura.
+                Se non ci sono sinonimi usa []. Solo testo su una riga, senza punto e virgola nei nomi. In review valuta
                 riconoscibilità, ordine degli indizi e possibili ambiguità in una frase entro 180 caratteri.
                 Foglio bianco 800x480, origine in alto a sinistra. Centra la figura, usa gran parte del foglio
                 con margine di 25, contorni continui e leggibili. In ink da 4 a 64 tratti in ordine temporale,
@@ -97,7 +106,8 @@ public static class PlanCards
                 curva di Bézier cubica [colore,spessore,x1,y1,c1x,c1y,c2x,c2y,x2,y2]. Nessun riempimento.
                 Spessore 2-24, preferisci 7. Colori 0 inchiostro, 1 rosso, 2 giallo, 3 verde, 4 azzurro,
                 5 viola, 6 marrone. Tutte le coordinate, punti di controllo ed ellissi dentro il foglio.
-                In revisione verifica le connessioni fra i tratti e le proporzioni. Correggi e restituisci tutto.
+                x tra 0 e 800, y tra 0 e 480. Per le ellissi verifica cx-rx >= 0, cx+rx <= 800,
+                cy-ry >= 0, cy+ry <= 480. Ingombro del disegno almeno 100x80.
                 """;
         if (game == "people")
             return """
@@ -245,9 +255,50 @@ public static class PlanCards
         catch (JsonException) { throw Invalid(); }
     }
 
+    private static Card ParseSketch(string raw)
+    {
+        static SketchValidationException Bad(string rule,int stroke=0)=>new(new(rule,stroke));
+        static string Text(JsonElement field,string rule,int limit)
+        {
+            string text;
+            try { text=VerifyText(field); }
+            catch(InvalidOperationException) { throw Bad(rule); }
+            if(string.IsNullOrWhiteSpace(text) || (rule=="review" ? text.Length : text.Trim().Length)>limit ||
+                rule!="review" && (!text.Any(char.IsLetterOrDigit) || text.Contains(';'))) throw Bad(rule);
+            return text.Trim();
+        }
+        JsonDocument doc;
+        try { doc=Document(raw); }
+        catch(InvalidOperationException) { throw Bad("format"); }
+        using(doc)
+        {
+            var value=doc.RootElement;
+            if(value.EnumerateObject().Count()!=5 || !value.TryGetProperty("game",out var game) ||
+                game.ValueKind!=JsonValueKind.String || !game.ValueEquals("sketch") || !value.TryGetProperty("answer",out var answer) ||
+                !value.TryGetProperty("variants",out var aliases) || !value.TryGetProperty("ink",out var lines) ||
+                !value.TryGetProperty("review",out var review)) throw Bad("format");
+            var solution=Text(answer,"answer",80);
+            if(aliases.ValueKind!=JsonValueKind.Array || aliases.GetArrayLength()>8) throw Bad("variants");
+            var variants=aliases.EnumerateArray().Select(v=>Text(v,"variants",80)).ToList();
+            if(variants.Prepend(solution).DistinctBy(PersonSheet.Key).Count()!=variants.Count+1) throw Bad("variants");
+            if(lines.ValueKind!=JsonValueKind.Array || lines.GetArrayLength() is <4 or >64) throw Bad("count");
+            var ink=new int[lines.GetArrayLength()][];
+            int i=0;
+            foreach(var line in lines.EnumerateArray())
+            {
+                try { ink[i]=line.Deserialize<int[]>() ?? throw Bad("shape",i+1); }
+                catch(JsonException) { throw Bad("shape",i+1); }
+                i++;
+            }
+            Sketch.Validate(ink);
+            return new Card {Game="sketch",Answer=solution,Variants=variants,Ink=ink,Explanation=Text(review,"review",180)};
+        }
+    }
+
     // Treat the reviewed result as untrusted even when the local connector already checked it.
     public static Card Parse(string game, string raw)
     {
+        if(game=="sketch") return ParseSketch(raw);
         using var doc = Document(raw);
         try
         {
@@ -276,19 +327,6 @@ public static class PlanCards
             }
             if (Required(value, "game") != game) throw Invalid();
             var answer = Required(value, "answer");
-            if (game=="sketch")
-            {
-                if(value.EnumerateObject().Count()!=5 || !value.TryGetProperty("variants",out var aliases) ||
-                    aliases.ValueKind!=JsonValueKind.Array || aliases.GetArrayLength()>8 ||
-                    !value.TryGetProperty("ink",out var lines) || lines.ValueKind!=JsonValueKind.Array) throw Invalid();
-                var ink=lines.Deserialize<int[][]>();
-                Sketch.Validate(ink);
-                var names=aliases.EnumerateArray().Select(VerifyText).Prepend(answer).Select(s=>s.Trim()).ToList();
-                var review=Required(value,"review");
-                if(review.Length>180 || names.Any(n=>n.Length>80 || !n.Any(char.IsLetterOrDigit) || n.Contains(';')) ||
-                    names.DistinctBy(PersonSheet.Key).Count()!=names.Count) throw Invalid();
-                return new Card {Game=game,Answer=names[0],Variants=names.Skip(1).ToList(),Ink=ink,Explanation=review};
-            }
             foreach (var field in value.EnumerateObject())
             {
                 if (field.Name == "shapes" && (game is "morph" or "zoom")) continue;

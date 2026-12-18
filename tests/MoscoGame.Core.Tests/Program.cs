@@ -9,7 +9,7 @@ var tests = new (string Name, Action Run)[]
     ("Ripresa automatica e salto di una finestra", ProgressiveWindows),
     ("Scadenza, avviso e ripresa dopo ritardi o riavvio", FeedbackRecovery),
     ("Conversione dei verdetti già salvati senza doppio punteggio", LegacyDecisions),
-    ("Ripetizione solo in regia, stesso turno e punti conservati", RepeatRound),
+    ("Ripetizione solo in regia, turno successivo e punti conservati", RepeatRound),
     ("Ripetizione sul tabellone e nuove conferme", RepeatBoard),
     ("Penalità di base, eccezioni e validazione", SharedPolicyRules),
     ("Esclusioni multiple e precedenza alla più vecchia", ManySkippedWindows),
@@ -175,7 +175,7 @@ static void LegacyDecisions()
 static void RepeatRound()
 {
     var room = new TestRoom();
-    room.Start("quiz", 0, seconds: 12);
+    room.Start("quiz", 0, rounds: 2, seconds: 12);
     room.Illegal("owner", "repeat", 0);
     room.Send("p0", "buzz", 1);
     room.Send("p0", "submit", 2, "Sei");
@@ -186,15 +186,15 @@ static void RepeatRound()
     Equal(1, room.Match.Turn);
     var card = new Card { Game="quiz", Id="nuova", Prompt="Quanto fa 1 + 1?", Answer="Due" };
     room.Apply("owner", replay, 3, card);
-    Equal(1, room.Match.Turn);
-    Equal(room.Team(0), room.Match.CurrentTeamId);
+    Equal(2, room.Match.Turn);
+    Equal(room.Team(1), room.Match.CurrentTeamId);
+    Equal("nuova", room.Match.Card!.Id);
     Equal("quiz", room.Match.Game);
     Equal(12_000, room.View("p0", 3).RemainingMs);
-    Equal(1, room.View("p1", 3).AttemptStart);
     Equal(3, room.Score(0));
     room.Send("p1", "buzz", 4);
     room.Send("p1", "submit", 5, "Due");
-    Equal(2, room.Score(1));
+    Equal(3, room.Score(1));
     room.Send("p0", "cancel", 6);
     room.Illegal("owner", "repeat", 6);
     room.Send("p1", "yes", 7);
@@ -202,14 +202,15 @@ static void RepeatRound()
     Equal(0, room.Score(1));
     Equal(room.Match.Moves[1].Id, room.Match.Moves.Last().Reverses);
     room.Start("quiz", 8);
-    Equal(room.Team(1), room.Match.CurrentTeamId);
-    Equal(2, room.Match.Turn);
+    Equal(room.Team(0), room.Match.CurrentTeamId);
+    Equal(3, room.Match.Turn);
 }
 
 static void RepeatBoard()
 {
     var room = new TestRoom();
-    room.Apply("owner", new Move { Type="board", Rounds=2, Board=new(new() { ["quiz"]=1 }) }, 0);
+    room.Apply("owner", new Move { Type="board", Rounds=2, Board=new(new() { ["quiz"]=1, ["order"]=1 }) }, 0);
+    room.Match.Board!.Schedule = ["quiz", "order", "order", "quiz"];
     for (var i = 0; i < 2; i++)
     {
         var start = 10 * i;
@@ -219,23 +220,28 @@ static void RepeatBoard()
         room.Send("p0", "confirmReady", start + 1);
         room.Send("p1", "confirmReady", start + 1);
         Engine.Launch(room.Match, new Card { Id=$"card-{i}", Game="quiz", Prompt=$"Q{i}?", Answer="Uno" }, room.At(start+4));
-        Equal(1, room.Match.Turn);
-        Equal(room.Team(0), room.Match.CurrentTeamId);
-        room.Send("p0", "buzz", start + 5);
-        room.Send("p0", "submit", start + 6, "Uno");
-        Equal(3 * (i+1), room.Score(0));
+        Equal(i + 1, room.Match.Turn);
+        Equal(room.Team(i), room.Match.CurrentTeamId);
+        room.Send($"p{i}", "buzz", start + 5);
+        room.Send($"p{i}", "submit", start + 6, "Uno");
+        Equal(3, room.Score(i));
         if (i == 0)
         {
             room.Send("owner", "repeat", 7);
             room.SaveAndLoad();
+            Equal(1, room.Match.Turn);
+            True(room.Match.Board!.Schedule.SequenceEqual(["quiz", "quiz", "order", "quiz"]));
             Equal("preparing", room.Match.Phase);
             True(room.View("tv", 8).Card is null);
         }
     }
     Equal(2, room.Match.Board!.History.Count);
-    Equal(1, room.Match.Board.History.Last().AttemptStart);
+    Equal(2, room.Match.Board.History.Last().Turn);
+    Equal(room.Team(1), room.Match.Board.History.Last().TeamId);
+    Equal(3, room.Score(0));
     Engine.PrepareTurn(room.Match, room.At(25));
-    Equal(room.Team(1), room.Match.CurrentTeamId);
+    Equal(room.Team(0), room.Match.CurrentTeamId);
+    Equal("order", room.Match.Game);
 }
 
 static PublicPolicies Rules(int points, int windows, int final, bool readmit = false) => new()
@@ -1398,7 +1404,8 @@ static void SimultaneousOrder()
         Id="secondo-ordine", Game="order", Prompt="Ordina i numeri.", Items=["Cinque","Sei","Sette","Otto"],
         Answer="Cinque → Sei → Sette → Otto", Explanation="In ordine crescente."
     });
-    Equal(1, all.Match.Turn);
+    Equal(2, all.Match.Turn);
+    Equal(all.Team(1), all.Match.CurrentTeamId);
     Equal(0, all.View("tv", 3).SubmittedCount);
     Equal(3, all.Score(0)); Equal(3, all.Score(1));
 }

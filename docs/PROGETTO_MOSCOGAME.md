@@ -193,7 +193,7 @@ Il numero di squadre di riferimento è almeno due. La fine dell'attività non vi
 
 In **fine prova** (`roundEnd`) solo la regia può scegliere **Ripeti prova** (`repeat`) prima del passaggio al turno successivo. Il comando è disponibile per gli otto giochi a prenotazione e per **Metti in ordine**. Una votazione di annullamento in corso lo blocca. La partita conclusa resta chiusa.
 
-La ripetizione usa lo stesso gioco, lo stesso turno, la stessa squadra e una nuova carta della fonte scelta. I punti già assegnati restano validi. Il server azzera le risposte, le prenotazioni e le esclusioni della prova precedente. Sul tabellone ripartono la preparazione, le conferme dei telefoni ufficiali e il conto alla rovescia. La cronologia conserva entrambe le prove.
+La ripetizione apre il turno successivo con lo stesso gioco e una nuova carta della fonte scelta. Il numero del turno aumenta e la squadra cambia secondo la rotazione normale. Sul tabellone la scelta della regia sostituisce il gioco previsto per quel solo turno. I punti già assegnati restano validi. Il server azzera le risposte, le prenotazioni e le esclusioni della prova precedente. Sul tabellone ripartono la preparazione, le conferme dei telefoni ufficiali e il conto alla rovescia. La cronologia conserva entrambe le prove.
 
 ### 4.5 Più partite, sospensione e ripresa
 
@@ -288,7 +288,7 @@ Dopo una pausa approvata ogni squadra deve premere **Riprendi**, comprese quelle
 
 La richiesta identifica attività e motivo. Senza tutte le accettazioni non esiste un annullamento confermato; la richiesta è distinta dalla pausa e non ne eredita automaticamente né l'arresto dei timer né la penalità di 1 punto.
 
-Un annullamento unanime chiude la prova e compensa i punti e le penalità di risultato di quella prova. Rimangono le penalità per le pause respinte. Se la regia aveva scelto **Ripeti prova**, l'annullamento riguarda soltanto la ripetizione corrente. I punti della prova precedente nello stesso turno restano validi.
+Un annullamento unanime chiude la prova e compensa i punti e le penalità di risultato di quella prova. Rimangono le penalità per le pause respinte. Se la regia aveva scelto **Ripeti prova**, l'annullamento riguarda soltanto la ripetizione corrente. I punti del turno precedente restano validi.
 
 ### 5.7 Punteggi
 
@@ -311,7 +311,7 @@ Il motore conserva un registro dei movimenti con motivo, squadra, attività, ten
 
 In **Domande** A è di turno. La regia ha impostato un punto di penalità e una finestra di esclusione. B prenota e sbaglia. Il server toglie subito un punto a B, mostra l'avviso per 1,5 secondi e riapre le prenotazioni alla sola A. Se A risponde correttamente guadagna tre punti. Se A sbaglia, perde un punto e alla riapertura successiva potrà prenotare B.
 
-Dopo la chiusura, se la regia sceglie **Ripeti prova**, A resta di turno e si gioca una nuova domanda. Se il turno prosegue normalmente, tocca a B.
+Dopo la chiusura, se la regia sceglie **Ripeti prova**, tocca a B con una nuova domanda. B può quindi guadagnare tre punti e A due.
 
 ## 6. Moduli iniziali e matrici di visibilità
 
@@ -934,7 +934,7 @@ Integrazione con PostgreSQL reale, più browser/dispositivi e riavvio del backen
 | Realtime cloud | p95 entro 500 ms nel profilo di rete dichiarato, con RTT riportato |
 | Prenotazioni concorrenti | Un solo vincitore valido per finestra; telefoni non ufficiali respinti; nessun doppio punto |
 | Verdetto automatico | Correttezza, penalità e ripresa dopo 1,5 secondi senza rivelare risposte errate |
-| Ripeti prova | Stessa squadra, stessa fonte, carta nuova, punteggi precedenti conservati |
+| Ripeti prova | Squadra successiva, stesso gioco, stessa fonte, carta nuova, punteggi precedenti conservati |
 | Consensi | Accordo per le prove di squadra, annullamento unanime, pausa a maggioranza stretta e Riprendi di tutti dopo una pausa |
 | Pausa respinta | Ripresa dal valore congelato e -1 applicato una sola volta |
 | Esclusione temporanea | Numero di finestre configurato, rientro e almeno una squadra ammessa |
@@ -1014,7 +1014,7 @@ La [nota di sviluppo](SVILUPPO.md) raccoglie le indicazioni su delega, coordinam
 | C26 | Soluzioni scritte dal telefono ufficiale nelle prove che lo prevedono, frase unica esatta in Scova la parola, conferma orale per Parole vietate |
 | C27 | Archivi separati per gioco, nessuna carta iniziale, scelta esplicita della fonte e guida della generazione durante la partita |
 | C28 | Verdetto automatico nelle otto prove con prenotazione, avviso di errore di 1,5 secondi e riapertura automatica |
-| C29 | Ripetizione di una prova pubblica dalla regia con nuova carta, stesso turno e punti conservati |
+| C29 | Ripetizione di una prova pubblica dalla regia con nuova carta, rotazione al turno successivo e punti conservati |
 
 Lo sviluppo è stato autorizzato dopo la raccolta delle conferme. Le decisioni ancora aperte vanno verificate durante le prove.
 

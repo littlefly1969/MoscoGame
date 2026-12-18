@@ -1,5 +1,5 @@
 import { SketchCanvas } from './Sketch';
-import { AttemptScores, BoardStage, History, isPreparing } from './Board';
+import { TurnScores, BoardStage, History, isPreparing } from './Board';
 import { Install, PhoneBar, SeatCode, usePhoneMode } from './Phone';
 import { useScreenWake } from './WakeLock';
 import { labScreen, simulated } from './labClient';
@@ -44,7 +44,7 @@ function AnswerOutcome({ room }: { room: RoomView }) {
     <Icon aria-hidden="true" size={25}/>
     <div><strong>{label}</strong>
       {!expired && team && <span>{team.name}</span>}
-      {closed && (!room.board || room.phase==='finished') && <div className="outcome-points"><AttemptScores room={room}/></div>}
+      {closed && (!room.board || room.phase==='finished') && <div className="outcome-points"><TurnScores room={room}/></div>}
     </div>
   </div>;
 }
@@ -88,7 +88,7 @@ export function Winners({ room }: { room: RoomView }) {
       <h2>{winners.length > 1 ? 'Parità!' : winners.length === 1 ? 'Vince' : 'Partita conclusa'}</h2>
       {winners.length > 0 && <p>{winners.join(' · ')}</p>}
       <AnswerOutcome room={room}/>
-      {room.board && <span>{new Set(room.board.history.map(h=>h.turn)).size} turni giocati · {new Set(room.board.history.map(h=>h.game)).size} tipi di prova</span>}
+      {room.board && <span>{room.board.history.length} turni giocati · {new Set(room.board.history.map(h=>h.game)).size} tipi di prova</span>}
       {room.card?.answer && <span>Ultima soluzione · <strong>{room.card.answer}</strong>
         {(room.game === 'music' || room.songClues || room.game === 'morph') && room.card.explanation && <> · {room.card.explanation}</>}</span>}
       {room.card?.songFacts?.map(fact => <p key={fact}>{fact}</p>)}
@@ -528,6 +528,7 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
   const controls = { room, disabled, send };
   const lobby = room.phase === 'lobby';
   const ended = room.phase === 'finished';
+  const nextTeam = room.teams[(room.teams.findIndex(t=>t.id===room.currentTeamId)+1)%room.teams.length];
   const team = room.teams.find(item => item.id === room.teamId);
   const compact = (small || simulated) && !lobby && !ended;
   const urgent = !!room.pauseVote || !!room.cancelVote || room.phase==='paused';
@@ -597,15 +598,15 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
             {room.isOwner && room.actions.includes('repeat') && <div className="repeat-round">
               <button className="button button-outline" disabled={disabled}
                 onClick={()=>void send({type:'repeat'})}><RotateCcw size={19} aria-hidden="true"/>Ripeti prova</button>
-              <p className="hint">Nuova carta dalla stessa fonte nello stesso turno. I punti già assegnati restano validi.
-                {room.board && ' Le squadre dovranno confermare di nuovo.'}</p>
+              <p className="hint">Turno successivo di {nextTeam?.name}. Tutte le squadre partecipano alla stessa prova con una nuova carta.
+                {room.board && ' Sostituisce la prova prevista dal tabellone e richiede una nuova conferma delle squadre.'}</p>
             </div>}
             <RoundStage {...controls} live={connected} syncedAt={syncedAt} />
             {isPreparing(room) || room.phase==='roundEnd' ? null : room.game === 'words'
               ? <WordConsole {...controls} />
               : room.simultaneous
-              ? <OrderConsole key={`${room.turn}-${room.attemptStart}`} {...controls} />
-              : <Console key={`${room.turn}-${room.attemptStart}-${room.windowNumber}-${room.remainingPasses}`} {...controls} />}
+              ? <OrderConsole key={room.turn} {...controls} />
+              : <Console key={`${room.turn}-${room.windowNumber}-${room.remainingPasses}`} {...controls} />}
             {room.game === 'music' && !isPreparing(room) && room.phase !== 'roundEnd' && room.actions.includes('suspend') &&
               <button className="button button-outline" disabled={disabled} onClick={() => void send({ type: 'suspend' })}>
                 <CirclePause size={18} aria-hidden="true" />Fermo tecnico

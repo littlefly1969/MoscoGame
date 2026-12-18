@@ -35,8 +35,8 @@ Esegui questi controlli su una base dati di prova. Per la migrazione usa una cop
 
 1. Prenota una domanda e invia una risposta errata. Controlla che l’avviso su TV e telefoni nasconda sia la risposta inviata sia la soluzione e che il tempo di gioco resti fermo. Dopo 1,5 secondi la prova riparte. Ripeti lasciando scadere il tempo di risposta.
 2. Invia la soluzione da una squadra ammessa. Controlla la chiusura immediata, il punteggio e l’assenza di richieste di conferma.
-3. In regia scegli **Ripeti prova**. Controlla la nuova carta, la stessa squadra e il punteggio precedente. Annulla il secondo tentativo con una votazione e verifica che il primo mantenga i suoi punti.
-4. Sul tabellone prova la ripetizione con una carta in più rispetto ai turni previsti e poi senza carte in più. Verifica le nuove conferme di partenza e la disponibilità delle carte per le squadre successive. Questi casi sono coperti da `tests/integration/repeat.py`.
+3. In regia scegli **Ripeti prova**. Controlla la nuova carta, la rotazione della squadra di turno e il punteggio precedente. Annulla il secondo tentativo con una votazione e verifica che il primo mantenga i suoi punti.
+4. Sul tabellone ripeti una prova al posto di quella prevista per il turno successivo. Verifica le nuove conferme di partenza e la disponibilità delle carte per le squadre successive. Questi casi sono coperti da `tests/integration/repeat.py`.
 
 ## Collaudo multigiocatore e schermo acceso
 

@@ -305,6 +305,7 @@ async function smoke() {
     assert.equal(await tv.locator('.invite-code').innerText(),code);
     await check(tv,'lobby-tv');
     await host.getByLabel('Modalità di gioco').selectOption('manual');
+    await host.getByLabel('Giri',{exact:true}).fill('4');
     await button(host,'Avvia la partita');
     await phone.locator('.buzzer').waitFor();
     const prompt = await tv.locator('.quiz-question').innerText();
@@ -321,17 +322,19 @@ async function smoke() {
       console.log('OK: Three SignalR WebSockets across the configured proxy chain.');
     }
     if (!behindProxy) {
-      // Only the organizer can repeat. The same turn and team score again
-      // with another card from the selected deck.
+      // Only the organizer can repeat. The next team plays a fresh card
+      // from the same deck. The guest now earns three points instead of two.
       assert.equal(await phone.getByRole('button',{name:'Ripeti prova',exact:true}).count(),0);
       await button(host,'Ripeti prova');
       const next = quiz.find(c=>c.prompt!==prompt);
       await tv.getByText(next.prompt,{exact:true}).waitFor();
       await button(phone,'Prenota');
       const repeated = await submitCorrect(phone,next.answer);
-      assert.equal(repeated.turn,first.turn);
-      assert.equal(repeated.currentTeamId,first.currentTeamId);
-      await tv.locator('.score-num').filter({hasText:/^4$/}).waitFor();
+      assert.equal(repeated.turn,first.turn+1);
+      assert.notEqual(repeated.currentTeamId,first.currentTeamId);
+      assert.equal(repeated.currentTeamId,repeated.teamId);
+      assert.equal(repeated.teams.find(t=>t.id===repeated.teamId).score,5);
+      await tv.locator('.score-num').filter({hasText:/^5$/}).waitFor();
       await host.locator('.game-option').filter({hasText:'Metti in ordine'}).click();
       await button(host,'Avvia la prova');
       await phone.getByRole('heading',{name:'Il tuo ordine'}).waitFor();

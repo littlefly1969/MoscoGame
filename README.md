@@ -114,7 +114,7 @@ In **Domande**, **Indovina cosa disegno**, **Scova la parola**, **Morphing**, **
 
 ### Ripeti prova
 
-Nel riepilogo di una prova valutata dal server, prima del turno successivo, la regia può premere **Ripeti prova**. Si gioca con una nuova carta dalla stessa fonte, con la stessa squadra di turno e gli stessi tempi. I punti precedenti restano acquisiti. Sul tabellone i telefoni ufficiali confermano di nuovo la partenza. Per i mazzi servono carte sufficienti anche per i turni già programmati. Il comando resta disponibile finché il riepilogo è aperto e la partita è in corso.
+Nel riepilogo di una prova valutata dal server, prima del turno successivo, la regia può premere **Ripeti prova**. La regia sceglie così lo stesso gioco per il turno successivo. Si pesca una nuova carta dalla stessa fonte e la rotazione passa alla squadra successiva. Tutte le squadre possono partecipare e i punti precedenti restano acquisiti. Sul tabellone la scelta sostituisce la prova prevista per quel turno e i telefoni ufficiali confermano di nuovo la partenza. Per i mazzi servono carte sufficienti anche per i turni già programmati. Il comando resta disponibile finché il riepilogo è aperto e la partita è in corso.
 
 Il gioco alterna le squadre. Un successo fuori turno non sposta la rotazione. In **Regole delle prove pubbliche** puoi configurare punti da perdere, riaperture da saltare e fase finale. Le regole della partita si possono personalizzare per ciascuna prova. Una richiesta di pausa congela subito i tempi, richiede più della metà delle squadre e costa un punto alla proponente se respinta. L'annullamento richiede il consenso di tutti. La regia può modificare i profili di visibilità per la prova successiva.
 

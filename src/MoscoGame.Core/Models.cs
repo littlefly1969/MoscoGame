@@ -90,7 +90,6 @@ public sealed class Match
     public Vote? CancelVote { get; set; }
     public List<string> ResumeTeamIds { get; set; } = [];
     public List<string> PauseResumeTeamIds { get; set; } = [];
-    public int AttemptStart { get; set; }
     public List<ScoreMove> Moves { get; set; } = [];
     public List<List<List<double>>> Strokes { get; set; } = [];
     public List<GameVisibility> VisibilityProfiles { get; set; } = [];
@@ -213,7 +212,6 @@ public sealed class RoomView
     public int Turn { get; set; }
     public int Round { get; set; }
     public int Rounds { get; set; }
-    public int AttemptStart { get; set; }
     public List<ScoreMove> Moves { get; set; } = [];
     public List<string> Winners { get; set; } = [];
     public string RoundOutcome { get; set; } = "";

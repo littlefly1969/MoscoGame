@@ -5,7 +5,7 @@ import socketserver
 import threading
 import time
 from chatlink import Connector
-from portraits import photo, POINTS
+from portraits import photo, POINTS, assert_endpoint
 from run import MoscoGameIntegration, loopback_origin
 
 
@@ -24,6 +24,68 @@ class PhotoService(socketserver.StreamRequestHandler):
                 source="https://commons.wikimedia.org/?curid=42", license="CC0",
                 score=85, points=POINTS, warning="", wikipedia="it"))], wikipedia=None)
         self.wfile.write(json.dumps(result).encode())
+
+
+def exercise_morph(case, owner, other, preview, portrait, profile):
+    """Only approved photos feed the game. A neutral opening is not a subject."""
+    room, _ = case.teams(owner, [[owner], [other]])
+    catalog = "/api/portraits?forGame=true&roomId=" + room["id"]
+    def faces():
+        return case.expect(owner.request("GET", catalog))["items"]
+
+    face, = faces()
+    case.assertTrue(face["approvedPerson"] and face["available"] and face["personKey"])
+    case.assertEqual(face["deck"], "Teatro")
+    case.assertNotIn("Stella Verde", str(face))
+    case.assertFalse({"aliases", "source", "points", "license"} & face.keys())
+    case.expect(other.request("GET", catalog), 403)
+    case.assertFalse(case.expect(other.request("GET", "/api/portraits?forGame=true"))["items"])
+    deck = "/api/decks/morph"
+    initial, = case.expect(owner.request("GET", deck))["cards"]
+    case.assertEqual((initial["deck"], initial["uses"]), ("Teatro", 0))
+    options = dict(portraits=True, portraitScope="all", profile=profile,
+                   sources={"morph": {"mode": "deck", "decks": ["Teatro"]}})
+    # A missing explicit mask and a different deck cannot trigger a substitute.
+    stale = case.move(owner, room, "start", game="morph", seconds=4, maskId="deleted", status=403, **options)
+    case.assertIn("maschera", stale["error"])
+    case.move(owner, room, "start", game="morph", seconds=4, status=400,
+              portraits=True, sources={"morph": {"mode": "deck", "decks": ["Altro"]}})
+    playing = case.start(owner, room, "morph", seconds=4, **options)
+    case.assertEqual(playing["generationResult"]["source"], "archive")
+    case.assertEqual(playing["card"]["frame"], "data:image/png;base64," + preview[0])
+    case.assertFalse(faces()[0]["available"])
+    case.assertNotIn("Stella Verde", str(case.room_view(other, room["id"])))
+    time.sleep(3.2)
+    assert_endpoint(case, case.room_view(other, room["id"])["card"]["frame"], portrait)
+
+    # A board with two turns needs two distinct faces, even with no mask.
+    board, _ = case.teams(owner, [[owner], [other]])
+    config = dict(rounds=1, board={"weights": {"morph": 1}, "countdown": 1}, **options)
+    case.move(owner, board, "board", status=400, **config)
+    extra = case.expect(owner.request("POST", "/api/portraits", photo("Secondo volto", 123)))
+    case.expect(owner.request("POST", deck + "/move", {"deck": "Teatro", "ids": ["portrait:" + extra["id"]]}))
+    case.move(owner, board, "board", **config)
+
+    def wait(phase):
+        for _ in range(150):
+            view = case.room_view(owner, board["id"])
+            if view["phase"] == phase:
+                return view
+            case.assertNotEqual(view["phase"], "boardBlocked")
+            time.sleep(.1)
+        case.fail("Morphing did not reach " + phase)
+
+    ready = case.move(owner, wait("boardReady"), "confirmReady")
+    case.move(other, ready, "confirmReady")
+    case.assertEqual(wait("playing")["generationResult"]["source"], "archive")
+    cards = case.expect(owner.request("GET", deck))["cards"]
+    case.assertEqual(next(c for c in cards if c["id"] == initial["id"])["uses"], 2)
+    # An explicit Morphing deck overrides the person deck. Deactivation is immediate.
+    case.expect(owner.request("POST", deck + "/move", {"deck": "Volti scelti", "ids": [initial["id"]]}))
+    case.expect(owner.request("POST", "/api/portraits/" + face["id"] + "/status", {"active": False}))
+    withdrawn = next(f for f in faces() if f["approvedPerson"])
+    case.assertEqual((withdrawn["deck"], withdrawn["active"]), ("Volti scelti", False))
+    case.expect(owner.request("POST", "/api/portraits/" + face["id"] + "/status", {"active": True}))
 
 
 def exercise(case, mock_photos=False):
@@ -97,6 +159,7 @@ def exercise(case, mock_photos=False):
     case.assertEqual(get()["batches"][0]["approved"], 0)
     path, item = propose("Stella Verde")
     case.assertFalse(case.expect(owner.request("GET","/api/portraits"))["items"])
+    case.assertFalse(case.expect(owner.request("GET","/api/portraits?forGame=true"))["items"])
     portrait = photo("Nome ignorato", 12)
     frames = post("/preview", dict(maskId="", points=POINTS, rgb=portrait["rgb"]))["frames"]
     case.assertEqual(len(frames), 10)
@@ -108,6 +171,7 @@ def exercise(case, mock_photos=False):
     summary = get()["batches"][0]
     case.assertEqual((summary["state"],summary["approved"],summary["rejected"]), ("complete",1,1))
     case.assertEqual(case.expect(owner.request("GET","/api/portraits"))["items"][0]["name"],"Stella Verde")
+    case.assertEqual(case.expect(owner.request("GET","/api/portraits?forGame=true"))["items"][0]["deck"],"Volti")
     record = get("/approved")[0]
     case.assertFalse(get("/approved",other))
     data = get(path)["row"]
@@ -149,6 +213,7 @@ def exercise(case, mock_photos=False):
     case.assertEqual(backed["phase"],"lobby")
     case.assertIsNone(backed["card"])
     case.assertNotIn("Stella Verde",str(backed))
+    exercise_morph(case, owner, other, frames, portrait, profile)
     # A large reviewed group must reach the database through the PC connector too.
     link.poll()
     large = "/" + post("", {**options, "target":4})["id"] + "/state/"

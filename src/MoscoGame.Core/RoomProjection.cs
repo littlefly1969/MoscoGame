@@ -49,7 +49,7 @@ public static partial class Engine
                 ?? WordsModule.DefaultPasses,
             RemainingPasses = match.RemainingPasses, Turn = match.Turn, Rounds = match.Rounds,
             Round = match.Turn > 0 ? (match.Turn - 1) / match.Teams.Count + 1 : 0,
-            AttemptStart = match.AttemptStart, Moves = match.Moves.Select(CopyScoreMove).ToList(),
+            Moves = match.Moves.Select(CopyScoreMove).ToList(),
             Winners = Winners(match), RoundOutcome = match.RoundOutcome, Actions = actions,
             CanProposeCorrect = actions.Contains("propose") && Module(match.Game).CanCredit(match)
                 && (match.Game != "words" || actorId == match.ExecutorId),

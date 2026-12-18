@@ -18,7 +18,7 @@ public sealed partial class Rooms
             SketchFilter:game=="sketch" ? request.SketchFilter : null,
             Sources:new() { [game]=source with {Decks=decks} });
 
-    // Called after rewinding the schedule cursor but before committing. A lack
+    // Called after updating the next scheduled game but before committing. A lack
     // of spare cards must leave the recap, scores and next job untouched.
     private static async Task CheckRepeatCapacity(NpgsqlConnection db,Match m)
     {

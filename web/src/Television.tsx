@@ -137,7 +137,7 @@ function PairScreen({ onPair, user, sessionError, onRetry }: {
   );
 }
 
-function FinalSound({ turn, active, closed }: { turn: number; active: boolean; closed: boolean }) {
+function FinalSound({ turn, active }: { turn: number; active: boolean }) {
   const audio = useRef<AudioContext | null>(null);
   const lastFinal = useRef<number | null>(null);
   const [enabled, setEnabled] = useState(false);
@@ -149,8 +149,6 @@ function FinalSound({ turn, active, closed }: { turn: number; active: boolean; c
   }, []);
 
   useEffect(() => {
-    // A repeat may reuse the same turn number, even after a scoreless attempt.
-    if (closed) { lastFinal.current = null; return; }
     if (!active || lastFinal.current === turn) return;
     // Mark even muted rounds to avoid late or repeated sounds on resume.
     lastFinal.current = turn;
@@ -171,7 +169,7 @@ function FinalSound({ turn, active, closed }: { turn: number; active: boolean; c
     tone.connect(volume).connect(context.destination);
     tone.start(now);
     tone.stop(now + 0.33);
-  }, [active, turn, enabled, closed]);
+  }, [active, turn, enabled]);
 
   const toggle = async () => {
     if (enabled) {
@@ -220,8 +218,7 @@ function TvRoom({ roomId, unlink, persistent }: { roomId: string; unlink: () => 
           <span><Radio size={20} aria-hidden="true" />{phaseLabel[room.phase]}{!isPreparing(room) && room.turn > 0 && ` · Giro ${room.round}/${room.rounds}`}</span>
         </div>
         <div className="button-row">
-          <FinalSound turn={room.turn} closed={room.phase==='roundEnd' || room.phase==='finished' || isPreparing(room)}
-            active={!!room.finalPhase && room.phase === 'playing' && link === 'connected'} />
+          <FinalSound turn={room.turn} active={!!room.finalPhase && room.phase === 'playing' && link === 'connected'} />
           {typeof document.documentElement.requestFullscreen === 'function' && <button className="button button-outline button-small"
             aria-label="Schermo intero" onClick={() => {
               const action = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();

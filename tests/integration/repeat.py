@@ -1,4 +1,4 @@
-"""A repeat is a new card in the same slot, with the original source and rules."""
+"""A repeat is a new card on the next team's turn, with the original source and rules."""
 import argparse
 import time
 from run import MoscoGameIntegration, fixture_quiz, loopback_origin
@@ -27,15 +27,14 @@ def exercise(case):
     payload = case.payload(closed, "repeat", game="music", seconds=90, sources={"quiz": {"mode": "ai"}})
     second = case.expect(case.move_request(owner, room["id"], payload))
     case.assertEqual(second["phase"], "playing")
-    case.assertEqual(second["turn"], 1)
-    case.assertEqual(second["currentTeamId"], teams[0])
+    case.assertEqual(second["turn"], 2)
+    case.assertEqual(second["currentTeamId"], teams[1])
     case.assertEqual(second["teams"][0]["score"], 3)
-    case.assertEqual(second["attemptStart"], 1)
     case.assertNotEqual(second["card"]["prompt"], first["card"]["prompt"])
     case.assertLessEqual(second["remainingMs"], 38000)
     case.assertEqual(case.expect(case.move_request(owner, room["id"], payload))["revision"], second["revision"])
     closed = close(second)
-    case.assertEqual(closed["teams"][0]["score"], 6)
+    case.assertEqual(closed["teams"][0]["score"], 5)
     # A cancellation must reverse this attempt alone.
     vote = case.move(other, closed, "cancel")
     cancelled = case.move(owner, vote, "yes")
@@ -59,7 +58,7 @@ def exercise(case):
         case.fail(f"Expected {phase}, got {current['phase']}")
 
     seen = set()
-    for slot in (1, 1, 2):
+    for slot in (1, 2):
         ready = wait("boardReady")
         case.assertEqual(ready["currentTeamId"], teams[slot - 1])
         case.assertFalse(ready["board"]["readyTeamIds"])
@@ -73,13 +72,10 @@ def exercise(case):
         closed = close(current)
         if len(seen) == 1:
             case.move(owner, closed, "repeat")
-        elif len(seen) == 2:
-            # One remaining card is required for the opposing team's turn.
-            case.move(owner, closed, "repeat", status=400)
     case.assertEqual(closed["phase"], "finished")
-    case.assertEqual([x["turn"] for x in closed["board"]["history"]], [1, 1, 2])
-    case.assertEqual([x["attemptStart"] for x in closed["board"]["history"]], [0, 1, 2])
-    case.assertEqual(closed["teams"][0]["score"], 8)
+    case.assertEqual([x["turn"] for x in closed["board"]["history"]], [1, 2])
+    case.assertEqual(closed["teams"][0]["score"], 5)
+    case.assertNotIn("repeat", closed["actions"])
     print("OK: manual and automatic repeats, idempotency, privacy, scores, new ready gate and board capacity.")
 
 

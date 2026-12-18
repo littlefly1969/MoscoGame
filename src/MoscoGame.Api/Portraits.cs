@@ -15,10 +15,19 @@ public sealed partial class Rooms
     private sealed record PortraitInfo(string Name, string[] Aliases, string Category, string Era,
         string Nationality, int Difficulty, string Source, string License, int[][] Points);
     private sealed record Portrait(string Id, string PersonId, string Scope, string RoomId, bool Mask,
-        bool Active, bool Mine, PortraitInfo Info,string Deck)
+        bool Active, bool Mine, PortraitInfo Info,string Deck,bool ApprovedPerson)
     {
-        public object Summary() => new { Id,PersonId,Scope,RoomId,Mask,Active,Mine,Deck,Info.Name,Info.Aliases,
-            Info.Category,Info.Era,Info.Nationality,Info.Difficulty,Info.Source,Info.License,Info.Points };
+        public object Summary(Match? match,bool forGame)
+        {
+            var card=AsCard();
+            var available=Active && (Mask || match==null || Engine.CardAvailable(match,card));
+            var personKey=Mask?"":Identity.Hash(Engine.CardKey(card));
+            if(forGame) return new { Id,Scope,Mask,Active,Mine,Deck,Info.Category,Info.Difficulty,
+                name=Mask?Info.Name:"",ApprovedPerson,available,personKey };
+            return new { Id,PersonId,Scope,RoomId,Mask,Active,Mine,Deck,Info.Name,Info.Aliases,
+                Info.Category,Info.Era,Info.Nationality,Info.Difficulty,Info.Source,Info.License,Info.Points,
+                ApprovedPerson,available,personKey };
+        }
         public Card AsCard() => new() { Id="face-"+PersonId, Game="morph", Prompt="Chi si nasconde dietro la maschera?",
             Answer=Info.Name, Variants=[.. Info.Aliases], Explanation=string.Join(" · ",
                 new[]{Info.Source,Info.License}.Where(s=>s.Length>0)) };
@@ -26,8 +35,8 @@ public sealed partial class Rooms
 
     private static void MapPortraits(WebApplication app)
     {
-        app.MapGet("/api/portraits", async (string? roomId, HttpContext ctx, Identity auth, Rooms rooms) =>
-            await rooms.ListPortraits(await auth.Authenticate(ctx),roomId ?? ""));
+        app.MapGet("/api/portraits", async (string? roomId, bool? forGame, HttpContext ctx, Identity auth, Rooms rooms) =>
+            await rooms.ListPortraits(await auth.Authenticate(ctx),roomId ?? "",forGame==true));
         app.MapPost("/api/portraits", async (PortraitUpload input, HttpContext ctx, Identity auth, Rooms rooms) =>
             await rooms.AddPortrait(await auth.Authenticate(ctx),input));
         app.MapPost("/api/portraits/{id}/status", async (string id, PortraitStatus input, HttpContext ctx,
@@ -41,13 +50,13 @@ public sealed partial class Rooms
         if (actor.Role!="user") throw Fault.Denied();
         if (room!="") await Identity.RequireOwner(db,room,actor);
         return await db.Rows("""
-            SELECT id,person_id,scope,coalesce(room_id,''),mask,active,owner_id=$1,metadata::text,coalesce(nullif(deck,''),'Volti')
-            FROM portraits WHERE (scope='global' AND active)
+            SELECT id,person_id,scope,coalesce(room_id,''),mask,active,owner_id=$1,metadata::text,deck,approved_person
+            FROM portrait_catalog WHERE (scope='global' AND active)
                 OR (owner_id=$1 AND (room_id IS NULL OR room_id=$2))
             ORDER BY metadata->>'name',id
             """, r=>new Portrait(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),
             r.GetBoolean(4),r.GetBoolean(5),r.GetBoolean(6),
-            JsonSerializer.Deserialize<PortraitInfo>(r.GetString(7),Db.Json)!,r.GetString(8)),actor.Id,room);
+            JsonSerializer.Deserialize<PortraitInfo>(r.GetString(7),Db.Json)!,r.GetString(8),r.GetBoolean(9)),actor.Id,room);
     }
 
     private int PortraitOwnerMax => Math.Clamp(config.GetValue("MOSCO_PORTRAIT_MAX_OWNER",300),1,3000);
@@ -73,12 +82,16 @@ public sealed partial class Rooms
         return rgb;
     }
 
-    private async Task<object> ListPortraits(Actor actor,string room)
+    private async Task<object> ListPortraits(Actor actor,string room,bool forGame)
     {
         await using var db=await pool.OpenConnectionAsync();
+        var photos=await VisiblePortraits(db,actor,room);
+        var match=room==""?null:await Load(db,room,false);
+        var items=photos.Select(p=>p.Summary(match,forGame));
+        if(forGame) return new {items};
         var usage=(await db.Rows("SELECT count(*),coalesce(sum(octet_length(pixels)),0) FROM portraits WHERE owner_id=$1",
             r=>new {count=r.GetInt64(0),bytes=r.GetInt64(1)},actor.Id)).Single();
-        return new { canPublish=actor.CanInvite,items=(await VisiblePortraits(db,actor,room)).Select(p=>p.Summary()),
+        return new { canPublish=actor.CanInvite,items,
             usage=new {usage.count,usage.bytes,maxCount=PortraitOwnerMax,maxBytes=PortraitOwnerBytes} };
     }
 

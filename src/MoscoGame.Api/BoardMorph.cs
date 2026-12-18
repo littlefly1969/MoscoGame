@@ -46,7 +46,7 @@ public sealed partial class Rooms
             board.Category=input.Category;
             var cast=await Shortlist(db,new Actor(m.OwnerId,"","user",""),m,
                 new Move {Game="morph",Seconds=30},PortraitRequest(board),profile,turns);
-            board.MaskId=cast.Mask.Id;
+            board.MaskId=cast.Mask?.Id??"";
             available=cast.Options.Count;
         }
         if(available<turns) throw Fault.Invalid(
@@ -83,14 +83,7 @@ public sealed partial class Rooms
     {
         if(prepared.Card is not {Game:"morph"} card || !Engine.CardAvailable(m,card)) throw Fault.Stale();
         if(m.Board!.MorphImports) return await LoadImportedImage(db,m,card);
-        // A mask or portrait may have been withdrawn while the teams were getting ready.
-        var locked=await db.Rows("""
-            SELECT id FROM portraits WHERE active AND (owner_id=$1 OR scope='global')
-                AND (room_id IS NULL OR room_id=$2) AND ((id=$3 AND mask) OR (id=$4 AND NOT mask))
-            ORDER BY id FOR UPDATE
-            """,r=>r.GetString(0),m.OwnerId,m.Id,prepared.MaskId,prepared.PhotoId);
-        if(locked.Count!=2) throw Fault.Stale();
-        await CountPortrait(db,prepared.PhotoId,Names(m.Board,"morph"));
+        await LockAndCountPortrait(db,m.Id,prepared.MaskId,prepared.PhotoId,Names(m.Board,"morph"));
         var count=await db.Exec("""
             INSERT INTO portrait_frames(room_id,frame_key,pixels)
             SELECT room_id,f.key,f.pixels FROM board_jobs

@@ -226,7 +226,6 @@ public static partial class Engine
 
         match.Timings.RemoveAll(candidate => candidate.Game == module.Key);
         match.Timings.Add(timing);
-        match.AttemptStart = match.Moves.Count;
         match.Turn++;
         match.Game = module.Key;
         match.CurrentTeamId = team.Id;

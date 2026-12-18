@@ -6,7 +6,7 @@ import { games } from './visuals';
 import { GameOptions, gameIds } from './GameOptions';
 import { guidanceIssue, RoundSourcesPanel, useRoundSources } from './RoundSources';
 import { PolicyEditor, initialPolicies } from './GamePolicies';
-import { PortraitSource, usePortraitSource } from './PortraitSource';
+import { PortraitSource } from './PortraitSource';
 import { Screens } from './Screens';
 import { family, GenerationPanel, useChatSettings } from './Generation';
 
@@ -87,7 +87,8 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const usesSketch=uses('sketch');
   const songClues=uses('person') && editor.choice('person')==='songClues';
   const songArchive=music && editor.choice('music')==='songArchive';
-  const archive = usePortraitSource(room.id, portraits, editor.sources.morph?.decks);
+  const archive = editor.archive;
+  const morphRow = editor.rows.find(row=>row.choice==='portraits');
   const generate = editor.ai.length>0;
   const musicAI = editor.ai.includes('music');
   const needsConsent = musicAI || songArchive;
@@ -200,7 +201,9 @@ export function StartPanel({ room, send, disabled }: Controls) {
             </select></label>}
           </div>
           </>}
-          <RoundSourcesPanel editor={editor} automatic={automatic} onMusicChange={()=>setMusicConsent(false)}/>
+          <RoundSourcesPanel editor={editor} automatic={automatic} onMusicChange={()=>setMusicConsent(false)}
+            portraitPanel={morphRow && <PortraitSource source={archive} profile={profile} change={setProfile}
+              quota={morphRow.quota} refresh={editor.refresh}/>}/>
           {usesSketch && <SketchSource value={sketchFilter} change={setSketchFilter} decks={editor.sources.sketch?.decks} />}
           {uses('words') && <p className="hint">Parole vietate pesca solo dai mazzi selezionati. Prevedi più carte per turno, anche per i salti.</p>}
           {uses('person') && editor.choice('person')==='deck' && !editor.cardId &&
@@ -215,13 +218,8 @@ export function StartPanel({ room, send, disabled }: Controls) {
             <p className="hint">Il gioco sceglie una scheda approvata vicina alla difficoltà indicata, senza ripetere i brani.
               {songClues && ' Per gli indizi non serve il lettore audio.'}</p>
           </>}
-          {usesMorph && <p className="hint">Il Morphing usa le immagini già preparate nella fonte scelta. Ogni personaggio esce una sola volta per partita.</p>}
-          {portraits && <>
-            <PortraitSource source={archive} profile={profile} change={setProfile} />
-            <p className="hint" role="status">{starting
-              ? 'Preparazione del Morphing in corso. Il tempo di gioco partirà a sequenza pronta.'
-              : 'Dalla maschera al volto, un fotogramma al secondo su TV e telefoni.'}</p>
-          </>}
+          {morphImports && <p className="hint">Il Morphing userà solo le sequenze PNG già importate.</p>}
+          {portraits && starting && <p className="hint" role="status">Preparazione del Morphing in corso. Il tempo partirà a sequenza pronta.</p>}
           {music && <>
             <label>Lettore audio
               <select value={playerReady || echo ? playerId : ''} onChange={event => { setPlayerId(event.target.value); setMusicConsent(false); setFreeChoice(true); }} required>

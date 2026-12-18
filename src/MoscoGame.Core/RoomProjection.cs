@@ -7,10 +7,10 @@ public static partial class Engine
         var teamId = match.Members.Find(member => member.Id == actorId)?.TeamId ?? "";
         var phase = VisiblePhase(match);
         var remainingTotal = CurrentTotal(match, now);
-        var concealed=BetweenTurns(phase);
+        var concealed = BetweenTurns(phase) || phase == "teamReady";
         var guessing = match.Game == "words" && phase != "closed" && teamId == match.CurrentTeamId
             && teamId.Length > 0 && actorId != match.ExecutorId;
-        var showSubmission = !concealed && match.Game != "words" && Allows(match, "submission", phase, actorId, teamId)
+        var showSubmission = !concealed && match.Game is not ("words" or "draw") && Allows(match, "submission", phase, actorId, teamId)
             && (!IsPublic(match) || (phase == "closed" && match.RoundOutcome == "correct"));
         var actions = Actions(match, actorId);
         var resumeVotes = new List<string>();
@@ -55,6 +55,7 @@ public static partial class Engine
                 && (match.Game != "words" || actorId == match.ExecutorId),
             Card = concealed ? null : match.RoundOutcome=="cancelled" ? new CardView() : ProjectCard(match, visibleCard, phase, actorId, teamId, remainingTotal),
             LastCard = concealed || guessing || phase=="closed" ? null : ProjectCard(match, match.LastCard, "closed", actorId, teamId, remainingTotal),
+            DrawingMemberId = concealed ? "" : match.DrawingMemberId,
             Strokes = !concealed && Allows(match, "drawing", phase, actorId, teamId)
                 ? match.Strokes.Select(stroke => stroke.Select(point => point.ToList()).ToList()).ToList() : [],
             Submission = showSubmission ? match.Submission : "", AnswerMatches = showSubmission ? match.AnswerMatches : null,
@@ -103,6 +104,11 @@ public static partial class Engine
             AddOwnerActions(match, actions);
         }
 
+        if (match.Phase == "teamReady")
+        {
+            if (match.ExecutorId == actorId) actions.Add("beginTeam");
+            return actions;
+        }
         if (BetweenTurns(match.Phase))
         {
             if (owner) actions.Add("finish");
@@ -125,17 +131,10 @@ public static partial class Engine
             actions.Add("official");
         }
 
-        if (match.Game == "draw" && match.Phase == "playing" && match.ExecutorId == actorId)
+        if (match.Game == "draw" && match.Phase == "playing" && match.DrawingMemberId == actorId && !official)
         {
-            if (match.Strokes.Count < MaxStrokes)
-            {
-                actions.Add("stroke");
-            }
-
-            if (match.Strokes.Count > 0)
-            {
-                actions.AddRange(["undo", "clear"]);
-            }
+            if (match.Strokes.Count < MaxStrokes) actions.Add("stroke");
+            if (match.Strokes.Count > 0) actions.AddRange(["undo", "clear"]);
         }
 
         if (match.Game == "words" && match.Phase is "playing" or "verdict")
@@ -208,7 +207,13 @@ public static partial class Engine
         // A pause cannot be rejected or scored while silence is unconfirmed.
         if (match.Phase == "musicPause" && match.PauseVote is not null) return;
         var subject = teamId == SubjectTeamId(match);
-        if (match.Phase == "playing" && IsSimultaneousGame(match.Game))
+        if (match.Game == "draw")
+        {
+            if (subject && match.Phase == "playing") actions.Add("answered");
+            if (!subject && match.Phase == "verdict" && match.Proposal is not null)
+                actions.AddRange(["accept", "reject"]);
+        }
+        else if (match.Phase == "playing" && IsSimultaneousGame(match.Game))
         {
             if (!match.SimultaneousAnswers.ContainsKey(teamId)) actions.Add("submit");
         }
@@ -216,14 +221,14 @@ public static partial class Engine
         {
             actions.Add("buzz");
         }
-        else if (match.Game != "words" && subject && (match.Phase == "answering" || (match.Phase == "playing" && !IsPublic(match))))
+        else if (match.Game is "mime" or "lips" && match.Phase is "verdict" or "playing")
+        {
+            if (subject && match.Phase == "playing") actions.Add("submit");
+            AddVerdictActions(match.Proposal, subject, teamId, actions);
+        }
+        else if (subject && match.Phase == "answering")
         {
             actions.Add("submit");
-        }
-
-        if (match.Game != "words" && !IsPublic(match) && match.Phase is "verdict" or "playing")
-        {
-            AddVerdictActions(match.Proposal, subject, teamId, actions);
         }
 
         var vote = match.PauseVote ?? match.CancelVote;
@@ -341,9 +346,10 @@ public static partial class Engine
         if (match.Game == "words" && phase != "closed" && content is "answer" or "forbidden" or "prompt")
             return match.ExecutorId.Length > 0 && actorId == match.ExecutorId
                 || teamId.Length > 0 && teamId != match.CurrentTeamId;
+        if (match.Game == "draw" && content == "drawing" && (actorId == "tv" || actorId == match.DrawingMemberId)) return true;
         if (match.Game == "morph" && content == "frame" && phase != "closed") return true;
         if (match.Game == "order" && content == "prompt") return true;
-        if (match.Game == "mime" && phase != "closed" && (content is "answer" or "prompt"))
+        if (match.Game is "mime" or "draw" && phase != "closed" && (content is "answer" or "prompt"))
             return match.ExecutorId.Length > 0 && actorId == match.ExecutorId;
         if (content == "answer" && phase != "closed" && IsPublic(match))
         {
@@ -380,8 +386,8 @@ public static partial class Engine
             "In Parole vietate puoi personalizzare solo la visibilità a carta chiusa.");
         Require(!module.Public || move.Rules.All(rule => rule.Content != "answer" || rule.Phase == "closed"),
             "Nelle prove pubbliche la soluzione è disponibile solo dopo la chiusura.");
-        Require(module.Key != "mime" || move.Rules.All(rule => (rule.Content is not ("answer" or "prompt")) || rule.Phase == "closed" || rule.Audience == "executor"),
-            "Nel Mimo il soggetto è visibile soltanto all’esecutore prima della chiusura.");
+        Require(module.Key is not ("mime" or "draw") || move.Rules.All(rule => (rule.Content is not ("answer" or "prompt")) || rule.Phase == "closed" || rule.Audience == "executor"),
+            "Nel Mimo e nel Disegno il soggetto è visibile soltanto all’esecutore prima della chiusura.");
         var current = match.VisibilityProfiles.Find(profile => profile.Game == module.Key);
         var updated = new GameVisibility { Game = module.Key, Version = (current?.Version ?? 1) + 1, Rules = move.Rules };
         match.VisibilityProfiles.RemoveAll(profile => profile.Game == module.Key);

@@ -39,6 +39,12 @@ async function run(dynamic) {
       await p.getByText('Codice personale di recupero',{exact:true}).waitFor();
     }
     await button(host,'Deseleziona tutte').click();
+    // Both teams have a single phone. Drawing and mime require a second member.
+    await button(host,'Seleziona tutte').click();
+    for (const name of ['Disegno','Mimo']) {
+      assert.ok(!await host.getByRole('checkbox',{name,exact:true}).isChecked());
+    }
+    await button(host,'Deseleziona tutte').click();
     await host.getByRole('checkbox',{name:'Domande',exact:true}).check();
     assert.equal(await host.getByLabel('Fonte · Domande').inputValue(),'deck');
     if (dynamic) {

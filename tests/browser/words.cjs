@@ -59,6 +59,17 @@ async function run() {
     assert.equal(await button(speaker,'Sono pronto').count(),0);
     await button(judge,'Sono pronto').click();
     const card=p=>p.locator('.word-card > strong');
+    await button(speaker,'Avvia').waitFor();
+    const roomPath='/api/rooms/'+new URL(host.url()).pathname.split('/').pop();
+    for (const p of [host,guesser,speaker,judge,spectator]) {
+      const state=await p.evaluate(async url=>(await fetch(url)).json(),roomPath);
+      assert.equal(state.phase,'teamReady');
+      assert.equal(state.card,null);
+      assert.equal(state.actions.includes('beginTeam'),p===speaker);
+      assert.equal(await button(p,'Avvia').count(),Number(p===speaker));
+      assert.equal(await card(p).count(),0);
+    }
+    await button(speaker,'Avvia').click();
     const word=await card(speaker).innerText();
     assert.ok(words.some(c=>c.answer===word));
     const forbidden=await speaker.locator('.forbidden li').allInnerTexts();
@@ -95,7 +106,7 @@ async function run() {
     await judge.locator('.word-console').getByText('Sbagliato',{exact:true}).waitFor();
     await speaker.locator('.phone-bar > b').filter({hasText:'0 pt'}).waitFor();
     assert.deepEqual(errors,[]);
-    console.log('OK: Parole vietate, quattro telefoni, salto, conferma e contestazione.');
+    console.log('OK: Parole vietate, quattro telefoni, carta coperta fino ad Avvia, salto, conferma e contestazione.');
   } finally { await browser.close(); }
 }
 run().catch(e=>{ console.error(e); process.exitCode=1; });

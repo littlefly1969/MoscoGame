@@ -88,7 +88,7 @@ Apri MoscoGame via HTTPS e scegli **Installa MoscoGame**. Su iPhone usa Safari, 
 | --- | --- | --- |
 | Domande | Tutti | +3 alla squadra di turno, +2 a un'altra, −1 per risposta errata |
 | Parole vietate | Squadra di turno | Chi descrive e tutti gli avversari vedono la carta completa. +1 per successo, −1 per violazione concordata |
-| Disegno | Squadra di turno | Solo l'esecutore riceve il soggetto. Il disegno appare sugli altri schermi. +3 per successo |
+| Disegno | Squadra di turno | Carta e penna oppure un telefono come foglio. Il caposquadra segnala la risposta a voce. +3 con una conferma avversaria |
 | [Indovina cosa disegno](docs/DISEGNI.md) | Tutti | La matita traccia un disegno approvato. La prenotazione lo ferma. Punteggio come nelle domande |
 | Morphing | Tutti | La maschera si trasforma nella foto di un personaggio, un fotogramma al secondo. Una prenotazione ferma fotogramma e timer totale. Resta attivo il solo tempo di risposta |
 | Lettura delle labbra | Squadra di turno | L’esecutore articola in silenzio una frase. +3 per successo |
@@ -98,6 +98,21 @@ Apri MoscoGame via HTTPS e scegli **Installa MoscoGame**. Su iPhone usa Safari, 
 | Mimo | Squadra di turno | Un esecutore diverso dal telefono ufficiale mima un soggetto segreto |
 | Indovina chi sono | Tutti | Cinque indizi progressivi, da 5 a 1 punto alla prenotazione |
 | Metti in ordine | Tutti contemporaneamente | Quattro elementi, una consegna privata per squadra, +3 se l’ordine è esatto |
+
+### Avvio delle prove di squadra
+
+In **Parole vietate**, **Disegno**, **Mimo** e **Lettura delle labbra**, il server prepara una carta e attende. Solo l’esecutore vede **Avvia**. Quando lo preme, la carta si scopre e parte il tempo. Sul tabellone automatico si arriva a questo passaggio dopo le conferme dei telefoni ufficiali e il conto alla rovescia. In manuale basta la preparazione da parte della regia. Per Parole vietate **Avvia** serve solo alla prima carta del turno.
+
+### Disegno
+
+Il disegnatore e il caposquadra usano telefoni distinti. Prima di **Avvia**, il disegnatore sceglie il supporto per quel turno.
+
+- **Carta e penna** per disegnare dal vivo.
+- **Telefono** di un partecipante di qualsiasi squadra, esclusi i capisquadra. Il telefono scelto diventa il foglio e i tratti compaiono anche sulla TV. Se il disegnatore sceglie il proprio telefono, il primo tratto nasconde il soggetto.
+
+Solo il disegnatore vede il soggetto durante la prova. I compagni provano a indovinarlo a voce. Il caposquadra preme **Risposto** prima della scadenza per fermare il tempo. Basta **Conferma** da un solo caposquadra avversario per assegnare 3 punti. Con **Rifiuta** riprende lo stesso disegno con il tempo residuo. Se il tempo finisce senza una segnalazione, la prova si chiude senza punti.
+
+### Parole vietate
 
 **Parole vietate** si gioca a voce. Chi descrive evita anche la risposta e le parole che ne derivano. I compagni vedono il timer. Con **Superata** si attende **OK, superata** da un telefono ufficiale avversario. Con **Salta** si cambia subito carta a tempo in corso, senza punti. Il limite si rinnova ogni turno ed è regolabile da 0 a 10 in entrambe le modalità, con 3 salti iniziali.
 

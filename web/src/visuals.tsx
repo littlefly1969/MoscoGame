@@ -19,8 +19,8 @@ export const games = {
   },
   draw: {
     title: 'Disegno',
-    description: 'Disegna sul telefono, la TV fa da lavagna.',
-    direction: 'Indovina il soggetto del disegno',
+    description: 'Chi disegna vede il soggetto. La squadra indovina a voce.',
+    direction: 'Indovina il disegno a voce',
     public: false, seconds: 90, response: 10,
     color: 'mint',
     Icon: PencilLine,

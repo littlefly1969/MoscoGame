@@ -90,6 +90,7 @@ public sealed class Match
     public List<string> ResumeTeamIds { get; set; } = [];
     public List<string> PauseResumeTeamIds { get; set; } = [];
     public List<ScoreMove> Moves { get; set; } = [];
+    public string DrawingMemberId { get; set; } = "";
     public List<List<List<double>>> Strokes { get; set; } = [];
     public List<GameVisibility> VisibilityProfiles { get; set; } = [];
     public GameVisibility ActivityVisibility { get; set; } = new();
@@ -217,6 +218,7 @@ public sealed class RoomView
     public List<string> Actions { get; set; } = [];
     public CardView? Card { get; set; }
     public CardView? LastCard { get; set; }
+    public string DrawingMemberId { get; set; } = "";
     public List<List<List<double>>> Strokes { get; set; } = [];
     public string Submission { get; set; } = "";
     public bool TimedOut { get; set; }

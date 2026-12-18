@@ -130,6 +130,16 @@ def check_labs(case):
     actor = next(p for p in players.values() if p["id"] == room["executorId"])
     guesser = next(p for p in players.values() if p["official"] and p["teamId"] == actor["teamId"])
     judge = next(p for p in players.values() if p["official"] and p["teamId"] != actor["teamId"])
+    case.move(owner, room, "beginTeam", status=403, window=room["window"])
+    for seat in seats:
+        waiting = view(seat)
+        case.assertIsNone(waiting["card"])
+        case.assertEqual("beginTeam" in waiting["actions"], seat == actor)
+        if seat != actor:
+            move(seat, room, "beginTeam", 403, window=room["window"])
+    started = move(actor, room, "beginTeam", window=room["window"])
+    case.assertEqual(started["phase"], "playing")
+    room = case.room_view(owner, room_id)
     secret = view(actor)["card"]["answer"]
     case.assertTrue(secret)
     case.assertFalse(room["card"]["answer"])

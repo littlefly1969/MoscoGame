@@ -66,6 +66,7 @@ internal abstract class TeamClueModule(string key, int seconds, string reason) :
 
 internal sealed class DrawModule() : TeamClueModule("draw", 90, "Disegno indovinato")
 {
+    public override bool CanCredit(Match match) => !match.TimedOut;
     public override IReadOnlyList<VisibilityRule> Visibility => [.. base.Visibility, Rule("drawing", "all")];
 }
 

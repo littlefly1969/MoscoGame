@@ -403,11 +403,13 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             await Commit(db,tx,m,"system","tick",Identity.Id());
             throw Fault.Stale();
         }
-        // Parallel submissions and readiness votes commute only within the same
-        // server window. The engine still checks the actor and duplicate votes.
+        // A stroke in flight must not invalidate the captain's call. Parallel
+        // votes also commute within the same window, never across proposals.
         var sameWindow = move.Window == m.Window && m.Window.Length>0 && info.Revision>=0 && info.Revision<=m.Revision;
         var simultaneous = sameWindow && ((move.Type=="submit" && m.Phase=="playing" && Engine.IsSimultaneousGame(m.Game))
-            || (move.Type=="confirmReady" && m.Phase=="boardReady"));
+            || (move.Type=="confirmReady" && m.Phase=="boardReady")
+            || m.Game=="draw" && (move.Type=="answered" && m.Phase=="playing"
+                || move.Type is "accept" or "reject" && m.Phase=="verdict"));
         if (m.Revision != info.Revision && !simultaneous) throw Fault.Stale();
         if (move.Type=="submit" && Engine.IsSimultaneousGame(m.Game) && !simultaneous) throw Fault.Stale();
         var view = Engine.View(m,actor.Id,now);

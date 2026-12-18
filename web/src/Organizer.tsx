@@ -105,11 +105,11 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const selectedExecutor = executors.some(member => member.id === executor) ? executor : '';
   const ready = room.teams.length >= 2 && room.teams.every(team => team.officialId);
   const musicAvailable = players.some(p=>!playerStatus(p,room.id,needsConsent));
-  const mimeAvailable = automatic
+  const pairAvailable = automatic
     ? room.teams.length>=2 && room.teams.every(t=>room.members.filter(p=>p.teamId===t.id).length>=2)
     : nextMembers.length>=2;
   const availability:GameAvailability = id=>{
-    if(id==='mime' && !mimeAvailable) return {warning:true,text:automatic?'Servono due persone per squadra':'Servono due persone in turno'};
+    if((id==='mime'||id==='draw') && !pairAvailable) return {warning:true,text:automatic?'Servono due persone per squadra':'Servono due persone in turno'};
     if(id==='music' && !musicAvailable) return {warning:true,text:status || (room.lab?'Serve un lettore locale con brani':'Serve un lettore attivo con brani')};
     const {count,choice,loaded,quota}=editor.inspect(id);
     if(choice==='generate') return {text:'AI dinamica'};
@@ -131,7 +131,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
     return {text:count+' '+unit+' nel mazzo'};
   };
   const blocked = disabled || starting || !ready || !!guideError || editor.missing.length>0
-    || (automatic && !Object.keys(board.weights).length) || (uses('mime') && !mimeAvailable) || (generate && !profile.audience.trim())
+    || (automatic && !Object.keys(board.weights).length) || ((uses('mime')||uses('draw')) && !pairAvailable) || (generate && !profile.audience.trim())
     || (music && (!playerReady || (needsConsent && !musicConsent) || (room.lab && !labConsent))) || (usesMorph && !archive.items);
 
 
@@ -192,7 +192,10 @@ export function StartPanel({ room, send, disabled }: Controls) {
             {music && <p>Per giocare senza audio scegli «Indovina chi sono» e poi «Canzoni dagli indizi» come fonte.</p>}
             {simultaneous && <p>Ogni ordine esatto vale 3 punti. La velocità non dà punti extra.</p>}
           </div>
-          <p className="hint">{game === 'words'
+          {!publicGame && <p className="hint">L’esecutore preme «Avvia» sul proprio telefono per scoprire la carta e far partire il tempo.</p>}
+          <p className="hint">{game === 'draw'
+            ? 'Servono almeno due persone nella squadra di turno. Si disegna su carta o sul telefono di un partecipante che non sia caposquadra. Il caposquadra preme «Risposto» entro il tempo. Un caposquadra avversario conferma o rifiuta.'
+            : game === 'words'
             ? 'Chi descrive preme Superata o Salta. Tutti gli avversari vedono la carta e il loro telefono ufficiale conferma o segnala un errore.'
             : simultaneous
             ? 'Tutte le squadre rispondono in segreto dal telefono ufficiale, senza prenotarsi.'
@@ -331,18 +334,19 @@ export function InvitePanel({ code, tv = false }: { code: string; tv?: boolean }
 export function OfficialPanel({ team, room, send, disabled }: Controls & { team: Team }) {
   const [target, setTarget] = useState('');
   const members = room.members.filter(member => member.teamId === team.id && member.id !== team.officialId
-    && (room.phase === 'roundEnd' || member.id !== room.executorId));
+    && (room.phase === 'roundEnd' || (member.id !== room.executorId && member.id !== room.drawingMemberId)));
   if (!members.length) return null;
+  const selected=members.some(m=>m.id===target)?target:'';
   return (
     <form className="compact-form official-form" onSubmit={async event => {
       event.preventDefault();
-      if (target && await send({ type: 'official', memberId: target, teamId: team.id })) setTarget('');
+      if (selected && await send({ type: 'official', memberId: selected, teamId: team.id })) setTarget('');
     }}>
-      <label>Passa il telefono ufficiale<select value={target} onChange={event => setTarget(event.target.value)} required>
+      <label>Passa il telefono ufficiale<select value={selected} onChange={event => setTarget(event.target.value)} required>
         <option value="">Scegli una persona</option>
         {members.map(member => <option value={member.id} key={member.id}>{member.name}</option>)}
       </select></label>
-      <button className="button button-outline button-small" disabled={disabled || !target}>Trasferisci</button>
+      <button className="button button-outline button-small" disabled={disabled || !selected}>Trasferisci</button>
     </form>
   );
 }
@@ -367,10 +371,15 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
   const [rule, setRule] = useState<VisibilityRule>({ content: 'forbidden', phase: 'playing', audience: 'opponents' });
   const blocked = disabled || busy;
   const profile = room.visibilityProfiles?.find(item => item.game === game);
+  const executorOnly = (candidate:VisibilityRule) => (game==='mime' || game==='draw')
+    && candidate.phase!=='closed' && (candidate.content==='answer' || candidate.content==='prompt');
+  const updateRule = (next:VisibilityRule) => setRule(executorOnly(next) ? {...next,audience:'executor'} : next);
   useEffect(() => {
     const current = profile?.rules ?? [];
-    setRules(game === 'words' ? current.filter(item => item.phase === 'closed') : current);
+    setRules(current.filter(item=>game==='words' ? item.phase==='closed' : !executorOnly(item) || item.audience==='executor'));
     if (game === 'words') setRule({ content: 'answer', phase: 'closed', audience: 'all' });
+    else if (game==='draw') setRule({content:'drawing',phase:'playing',audience:'all'});
+    else if (game==='mime') setRule({content:'answer',phase:'playing',audience:'executor'});
   }, [game, profile?.version]);
 
   const run = async (operation: () => Promise<void>) => {
@@ -487,10 +496,13 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
           <p className="hint">Profilo v{profile?.version ?? 1}. Se togli tutte le regole di un contenuto, tornano quelle predefinite. Per le prove pubbliche la soluzione resta segreta fino alla chiusura.</p>
           <label>Gioco<select value={game} onChange={event => { setGame(event.target.value as Game); setRules([]); }}><GameOptions /></select></label>
           {game === 'words' && <p className="hint">Durante la prova la carta è riservata a chi descrive e agli avversari. Puoi cambiare la visibilità a carta chiusa.</p>}
+          {(game==='draw' || game==='mime') && <p className="hint">Prima della chiusura solo l’esecutore vede il soggetto.
+            {game==='draw' && ' Se si usa un foglio digitale, i tratti sono sempre visibili sulla TV e sul telefono scelto.'}</p>}
           <div className="start-settings">
             {(Object.keys(ruleChoices) as (keyof VisibilityRule)[]).map((field, index) =>
               <label key={field}>{['Contenuto', 'Fase', 'Pubblico'][index]}
-                <select disabled={game === 'words' && field === 'phase'} value={rule[field]} onChange={event => setRule({ ...rule, [field]: event.target.value })}>
+                <select disabled={(game === 'words' && field === 'phase') || (executorOnly(rule) && field==='audience')} value={rule[field]}
+                  onChange={event => updateRule({ ...rule, [field]: event.target.value })}>
                   {Object.entries(ruleChoices[field]).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
                 </select>
               </label>)}

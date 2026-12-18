@@ -206,7 +206,7 @@ def board(case):
         ready = wait_for("boardReady", link)
         confirmed = case.move(owner, ready, "confirmReady")
         case.move(other, confirmed, "confirmReady")
-        current = wait_for("playing", link)
+        current = wait_for("teamReady" if ready["game"] == "words" else "playing", link)
         game = current["game"]
         played.add(game)
         if game == "quiz":
@@ -215,9 +215,10 @@ def board(case):
             quiz_result(case, owner, current, QUIZ["answer"])
         else:
             case.assertEqual(game, "words")
+            actor = owner if current["executorId"] == owner.identity["id"] else other
+            current = case.begin_team(actor, current, owner)
             case.assertEqual(current["generationResult"]["source"], "archive")
             case.assertEqual(current["card"]["answer"], FIXTURE_WORDS[0]["answer"])
-            actor = owner if current["executorId"] == owner.identity["id"] else other
             result = case.move(actor, current, "pass")
             case.assertEqual(result["roundOutcome"], "deckExhausted")
     case.assertEqual(played, {"quiz", "words"})

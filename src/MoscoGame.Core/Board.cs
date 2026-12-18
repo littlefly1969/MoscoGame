@@ -88,8 +88,8 @@ public static partial class Engine
     {
         var options=move.Board ?? throw new InvalidOperationException("Imposta il tabellone.");
         var plan=Plan(options,move.Rounds,m.Teams.Count,Random.Shared);
-        Require(!options.Weights.ContainsKey("mime") || m.Teams.All(t=>m.Members.Count(p=>p.TeamId==t.Id)>=2),
-            "Per il Mimo servono due giocatori per squadra. Aggiungi i compagni o disattiva la prova.");
+        Require(!options.Weights.Keys.Any(game=>game is "mime" or "draw") || m.Teams.All(t=>m.Members.Count(p=>p.TeamId==t.Id)>=2),
+            "Per il Mimo e il Disegno servono due giocatori per squadra. Aggiungi i compagni o disattiva le prove.");
         if(move.Policies!=null) ConfigurePolicies(m,ValidatePolicies(move.Policies));
         m.Rounds=move.Rounds;
         m.Board=new BoardState { Options=options with { Confirmation="all" },Schedule=plan,Due=now };
@@ -109,6 +109,7 @@ public static partial class Engine
             && m.CancelVote==null,"Preparazione non disponibile.");
         m.Card=m.LastCard=null;
         m.Strokes.Clear();
+        m.DrawingMemberId="";
         m.OrderOptions.Clear();
         m.SimultaneousAnswers.Clear();
         m.ActivityVisibility=new();

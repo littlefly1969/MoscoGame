@@ -160,7 +160,7 @@ function WordBoard({ clue, words }: { clue: string; words: string[] }) {
 }
 
 function HiddenWord({ word, label }: { word: string; label: string }) {
-  const [shown, setShown] = useState(false);
+  const [shown, setShown] = useState(true);
   return (
     <div className="hidden-word">
       <button type="button" className="button button-outline" aria-expanded={shown} onClick={() => setShown(!shown)}>
@@ -172,16 +172,111 @@ function HiddenWord({ word, label }: { word: string; label: string }) {
   );
 }
 
-export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
+type StageProps = {
   room: RoomView; syncedAt: number; live: boolean; disabled?: boolean;
   send?: Controls['send'];
-}) {
+};
+
+function TeamStart({room,syncedAt,live,disabled,send}: StageProps) {
+  const [choice,setChoice]=useState('paper');
+  if(!room.game) return null;
+  const game=games[room.game];
+  const draw=room.game==='draw';
+  const performer=room.members.find(person=>person.id===room.executorId);
+  const candidates=draw?room.members.filter(person=>room.teams.some(t=>t.id===person.teamId && t.officialId!==person.id)):[];
+  const digital=draw && choice!=='paper';
+  const unavailable=digital && !candidates.some(person=>person.id===choice);
+  const canBegin=room.viewerId===room.executorId && room.actions.includes('beginTeam');
+  return <section className={'round-stage stage-'+game.color+' team-start'} aria-label={game.title}>
+    <div className="stage-head">
+      <div className="mode-info">
+        <span className={'mode-icon tile-'+game.color}><game.Icon size={24} aria-hidden="true"/></span>
+        <div><h2>{game.title}</h2><p>{teamName(room,room.currentTeamId)}</p></div>
+      </div>
+      <Timer room={room} syncedAt={syncedAt} live={live}/>
+    </div>
+    <div className="stage-content">
+      {canBegin && send ? <>
+        <h3>Sei tu l’esecutore</h3>
+        <p>Tieni lo schermo nascosto. Quando premi «Avvia» si scopre la carta e parte il tempo.</p>
+        {draw && <>
+          <label>Supporto per disegnare
+            <select aria-label="Supporto per disegnare" value={choice} onChange={event=>setChoice(event.target.value)}>
+              <option value="paper">Carta e penna</option>
+              {unavailable && <option value={choice} disabled>Telefono non più disponibile</option>}
+              {candidates.map(person=><option key={person.id} value={person.id}>
+                {person.name} · {teamName(room,person.teamId)}
+              </option>)}
+            </select>
+          </label>
+          <p className="hint">{choice===room.viewerId
+            ? 'Disegnerai qui. Il soggetto compare all’avvio e si nasconde al primo tratto. Potrai rivederlo in privato.'
+            : digital ? 'Usa il telefono scelto come foglio. Il soggetto resta sul tuo schermo e la TV mostra il disegno.'
+            : 'Puoi anche usare il telefono di un partecipante di qualsiasi squadra, esclusi i capisquadra.'}</p>
+        </>}
+        <button className="button button-primary" disabled={disabled || !live || unavailable}
+          onClick={()=>void send({type:'beginTeam',value:draw?(digital?'sheet':'paper'):undefined,memberId:digital?choice:undefined})}>
+          <Play size={22} aria-hidden="true"/>Avvia
+        </button>
+      </> : <div className="team-wait" role="status">
+        <LockKeyhole size={32} aria-hidden="true"/>
+        <h3>In attesa di {performer?.name || 'chi esegue la prova'}</h3>
+        <p>La carta resta coperta e il tempo è fermo finché l’esecutore non preme «Avvia».</p>
+      </div>}
+    </div>
+  </section>;
+}
+
+function DrawingDecision({room,send,disabled}:StageProps) {
+  if(room.phase==='playing' && send && room.actions.includes('answered')) return (
+    <button className="button button-primary draw-answered" disabled={disabled} onClick={()=>void send({type:'answered'})}>
+      <Check size={23} aria-hidden="true"/>Risposto
+    </button>
+  );
+  if(room.phase!=='verdict' || !room.proposal) return null;
+  return <section className="drawing-decision" aria-label="Conferma della risposta">
+    <h3 role="status">In attesa di un caposquadra avversario</h3>
+    {send && room.actions.includes('accept') && <>
+      <p>{teamName(room,room.currentTeamId)} ha dato la risposta giusta a voce? Se rifiuti, la prova riprende con il tempo rimasto.</p>
+      <div className="button-row">
+        <button className="button button-primary" disabled={disabled} onClick={()=>void send({type:'accept'})}>
+          <Check size={20} aria-hidden="true"/>Conferma
+        </button>
+        {room.actions.includes('reject') && <button className="button button-outline" disabled={disabled}
+          onClick={()=>void send({type:'reject'})}><X size={20} aria-hidden="true"/>Rifiuta</button>}
+      </div>
+    </>}
+  </section>;
+}
+
+function DrawingSurface({room,send,disabled=true}:StageProps) {
+  // Keep the subject hidden if the same phone resumes a sketch already underway.
+  const [shown,setShown]=useState(()=>room.phase==='playing' && !room.strokes.length);
+  const editable=room.actions.includes('stroke') && room.viewerId===room.drawingMemberId;
+  const subject=editable && room.viewerId===room.executorId && (room.card?.answer || room.card?.prompt);
+  return <div className="drawing-surface">
+    {subject && <button className="button button-outline sheet-subject" type="button" aria-expanded={shown}
+      aria-label={shown?'Nascondi il soggetto':'Mostra il soggetto'} onClick={()=>setShown(!shown)}>
+      {shown?<><EyeOff size={19} aria-hidden="true"/><strong>{subject}</strong></>
+        :<><Eye size={19} aria-hidden="true"/>Mostra il soggetto</>}
+    </button>}
+    <div onPointerDownCapture={()=>setShown(false)}>
+      <Drawing key={room.phase} strokes={room.strokes} editable={editable} disabled={disabled} send={send}
+        undo={room.actions.includes('undo')} clear={room.actions.includes('clear')}/>
+    </div>
+  </div>;
+}
+
+export function RoundStage(props: StageProps) {
+  const {room,syncedAt,live,disabled=true,send}=props;
   if (isPreparing(room)) return <BoardStage room={room} syncedAt={syncedAt} live={live} send={send} disabled={disabled} />;
   if (!room.game) return null;
+  if (room.phase==='teamReady') return <TeamStart key={room.turn} {...props}/>;
   const game = room.songClues ? { ...games[room.game], title: 'Indovina la canzone',
     direction: 'Cinque indizi, dal più difficile al più facile. Trova il titolo.' } : games[room.game];
   const closed = room.phase === 'roundEnd' || room.phase === 'finished';
   const executor = room.executorId === room.viewerId;
+  const ownSheet = room.game==='draw' && room.drawingMemberId===room.executorId;
   const card = room.card;
   const secret = card?.answer || (!game.public && card?.prompt);
   if (room.game === 'words' && !closed && room.teamId === room.currentTeamId && !executor) {
@@ -190,7 +285,7 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
     </section>;
   }
   const performer = room.members.find(member => member.id === room.executorId);
-  const mayDraw = room.actions.includes('stroke');
+  const sheet = room.members.find(member => member.id === room.drawingMemberId);
   const publicFrame = card?.frame && /^data:image\/(?:png|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(card.frame) ? card.frame : '';
   const mainTeam = room.teams.find(team => team.id === room.currentTeamId);
 
@@ -235,9 +330,9 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
           {executor ? <p>Mima il soggetto senza parole, suoni o oggetti. Tieni nascosto il telefono.</p>
             : <p>Osserva <strong>{performer?.name || 'chi esegue la prova'}</strong>. Il telefono ufficiale della squadra invia la risposta.</p>}
         </div>}
-        {room.game !== 'words' && !game.public && !closed && secret && executor && <HiddenWord key={secret} word={secret}
+        {room.game !== 'words' && !game.public && !closed && secret && executor && !ownSheet && <HiddenWord key={secret} word={secret}
           label={room.game === 'draw' || room.game === 'mime' ? 'Mostra il soggetto' : room.game === 'lips' ? 'Mostra la frase' : 'Mostra la parola'} />}
-        {room.game !== 'words' && !game.public && !closed && secret && !executor && <p className="revealed-word">{secret}</p>}
+        {room.game !== 'words' && room.game !== 'draw' && !game.public && !closed && secret && !executor && <p className="revealed-word">{secret}</p>}
         {room.game === 'lips' && !closed && <div className="empty-stage silent-stage">
           <VolumeX size={48} aria-hidden="true" />
           {executor ? <p>Guarda la squadra e articola la frase senza emettere suoni. Tieni nascosto lo schermo.</p>
@@ -257,11 +352,14 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
               <LockKeyhole size={32} aria-hidden="true" />
               <p>Ascolta gli indizi e rispondi a voce.</p>
             </div>)}
-        {room.game === 'draw' && !closed && <p className="hint">{executor
-          ? 'Disegna qui con il dito, senza usare lettere o numeri.'
-          : <><strong>{performer?.name}</strong> disegna. La squadra risponde dal telefono ufficiale.</>}</p>}
-        {room.game === 'draw' && <Drawing key={room.turn} strokes={room.strokes} editable={mayDraw}
-          disabled={disabled} send={send} undo={room.actions.includes('undo')} clear={room.actions.includes('clear')} />}
+        {room.game === 'draw' && room.phase==='playing' && <p className="hint">{executor
+          ? <>Disegna {ownSheet?'qui sotto':sheet?'sul telefono di '+sheet.name:'su carta'}, senza lettere né numeri.</>
+          : sheet?.id===room.viewerId
+          ? <>Questo telefono è il foglio. Passalo a <strong>{performer?.name}</strong> per disegnare.</>
+          : <><strong>{performer?.name}</strong> disegna {sheet?'sul foglio digitale':'su carta'}. La squadra risponde a voce.</>}
+          {room.actions.includes('answered') && ' Premi «Risposto» appena la tua squadra indovina.'}</p>}
+        {room.game==='draw' && <DrawingDecision {...props}/>}
+        {room.game==='draw' && room.drawingMemberId && <DrawingSurface key={room.turn} {...props}/>}
         {closed && !secret && room.game==='words' && <p>{room.roundOutcome==='cancelled' ? 'Turno annullato.' : 'Tempo terminato. Nessuna parola da mostrare.'}</p>}
         {closed && secret && <div className="solution">
           <span>Soluzione</span><strong>{secret}</strong>
@@ -599,7 +697,7 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
                 {room.board && ' Sostituisce la prova prevista dal tabellone e richiede una nuova conferma delle squadre.'}</p>
             </div>}
             <RoundStage {...controls} live={connected} syncedAt={syncedAt} />
-            {isPreparing(room) || room.phase==='roundEnd' ? null : room.game === 'words'
+            {isPreparing(room) || room.phase==='roundEnd' || room.phase==='teamReady' || room.game==='draw' ? null : room.game === 'words'
               ? <WordConsole {...controls} />
               : room.simultaneous
               ? <OrderConsole key={room.turn} {...controls} />

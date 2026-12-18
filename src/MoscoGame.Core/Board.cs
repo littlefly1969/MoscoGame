@@ -44,7 +44,7 @@ public static partial class Engine
         Require(options.WordPasses is >=0 and <=10, "Sono consentiti da 0 a 10 salti per turno.");
         Require(options.SketchSeconds is >=10 and <=180,"Per il disegno AI scegli da 10 a 180 secondi.");
         var weights=options.Weights;
-        Require(weights is {Count: >0 and <=13} && weights.All(p=>Games.Any(g=>g.Key==p.Key)
+        Require(weights is {Count: >0} && weights.Count <= Games.Length && weights.All(p=>Games.Any(g=>g.Key==p.Key)
             && p.Value is >=1 and <=100), "Seleziona almeno una prova con peso da 1 a 100.");
         Require(options.Interval is >=2 and <=60 && options.Countdown is >=1 and <=10 &&
             options.Confirmation is "auto" or "executor" or "all","Controlla intervallo, conto alla rovescia e conferme.");

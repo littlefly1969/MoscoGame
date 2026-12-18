@@ -14,7 +14,6 @@ import { LiveGuidance } from './RoundSources';
 import { InvitePanel, OfficialPanel, OrganizerPanel, StartPanel } from './Organizer';
 import { Loading, Notice, phaseLabel } from './ui';
 import { games, TeamMark } from './visuals';
-import { PhotoCreditLine } from './ZoomPhotoEditor';
 import { OrderConsole, PartyStage, SimultaneousResults } from './PartyGames';
 
 type Controls = { room: RoomView; send: (move: Move) => Promise<boolean>; disabled: boolean };
@@ -92,7 +91,6 @@ export function Winners({ room }: { room: RoomView }) {
       {room.card?.answer && <span>Ultima soluzione · <strong>{room.card.answer}</strong>
         {(room.game === 'music' || room.songClues || room.game === 'morph') && room.card.explanation && <> · {room.card.explanation}</>}</span>}
       {room.card?.songFacts?.map(fact => <p key={fact}>{fact}</p>)}
-      {room.card?.photoCredit && <PhotoCreditLine credit={room.card.photoCredit} />}
       {room.simultaneous && <SimultaneousResults room={room} />}
     </section>
   );
@@ -223,9 +221,9 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
         {room.game === 'sketch' && (card?.sketch
           ? <SketchCanvas data={card.sketch} running={live && room.phase==='playing'} syncedAt={syncedAt} />
           : <p className="hint">Disegno non disponibile per questo schermo.</p>)}
-        {(room.game === 'morph' || room.game === 'zoom') && (publicFrame
+        {room.game === 'morph' && (publicFrame
           ? <figure className="morph-frame">
-              <img src={publicFrame} alt={closed && card?.answer ? card.answer : room.game === 'zoom' ? 'Dettaglio ingrandito da riconoscere' : 'Figura in trasformazione'} />
+              <img src={publicFrame} alt={closed && card?.answer ? card.answer : 'Figura in trasformazione'} />
               {card && !!room.frameCount && <figcaption>
                 Fotogramma {card.frameIndex + 1} / {room.frameCount}
                 <progress aria-label="Avanzamento della rivelazione" value={card.frameIndex + 1} max={room.frameCount} />
@@ -269,7 +267,6 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
           <span>Soluzione</span><strong>{secret}</strong>
           {card?.explanation && <p>{card.explanation}</p>}
           {card?.songFacts?.map(fact => <p key={fact}>{fact}</p>)}
-          {card?.photoCredit && <PhotoCreditLine credit={card.photoCredit} />}
         </div>}
         {room.game === 'words' && !closed && !card?.answer && room.lastCard?.answer && <p className="hint">
           Carta precedente <strong>{room.lastCard.answer}</strong>

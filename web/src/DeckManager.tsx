@@ -2,7 +2,6 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Download, Eye, EyeOff, FolderInput, RefreshCw } from 'lucide-react';
 import { api, ApiError, message, type Card, type Game } from './api';
 import { Loading, Notice } from './ui';
-import { PhotoCreditLine } from './ZoomPhotoEditor';
 
 export const origins = {
   import:'Importazione', prepared:'Lotti AI', sketch:'Disegni AI',
@@ -48,7 +47,6 @@ function ImportEditor({card,busy,save,cancel}: {
         <textarea name="variants" rows={2} defaultValue={card.variants?.join('\n')}/></label>}
       <label>Spiegazione<textarea name="explanation" rows={2} maxLength={1000} defaultValue={card.explanation}
         required={['order','guillotine','person'].includes(game)}/></label>
-      {card.photoCredit && <PhotoCreditLine credit={card.photoCredit}/>}
       {!!card.frames?.length && <div className="gen-frames">
         {card.frames.map((frame,i)=><img src={frame} key={i} alt={'Fotogramma '+(i+1)}/>)}</div>}
       <div className="button-row"><button type="submit" className="button button-primary">Salva modifiche</button>

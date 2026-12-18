@@ -872,17 +872,6 @@ class MoscoGameIntegration(unittest.TestCase):
         self.expect(one.request("POST", "/api/generate", body), 429)
         self.expect(two.request("POST", "/api/generate", body), 403)
 
-    def test_zoom_photo_api_authorization_and_metadata(self):
-        owner = self.host
-        room, _ = self.teams(owner, [[owner], [self.bruno]])
-        tv = self.pair_tv(owner, room)
-        path = "/api/zoom/photos/search"
-        self.expect(self.browser().request("POST", path, {"query": "fiore"}), 401)
-        self.expect(tv.request("POST", path, {"query": "fiore"}), 403)
-        self.expect(owner.request("POST", path, {"query": "https://127.0.0.1"}), 400)
-        self.expect(owner.request("POST", "/api/zoom/photos/select", {"pageId": -1}), 400)
-        self.expect(owner.request("POST", path, {"query": "x"*101}), 400)
-
     def test_party_simultaneous_order_and_device_fallback(self):
         owner = self.host
         room, (a, b, c) = self.teams(owner, [[owner], [self.bruno], [self.carla]])

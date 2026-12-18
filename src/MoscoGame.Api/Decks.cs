@@ -51,10 +51,10 @@ public sealed partial class Rooms
         var entries=await db.Rows("""
             SELECT game,origin,deck,owner_id<>$1,state,count(*)::int
             FROM deck_entries WHERE (owner_id=$1 OR scope='global' AND state='approved')
-                AND (room_id IS NULL OR room_id=$2)
+                AND (room_id IS NULL OR room_id=$2) AND game=ANY($3)
             GROUP BY game,origin,deck,owner_id<>$1,state ORDER BY game,deck,origin
             """,r=>new { game=r.GetString(0),origin=r.GetString(1),name=r.GetString(2),
-                shared=r.GetBoolean(3),state=r.GetString(4),count=r.GetInt32(5)},actor.Id,room);
+                shared=r.GetBoolean(3),state=r.GetString(4),count=r.GetInt32(5)},actor.Id,room,AllGames);
         var pending=await db.Rows("""
             SELECT CASE WHEN kind='song' THEN 'music' ELSE kind END,target-produced,state='paused'
                 FROM prepared_batches WHERE owner_id=$1 AND state IN ('running','paused')
@@ -86,8 +86,7 @@ public sealed partial class Rooms
             SELECT origin||':'||id,origin,deck,state,revision,plays,scope,difficulty,
                 CASE WHEN $4 THEN coalesce(body->>'answer',body->>'name',body->>'title','') END,
                 CASE WHEN $4 THEN coalesce(category,'') END,
-                CASE WHEN $5 THEN body::text END,
-                CASE WHEN $4 AND game='zoom' THEN (body->'photoCredit'->>'pageId')::int END
+                CASE WHEN $5 THEN body::text END
             FROM deck_entries WHERE (room_id IS NULL OR room_id=$7) AND owner_id=$1 AND game=$2 AND ($3='' OR origin||':'||id=$3)
                 AND (cardinality($6::text[])=0 OR origin||':'||id=ANY($6))
             ORDER BY deck,origin,id
@@ -99,7 +98,6 @@ public sealed partial class Rooms
                 {
                     item["answer"]=r.GetString(8);
                     item["category"]=r.GetString(9);
-                    if(!r.IsDBNull(11)) item["pageId"]=r.GetInt32(11);
                     if(!labelsOnly) item["card"]=JsonNode.Parse(r.GetString(10));
                 }
                 return item;
@@ -138,7 +136,7 @@ public sealed partial class Rooms
         try
         {
             var card=CardService.ParseImport(input.GetRawText());
-            if(game!=null && game!=card.Game) throw Fault.Invalid("La carta appartiene a un altro gioco.");
+            if(!AllGames.Contains(card.Game) || game!=null && game!=card.Game) throw Fault.Invalid("La carta appartiene a un altro gioco.");
             card.Id=Identity.Id();
             return card;
         }
@@ -173,7 +171,7 @@ public sealed partial class Rooms
 
     private async Task<object> ChangeImport(Actor actor,string game,string action,EditImport body)
     {
-        if(body.Id?.StartsWith("import:",StringComparison.Ordinal)!=true || action is not ("edit" or "withdraw" or "approve"))
+        if(!AllGames.Contains(game) || body.Id?.StartsWith("import:",StringComparison.Ordinal)!=true || action is not ("edit" or "withdraw" or "approve"))
             throw Fault.Invalid("Operazione non valida per questa carta.");
         string id=body.Id[7..];
         await using var db=await pool.OpenConnectionAsync();

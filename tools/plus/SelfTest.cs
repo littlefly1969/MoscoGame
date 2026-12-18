@@ -226,7 +226,7 @@ internal static partial class SelfTest
         await RejectAsync(() => CardDraft.GenerateAsync(plan, session, model,
             quiz with { Game = "music", Choices = [new PlanChoice(track, "Sole", "Orchestra")] }, json, ct),
             "elenco autorizzato");
-        foreach(var unsupported in new[]{"zoom","morph","portrait"})
+        foreach(var unsupported in new[]{"morph","portrait"})
             await RejectAsync(() => CardDraft.GenerateAsync(plan,session,model,
                 quiz with { Game=unsupported },json,ct),"Parametri");
         await RejectAsync(() => CardDraft.GenerateAsync(plan,session,model,

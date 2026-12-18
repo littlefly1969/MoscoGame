@@ -13,6 +13,7 @@ public sealed class Recovery(NpgsqlDataSource pool, Rooms rooms, ILogger<Recover
         lease = await pool.OpenConnectionAsync(ct);
         if (await lease.Scalar("SELECT 'locked' WHERE pg_try_advisory_lock(46732492)") == null)
             throw new InvalidOperationException("Esiste già un server MoscoGame attivo su questo database.");
+        await rooms.ReconcileCatalog(lease);
         var ids = await lease.Rows("""
             SELECT id FROM rooms WHERE state->>'phase'
             IN ('musicStart','musicPause','musicResume','playing','answering','feedback','verdict','ready','paused','pauseVote','countdown')
@@ -51,6 +52,46 @@ public sealed class Recovery(NpgsqlDataSource pool, Rooms rooms, ILogger<Recover
 
 public sealed partial class Rooms
 {
+    // A retired game must not prevent the service from restarting. Keep points,
+    // teams and completed turns. An incompatible plan continues under manual control.
+    internal async Task ReconcileCatalog(NpgsqlConnection db)
+    {
+        var ids=await db.Rows("""
+            SELECT id FROM rooms WHERE schema_version=1 AND (
+                (coalesce(state->>'game','')<>'' AND state->>'game'<>ALL($1))
+                OR EXISTS (SELECT FROM jsonb_array_elements_text(state#>'{board,schedule}')
+                    WITH ORDINALITY AS s(game,n) WHERE n>(state->>'turn')::int AND game<>ALL($1))
+                OR EXISTS (SELECT FROM jsonb_object_keys(state#>'{policies,overrides}') k WHERE k<>ALL($1)))
+            """, r=>r.GetString(0), (object)AllGames);
+        foreach (var id in ids)
+        {
+            await using var tx=await db.BeginTransactionAsync();
+            var m=await Load(db,id,true);
+            foreach(var key in m.Policies.Overrides.Keys.Except(AllGames).ToArray())
+                m.Policies.Overrides.Remove(key);
+            var retired=m.Game!="" && !AllGames.Contains(m.Game);
+            if(retired || m.Board?.Schedule.Skip(m.Turn).Except(AllGames).Any()==true)
+            {
+                m.Board=null;
+                await db.Exec("DELETE FROM board_jobs WHERE room_id=$1",id);
+                if(retired || Engine.BetweenTurns(m.Phase) || m.Phase=="suspended" && Engine.BetweenTurns(m.SuspendedPhase))
+                {
+                    m.Game=m.Window=m.AnswerTeamId=m.Submission=m.SuspendedPhase=m.PausedPhase="";
+                    m.Phase=m.Phase=="finished" || m.Turn>=m.Teams.Count*m.Rounds ? "finished"
+                        : m.Turn==0 ? "lobby" : "roundEnd";
+                    m.Card=m.LastCard=null;
+                    m.ClockStartedAt=m.FeedbackUntil=null;
+                    m.TotalTicks=m.ResponseTicks=0;
+                    m.PauseVote=m.CancelVote=null;
+                    m.Proposal=null;
+                    m.AnswerMatches=null;
+                    m.RoundOutcome="cancelled";
+                }
+            }
+            await Commit(db,tx,m,"system","catalog-update",Identity.Id());
+        }
+    }
+
     internal async Task Recover(string id)
     {
         await using var db = await pool.OpenConnectionAsync();

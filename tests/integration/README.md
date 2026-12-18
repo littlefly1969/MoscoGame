@@ -21,10 +21,18 @@ python3 -B tests/integration/run.py --ca-file /percorso/certificato-locale.pem \
 | --- | --- |
 | Account | Autenticazione, attributi del cookie, revoca al logout, sostituzione della sessione, origine, intestazione obbligatoria e tipo di contenuto |
 | Partite | Isolamento tra stanze attive, inviti, ruoli, trasferimento del telefono ufficiale, prenotazioni simultanee e richieste ripetute o scadute |
-| Giochi | Esito bilaterale e contestazione, rotazione e classifica, timer separati, scadenze, morphing e una sola finestra di esclusione, carte segrete e lavagna |
+| Giochi | Verdetto automatico nelle prove pubbliche, conferma e contestazione nelle prove a carta segreta, rotazione e classifica, timer separati, scadenze, morphing e lavagna |
 | Consensi | Pausa a maggioranza, penalità applicata una volta, ripresa unanime, compensazione da annullamento e ripresa dopo riconnessione |
 | TV e SignalR | Abbinamento e uso singolo del codice segreto, sola lettura, viste filtrate, autorizzazione alla sottoscrizione e notifica della revisione via HTTPS Long Polling |
 | ESP32 | API con token per squadra, esclusività del buzzer, modalità buzz/risposta/timer, finestra obsoleta, deduplicazione e revoca |
+
+## Musica nel simulatore
+
+```bash
+python3 -B tests/integration/labs.py --ca-file /percorso/certificato-locale.pem
+```
+
+Il test usa una TV virtuale e un lettore locale simulato con due brani fittizi. Verifica che la regia debba inviare `labMusicConsent: true` sia per l’avvio manuale sia per il tabellone automatico. Controlla che il server rifiuti gli avvii dalle postazioni simulate e l’uso di Echo, tenga nascosti titolo e artista durante la prova e ripristini lo stesso brano dopo un errore del lettore.
 
 ## Dieci partite concorrenti
 
@@ -45,7 +53,7 @@ python3 -B tests/integration/run.py --ca-file /percorso/certificato-locale.pem \
   --prepare-checkpoint /percorso/checkpoint-test.json
 ```
 
-Riavvia il processo backend mantenendo database, origine e certificato. Attendi che `GET /health` torni disponibile, poi verifica lo stato sospeso e completa l'accordo in sospeso.
+Riavvia il processo backend mantenendo database, origine e certificato. Attendi che `GET /health` torni disponibile, poi verifica lo stato sospeso e completa la risposta prenotata prima del riavvio.
 
 ```bash
 python3 -B tests/integration/run.py --ca-file /percorso/certificato-locale.pem \

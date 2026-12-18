@@ -5,7 +5,7 @@ namespace MoscoGame.Api;
 
 public sealed partial class Rooms
 {
-    private static string[] AllGames=>[..Games,"morph","zoom","sketch"];
+    private static string[] AllGames=>[..Games,"morph","sketch"];
     private static bool Dynamic(string game)=>game!="words" && Games.Contains(game);
 
     private static GameSource ValidateSource(string game,GameSource? source)

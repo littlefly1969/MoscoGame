@@ -1,4 +1,4 @@
-import { CircleHelp, Paintbrush, Music2, PencilLine, ScanFace, Speech, TextSearch, VolumeX, Link2, Search, Drama, UserRound, ListOrdered } from 'lucide-react';
+import { CircleHelp, Paintbrush, Music2, PencilLine, ScanFace, Speech, TextSearch, VolumeX, Link2, Drama, UserRound, ListOrdered } from 'lucide-react';
 
 export const games = {
   quiz: {
@@ -61,11 +61,6 @@ export const games = {
     title: 'Ghigliottina', description: 'Cinque parole, un unico collegamento.',
     direction: 'Trova la parola comune e prenota', public: true, seconds: 60, response: 15,
     color: 'lemon', Icon: Link2,
-  },
-  zoom: {
-    title: 'Zoom misterioso', description: 'Un dettaglio diventa un’immagine completa.',
-    direction: 'Riconosci il soggetto e prenota', public: true, seconds: 30, response: 12,
-    color: 'sky', Icon: Search,
   },
   mime: {
     title: 'Mimo', description: 'Il corpo parla, le parole no.',

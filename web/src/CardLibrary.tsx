@@ -1,12 +1,10 @@
 import { useState } from 'react';
-import { Download, FileUp, Images, Sparkles } from 'lucide-react';
+import { Download, FileUp, Sparkles } from 'lucide-react';
 import { api, ApiError, message, type Card, type Game, type GenerationProfile, type GenerationResult } from './api';
 import { Notice } from './ui';
 import { games } from './visuals';
 import { GenerationBadge, GenerationPanel, useChatSettings } from './Generation';
-import { ZoomPhotoEditor } from './ZoomPhotoEditor';
-
-import { GameOptions, gameIds, textGame } from './GameOptions';
+import { GameOptions, gameIds } from './GameOptions';
 
 type Preview = Card & { generationResult?: GenerationResult };
 const uploadLimit = 900 * 1024;
@@ -26,20 +24,20 @@ async function saveCards(cards:Card[],deck:string) {
   return game;
 }
 
-export function CardLibrary({initial,manage,photo=false}: {
-  initial:Game; manage:(game:Game)=>void; photo?:boolean;
+export function CardLibrary({initial,manage,generate}: {
+  initial:Game; manage:(game:Game)=>void; generate:(game:Game)=>void;
 }) {
   const [preview,setPreview]=useState<Preview>();
   const [draft,setDraft]=useState<GenerationProfile>();
-  const [game,setGame]=useState<Game>(textGame(initial)?initial:'quiz');
+  const [game,setGame]=useState<Game>(initial);
   const [target,setTarget]=useState<Game>(initial);
   const [deck,setDeck]=useState('Personale');
-  const [mode,setMode]=useState<'import'|'generate'|'photo'|'export'>(photo?'photo':'import');
-  const {settings,error:settingsError,retry}=useChatSettings(mode==='generate');
+  const [mode,setMode]=useState<'import'|'generate'|'export'>('import');
+  const dedicated=game==='music'||game==='sketch'||game==='morph';
+  const {settings,error:settingsError,retry}=useChatSettings(mode==='generate'&&!dedicated);
   const profile=draft??settings?.profile;
   const [error,setError]=useState('');
   const [success,setSuccess]=useState('');
-  const [photoRevision,setPhotoRevision]=useState(0);
   const [busy,setBusy]=useState(false);
   const run=async (operation:()=>Promise<void>)=>{
     setBusy(true);setError('');setSuccess('');
@@ -55,7 +53,7 @@ export function CardLibrary({initial,manage,photo=false}: {
     required maxLength={80} placeholder="Es. Cinema italiano" /></label>;
   return <section className="stack catalog-sheet">
     <div className="button-row" aria-label="Strumenti per le carte">
-      {([['import','Importa JSON',FileUp],['export','Esporta',Download],['photo','Foto per Zoom',Images],
+      {([['import','Importa JSON',FileUp],['export','Esporta',Download],
         ['generate','Genera',Sparkles]] as const).map(([id,title,Icon])=>
         <button type="button" className="button button-outline button-small" disabled={busy} aria-pressed={mode===id}
           key={id} onClick={()=>{setMode(id);setError('');setSuccess('');setPreview(undefined);}}>
@@ -82,7 +80,7 @@ export function CardLibrary({initial,manage,photo=false}: {
       });
     }}>
       <p>Carica una carta o un elenco JSON dello stesso gioco. Le carte entrano subito nel tuo mazzo privato dopo la verifica.</p>
-      <p className="hint">Fino a 100 carte e 900 KiB per volta. Per Morphing e Zoom puoi importare sequenze PNG. Usa gli archivi dedicati per i volti, i disegni AI e le canzoni.</p>
+      <p className="hint">Fino a 100 carte e 900 KiB per volta. Per il Morphing puoi importare sequenze PNG. Usa gli archivi dedicati per i volti, i disegni AI e le canzoni.</p>
       <fieldset className="stack" disabled={busy}>
         {deckName}
         <label>File JSON<input type="file" name="file" accept=".json,application/json"/></label>
@@ -96,46 +94,51 @@ export function CardLibrary({initial,manage,photo=false}: {
       <label>Gioco da esportare<select value={target} onChange={e=>setTarget(e.target.value as Game)}><GameOptions/></select></label>
       <button className="button button-primary" onClick={()=>manage(target)}>Scegli le carte</button>
     </div>}
-    {mode==='photo' && <>{deckName}<ZoomPhotoEditor key={photoRevision} initialAnswer="" disabled={busy||!deck.trim()} onSave={card=>run(async()=>{
-      await api<Card>('/api/cards?deck='+encodeURIComponent(deck.trim()),card);
-      setPhotoRevision(n=>n+1);
-      saved('zoom');
-    })}/></>}
     {mode==='generate' && <>
-      {settingsError && <div className="button-row"><Notice error>{settingsError}</Notice>
-        <button type="button" className="button button-outline" disabled={busy} onClick={retry}>Riprova</button></div>}
-      {profile?<form className="stack" onSubmit={event=>{
-        event.preventDefault();
-        if(busy||!profile.audience.trim()) return;
-        setPreview(undefined);
-        void run(async()=>setPreview(await api<Preview>('/api/generate',{game,profile,provider:'chatgpt'})));
-      }}>
-        <fieldset className="stack" disabled={busy}>
-          <p>Genera una singola carta da verificare. Per prepararne più di una usa «Generazione».</p>
-          <label>Gioco<select value={game} onChange={e=>{setGame(e.target.value as Game);setPreview(undefined);}}>
-            <GameOptions generating/></select></label>
-          <GenerationPanel profile={profile} game={game} instructions={settings?.instructions[game]}
-            change={next=>{setDraft(next);setPreview(undefined);}}/>
-          <button type="submit" className="button button-primary" disabled={!profile.audience.trim()}>
-            {busy?'Preparazione in corso…':'Genera anteprima'}</button>
-        </fieldset>
-      </form>:!settingsError && <p className="hint" role="status">Recupero delle preferenze…</p>}
-      {preview && <article className="card-preview stack">
-        <GenerationBadge result={preview.generationResult}/>
-        <h3>Anteprima da verificare</h3>
-        {preview.prompt && <p>{preview.prompt}</p>}
-        <p><strong>Soluzione</strong> · {preview.answer}</p>
-        {!!preview.items?.length && <div className="stack"><strong>{preview.game==='order'?'Ordine corretto':'Indizi'}</strong>
-          <ol>{preview.items.map(item=><li key={item}>{item}</li>)}</ol></div>}
-        {!!preview.variants?.length && <p>Altre risposte · {preview.variants.join(', ')}</p>}
-        {!!preview.forbidden?.length && <p>Parole vietate · {preview.forbidden.join(', ')}</p>}
-        {preview.explanation && <p>{preview.explanation}</p>}
-        {deckName}
-        <button className="button button-primary" disabled={busy||!deck.trim()} onClick={()=>void run(async()=>{
-          const {generationResult:_,...card}=preview;
-          saved(await saveCards([card],deck));
-        })}>Approva e salva</button>
-      </article>}
+      <label>Gioco<select value={game} disabled={busy} onChange={e=>{
+        setGame(e.target.value as Game);setPreview(undefined);setError('');setSuccess('');
+      }}><GameOptions/></select></label>
+      {dedicated?<div className="stack">
+        <p>{game==='music'?'Prepara le schede dei brani e gli indizi nell’archivio canzoni.':
+          game==='sketch'?'Prepara e controlla i disegni nell’archivio disegni AI.':
+          'Scegli volti e personaggi approvati oppure importa una sequenza PNG.'}</p>
+        <button className="button button-primary" onClick={()=>generate(game)}>
+          {game==='music'?'Prepara canzoni':game==='sketch'?'Prepara disegni':'Prepara il Morphing'}
+        </button>
+      </div>:<>
+        {settingsError && <div className="button-row"><Notice error>{settingsError}</Notice>
+          <button type="button" className="button button-outline" disabled={busy} onClick={retry}>Riprova</button></div>}
+        {profile?<form className="stack" onSubmit={event=>{
+          event.preventDefault();
+          if(busy||!profile.audience.trim()) return;
+          setPreview(undefined);
+          void run(async()=>setPreview(await api<Preview>('/api/generate',{game,profile,provider:'chatgpt'})));
+        }}>
+          <fieldset className="stack" disabled={busy}>
+            <p>Genera una singola carta da verificare. Per prepararne più di una usa «Generazione».</p>
+            <GenerationPanel profile={profile} game={game} instructions={settings?.instructions[game]}
+              change={next=>{setDraft(next);setPreview(undefined);}}/>
+            <button type="submit" className="button button-primary" disabled={!profile.audience.trim()}>
+              {busy?'Preparazione in corso…':'Genera anteprima'}</button>
+          </fieldset>
+        </form>:!settingsError && <p className="hint" role="status">Recupero delle preferenze…</p>}
+        {preview && <article className="card-preview stack">
+          <GenerationBadge result={preview.generationResult}/>
+          <h3>Anteprima da verificare</h3>
+          {preview.prompt && <p>{preview.prompt}</p>}
+          <p><strong>Soluzione</strong> · {preview.answer}</p>
+          {!!preview.items?.length && <div className="stack"><strong>{preview.game==='order'?'Ordine corretto':'Indizi'}</strong>
+            <ol>{preview.items.map(item=><li key={item}>{item}</li>)}</ol></div>}
+          {!!preview.variants?.length && <p>Altre risposte · {preview.variants.join(', ')}</p>}
+          {!!preview.forbidden?.length && <p>Parole vietate · {preview.forbidden.join(', ')}</p>}
+          {preview.explanation && <p>{preview.explanation}</p>}
+          {deckName}
+          <button className="button button-primary" disabled={busy||!deck.trim()} onClick={()=>void run(async()=>{
+            const {generationResult:_,...card}=preview;
+            saved(await saveCards([card],deck));
+          })}>Approva e salva</button>
+        </article>}
+      </>}
     </>}
   </section>;
 }

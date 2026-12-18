@@ -14,7 +14,11 @@ const storage = 'mosco.board.v1';
 function saved(): Preset[] {
   try {
     const data = JSON.parse(localStorage.getItem(storage) || '[]');
-    return Array.isArray(data) ? data.filter(p => typeof p?.name === 'string' && p.board?.weights && Number.isInteger(p.rounds)) : [];
+    if (!Array.isArray(data)) return [];
+    return data.filter(p => typeof p?.name === 'string' && p.board?.weights && Number.isInteger(p.rounds))
+      .map((p:Preset) => ({...p,board:{...p.board,weights:Object.fromEntries(
+        gameIds.filter(id=>p.board.weights[id]).map(id=>[id,p.board.weights[id]]))}}))
+      .filter(p=>Object.keys(p.board.weights).length>0);
   } catch { return []; }
 }
 
@@ -26,14 +30,14 @@ export function WordPasses({ value, change }: { value?: number; change: (n: numb
   </label>;
 }
 
-export function BoardEditor({ board, change, rounds, setRounds, room }: {
+export function BoardEditor({ board, change, rounds, setRounds, room, musicAvailable }: {
+  musicAvailable: boolean;
   board: BoardOptions; change: (value: BoardOptions) => void; rounds: number; setRounds: (value: number) => void; room: RoomView;
 }) {
   const [presets, setPresets] = useState(saved);
   const [name, setName] = useState('');
   const [notice, setNotice] = useState('');
-  const ids = room.lab ? gameIds.filter(id => id !== 'music') : gameIds;
-  const active = ids.filter(k => board.weights[k]);
+  const active = gameIds.filter(k => board.weights[k]);
   const total = active.reduce((sum,k) => sum + board.weights[k]!, 0);
   const weight = (id: Game, n: number) => {
     const weights = {...board.weights};
@@ -49,7 +53,8 @@ export function BoardEditor({ board, change, rounds, setRounds, room }: {
       setNotice('Modelli aggiornati su questo dispositivo.');
     } catch { setNotice('Memoria locale non disponibile. Puoi comunque avviare la partita.'); }
   };
-  const uneven = room.teams.some(t => room.members.filter(p => p.teamId === t.id).length < 2);
+  const uneven = room.teams.length < 2 || room.teams.some(t => room.members.filter(p => p.teamId === t.id).length < 2);
+  const eligible = gameIds.filter(id => (id!=='mime'||!uneven) && (id!=='music'||musicAvailable));
   return <div className="stack board-editor">
     <div className="start-settings">
       <label>Giri per squadra<input type="number" min={1} max={20} required value={rounds || ''}
@@ -65,14 +70,22 @@ export function BoardEditor({ board, change, rounds, setRounds, room }: {
     {!!board.weights.words && <WordPasses value={board.wordPasses}
       change={wordPasses => change({...board, wordPasses})} />}
     <p className="hint">Prima di ogni prova il telefono ufficiale di ogni squadra deve confermare «Sono pronto».</p>
-    <h3>{rounds * room.teams.length} turni · {active.length} prove abilitate</h3>
+    <h3>{rounds * room.teams.length} turni · {active.length} prove abilitate su {gameIds.length}</h3>
     <p className="hint">Sposta i cursori per cambiare le frequenze. Le quote si normalizzano automaticamente. Nei tabelloni brevi alcune prove potrebbero non uscire.</p>
     <div className="button-row">
       <button type="button" className="button button-outline button-small" onClick={() =>
-        change({...board,weights:Object.fromEntries((active.length ? active : ids).map(k => [k,10]))})}>Pesi uguali</button>
+        change({...board,weights:{...board.weights,...Object.fromEntries(eligible.map(k=>[k,board.weights[k]??10]))}})}>Seleziona tutte</button>
+      <button type="button" className="button button-outline button-small" disabled={!active.length} onClick={() =>
+        change({...board,weights:Object.fromEntries(active.map(k => [k,10]))})}>Pesi uguali</button>
       <button type="button" className="button button-plain button-small" onClick={() => change({...board,weights:{}})}>Deseleziona tutte</button>
     </div>
-    <div>{ids.map(id => {
+    {((uneven && !board.weights.mime) || (!musicAvailable && !board.weights.music)) && <p className="hint">
+      «Seleziona tutte» lascia fuori le prove senza requisiti.
+      {uneven && !board.weights.mime && ' Per Mimo servono almeno due persone in ogni squadra.'}
+      {!musicAvailable && !board.weights.music && <> Per Indovina la canzone serve un lettore {room.lab?'locale ':''}attivo con brani.
+        {' '}<a href="/audio" target="_blank" rel="noopener noreferrer">Apri il lettore ↗</a></>}
+    </p>}
+    <div>{gameIds.map(id => {
       const n = board.weights[id] || 0;
       const {title,Icon} = games[id];
       return <div key={id} className="weight-row">
@@ -92,7 +105,7 @@ export function BoardEditor({ board, change, rounds, setRounds, room }: {
       onChange={e => change({...board,variety:e.target.checked})} />Evita prove consecutive uguali quando possibile</label>
     <details><summary>Modelli su questo dispositivo</summary>
       <p className="hint">Il modello salva giri, frequenze e regole del tabellone. Scegli i mazzi e le istruzioni AI per ogni partita.</p>
-      {presets.filter(p => !room.lab || !p.board.weights.music).map(p => <div key={p.name} className="button-row">
+      {presets.map(p => <div key={p.name} className="button-row">
         <button type="button" className="button button-outline" onClick={() => {change(p.board); setRounds(p.rounds);}}>{p.name}</button>
         <button type="button" className="button button-plain" onClick={() => save(presets.filter(v=>v.name!==p.name))}>Rimuovi</button>
       </div>)}
@@ -178,7 +191,7 @@ export function History({room}: {room: RoomView}) {
     {room.teams.map(t=><div key={t.id} className="board-track">
       <h3>{t.name}</h3>
       <ol>{history.filter(h=>h.teamId===t.id).map(h=><li key={h.turn}>
-        {games[h.game].title}
+        {games[h.game]?.title ?? 'Prova ritirata'}
         {h.forcedBy && <div>Avvio di emergenza · {room.members.find(p=>p.id===h.forcedBy)?.name || 'Regia'}
           {' '}· senza OK di {room.teams.filter(t=>h.missingTeams?.includes(t.id)).map(t=>t.name).join(', ')}</div>}
         {h.executorId && <> · {room.members.find(p=>p.id===h.executorId)?.name}</>}

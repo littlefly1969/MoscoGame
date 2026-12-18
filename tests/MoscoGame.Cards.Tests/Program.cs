@@ -1,7 +1,5 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
-using System.Net;
-using System.Text;
 using System.Text.Json;
 using MoscoGame.Cards;
 using MoscoGame.Core;
@@ -56,16 +54,8 @@ Assert(CardService.ParseImport(JsonSerializer.Serialize(custom, jsonOptions)).Fr
 custom.Frames[0] = Pixel(10)[..^8] + "abcdefgh";
 await ExpectFailure(() => ParseAsync(JsonSerializer.Serialize(custom, jsonOptions)), "Fotogramma PNG");
 
-var zoomWithMetadata = new Card
-{
-    Game = "zoom", Answer = "Fiore", Frames = [Pixel(10, true), Pixel(20), Pixel(40), Pixel(80)]
-};
-await ExpectFailure(() => ParseAsync(JsonSerializer.Serialize(zoomWithMetadata, jsonOptions)), "Fotogramma PNG");
-zoomWithMetadata.Frames[0] = Pixel(10);
-Assert(CardService.ParseImport(JsonSerializer.Serialize(zoomWithMetadata, jsonOptions)).Frames.Count == 4, "zoom PNG senza metadati");
-
 custom.Frames[0] = Pixel(10);
-var packageCards = new[] { custom, zoomWithMetadata, words, lips, board }
+var packageCards = new[] { custom, words, lips, board }
     .Select(c=>new PackageCard(c,"Prove",2,"it","Famiglie","Organizzatore","Autorizzata")).ToArray();
 Assert(packageCards.Select(c=>CardService.Fingerprint(c.Card)).Distinct().Count()==packageCards.Length,
     "le impronte separano i giochi");
@@ -80,7 +70,7 @@ await ExpectFailure(() => Task.FromResult(CardPackages.Preview(exported.Replace(
 // Personal subscription. Both passes carry immutable constraints in addition to
 // editable instructions. The public service and connector validate the same wire format.
 // A visual challenge can only use personal images. No legacy generated shapes or trusted SVGs.
-foreach (var game in new[]{"morph","zoom","portrait"})
+foreach (var game in new[]{"morph","portrait"})
 {
     await ExpectFailure(()=>Task.FromResult(PlanCards.GenerationPrompt(game)), "");
     await ExpectFailure(()=>Task.FromResult(PlanCards.ReviewPrompt(game)), "");
@@ -186,102 +176,6 @@ foreach (var (game, payload) in new (string, string)[]
 })
     await ExpectFailure(() => Task.FromResult(PlanCards.ParseDeck(game, payload)), "");
 
-// Wikimedia network protocol tests use a fixed synthetic photo, never the live API.
-const string commons = """
-    {"query":{"pages":[
-      {"pageid":42,"ns":6,"title":"File:Flower.jpg","imageinfo":[{"mime":"image/jpeg","thumbmime":"image/png",
-      "thumbwidth":640,"thumbheight":480,"thumburl":"https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Flower.jpg/640px-Flower.png",
-      "extmetadata":{"Artist":{"value":"<a href='https://example.test'>Ada &amp; Bob</a>"},"LicenseShortName":{"value":"CC BY-SA 4.0"}}}]},
-      {"pageid":43,"ns":6,"title":"File:Bad.png","imageinfo":[{"mime":"image/png","thumbwidth":640,"thumbheight":480,
-      "thumburl":"https://upload.wikimedia.org.evil.test/wikipedia/commons/file.png",
-      "extmetadata":{"Artist":{"value":"Ada"},"LicenseShortName":{"value":"CC BY 4.0"}}}]},
-      {"pageid":44,"ns":6,"title":"File:Unknown.png","imageinfo":[{"mime":"image/png","thumbwidth":640,"thumbheight":480,
-      "thumburl":"https://upload.wikimedia.org/wikipedia/commons/file.png",
-      "extmetadata":{"Artist":{"value":"Ada"},"LicenseShortName":{"value":"All rights reserved"}}}]}
-    ]}}
-    """;
-var photoBytes = Convert.FromBase64String(Pixel(50).Split(',')[1]);
-var photoHttp = new PhotoReplies(commons, photoBytes);
-using var photoClient = new HttpClient(photoHttp);
-var photos = new CommonsPhotos(photoClient);
-await ExpectFailure(() => photos.Search("https://127.0.0.1", default), "");
-await ExpectFailure(() => photos.Select(0, default), "");
-Assert(photoHttp.Count == 0, "validazione prima della rete");
-var choices = await photos.Search("Fiore rosso", default);
-Assert(choices.Length == 1 && choices[0].PageId == 42 && choices[0].Author == "Ada & Bob"
-    && !JsonSerializer.SerializeToElement(choices[0],jsonOptions).TryGetProperty("wikipedia",out _),
-    "Commons disponibile anche senza Wikipedia, con origine, licenza e attribuzione testuale verificate");
-var selected = await photos.Select(42, default);
-Assert(selected.Credit == new PhotoCredit(42, "File:Flower.jpg", "Ada & Bob", "CC BY-SA 4.0") && selected.Mime == "image/png"
-    && Convert.FromBase64String(selected.Base64).SequenceEqual(photoBytes), "download Commons limitato");
-await ExpectFailure(() => photos.Select(43, default), "");
-Assert(photoHttp.Downloads == 1, "nessun download da host non consentito");
-using var oversizeClient = new HttpClient(new PhotoReplies(commons, new byte[2*1024*1024+1]));
-await ExpectFailure(() => new CommonsPhotos(oversizeClient).Select(42, default), "grande");
-using var redirectClient = new HttpClient(new PhotoReplies(commons, photoBytes, redirect: true));
-await ExpectFailure(() => new CommonsPhotos(redirectClient).Select(42, default), "Wikimedia");
-
-const string italianPages = """
-    {"query":{"pages":[
-      {"pageid":101,"ns":0,"index":1,"pageimage":"Garden_rose.jpg","thumbnail":{"source":"https://example.test/never"}},
-      {"pageid":102,"ns":0,"index":2,"pageimage":"Unknown.png"},
-      {"pageid":103,"ns":0,"index":3,"pageimage":"Bad.png"}
-    ]}}
-    """;
-const string englishPages = """
-    {"query":{"pages":[
-      {"pageid":201,"ns":0,"index":1,"pageimage":"Flower.jpg"},
-      {"pageid":202,"ns":0,"index":2,"pageimage":"Garden_rose.jpg"},
-      {"pageid":203,"ns":0,"index":3,"pageimage":"No.png|File:Injected.jpg"}
-    ]}}
-    """;
-var garden = commons.Replace("Flower.jpg", "Garden rose.jpg").Replace("\"pageid\":42", "\"pageid\":45");
-var directPhotos = commons.Replace("Unknown.png", "Extra.png").Replace("All rights reserved", "CC0");
-var wikiHttp = new PhotoReplies(commons, photoBytes, api: uri =>
-{
-    var query = Uri.UnescapeDataString(uri.Query);
-    if (uri.Host == "commons.wikimedia.org")
-    {
-        if (query.Contains("generator=search")) return directPhotos;
-        if (query.Contains("&pageids=45&")) return garden;
-        Assert(query.Contains("&titles=File:Garden rose.jpg|File:Unknown.png|File:Bad.png&"),
-            "un solo lotto Commons per le foto mancanti, senza duplicati o titoli iniettati");
-        return garden;
-    }
-    Assert(query.Contains("gsrsearch=Fiore rosso&") && query.Contains("prop=pageimages")
-        && query.Contains("pilicense=free"), "ricerca delle immagini principali libere di Wikipedia");
-    return uri.Host == "it.wikipedia.org" ? italianPages : englishPages;
-});
-using var wikiClient = new HttpClient(wikiHttp);
-var wikiPhotos = new CommonsPhotos(wikiClient);
-var combined = await wikiPhotos.Search("Fiore rosso", default);
-Assert(wikiHttp.Count == 4 && wikiHttp.Downloads == 0, "ricerca aggregata senza download delle immagini");
-Assert(combined.Select(item => item.PageId).SequenceEqual([45,42,44])
-    && combined[0].Wikipedia == "it" && combined[1].Wikipedia == "en" && combined[2].Wikipedia is null,
-    "prima Wikipedia italiana e inglese, poi Commons senza perdere risultati");
-var wikiSelected = await wikiPhotos.Select(combined[0].PageId, default);
-Assert(wikiHttp.Count == 6 && wikiHttp.Downloads == 1 && wikiSelected.Credit.PageId == 45
-    && wikiSelected.Credit.Author == "Ada & Bob" && wikiSelected.Credit.Title == "File:Garden rose.jpg",
-    "il download di una foto scoperta su Wikipedia usa l’identificativo e i crediti verificati da Commons");
-using var partialClient = new HttpClient(new PhotoReplies(commons, photoBytes, api: uri => uri.Host switch
-{
-    "it.wikipedia.org" => "{",
-    "en.wikipedia.org" => englishPages,
-    _ => uri.Query.Contains("titles=") ? commons : throw new HttpRequestException()
-}));
-var partial = await new CommonsPhotos(partialClient).Search("Fiore rosso", default);
-Assert(partial.Length == 1 && partial[0].PageId == 42 && partial[0].Wikipedia == "en",
-    "Wikipedia inglese funziona anche con risposta italiana malformata e ricerca Commons indisponibile");
-using var failedClient = new HttpClient(new PhotoReplies(commons, photoBytes, api: _ => """{"error":{"code":"maxlag"}}"""));
-await ExpectFailure(() => new CommonsPhotos(failedClient).Search("Fiore rosso", default), "Wikimedia");
-
-var credited = new Card { Game="zoom", Answer="Fiore", Frames=[Pixel(10),Pixel(20),Pixel(40),Pixel(80)],
-    PhotoCredit=selected.Credit };
-var savedPhoto=CardService.ParseImport(JsonSerializer.Serialize(credited,jsonOptions));
-Assert(savedPhoto.PhotoCredit==selected.Credit,"attribuzione persistente");
-credited.PhotoCredit=selected.Credit with { License="All rights reserved" };
-await ExpectFailure(() => ParseAsync(JsonSerializer.Serialize(credited,jsonOptions)), "licenza");
-
 Console.WriteLine("Verifiche carte superate. Importazione, pacchetti, generazione, immagini personali e regole delle prove.");
 
 static Task<Card> ParseAsync(string json) => Task.FromResult(CardService.ParseImport(json));
@@ -305,12 +199,11 @@ static void Assert(bool condition, string message)
         throw new Exception(message);
 }
 
-static string Pixel(byte shade, bool metadata = false)
+static string Pixel(byte shade)
 {
     using var file = new MemoryStream();
     file.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
     WriteChunk(file, "IHDR"u8, [0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
-    if (metadata) WriteChunk(file, "tEXt"u8, "Answer\0Fiore"u8);
     using var data = new MemoryStream();
     using (var zlib = new ZLibStream(data, CompressionLevel.SmallestSize, true))
         zlib.Write(new byte[] { 0, 0, shade, 0 });
@@ -335,35 +228,4 @@ static void WriteChunk(Stream output, ReadOnlySpan<byte> type, ReadOnlySpan<byte
     }
     BinaryPrimitives.WriteUInt32BigEndian(integer, ~crc);
     output.Write(integer);
-}
-
-sealed class PhotoReplies(string json, byte[] image, bool redirect=false, Func<Uri,string>? api=null) : HttpMessageHandler
-{
-    public int Count { get; private set; }
-    public int Downloads { get; private set; }
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
-    {
-        Count++;
-        if(request.Method!=HttpMethod.Get || request.RequestUri?.Scheme!="https"
-            || request.Headers.Authorization!=null || request.Headers.UserAgent.Count==0)
-            throw new Exception("Richiesta Commons inattesa.");
-        HttpResponseMessage response;
-        if(request.RequestUri.Host is "commons.wikimedia.org" or "it.wikipedia.org" or "en.wikipedia.org")
-        {
-            if(request.RequestUri.AbsolutePath!="/w/api.php")throw new Exception("API inattesa.");
-            var answer = api != null ? api(request.RequestUri) : request.RequestUri.Host=="commons.wikimedia.org"
-                ? json : throw new HttpRequestException("Wikipedia non disponibile.");
-            response=new(HttpStatusCode.OK){Content=new StringContent(answer,Encoding.UTF8,"application/json")};
-        }
-        else if(request.RequestUri.Host=="upload.wikimedia.org")
-        {
-            Downloads++;
-            response=new(redirect?HttpStatusCode.Redirect:HttpStatusCode.OK){Content=new ByteArrayContent(image)};
-            response.Content.Headers.ContentType=new("image/png");
-            if(redirect)response.Headers.Location=new Uri("https://example.test/private");
-        }
-        else throw new Exception("Richiesta esterna non autorizzata.");
-        response.RequestMessage=request;
-        return Task.FromResult(response);
-    }
 }

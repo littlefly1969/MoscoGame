@@ -35,7 +35,7 @@ var tests = new (string Name, Action Run)[]
     ("Musica, scadenze e annullamento senza dispositivo", MusicDeadlines),
     ("Nessuna carta implicita e nessuna riserva", ExplicitSources),
     ("Contenuto non ripetuto e chiusura prima dell'avvio", DuplicateAndEmptyMatch),
-    ("Nuove prove: indizi, zoom e mimo segreto", PartyRounds),
+    ("Nuove prove: indizi e mimo segreto", PartyRounds),
     ("Ordinamento simultaneo, persistenza e punteggio atomico", SimultaneousOrder),
 };
 
@@ -547,7 +547,7 @@ static void SecretPrompt()
 static void BoardTests()
 {
     var random=new Random(3041);
-    string[] ids=["quiz","draw","words","morph","person","zoom","lips","guillotine","order","mime","music","discover","sketch"];
+    string[] ids=["quiz","draw","words","morph","person","lips","guillotine","order","mime","music","discover","sketch"];
     for(int count=0;count<5000;count++)
     {
         int rounds=random.Next(1,21), teams=random.Next(2,13);
@@ -1234,7 +1234,7 @@ static void ExplicitSources()
 {
     var room=new TestRoom();
     room.Join("mate",0);
-    foreach(var game in new[]{"quiz","words","draw","lips","discover","guillotine","person","mime","order","sketch","morph","music","zoom"})
+    foreach(var game in new[]{"quiz","words","draw","lips","discover","guillotine","person","mime","order","sketch","morph","music"})
     {
         MustReject(()=>Engine.Apply(room.Match,"owner","owner",new Move { Type="start", Game=game },room.At(0)),
             "Il mazzo di questo gioco è esaurito");
@@ -1310,26 +1310,6 @@ static void PartyRounds()
     Equal("correct", person.Match.RoundOutcome);
     Equal(3, person.Score(0));
     Equal(5, person.View("tv", 30).Card!.Items.Count);
-
-    var zoom = new TestRoom();
-    var frames = Enumerable.Range(0, 10).Select(n => "data:image/png;base64," + new string((char)('A' + n), 36)).ToList();
-    zoom.Start("zoom", 0, seconds: 30, card: new Card { Id = "zoom-test", Game = "zoom",
-        Prompt = PartyGameRules.ZoomPrompt, Answer = "Razzo", Frames = frames,
-        PhotoCredit = new PhotoCredit(42, "File:Razzo.jpg", "Autore", "CC BY 4.0") });
-    Equal(frames[0], zoom.View("tv", 0).Card!.Frame);
-    Equal(frames[2], zoom.View("tv", 6).Card!.Frame);
-    zoom.Send("p1", "buzz", 6);
-    zoom.SaveAndLoad();
-    var frozen = zoom.View("tv", 10);
-    Equal(frames[2], frozen.Card!.Frame);
-    True(!JsonSerializer.Serialize(frozen).Contains(frames[9]));
-    Equal("", frozen.Card.Answer);
-    True(frozen.Card.PhotoCredit is null);
-    True(!JsonSerializer.Serialize(frozen).Contains("Razzo.jpg"));
-    zoom.Send("p1", "submit", 11, value: "Razzo");
-    Equal(2, zoom.Score(1));
-    Equal("correct", zoom.Match.RoundOutcome);
-    Equal(42, zoom.View("tv", 13).Card!.PhotoCredit!.PageId);
 
     var mime = new TestRoom();
     MustReject(() => mime.Start("mime", 0));

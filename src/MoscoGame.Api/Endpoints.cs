@@ -1,5 +1,4 @@
 using MoscoGame.Core;
-using MoscoGame.Cards;
 using Npgsql;
 using System.Text.Json;
 
@@ -13,7 +12,6 @@ public sealed partial class Rooms
     {
         MapDecks(app);
         MapPortraits(app);
-        MapZoomPhotos(app);
         MapLabs(app);
         app.MapGet("/api/chat/settings", async (HttpContext c, Identity auth, Rooms rooms) =>
             await rooms.Preferences(await auth.Authenticate(c),null));
@@ -64,8 +62,8 @@ public sealed partial class Rooms
         {
             var actor = await auth.Authenticate(c);
             await using var db = await pool.OpenConnectionAsync();
-            return await db.Rows("SELECT data::text FROM cards WHERE owner_id=$1 AND active ORDER BY created DESC",
-                r=>JsonSerializer.Deserialize<Card>(r.GetString(0),Db.Json)!,actor.Id);
+            return await db.Rows("SELECT data::text FROM cards WHERE owner_id=$1 AND active AND data->>'game'=ANY($2) ORDER BY created DESC",
+                r=>JsonSerializer.Deserialize<Card>(r.GetString(0),Db.Json)!,actor.Id,AllGames);
         });
         app.MapPost("/api/cards", async (JsonElement body,string? deck,HttpContext c,Identity auth,Rooms rooms)=>
             (await rooms.ImportCards(await auth.Authenticate(c),null,new(deck??"Carte importate",[body])))[0]);
@@ -73,7 +71,7 @@ public sealed partial class Rooms
         {
             var actor = await auth.Authenticate(c);
             await using var db = await pool.OpenConnectionAsync();
-            if (await db.Exec("DELETE FROM cards WHERE id=$1 AND owner_id=$2",id,actor.Id)==0)
+            if (await db.Exec("DELETE FROM cards WHERE id=$1 AND owner_id=$2 AND data->>'game'=ANY($3)",id,actor.Id,AllGames)==0)
                 throw Fault.Denied();
             return Results.NoContent();
         });

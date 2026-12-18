@@ -86,7 +86,7 @@ function Landing({ enter, busy, navigate, error, recover }: {
         <HeroArt />
       </section>
       <section className="home-games" aria-labelledby="game-title">
-        <h2 id="game-title">Tredici modi di giocare</h2>
+        <h2 id="game-title">Dodici modi di giocare</h2>
         <div className="game-gallery">
           {Object.values(games).map(({ title, description, color, Icon }) =>
             <article key={title} className={`game-tile tile-${color}`}>
@@ -526,7 +526,7 @@ function GameApp() {
       content = <Auth register={register} setRegister={value => { setRegister(value); setAuthError(''); }}
         submit={authenticate} pendingCode={pendingCode} error={authError} busy={authBusy} />;
     } else if (archives) {
-      content = <Suspense fallback={<Loading />}><Decks owner={user.id} key={user.id} navigate={navigate} url={url} /></Suspense>;
+      content = <Suspense fallback={<Loading />}><Decks key={user.id} navigate={navigate} url={url} /></Suspense>;
     } else if (match) {
       content = <Room logout={logout} guest={guest} key={match[1]} id={match[1]} onBack={() => navigate(guest ? '/' : '/regia')}
         onSignIn={() => { setUser(null); navigate(guest ? '/' : `/accesso?room=${match[1]}`); }} />;

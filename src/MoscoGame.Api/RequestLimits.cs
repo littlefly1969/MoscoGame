@@ -27,7 +27,6 @@ public sealed class RequestLimits : IDisposable
         var (group,max) = ctx.Request.Path.Value?.TrimEnd('/').ToLowerInvariant() switch
         {
             "/api/generate" or "/api/chat/test" => ("generate",12),
-            "/api/zoom/photos/search" or "/api/zoom/photos/select" => ("zoom-photo",12),
             "/api/enter" => ("enter",60),
             "/api/account/delete" => ("delete-account",5),
             "/api/me" => ("session-poll",240),

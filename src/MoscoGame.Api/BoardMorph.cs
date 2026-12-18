@@ -6,10 +6,10 @@ namespace MoscoGame.Api;
 
 public sealed partial class Rooms
 {
-    // Both imported morphs and personal Zoom sequences are validated at upload.
     // Count distinct subjects without copying any PNG into the prefetch queue.
-    private static async Task<List<Card>> ImportedImages(NpgsqlConnection db,Match m,string game,string[]? names=null)
+    private static async Task<List<Card>> ImportedMorphs(NpgsqlConnection db,Match m,string[]? names=null)
     {
+        const string game="morph";
         var rows=await db.Rows("""
             SELECT id,data->>'answer' FROM cards WHERE owner_id=$1 AND data->>'game'=$2 AND active
               AND (cardinality($3::text[])=0 OR coalesce(nullif(deck,''),'Carte importate')=ANY($3))
@@ -38,7 +38,7 @@ public sealed partial class Rooms
         board.MorphImports=input.MorphImports;
         int available;
         if(board.MorphImports)
-            available=(await ImportedImages(db,m,"morph")).Count;
+            available=(await ImportedMorphs(db,m)).Count;
         else
         {
             board.MaskId=input.MaskId;
@@ -59,7 +59,7 @@ public sealed partial class Rooms
         if(board.MorphImports)
         {
             // Keep only the identity and key in the job. ActivateMorph loads frames under lock.
-            var card=(await ImportedImages(db,m,"morph")).OrderBy(_=>Random.Shared.Next()).FirstOrDefault() ?? throw Fault.Invalid("Sequenze esaurite.");
+            var card=(await ImportedMorphs(db,m)).OrderBy(_=>Random.Shared.Next()).FirstOrDefault() ?? throw Fault.Invalid("Sequenze esaurite.");
             var prepared=new Preparation(new(profile,new("archive","Sequenza PNG importata.","",false),[]),card);
             await db.Exec("UPDATE board_jobs SET payload=$3::jsonb WHERE room_id=$1 AND ticket=$2",
                 m.Id,ticket,JsonSerializer.Serialize(prepared,Db.Json));

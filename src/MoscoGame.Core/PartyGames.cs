@@ -28,35 +28,18 @@ public static class PartyGameRules
 
     public const string SongPrompt = "Qual è il titolo del brano?";
     public const string PersonPrompt = "Chi è il personaggio?";
-    public const string ZoomPrompt = "Che cosa stai osservando?";
 
     public static string OrderAnswer(IEnumerable<string> items) => string.Join(" → ", items);
     public static string OrderKey(Card card) => string.Join(" | ",
         card.Items.Select(AnswerMatching.Normalize).OrderBy(s => s, StringComparer.Ordinal));
 
-    public static PhotoCredit ValidateCredit(PhotoCredit credit)
-    {
-        static bool Safe(string? s, int max) => !string.IsNullOrWhiteSpace(s) && s.Length <= max
-            && !s.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format)
-            && !s.Contains('<') && !s.Contains('>') && !s.Contains("://");
-        if (credit.PageId <= 0 || !Safe(credit.Title,200) || !Safe(credit.Author,200)
-            || credit.License is not ("CC0" or "Public domain" or "CC BY 4.0" or "CC BY-SA 4.0" or "CC BY 3.0" or "CC BY-SA 3.0"))
-            throw new InvalidOperationException("Attribuzione Wikimedia non valida o licenza non supportata.");
-        return credit;
-    }
-
     public static void Validate(Card card)
     {
         if (card.SongFacts is {} facts && (card.Game is not ("music" or "person") || facts.Length is <1 or >3 ||
             facts.Any(f => string.IsNullOrWhiteSpace(f) || f.Length>240 || f.Any(char.IsControl)))) throw Invalid();
-        if (card.PhotoCredit != null)
-        {
-            if (card.Game != "zoom") throw Invalid();
-            ValidateCredit(card.PhotoCredit);
-        }
         if (card.Items is null || card.Items.Count > 5 || card.Items.Any(s => string.IsNullOrWhiteSpace(s)
             || s.Length > (card.Game == "person" ? 240 : 100) || s.Any(char.IsControl))) throw Invalid();
-        if (card.Game is "guillotine" or "person" or "order" or "mime" or "zoom")
+        if (card.Game is "guillotine" or "person" or "order" or "mime")
         {
             if (card.Forbidden.Count != 0 || card.Items.Append(card.Prompt).Append(card.Answer)
                 .Append(card.Explanation).Concat(card.Variants).Any(s => s.Contains("://")
@@ -91,14 +74,6 @@ public static class PartyGameRules
                 if (items.Length != 0 || AnswerMatching.Normalize(card.Prompt) != AnswerMatching.Normalize(card.Answer))
                     throw Invalid();
                 break;
-            case "zoom":
-                if (items.Length != 0 || card.Frames.Count is < 4 or > 12
-                    || card.Frames.Distinct(StringComparer.Ordinal).Count() < 3
-                    || !card.Frames.All(f => f != null && f.StartsWith("data:image/png;base64,", StringComparison.Ordinal))
-                    || card.Prompt != ZoomPrompt) throw Invalid();
-                if ((" " + AnswerMatching.Normalize(card.Prompt) + " ").Contains(" " + AnswerMatching.Normalize(card.Answer) + " ", StringComparison.Ordinal))
-                    throw Invalid();
-                break;
             default:
                 if (items.Length != 0) throw Invalid();
                 break;
@@ -109,10 +84,6 @@ public static class PartyGameRules
 }
 
 internal sealed class GuillotineModule() : ProgressiveModule("guillotine", 60, 15) { }
-internal sealed class ZoomModule() : ProgressiveModule("zoom", 30, 12)
-{
-    public override IReadOnlyList<VisibilityRule> Visibility => [.. base.Visibility, Rule("frame", "all")];
-}
 internal sealed class MimeModule() : TeamClueModule("mime", 60, "Mimo indovinato") { }
 internal sealed class PersonModule() : ProgressiveModule("person", 50, 12)
 {

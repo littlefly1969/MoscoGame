@@ -8,7 +8,7 @@ from run import FIXTURE_DRAW, FIXTURE_WORDS, MoscoGameIntegration, fixture_quiz,
 
 
 GAMES = {"quiz", "words", "draw", "sketch", "morph", "lips", "discover", "music",
-         "guillotine", "zoom", "mime", "person", "order"}
+         "guillotine", "mime", "person", "order"}
 
 
 def mode(*names):
@@ -127,7 +127,7 @@ def board(case):
     case.expect(owner.request("POST", "/api/cards?deck=Gara", FIXTURE_WORDS[0]))
     case.expect(owner.request("POST", "/api/cards?deck=Escluso", FIXTURE_WORDS[1]))
     options = dict(rounds=1, board={"weights": {"quiz": 1, "words": 1}, "interval": 2, "countdown": 1})
-    for game in ("words", "zoom", "sketch", "morph"):
+    for game in ("words", "sketch", "morph"):
         case.move(owner, room, "start", game=game, sources={game: {"mode": "ai"}}, status=400)
 
     def wait_for(target, link=None):

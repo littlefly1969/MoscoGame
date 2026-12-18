@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.HttpOverrides;
 using System.Net;
 using MoscoGame.Api;
-using MoscoGame.Cards;
 using Npgsql;
 using System.Text.Json;
 using System.Threading.RateLimiting;
@@ -55,7 +54,6 @@ builder.Services.AddSingleton(_=>new HttpClient(new SocketsHttpHandler
 {
     AllowAutoRedirect=false, UseCookies=false, PooledConnectionLifetime=TimeSpan.FromMinutes(5)
 }) {Timeout=TimeSpan.FromSeconds(20)});
-builder.Services.AddSingleton<CommonsPhotos>();
 builder.Services.AddSingleton<Recovery>();
 builder.Services.AddHostedService(sp=>sp.GetRequiredService<Recovery>());
 builder.Services.AddHostedService<ClockWorker>();
@@ -76,7 +74,6 @@ builder.Services.AddRateLimiter(options =>
             "/api/guest" => ("guest",120),
             "/api/enter" => ("enter",180),
             "/api/generate" or "/api/chat/test" => ("generate",120),
-            "/api/zoom/photos/search" or "/api/zoom/photos/select" => ("zoom-photo",60),
             "/api/chat/server/link" or "/api/chat/server/start" or "/api/chat/server/finish" => ("pair",90),
             "/api/device" => ("device",36000),
             "/api/me" or "/api/tv/check" => ("session-poll",1800),

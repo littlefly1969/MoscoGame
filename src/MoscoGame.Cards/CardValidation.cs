@@ -48,12 +48,6 @@ internal static class CardValidation
         var variants = CleanList(input.Variants, 12, 160, "varianti");
         var frames = input.Frames?.ToList() ?? [];
         var items = CleanList(input.Items, 5, game == "person" ? 240 : 100, "elementi");
-        var credit = input.PhotoCredit;
-        if (credit != null)
-        {
-            if (game != "zoom") throw new InvalidOperationException("La provenienza fotografica appartiene solo allo Zoom.");
-            credit = PartyGameRules.ValidateCredit(credit);
-        }
 
         if (game is "words" or "draw" or "mime")
         {
@@ -67,7 +61,6 @@ internal static class CardValidation
 
         if (game == "guillotine") prompt = PartyGameRules.GuillotinePrompt;
         if (game == "person") prompt = PartyGameRules.PersonPrompt;
-        if (game == "zoom") prompt = PartyGameRules.ZoomPrompt;
         if (game == "order" && answer.Length == 0) answer = PartyGameRules.OrderAnswer(items);
         if (game == "morph" && prompt.Length == 0)
             prompt = "Che cosa sta apparendo?";
@@ -124,12 +117,12 @@ internal static class CardValidation
             throw new InvalidOperationException("Le parole vietate appartengono solo alla prova Parole vietate.");
         }
 
-        if (game is "morph" or "zoom")
+        if (game == "morph")
         {
             if (frames.Count is < 4 or > 12)
                 throw new InvalidOperationException("Una trasformazione deve contenere da 4 a 12 fotogrammi.");
             foreach (var frame in frames)
-                ValidatePngFrame(frame, game == "zoom");
+                ValidatePngFrame(frame);
             if (frames.Distinct(StringComparer.Ordinal).Count() < 3)
                 throw new InvalidOperationException("Una trasformazione deve contenere almeno tre fotogrammi diversi.");
         }
@@ -147,7 +140,7 @@ internal static class CardValidation
             Explanation = explanation,
             Forbidden = forbidden,
             Variants = variants.Where(variant => Normalize(variant) != Normalize(answer)).ToList(),
-            Frames = frames, Items = items, PhotoCredit = credit
+            Frames = frames, Items = items
         };
         PartyGameRules.Validate(result);
         return result;
@@ -162,7 +155,6 @@ internal static class CardValidation
         "lips" => "lips",
         "discover" => "discover",
         "guillotine" => "guillotine",
-        "zoom" => "zoom",
         "mime" => "mime",
         "person" => "person",
         "order" => "order",
@@ -221,7 +213,7 @@ internal static class CardValidation
         left.Length >= 4 && left.Length == right.Length && !left.Contains(' ') && !right.Contains(' ') &&
         "aeiou".Contains(left[^1]) && "aeiou".Contains(right[^1]) && left[..^1] == right[..^1];
 
-    private static void ValidatePngFrame(string? frame, bool strictChunks)
+    private static void ValidatePngFrame(string? frame)
     {
         if (frame?.StartsWith(PngPrefix, StringComparison.Ordinal) != true ||
             frame.Length > PngPrefix.Length + (MaximumFrameBytes + 2) / 3 * 4)
@@ -229,11 +221,11 @@ internal static class CardValidation
 
         var data = new byte[MaximumFrameBytes];
         if (!Convert.TryFromBase64Chars(frame.AsSpan(PngPrefix.Length), data, out var length) ||
-            !IsPng(data.AsSpan(0, length), strictChunks))
+            !IsPng(data.AsSpan(0, length)))
             throw new InvalidOperationException("Fotogramma PNG non valido. Usa immagini statiche fino a 1024 × 1024 pixel.");
     }
 
-    private static bool IsPng(ReadOnlySpan<byte> data, bool strictChunks)
+    private static bool IsPng(ReadOnlySpan<byte> data)
     {
         if (data.Length < 45 || !data[..8].SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ||
             BinaryPrimitives.ReadUInt32BigEndian(data[8..]) != 13 || !data[12..16].SequenceEqual("IHDR"u8))
@@ -267,16 +259,6 @@ internal static class CardValidation
 
             var type = typeAndData[..4];
             var content = typeAndData[4..];
-            // New Zoom media must not carry hidden text, EXIF, profiles or unknown chunks.
-            // Accept only the standard raster chunks and bounded color/transparency settings.
-            if (strictChunks && !type.SequenceEqual("IHDR"u8) && !type.SequenceEqual("PLTE"u8)
-                && !type.SequenceEqual("IDAT"u8) && !type.SequenceEqual("IEND"u8)
-                && !(type.SequenceEqual("tRNS"u8) && chunkLength is > 0 and <= 256)
-                && !(type.SequenceEqual("sRGB"u8) && chunkLength == 1)
-                && !(type.SequenceEqual("gAMA"u8) && chunkLength == 4)
-                && !(type.SequenceEqual("cHRM"u8) && chunkLength == 32)
-                && !(type.SequenceEqual("pHYs"u8) && chunkLength == 9))
-                return false;
             if (type.SequenceEqual("IDAT"u8))
             {
                 if (imageDataEnded || color == 3 && !hasPalette)

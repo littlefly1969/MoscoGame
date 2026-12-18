@@ -38,6 +38,13 @@ Per la risposta dei giocatori vale il titolo. Si può aggiungere o omettere un a
 
 Il tabellone resta sulla TV. Un computer separato riproduce i file locali su una cassa o su un Echo già abbinato via Bluetooth. I telefoni e la TV non ricevono audio. Usa solo brani per cui hai i diritti necessari. Questa modalità non utilizza il catalogo di Amazon Music, né credenziali Amazon o comandi vocali. La [proposta iniziale](PROGETTO_INDOVINA_CANZONE_ALEXA.md) descrive anche l’accesso al catalogo Amazon Music, che non è usato direttamente dal telecomando.
 
+## Musica in simulazione
+
+1. In **Regia → Le mie risorse → Lettori audio** registra un lettore locale. Apri `/audio` in un’altra finestra, inserisci il codice e carica file autorizzati nel formato `Titolo - Artista.wav`. Premi **Attiva lettore**. Il suono di prova e i brani saranno udibili.
+2. In **Simula una partita** includi almeno una TV e lasciala aperta. Scegli **Indovina la canzone** in regia manuale o includila nel tabellone. Seleziona il lettore locale e una fonte. Echo è disabilitato nelle simulazioni.
+3. Seleziona **Autorizzo la riproduzione sul lettore locale in simulazione**. Il consenso vale per i turni musicali programmati e per **Ripeti prova** con la stessa fonte e lo stesso lettore. Se usi le schede approvate conferma anche la riproduzione automatica dei brani. Per la scelta AI autorizza separatamente l’invio di titoli e artisti a ChatGPT.
+4. Verifica che il lettore si fermi alla prenotazione e riparta dopo un errore. Per provare le sole schede senza riprodurre audio scegli **Indovina chi sono → Canzoni dagli indizi**.
+
 ## Prova in salotto
 
 1. In **Regia → Le mie risorse → Lettori audio**, registra un lettore. Conserva in privato il codice mostrato una sola volta.

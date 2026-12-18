@@ -205,11 +205,11 @@ def wikipedia_candidates(name, page, deadline=None):
             yield from commons_file(pages[title], ordered[title])
 
 
-def analyze(data, detector, source, license_text, min_side=160):
+def analyze(data, detector, source, license_text):
     if not data.startswith((b"\xff\xd8\xff", b"\x89PNG", b"RIFF")):
         return
     img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
-    if img is None or min(img.shape[:2]) < min_side:
+    if img is None or min(img.shape[:2]) < 160:
         return
     h, w = img.shape[:2]
     scale = min(1., 960 / max(w, h))
@@ -304,17 +304,19 @@ def shortlist(article, catalogue):
     def quality(photo):
         return -photo["info"]["score"]
 
-    selected = {}
+    selected = []
     ranked = sorted(article + catalogue, key=quality)
     alternatives = [photo for photo in ranked if not photo["info"].get("wikipedia")]
     for photo in article[:1] + alternatives[:1] + ranked:
-        selected.setdefault(photo.get("jpeg") or photo["info"].get("source"), photo)
+        add_distinct(selected, photo)
         if len(selected) == 5:
             break
-    return sorted(selected.values(), key=quality)
+    for photo in selected:
+        photo.pop("_hash", None)
+    return sorted(selected, key=quality)
 
 
-def alternative_photos(name, page, detector, budget=55):
+def find_photos(name, page, detector, budget=55):
     start = time.monotonic()
     # Each source can use the unused time of earlier ones. Leave headroom
     # for JPEG encoding and IPC within the worker's 70-second cutoff.
@@ -326,42 +328,10 @@ def alternative_photos(name, page, detector, budget=55):
     return dict(photos=shortlist(article, catalogue), commons=commons, wikipedia=wikipedia)
 
 
-def google_photos(reply, detector, counts):
-    if not isinstance(reply, dict) or not isinstance(reply.get("rows", []), list):
-        return [], "format"
-    photos = []
-    for row in reply.get("rows", [])[:50]:
-        if not isinstance(row, dict):
-            continue
-        try:
-            source, raw = row["source"], row["image"]
-            if not isinstance(source, str) or not isinstance(raw, str) or len(raw)>260000 or len(source)>300:
-                continue
-            url = urlsplit(source)
-            if url.scheme != "https" or not url.hostname or url.username or url.password or url.port:
-                continue
-            data = base64.b64decode(raw, validate=True)
-            counts["googleChecked"] += 1
-            # Narrow portrait thumbnails can still have a large, sharp face.
-            # Keep all face geometry, alignment and quality requirements.
-            photo = analyze(data, detector, source, "", min_side=112)
-            if not photo:
-                continue
-            counts["googleFaces"] += 1
-            if photo["info"]["score"] < 65 or photo["info"]["warning"]:
-                continue
-            photo["info"]["google"] = True
-            if add_distinct(photos, photo) and len(photos) == 5:
-                break
-        except (KeyError, ValueError, OSError, cv2.error):
-            continue
-    return photos, None if photos else reply.get("error") or ("filtered" if counts["googleChecked"] else "format")
-
-
 def add_distinct(photos, photo):
     # Compare the same aligned face region even when previews differ in size.
     for previous in photos:
-        if previous["jpeg"] == photo["jpeg"]:
+        if (previous.get("jpeg") or previous["info"].get("source")) == (photo.get("jpeg") or photo["info"].get("source")):
             return False
         if "_hash" in previous and "_hash" in photo and (previous["_hash"] ^ photo["_hash"]).bit_count() <= 5:
             return False
@@ -369,29 +339,10 @@ def add_distinct(photos, photo):
     return True
 
 
-def find_photos(name, page, detector, *, google=False, alternatives=False, reply=None):
-    counts = dict(googleChecked=0, googleFaces=0)
-    photos, status = (google_photos(reply, detector, counts) if google
-                      else ([], "disabled"))
-    result = dict(google=status)
-    if status == "filtered":
-        result.update(counts)
-    if alternatives and len(photos)<5:
-        fallback = alternative_photos(name, page, detector, 36 if google else 55)
-        for photo in fallback.pop("photos"):
-            if add_distinct(photos, photo) and len(photos)==5:
-                break
-        result.update(fallback)
-    for photo in photos:
-        photo.pop("_hash", None)
-    return dict(result, photos=photos)
-
-
 def run(request):
     cv2.setNumThreads(1)
     detector = cv2.FaceDetectorYN.create("/opt/faces/yunet.onnx", "", (320, 320), .72, .3)
-    return find_photos(request["subject"], request["page"], detector, google=request.get("google") is True,
-                       alternatives=request.get("alternativeSources") is True, reply=request.get("reply"))
+    return find_photos(request["subject"], request["page"], detector)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ namespace MoscoGame.Api;
 public sealed partial class Rooms
 {
     internal record BatchOptions(int Target,string Scope,string Topic,string Audience,string Instructions,
-        string Model,string Category,string Nationality,string Era,int Difficulty,bool AlternativeSources=false)
+        string Model,string Category,string Nationality,string Era,int Difficulty)
     {
         public void Validate(Actor actor)
         {
@@ -25,7 +25,6 @@ public sealed partial class Rooms
     }
 
     internal record ReviewAction(string Action,int Revision,PersonSheet? Sheet=null,PortraitUpload? Photo=null);
-    internal record PhotoRecovery(bool AlternativeSources);
     internal record Correction(string Origin,PersonSheet Sheet,int Revision);
     internal record Trial(string MaskId,byte[] Rgb,int[][] Points);
     private static string Encode<T>(T value)=>JsonSerializer.Serialize(value,Db.Json);
@@ -47,10 +46,8 @@ public sealed partial class Rooms
             await rooms.BeginBatch(await auth.Authenticate(c),body));
         group.MapPost("/{id}/state/{action}",async (string id,string action,Identity auth,HttpContext c,Rooms rooms)=>
             await rooms.BatchState(await auth.Authenticate(c),id,action));
-        group.MapPost("/{id}/recover",async (string id,PhotoRecovery body,Identity auth,HttpContext c,Rooms rooms)=>
-            await rooms.RecoverPhotos(await auth.Authenticate(c),id,body));
-        group.MapPost("/{id}/verification",async (string id,VerificationInput body,Identity auth,HttpContext c,Rooms rooms)=>
-            await rooms.VerifyGoogle(await auth.Authenticate(c),id,body,c.RequestAborted));
+        group.MapPost("/{id}/recover",async (string id,Identity auth,HttpContext c,Rooms rooms)=>
+            await rooms.RecoverPhotos(await auth.Authenticate(c),id));
         group.MapGet("/draft/{id}",async (string id,Identity auth,HttpContext c,Rooms rooms)=>
             await rooms.Draft(await auth.Authenticate(c),id));
         group.MapPost("/draft/{id}",async (string id,ReviewAction body,Identity auth,HttpContext c,Rooms rooms)=>
@@ -84,20 +81,19 @@ public sealed partial class Rooms
         var batches=await db.Rows("""
             SELECT b.id,b.state,b.reason,b.options::text,
                 (SELECT count(*) FROM person_drafts d WHERE d.batch_id=b.id AND d.state='approved'),
-                (SELECT count(*) FROM person_drafts d WHERE d.batch_id=b.id AND d.state='rejected'),b.google_check
+                (SELECT count(*) FROM person_drafts d WHERE d.batch_id=b.id AND d.state='rejected')
             FROM person_batches b WHERE b.owner_id=$1 ORDER BY b.created DESC LIMIT 10
             """,r=>new {id=r.GetString(0),state=r.GetString(1),reason=r.GetString(2),
-                options=Decode<BatchOptions>(r.GetString(3)),approved=r.GetInt64(4),rejected=r.GetInt64(5),
-                googleCheck=r.GetBoolean(6)},actor.Id);
+                options=Decode<BatchOptions>(r.GetString(3)),approved=r.GetInt64(4),rejected=r.GetInt64(5)},actor.Id);
         var drafts=await db.Rows("""
             SELECT d.id,d.sheet->>'name',d.state,d.revision,d.note,
-              d.state='missing' AND NOT EXISTS(SELECT 1 FROM person_photos p WHERE p.draft_id=d.id)
+              d.state IN ('missing','manual') AND NOT EXISTS(SELECT 1 FROM person_photos p WHERE p.draft_id=d.id)
             FROM person_drafts d
             JOIN person_batches b ON b.id=d.batch_id WHERE b.owner_id=$1 AND b.state IN ('running','paused')
             AND d.state NOT IN ('approved','rejected') ORDER BY d.position,d.id
             """,r=>new {id=r.GetString(0),name=r.GetString(1),state=r.GetString(2),revision=r.GetInt32(3),note=r.GetString(4),
-                recoverable=r.GetBoolean(5)},actor.Id);
-        return new {batches,drafts,googleEnabled=GoogleImagesEnabled,canPublish=actor.CanInvite,defaults=PlanCards.DefaultInstructions("people")};
+                withoutPhoto=r.GetBoolean(5),recoverable=r.GetBoolean(5) && r.GetString(2)=="missing"},actor.Id);
+        return new {batches,drafts,canPublish=actor.CanInvite,defaults=PlanCards.DefaultInstructions("people")};
     }
 
     private async Task<object> BatchState(Actor actor,string id,string action)
@@ -107,7 +103,7 @@ public sealed partial class Rooms
         await using var db=await pool.OpenConnectionAsync();
         await using var tx=await db.BeginTransactionAsync();
         if (await db.Exec("""
-            UPDATE person_batches SET state=$3,reason='',attempts=0,photo_misses=0 WHERE id=$1 AND owner_id=$2
+            UPDATE person_batches SET state=$3,reason='',attempts=0 WHERE id=$1 AND owner_id=$2
             AND state IN ('running','paused') AND state<>$3
             """,id,actor.Id,state)!=1) throw Changed();
         if (state=="cancelled")
@@ -116,17 +112,14 @@ public sealed partial class Rooms
         return new {state};
     }
 
-    private async Task<object> RecoverPhotos(Actor actor,string id,PhotoRecovery input)
+    private async Task<object> RecoverPhotos(Actor actor,string id)
     {
-        if (!GoogleImagesEnabled && !input.AlternativeSources)
-            throw Fault.Invalid("Seleziona le fonti alternative per cercare le foto.");
         await using var db=await pool.OpenConnectionAsync();
         await using var tx=await db.BeginTransactionAsync();
         if (await db.Exec("""
-            UPDATE person_batches SET state='running',reason='',attempts=0,photo_misses=0,google_check=false,
-              options=jsonb_set(options,'{alternativeSources}',to_jsonb($3::boolean))
+            UPDATE person_batches SET state='running',reason='',attempts=0
             WHERE id=$1 AND owner_id=$2 AND state='paused'
-            """,id,actor.Id,input.AlternativeSources)!=1) throw Changed();
+            """,id,actor.Id)!=1) throw Changed();
         // Invalidate a request that was already in flight when the owner paused.
         await db.Exec("UPDATE person_drafts SET revision=revision+1 WHERE batch_id=$1 AND state='search'",id);
         var count=await db.Exec("""

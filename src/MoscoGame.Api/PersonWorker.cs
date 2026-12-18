@@ -28,9 +28,8 @@ internal sealed class PersonWorker(Rooms rooms,ILogger<PersonWorker> log):Backgr
 public sealed partial class Rooms
 {
     private sealed record BatchTask(string Id,Actor Owner,BatchOptions Options,int Needed,int Waiting);
-    private bool GoogleImagesEnabled=>config.GetValue("MOSCO_GOOGLE_IMAGES_AUTHORIZED",false);
-    private sealed record ImageTask(string Id,int Revision,string Name,int Page,bool AlternativeSources);
-    private sealed record CandidateInfo(string Source,string License,int Score,int[][] Points,string Warning,string? Wikipedia=null,bool Google=false,int Position=0);
+    private sealed record ImageTask(string Id,int Revision,string Name,int Page);
+    private sealed record CandidateInfo(string Source,string License,int Score,int[][] Points,string Warning,string? Wikipedia=null,int Position=0);
     private sealed record PhotoResult(CandidateInfo Info,byte[] Jpeg);
 
     internal async Task PrepareNextPerson(bool photos,CancellationToken ct)
@@ -62,7 +61,7 @@ public sealed partial class Rooms
                 image=(await db.Rows("""
                     SELECT id,revision,sheet->>'name',page FROM person_drafts
                     WHERE batch_id=$1 AND state='search' ORDER BY page DESC,created LIMIT 1
-                    """,r=>new ImageTask(r.GetString(0),r.GetInt32(1),r.GetString(2),r.GetInt32(3),task.Options.AlternativeSources),task.Id)).SingleOrDefault();
+                    """,r=>new ImageTask(r.GetString(0),r.GetInt32(1),r.GetString(2),r.GetInt32(3)),task.Id)).SingleOrDefault();
                 if (image==null) return;
             }
             else
@@ -121,29 +120,11 @@ public sealed partial class Rooms
         }
     }
 
-    private sealed record SearchReply(PhotoResult[] Photos,string? Commons=null,string? Error=null,
-        string? Wikipedia=null,string? Google=null,int GoogleChecked=0,int GoogleFaces=0);
-
-    private static string GoogleStatus(SearchReply reply) => reply.Google switch
-    {
-        "noImages" => "La pagina di Google Immagini non ha mostrato immagini visibili.",
-        "small" => "Le anteprime disponibili su Google Immagini sono troppo piccole.",
-        "unsupported" => "Non è stato possibile leggere il formato o l’origine delle anteprime di Google.",
-        "noSource" => "Anteprime trovate su Google, ma senza un collegamento valido alla pagina originale.",
-        "filtered" => $"Google Immagini · Anteprime analizzate: {reply.GoogleChecked}. " +
-            $"Volti singoli con posa e dimensioni idonee: {reply.GoogleFaces}. Nessuno ha superato tutti i controlli.",
-        _ => SourceStatus("Google Immagini",reply.Google)
-    };
+    private sealed record SearchReply(PhotoResult[] Photos,string? Commons=null,string? Error=null,string? Wikipedia=null);
 
     private static string SourceStatus(string source,string? code) => code switch
     {
         null => "",
-        "disabled" => "La ricerca automatica su Google Immagini non è abilitata sul server.",
-        "browser" => "Browser della ricerca foto non disponibile. Controlla il servizio faces.",
-        "challenge" => "Google Immagini richiede una verifica. Ricerca interrotta.",
-        "hold" => "Le ricerche Google sul server sono temporaneamente sospese.",
-        "consent" => "Google Immagini richiede una scelta sulla privacy. Ricerca interrotta.",
-        "redirect" => "Il browser ha interrotto un reindirizzamento di Google Immagini verso una pagina non consentita.",
         "busy" => $"La ricerca su {source} è sovraccarica.",
         "lag" => $"{source} è temporaneamente in ritardo.",
         "limit" => $"{source} ha raggiunto il limite di richieste. Attendi prima di riprovare.",
@@ -156,16 +137,16 @@ public sealed partial class Rooms
         _ => $"{source} non disponibile."
     };
 
-    private async Task<T> FaceRequest<T>(object command,int seconds,CancellationToken ct) where T:class
+    private async Task<SearchReply> Acquire(ImageTask image,CancellationToken ct)
     {
         if (config["MOSCO_FACES_SOCKET"] is not {Length:>0} path)
             throw new InvalidOperationException("Servizio foto non configurato.");
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(seconds));
+        timeout.CancelAfter(TimeSpan.FromSeconds(75));
         using var socket=new Socket(AddressFamily.Unix,SocketType.Stream,ProtocolType.Unspecified);
         await socket.ConnectAsync(new UnixDomainSocketEndPoint(path),timeout.Token);
         using var stream=new NetworkStream(socket,false);
-        var request=Encoding.UTF8.GetBytes(Encode(command)+"\n");
+        var request=Encoding.UTF8.GetBytes(Encode(new {subject=image.Name,image.Page})+"\n");
         await stream.WriteAsync(request,timeout.Token);
         using var output=new MemoryStream();
         var buffer=new byte[16384];
@@ -176,36 +157,30 @@ public sealed partial class Rooms
             if (output.Length+n>4*1024*1024) throw new InvalidDataException("Risposta foto troppo grande.");
             output.Write(buffer,0,n);
         }
-        return JsonSerializer.Deserialize<T>(output.ToArray(),Db.Json) ?? throw new JsonException();
+        using var body = JsonDocument.Parse(output.ToArray());
+        var root = body.RootElement;
+        // A previous worker may still be serving during a rolling update.
+        if (root.ValueKind == JsonValueKind.Array)
+            return new SearchReply(root.Deserialize<PhotoResult[]>(Db.Json) ?? []);
+        var reply = root.Deserialize<SearchReply>(Db.Json);
+        return reply?.Photos != null ? reply : throw new JsonException();
     }
 
     private async Task SearchPhotos(string batch,ImageTask image,CancellationToken ct)
     {
         PhotoResult[] results=[];
         var message="Nessuna nuova foto idonea. Riprova o carica un ritratto.";
-        var googleNotice="";
-        var blocked=false;
-        var challenge=false;
 
         try
         {
-            var reply=!GoogleImagesEnabled && !image.AlternativeSources ? new SearchReply([],Google:"disabled") :
-                await FaceRequest<SearchReply>(new {batch,subject=image.Name,image.Page,
-                    image.AlternativeSources,google=GoogleImagesEnabled},75,ct);
-            if(reply.Photos==null) throw new JsonException();
-            challenge=reply.Google=="challenge";
-            var googleStopped=reply.Google is "challenge" or "hold" or "limit" or "denied" or "consent" or "redirect";
-            blocked=!image.AlternativeSources && googleStopped;
-            if (googleStopped || reply.Google=="browser")
-                googleNotice=SourceStatus("Google Immagini",reply.Google);
-            results=reply.Photos.Where(p=>p.Info.Google ? GoogleImagesEnabled : image.AlternativeSources).ToArray();
+            var reply=await Acquire(image,ct);
+            results=reply.Photos;
 
             if (reply.Error!=null)
                 message=reply.Error=="timeout" ? "Tempo scaduto nel servizio foto. Riprova." :
                     "Il servizio foto non ha completato la ricerca. Riprova o carica una foto.";
-            else if (results.Length==0 && (reply.Google!=null || reply.Commons!=null || reply.Wikipedia!=null))
+            else if (results.Length==0 && (reply.Commons!=null || reply.Wikipedia!=null))
                 message=string.Join(" ",new[] {
-                    GoogleStatus(reply),
                     SourceStatus("Wikipedia",reply.Wikipedia),
                     SourceStatus("Wikimedia Commons",reply.Commons)
                 }.Where(note=>note.Length>0));
@@ -242,29 +217,15 @@ public sealed partial class Rooms
                 message="Quota foto temporanee raggiunta. Approva o scarta le foto già in attesa, poi riprova.";
             }
             else await db.Exec("DELETE FROM person_photos WHERE draft_id=$1",image.Id);
-            for(int i=0;i<valid.Count;i++)
+            for (var i=0;i<valid.Count;i++)
                 await db.Exec("INSERT INTO person_photos VALUES($1,$2,$3::jsonb,$4)",
                     Identity.Id(),image.Id,Encode(valid[i].Info with {Position=i+1}),valid[i].Jpeg);
-            if (valid.Count>0) message=(googleNotice+" "+valid[0].Info.Warning).Trim();
+            if (valid.Count>0) message=valid[0].Info.Warning;
         }
         var state=valid.Count==0?"missing":message==""?"ready":"manual";
-        var missing=valid.Count==0 && await db.Scalar("SELECT id FROM person_photos WHERE draft_id=$1 LIMIT 1",image.Id)==null;
-        if (valid.Count==0 && !missing)
+        if (valid.Count==0 && await db.Scalar("SELECT id FROM person_photos WHERE draft_id=$1 LIMIT 1",image.Id)!=null)
             message+=" Restano disponibili le foto della ricerca precedente.";
         await db.Exec("UPDATE person_drafts SET state=$2,note=$3,revision=revision+1 WHERE id=$1",image.Id,state,message);
-        if (GoogleImagesEnabled || image.AlternativeSources)
-        {
-            var reason=blocked
-                ? message+(challenge ? " Apri la verifica qui in regia entro 5 minuti, oppure usa Wikipedia e Commons."
-                    : " Puoi attivare Wikipedia e Commons per recuperare le foto mancanti.")
-                : "Tre ricerche consecutive senza foto. "+message;
-            await db.Exec("""
-                UPDATE person_batches SET google_check=$5,photo_misses=CASE WHEN $2 THEN photo_misses+1 ELSE 0 END,
-                  state=CASE WHEN $3 OR ($2 AND photo_misses>=2) THEN 'paused' ELSE state END,
-                  reason=CASE WHEN $3 OR ($2 AND photo_misses>=2) THEN $4 ELSE reason END
-                WHERE id=$1
-                """,batch,missing,blocked,reason,challenge);
-        }
         await tx.CommitAsync(ct);
     }
 }

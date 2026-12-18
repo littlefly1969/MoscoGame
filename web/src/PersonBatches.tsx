@@ -1,4 +1,3 @@
-import { GoogleVerification } from './GoogleVerification';
 import { useEffect, useRef, useState } from 'react';
 import { UsersRound } from 'lucide-react';
 import { api, message } from './api';
@@ -7,7 +6,6 @@ import { defaultPoints, Editor, type Draft } from './PortraitArchive';
 import { Notice } from './ui';
 
 type Options = {
-  alternativeSources: boolean;
   target: number; scope: 'private'|'global'; topic: string; audience: string; instructions: string;
   model: string; category: string; nationality: string; era: string; difficulty: number;
 };
@@ -17,12 +15,12 @@ type Sheet = {
 };
 type Batch = {
   id: string; state: 'running'|'paused'|'complete'|'cancelled'; options: Options;
-  googleCheck: boolean; reason: string; approved: number; rejected: number;
+  reason: string; approved: number; rejected: number;
 };
 const labels = {search: 'Ricerca foto', ready: 'Pronta', manual: 'Da verificare', missing: 'Senza nuove foto'};
-type Summary = {id: string; revision: number; name: string; state: keyof typeof labels; note: string; recoverable: boolean};
-type Queue = {googleEnabled: boolean; batches: Batch[]; drafts: Summary[]; canPublish: boolean; defaults: string};
-type Photo = {id: string; info: {google?: boolean; wikipedia?: 'it' | 'en'; source: string; license: string; points: number[][]; score: number; warning: string}};
+type Summary = {id: string; revision: number; name: string; state: keyof typeof labels; note: string; withoutPhoto: boolean; recoverable: boolean};
+type Queue = {batches: Batch[]; drafts: Summary[]; canPublish: boolean; defaults: string};
+type Photo = {id: string; info: {wikipedia?: 'it' | 'en'; source: string; license: string; points: number[][]; score: number; warning: string}};
 type Detail = {row: {sheet: Sheet; revision: number; model: string}; photos: Photo[]};
 type Submit = (path: string, data: object, advance?: boolean) => Promise<void>;
 const root = '/api/people';
@@ -53,7 +51,7 @@ function Setup({queue, submit, busy}: {queue: Queue; submit: Submit; busy: boole
   return <form className="stack" onSubmit={event => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget));
-    void submit('', {...data, alternativeSources: data.alternativeSources==='on', target: Number(data.target), difficulty: Number(data.difficulty), model: data.model || ''});
+    void submit('', {...data, target: Number(data.target), difficulty: Number(data.difficulty), model: data.model || ''});
   }}>
     <div className="portrait-heading"><strong>Prepara nuove carte</strong>
       <button type="button" className={btn} onClick={() => retry(n => n+1)}>Verifica ChatGPT</button>
@@ -88,14 +86,8 @@ function Setup({queue, submit, busy}: {queue: Queue; submit: Submit; busy: boole
         <p className="hint">Le istruzioni restano disponibili per il prossimo lotto. Il formato e i controlli sono fissi.</p>
       </details>
       <div className="stack">
-        <strong>Ricerca dei volti · Google Immagini</strong>
-        <p className="hint">Il server cerca il nome e propone le prime cinque foto idonee in ordine di ricerca. Le immagini restano fuori da ChatGPT.</p>
-        <label className="check-label">
-          <input type="checkbox" name="alternativeSources" defaultChecked={false} autoComplete="off" />
-          Usa anche fonti alternative
-        </label>
-        <p className="hint">Solo per questo lotto. Se mancano foto, completa le proposte con Wikipedia e Wikimedia Commons.</p>
-        {!queue.googleEnabled && <Notice>Google Immagini non è abilitato sul server. Lasciando la casella vuota prepari solo le schede e potrai caricare i ritratti a mano.</Notice>}
+        <strong>Ricerca dei volti · Wikipedia e Wikimedia Commons</strong>
+        <p className="hint">Per ogni personaggio ricevi fino a cinque proposte. Se manca un ritratto, il lotto continua e puoi caricare la foto a mano. Le immagini restano fuori da ChatGPT.</p>
       </div>
       <p className="hint">Puoi chiudere il browser. Se usi il connettore locale, lascialo acceso e aggiornato. Ogni scarto richiede un sostituto.</p>
       <button className="button button-primary" disabled={!chat?.online || !chat.compatible}>Prepara il lotto</button>
@@ -182,7 +174,7 @@ function Review({item, scope, submit, busy}: {item: Summary; scope: Options['sco
     <div className="people-options">
       {detail.photos.map((p,i) => <button key={p.id} type="button" aria-pressed={p.id===selected?.id}
         onClick={() => select(p)}><img alt={'Foto '+(i+1)} src={endpoint(p.id)} />
-        <small>{p.info.google ? 'Google Immagini' : p.info.wikipedia ? 'Wikipedia ' + p.info.wikipedia.toUpperCase()
+        <small>{p.info.wikipedia ? 'Wikipedia ' + p.info.wikipedia.toUpperCase()
           : p.info.source.startsWith('https://commons.wikimedia.org/') ? 'Commons' : 'Archivio'}</small>
         <span>{p.info.score}/100</span></button>)}
     </div>
@@ -283,8 +275,13 @@ function Panel() {
   const active = queue?.batches.find(b => b.state==='running' || b.state==='paused');
   const drafts = queue?.drafts ?? [];
   const missing = drafts.filter(d => d.recoverable).length;
-  const first = drafts.find(d => d.state!=='search');
-  const focus = drafts.find(d => d.id===current) ?? first ?? drafts[0];
+  const [filterBatch, setFilterBatch] = useState('');
+  const withoutPhoto = drafts.filter(d => d.withoutPhoto);
+  const filtered = filterBatch===active?.id && withoutPhoto.length>0;
+  const shown = filtered ? withoutPhoto : drafts;
+  const first = shown.find(d => d.state!=='search');
+  useEffect(() => { if (!filtered) setFilterBatch(''); }, [filtered]);
+  const focus = shown.find(d => d.id===current) ?? first ?? shown[0];
   useEffect(() => { if (focus && !current) choose(focus.id); }, [focus,current]);
   const submit: Submit = async (path, data, advance) => {
     if (busy) return;
@@ -317,27 +314,20 @@ function Panel() {
         <span>{active.options.scope==='global'?'Tutti gli organizzatori':'Archivio personale'} · {active.state==='paused'?'In pausa':
           drafts.length+active.approved<active.options.target?'Preparazione in corso':drafts.some(x=>x.state==='search')?'Ricerca foto':'In attesa di revisione'}</span>
       </div>
-      <p className="hint">{queue.googleEnabled ? 'Google Immagini' : 'Google Immagini non abilitato'} · Fonti alternative {active.options.alternativeSources?'attive':'disattivate'}</p>
+      <p className="hint">Wikipedia e Wikimedia Commons · Puoi caricare a mano le foto mancanti.</p>
       <progress aria-label="Carte approvate" max={active.options.target} value={active.approved} />
       <div className="people-counts">
         {Object.entries(labels).map(([key,title]) => <span key={key}><b>{drafts.filter(row=>row.state===key).length}</b> {title}</span>)}
         <span><b>{active.rejected}</b> Scartate</span>
       </div>
       {active.reason && <Notice error>{active.reason}</Notice>}
-      {active.state==='paused' && active.googleCheck && queue.googleEnabled && <GoogleVerification key={active.id} batch={active.id} refresh={load} />}
       {active.state==='paused' && missing>0 && <form className="stack" key={active.id} onSubmit={event => {
         event.preventDefault();
-        const alternativeSources = new FormData(event.currentTarget).has('alternativeSources');
         if (window.confirm('Riprendere il lotto e cercare di nuovo le foto mancanti? Salva prima eventuali modifiche alla scheda.'))
-          void submit('/'+active.id+'/recover',{alternativeSources},true);
+          void submit('/'+active.id+'/recover',{},true);
       }}>
         <strong>Recupera le foto mancanti</strong>
         <p className="hint">Le schede restano salvate. Riproviamo dalla prima pagina per i personaggi senza foto e poi continuiamo il lotto.</p>
-        <label className="check-label">
-          <input type="checkbox" name="alternativeSources" defaultChecked={active.options.alternativeSources} autoComplete="off" />
-          Usa anche fonti alternative per questo lotto
-        </label>
-        <p className="hint">Wikipedia e Wikimedia Commons intervengono solo se mancano proposte. La casella vale solo per il pulsante qui sotto.</p>
         <button className={btn} disabled={busy}>Riprova le foto mancanti ({missing}) e riprendi</button>
       </form>}
       <div className="button-row">
@@ -345,8 +335,11 @@ function Panel() {
           {active.state==='paused'?'Riprendi':'Sospendi'}</button>
         <button className="button button-plain button-small" disabled={busy} onClick={() => state('cancel')}>Annulla lotto</button>
       </div>
+      {withoutPhoto.length>0 && <button className={btn} disabled={busy} aria-pressed={filtered}
+        onClick={() => setFilterBatch(filtered ? '' : active.id)}>
+        {filtered ? 'Mostra tutte le schede' : 'Solo senza foto ('+withoutPhoto.length+')'}</button>}
       {focus && <label>Proposte da esaminare<select disabled={busy} value={focus.id} onChange={e => choose(e.target.value)}>
-        {drafts.map((d,i)=><option key={d.id} value={d.id}>{i+1} · {d.name} · {labels[d.state]}</option>)}
+        {shown.map((d,i)=><option key={d.id} value={d.id}>{i+1} · {d.name} · {labels[d.state]}</option>)}
       </select></label>}
       {focus?.state==='search' ? <div className="button-row"><span>Ricerca in coda per {focus.name}</span>
         <button className={btn} disabled={busy} onClick={() => void submit('/draft/'+focus.id,

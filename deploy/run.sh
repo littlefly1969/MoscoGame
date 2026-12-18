@@ -42,7 +42,7 @@ echo
 umask 077
 tmp=$(mktemp .env.XXXXXX)
 trap 'rm -f "$tmp"' EXIT
-awk '!/^MOSCO_IMAGE=/' .env > "$tmp"
+awk '!/^MOSCO_IMAGE=/ && !/^MOSCO_GOOGLE_IMAGES_AUTHORIZED=/' .env > "$tmp"
 printf 'MOSCO_IMAGE=%s\n' "$MOSCO_IMAGE" >> "$tmp"
 if (( EUID == 0 )); then chown --reference=.env "$tmp"; fi
 mv -f "$tmp" .env

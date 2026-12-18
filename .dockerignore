@@ -31,9 +31,3 @@ deploy/**
 !deploy/echo.sh
 !deploy/echo-native.sh
 !deploy/upgrade.sh
-!tests/
-tests/**
-!tests/browser/
-tests/browser/**
-!tests/browser/package.json
-!tests/browser/package-lock.json

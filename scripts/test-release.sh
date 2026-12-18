@@ -58,9 +58,7 @@ const vault=storage("/tmp","/tmp");
 vault.save({device:"test"});
 if(vault.read().device!=="test") process.exit(1);
 vault.erase();'
-# Use only the synthetic offline document in the restricted faces container.
-(cd deploy && docker compose exec -T -w /opt/faces -e HOME=/tmp -e PLAYWRIGHT_BROWSERS_PATH=/opt/chromium \
-    -e MOSCO_EXTRACTOR=/opt/faces/google-images.cjs faces node -) < tests/browser/face-search.cjs
+(cd deploy && docker compose exec -T faces sh -ec 'test ! -e /opt/chromium && test ! -e /opt/faces/node_modules')
 (cd deploy && docker compose exec -T game sh -ec 'test -S "$MOSCO_PLAN_SOCKET"; test -S "$MOSCO_FACES_SOCKET"')
 # Kestrel must never treat an unmarked HTTP request as an HTTPS session.
 for scheme in '' http 'http, https'; do

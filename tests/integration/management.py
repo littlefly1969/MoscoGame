@@ -1,12 +1,13 @@
 """Owner deletion, data retention and self-account deletion."""
 import argparse
 from portraits import photo
-from run import MoscoGameIntegration, loopback_origin
+from run import MoscoGameIntegration, fixture_quiz, loopback_origin
 
 
 def check(case):
     expect = case.expect
     owner, participant = case.register(), case.register()
+    case.import_cards(owner, fixture_quiz())
     room = case.create_room(owner)
     path = "/api/rooms/" + room["id"]
     case.enter(participant, room)

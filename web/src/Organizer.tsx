@@ -1,14 +1,15 @@
-import { ArrowRight, Clipboard, KeyRound, Monitor, Plus, Settings2, Sparkles } from 'lucide-react';
+import { ArrowRight, Clipboard, KeyRound, Monitor, Plus, Settings2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, message, type Card, type Game, type GenerationProfile, type GenerationResult, type Move, type RoomView, type Team, type VisibilityRule } from './api';
+import { api, message, type Game, type GenerationProfile, type Move, type RoomView, type Team, type VisibilityRule } from './api';
 import { getCode, makeQr, Notice } from './ui';
 import { games } from './visuals';
-import { PhotoCreditLine, ZoomPhotoEditor } from './ZoomPhotoEditor';
+import { GameOptions } from './CardLibrary';
+import { guidanceIssue, RoundSourcesPanel, useRoundSources } from './RoundSources';
 import { PolicyEditor, initialPolicies } from './GamePolicies';
 import { PortraitArchive } from './PortraitArchive';
 import { PortraitSource, usePortraitSource } from './PortraitSource';
 import { Screens } from './Screens';
-import { family, GenerationBadge, GenerationPanel, useChatSettings } from './Generation';
+import { family, GenerationPanel, useChatSettings } from './Generation';
 
 import { SketchSource, emptyFilter } from './Sketch';
 import { BoardEditor, defaults, WordPasses } from './Board';
@@ -20,149 +21,6 @@ type Controls = {
   send: (move: Move) => Promise<boolean>;
   disabled: boolean;
 };
-
-function GameOptions({ cardsOnly = false, generating = false }: { cardsOnly?: boolean; generating?: boolean }) {
-  return <>{gameIds.filter(game => (!cardsOnly || (game !== 'music' && game !== 'sketch')) && (!generating || game !== 'morph'))
-    .map(game => <option key={game} value={game}>{games[game].title}</option>)}</>;
-}
-
-type Preview = Card & { generationResult?: GenerationResult };
-
-export function CardLibrary() {
-  const [cards, setCards] = useState<Card[]>([]);
-  const [preview, setPreview] = useState<Preview | null>(null);
-  const [draft, setDraft] = useState<GenerationProfile>();
-  const [game, setGame] = useState<Game>('quiz');
-  const [filter, setFilter] = useState<Game | ''>('');
-  const [mode, setMode] = useState<'list' | 'import' | 'generate' | 'photo'>('list');
-  const { settings, error: settingsError, retry } = useChatSettings(mode === 'generate');
-  const profile = draft ?? settings?.profile;
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    const scope = new AbortController();
-    void api<Card[]>('/api/cards', undefined, scope.signal).then(setCards).catch(issue => {
-      if (!scope.signal.aborted) setError(message(issue));
-    });
-    return () => scope.abort();
-  }, []);
-
-  const run = async (operation: () => Promise<void>) => {
-    setBusy(true);
-    setError('');
-    setSuccess('');
-    try {
-      await operation();
-    } catch (issue) {
-      setError(issue instanceof SyntaxError ? 'Il testo importato deve essere JSON valido.' : message(issue));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const save = async ({ generationResult: _result, ...card }: Preview) => {
-    if (card?.game === 'music') {
-      setError('Carica il catalogo dei brani sul lettore audio dedicato.');
-      return;
-    }
-    const imported = await api<Card>('/api/cards', card);
-    setCards(old => [imported, ...old.filter(item => item.id !== imported.id)]);
-    setPreview(null);
-    setMode('list');
-    setFilter('');
-    setSuccess('Carta aggiunta al catalogo.');
-  };
-
-  return (
-    <section className="sheet catalog-sheet" aria-labelledby="library-title">
-      <div className="section-heading">
-        <h2 id="library-title">Le tue carte</h2>
-        <div className="button-row" aria-label="Azioni del catalogo">
-          <button className="button button-outline button-small" disabled={busy} aria-pressed={mode === 'list'} onClick={() => setMode('list')}>Catalogo</button>
-          <button className="button button-outline button-small" disabled={busy} aria-pressed={mode === 'import'} onClick={() => setMode('import')}>Importa JSON</button>
-          <button className="button button-outline button-small" disabled={busy} aria-pressed={mode === 'photo'} onClick={() => { setPreview(null); setMode('photo'); }}>Foto per Zoom</button>
-          <button className="button button-outline button-small" disabled={busy} aria-pressed={mode === 'generate'} onClick={() => setMode('generate')}><Sparkles size={16} aria-hidden="true" />Genera</button>
-        </div>
-      </div>
-      {error && <Notice error>{error}</Notice>}
-      {success && <Notice>{success}</Notice>}
-      {mode === 'list' && <>
-        <label className="filter-field">Gioco
-          <select value={filter} onChange={event => setFilter(event.target.value as Game | '')}>
-            <option value="">Tutti i giochi</option><GameOptions cardsOnly />
-          </select>
-        </label>
-        <ul className="catalog-list">
-          {cards.filter(card => !filter || card.game === filter).map(card =>
-            <li key={card.id}><strong>{card.prompt || card.answer}</strong><span>{games[card.game].title}</span></li>)}
-        </ul>
-        {cards.length === 0 && <p className="empty-copy">Le carte importate e approvate appariranno qui.</p>}
-      </>}
-      {mode === 'import' && <form className="stack" onSubmit={event => {
-        event.preventDefault();
-        const fields = new FormData(event.currentTarget);
-        void run(async () => {
-          const file = fields.get('file');
-          if (file instanceof File && file.size > 1048576) throw new SyntaxError();
-          const source = file instanceof File && file.size > 0 ? await file.text() : String(fields.get('source') ?? '').trim();
-          await save(JSON.parse(source) as Card);
-        });
-      }}>
-        <label>File JSON<input type="file" name="file" accept=".json,application/json" /></label>
-        <label>Oppure incolla una carta<textarea name="source" rows={5} placeholder={'{"game":"quiz","prompt":"…","answer":"…"}'} /></label>
-        <button className="button button-primary" disabled={busy}>Importa carta</button>
-      </form>}
-      {mode === 'photo' && <ZoomPhotoEditor key={preview?.id || 'new-photo'} initialAnswer={preview?.game === 'zoom' ? preview.answer : ''}
-        disabled={busy} onSave={card => run(() => save(card))} />}
-      {mode === 'generate' && <>
-        {settingsError && <div className="button-row">
-          <Notice error>{settingsError}</Notice>
-          <button type="button" className="button button-outline" disabled={busy} onClick={retry}>Riprova</button>
-        </div>}
-        {profile ? <form className="stack" onSubmit={event => {
-          event.preventDefault();
-          if (busy || !profile.audience.trim()) return;
-          setPreview(null);
-          void run(async () => setPreview(await api<Preview>('/api/generate',
-            { game, profile, provider: 'chatgpt' })));
-        }}>
-          <fieldset className="stack" disabled={busy}>
-            <label>Gioco<select value={game} onChange={event => {
-              setGame(event.target.value as Game);
-              setPreview(null);
-            }}><GameOptions cardsOnly generating /></select></label>
-            <p className="hint">Per Indovina la canzone scegli una partita e associa il lettore audio.</p>
-            <GenerationPanel profile={profile} game={game} instructions={settings?.instructions[game]}
-              change={next => { setDraft(next); setPreview(null); }} />
-            <button type="submit" className="button button-primary" disabled={!profile.audience.trim()}>
-              {busy ? 'Preparazione in corso…' : 'Genera anteprima'}
-            </button>
-          </fieldset>
-        </form> : !settingsError && <p className="hint" role="status">Recupero delle preferenze…</p>}
-        {preview && <article className="card-preview">
-          <GenerationBadge result={preview.generationResult} />
-          <h3>Anteprima da verificare</h3>
-          {preview.prompt && <p>{preview.prompt}</p>}
-          {preview.frames?.length > 0 && <div className="gen-frames">
-            {preview.frames.map((frame, index) => <img key={index} src={frame} alt={'Fotogramma ' + (index + 1)} />)}
-          </div>}
-          <p><strong>Soluzione</strong> · {preview.answer}</p>
-          {!!preview.items?.length && <div className="stack"><strong>{preview.game === 'order' ? 'Ordine corretto' : 'Indizi'}</strong><ol>{preview.items.map(item => <li key={item}>{item}</li>)}</ol></div>}
-          {preview.variants?.length ? <p><strong>Altre risposte</strong> · {preview.variants.join(', ')}</p> : null}
-          {preview.forbidden?.length > 0 && <p><strong>Parole vietate</strong> · {preview.forbidden.join(', ')}</p>}
-          {preview.explanation && <p>{preview.explanation}</p>}
-          {preview.photoCredit && <PhotoCreditLine credit={preview.photoCredit} />}
-          {preview.game === 'zoom' && <button className="button button-outline" disabled={busy} onClick={() => setMode('photo')}>Cerca una fotografia per questo soggetto</button>}
-          {preview.frames?.some(frame => frame.startsWith('data:image/svg+xml'))
-            ? <p className="hint">Questa sequenza è già presente nel catalogo di base.</p>
-            : <button className="button button-primary" disabled={busy} onClick={() => void run(() => save(preview))}>Approva e salva</button>}
-        </article>}
-      </>}
-    </section>
-  );
-}
 
 type AudioPlayer = { echoRoom?: string | null; id: string; name: string; online: boolean; roomId: string; tracks: number };
 
@@ -219,37 +77,25 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const [rounds, setRounds] = useState(3);
   const [passes, setPasses] = useState(room.wordPasses);
   const [policies, setPolicies] = useState(room.policies ?? initialPolicies);
-  const [source, setSource] = useState(room.generationResult?.requestedAI ? 'generate' : '');
-  const morph = game === 'morph';
+  const editor=useRoundSources(room, automatic, game, board, rounds);
+  const uses=(id:Game)=>automatic ? !!board.weights[id] : game===id;
   const [sketchFilter,setSketchFilter]=useState(emptyFilter);
-  const usesSketch=automatic ? !!board.weights.sketch : game==='sketch';
-  const boardMorph = automatic && !!board.weights.morph;
-  const [morphImports, setMorphImports] = useState(false);
-  const portraits = room.isOwner && (boardMorph ? !morphImports : morph && source === 'portraits');
-  const personArchive = game === 'person' && source === 'people';
-  const [boardSongs, setBoardSongs] = useState(false);
-  const [boardClues, setBoardClues] = useState(false);
-  const [boardPhotos, setBoardPhotos] = useState(false);
-  const songClues = automatic ? !!board.weights.person && boardClues : game === 'person' && source === 'songClues';
-  const songArchive = music && (automatic ? boardSongs : source === 'songArchive');
-  const zoomPhotos = automatic && !!board.weights.zoom && boardPhotos;
-  const usesWords = automatic ? !!board.weights.words : game === 'words';
-  const defaultSource = !automatic && usesWords ? 'Archivio approvato e catalogo di base'
-    : !music || songArchive ? 'Catalogo di base'
-    : automatic ? 'Catalogo di base e lettore per la musica' : 'Catalogo del lettore';
-  const archive = usePortraitSource(room.id, portraits);
-  const boardUsesSource = automatic && gameIds.some(id => board.weights[id] &&
-    id !== 'words' && id !== 'morph' && id !== 'sketch' && !(id === 'person' && songClues) &&
-    !(id === 'music' && songArchive) && !(id === 'zoom' && zoomPhotos));
-  const generate = (source === 'generate' && (automatic ? boardUsesSource : game !== 'words')) ||
-    (!automatic && portraits && archive.ai);
-  const musicAI = music && generate && !songArchive;
+  const morph=game==='morph';
+  const usesMorph=uses('morph');
+  const morphImports=usesMorph && editor.choice('morph')==='imports';
+  const portraits=usesMorph && !morphImports;
+  const usesSketch=uses('sketch');
+  const songClues=uses('person') && editor.choice('person')==='songClues';
+  const songArchive=music && editor.choice('music')==='songArchive';
+  const archive = usePortraitSource(room.id, portraits, editor.sources.morph?.decks);
+  const generate = editor.ai.length>0;
+  const musicAI = editor.ai.includes('music');
   const needsConsent = musicAI || songArchive;
   const echo = needsConsent && players.find(p => p.id === playerId)?.echoRoom === room.id;
   const echoSong = echo && (songArchive || freeChoice);
   const playerReady = players.some(p => p.id === playerId && !playerStatus(p, room.id, echoSong));
   const { settings } = useChatSettings(generate);
-  const [cards, setCards] = useState<Card[]>([]);
+  const guideError = guidanceIssue(profile, editor.sources, settings?.instructions);
   const initial = room.phase === 'lobby';
   const publicGame = games[game].public;
   const simultaneous = game === 'order';
@@ -260,15 +106,10 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const executors = nextMembers.filter(member => nextMembers.length === 1 || member.id !== nextTeam.officialId);
   const selectedExecutor = executors.some(member => member.id === executor) ? executor : '';
   const ready = room.teams.length >= 2 && room.teams.every(team => team.officialId);
-  const blocked = disabled || starting || !ready || (automatic && (!Object.keys(board.weights).length ||
+  const blocked = disabled || starting || !ready || !!guideError || editor.missing.length>0 || (automatic && (!Object.keys(board.weights).length ||
     (!!board.weights.mime && room.teams.some(t=>room.members.filter(p=>p.teamId===t.id).length<2)))) || (!automatic && game === 'mime' && nextMembers.length < 2) || (generate && !profile.audience.trim())
     || (music && (!playerReady || (needsConsent && !musicConsent))) || (portraits && !archive.ready);
 
-  useEffect(() => {
-    const scope = new AbortController();
-    if(!automatic) void api<Card[]>('/api/cards', undefined, scope.signal).then(setCards).catch(() => undefined);
-    return () => scope.abort();
-  }, [automatic]);
 
   return (
     <section className="sheet start-panel" aria-labelledby="start-title">
@@ -278,7 +119,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
       </div>
       {initial && <label className="mode-selector">Modalità di gioco
         <select value={automatic ? 'board' : 'manual'} onChange={event=>{
-          setAutomatic(event.target.value==='board'); setSource(''); setGame('quiz'); setMusicConsent(false);
+          setAutomatic(event.target.value==='board'); editor.setCardId(''); setGame('quiz'); setMusicConsent(false);
           setSeconds(games.quiz.seconds); setResponseSeconds(games.quiz.response);
         }}>
           <option value="board">Tabellone automatico</option>
@@ -291,16 +132,16 @@ export function StartPanel({ room, send, disabled }: Controls) {
         setStarting(true);
         const activeProfile = profile.audience.trim() ? profile : { ...profile, audience: (room.generationProfile ?? family).audience };
         void send(automatic ? {
-          type:'board',board,rounds,sketchFilter:usesSketch?sketchFilter:undefined,policies,profile:activeProfile,generate,
-          songClues, songArchive, zoomPhotos, musicConsent: needsConsent && musicConsent, echoSong, playerId: music ? playerId : undefined,
-          morphImports:boardMorph && morphImports,...archive.move
+          type:'board',board,rounds,sketchFilter:usesSketch?sketchFilter:undefined,policies,profile:activeProfile,sources:editor.sources,
+          songClues, songArchive, zoomPhotos:uses('zoom'), musicConsent: needsConsent && musicConsent, echoSong, playerId: music ? playerId : undefined,
+          morphImports,...archive.move
         } : {
           playerId: music ? playerId : undefined,
           profile: activeProfile, provider: generate ? 'chatgpt' : undefined,
           songClues, songArchive, echoSong, musicConsent: needsConsent ? musicConsent : undefined,
           type: 'start', game, sketchFilter:usesSketch?sketchFilter:undefined, memberId: publicGame ? undefined : selectedExecutor || undefined, seconds, passes: game === 'words' ? passes : undefined,
           responseSeconds: publicGame && !simultaneous ? responseSeconds : undefined, rounds: initial ? rounds : undefined,
-          policies, generate, personArchive, cardId: cards.find(card => card.game === game && card.id === source)?.id,
+          policies, generate, sources:editor.sources, morphImports, cardId:editor.cardId||undefined,
           ...archive.move,
         }).finally(() => setStarting(false));
       }}>
@@ -324,9 +165,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
                     setSeconds(id === 'morph' ? 30 : games[id].seconds);
                     setResponseSeconds(games[id].response);
                     setMusicConsent(false);
-                    if (id === 'sketch' || id === 'words') setSource('');
-                    else if (id === 'morph') setSource('portraits');
-                    else if (source !== 'generate') setSource('');
+                    editor.setCardId('');
                   }} />
                 <Icon size={22} aria-hidden="true" /><span>{title}</span>
               </label>;
@@ -361,33 +200,11 @@ export function StartPanel({ room, send, disabled }: Controls) {
             </select></label>}
           </div>
           </>}
-          <PolicyEditor game={game} overview={automatic} seconds={seconds} value={policies} change={setPolicies} />
-          {usesSketch && <SketchSource value={sketchFilter} change={setSketchFilter} />}
-          {automatic && !!board.weights.person && <label className="check-label">
-            <input type="checkbox" checked={songClues} onChange={event => setBoardClues(event.target.checked)} />
-            Indovina chi sono · usa canzoni con cinque indizi, senza audio
-          </label>}
-          {automatic && music && <label className="check-label">
-            <input type="checkbox" checked={songArchive} onChange={event => { setBoardSongs(event.target.checked); setMusicConsent(false); }} />
-            Indovina la canzone · riproduci i brani dell’archivio approvato
-          </label>}
-          {automatic && !!board.weights.zoom && <label className="check-label">
-            <input type="checkbox" checked={zoomPhotos} onChange={event => setBoardPhotos(event.target.checked)} />
-            Zoom misterioso · usa le mie foto e sequenze PNG
-          </label>}
-          {(automatic ? boardUsesSource : game !== 'sketch') && <label>Fonte della prova
-            <select value={source} onChange={event => { setSource(event.target.value); setMusicConsent(false); }}>
-              {!morph && <option value="">{defaultSource}</option>}
-              {morph && room.isOwner && <option value="portraits">Volti</option>}
-              {game === 'person' && <option value="people">Archivio personaggi approvati</option>}
-              {!automatic && game === 'person' && <option value="songClues">Canzoni dagli indizi · senza audio</option>}
-              {!automatic && music && <option value="songArchive">Archivio canzoni approvate</option>}
-              {!morph && game !== 'words' && <option value="generate">{game === 'zoom' ? 'ChatGPT personale · illustrazioni geometriche' : 'ChatGPT personale'}</option>}
-              {!automatic && !music && cards.filter(card => card.game === game).map(card =>
-                <option key={card.id} value={card.id}>{morph ? 'Sequenza PNG · ' + card.answer : game === 'zoom' ? card.answer : card.prompt || card.answer}</option>)}
-            </select>
-          </label>}
-          {usesWords && <p className="hint">Parole vietate usa le carte già pronte. Esaurite le parole approvate, il gioco passa al catalogo di base.</p>}
+          <RoundSourcesPanel editor={editor} automatic={automatic} onMusicChange={()=>setMusicConsent(false)}/>
+          {usesSketch && <SketchSource value={sketchFilter} change={setSketchFilter} decks={editor.sources.sketch?.decks} />}
+          {uses('words') && <p className="hint">Parole vietate pesca solo dai mazzi selezionati. Prevedi più carte per turno, anche per i salti.</p>}
+          {uses('person') && editor.choice('person')==='deck' && !editor.cardId &&
+            <p className="hint">Indovina chi sono usa le carte con cinque indizi e le schede dei personaggi approvati. Usa Scegli mazzi per limitare la selezione.</p>}
           {(songClues || songArchive) && <>
             {!generate && !portraits && <label>Difficoltà delle canzoni
               <select value={profile.difficulty} onChange={event => setProfile({...profile,
@@ -398,30 +215,13 @@ export function StartPanel({ room, send, disabled }: Controls) {
             <p className="hint">Il gioco sceglie una scheda approvata vicina alla difficoltà indicata, senza ripetere i brani.
               {songClues && ' Per gli indizi non serve il lettore audio.'}</p>
           </>}
-          {boardMorph && <label>Fonte del Morphing
-            <select value={morphImports ? 'imports' : 'portraits'} onChange={event => setMorphImports(event.target.value === 'imports')}>
-              <option value="portraits">Volti e maschera dell’archivio</option>
-              <option value="imports">Le mie sequenze PNG importate</option>
-            </select>
-          </label>}
-          {(boardMorph || morph) && <p className="hint">Il Morphing usa solo le immagini già preparate nella fonte scelta. Ogni personaggio esce una sola volta per partita.</p>}
+          {usesMorph && <p className="hint">Il Morphing usa le immagini già preparate nella fonte scelta. Ogni personaggio esce una sola volta per partita.</p>}
           {portraits && <>
-            <PortraitSource source={archive} profile={profile} change={setProfile} automatic={automatic} />
+            <PortraitSource source={archive} profile={profile} change={setProfile} />
             <p className="hint" role="status">{starting
               ? 'Preparazione del Morphing in corso. Il tempo di gioco partirà a sequenza pronta.'
               : 'Dalla maschera al volto, un fotogramma al secondo su TV e telefoni.'}</p>
           </>}
-          {personArchive && <section className="gen-panel stack" aria-label="Archivio personaggi approvati">
-            <h3>Indizi revisionati</h3>
-            <p className="hint">Il server sceglie tra i personaggi globali o tuoi, già approvati e attivi, senza mostrarne il nome prima della prova.</p>
-            <label>Difficoltà<select value={profile.difficulty} onChange={event => setProfile({...profile,
-              difficulty: Number(event.target.value) as GenerationProfile['difficulty']})}>
-              <option value={1}>Facile</option><option value={2}>Media</option><option value={3}>Difficile</option>
-            </select></label>
-            <label>Tema preferito<input value={profile.topic} maxLength={300} onChange={event => setProfile({...profile,topic:event.target.value})} /></label>
-            <label className="check-label"><input type="checkbox" checked={profile.fallback}
-              onChange={event => setProfile({...profile,fallback:event.target.checked})} />Usa il catalogo di base se l’archivio è esaurito</label>
-          </section>}
           {music && <>
             <label>Lettore audio
               <select value={playerReady || echo ? playerId : ''} onChange={event => { setPlayerId(event.target.value); setMusicConsent(false); setFreeChoice(true); }} required>
@@ -457,15 +257,19 @@ export function StartPanel({ room, send, disabled }: Controls) {
             </label>}
           </>}
           {generate && <>
-            <GenerationPanel game={game} echoSong={echoSong && musicAI} profile={profile} change={setProfile} portraits={!automatic && portraits}
-              instructions={automatic ? undefined : portraits && settings?.instructions.morph === settings?.defaults.morph ? undefined : settings?.instructions[game]} />
-            <p className="hint">{automatic ? 'Le prove con un archivio dedicato continuano a usare le carte già pronte.' : 'Le scelte valgono da questa prova. Puoi cambiarle prima di ogni turno.'}</p>
+            <GenerationPanel game={editor.ai[0]} echoSong={echoSong && musicAI} profile={profile} change={setProfile}
+              byGame={editor.ai.length>1 ? Object.fromEntries(editor.ai.map(id=>[id,settings?.instructions[id]])) : undefined}
+              instructions={settings?.instructions[editor.ai[0]]} />
             {musicAI && <label className="check-label">
               <input type="checkbox" required checked={musicConsent} onChange={event => setMusicConsent(event.target.checked)} />
               {echoSong ? 'Autorizzo la riproduzione automatica su Echo e l’invio a ChatGPT dei titoli e degli artisti già giocati per evitare ripetizioni.'
                 : 'Autorizzo l’invio a ChatGPT dei titoli e degli artisti disponibili sul lettore.'}
             </label>}
           </>}
+          <PolicyEditor game={game} overview={automatic} seconds={seconds} value={policies} change={setPolicies} />
+          {guideError && <p className="source-warning" role="alert">{guideError}</p>}
+          {editor.missing.length>0 && <p className="source-warning" role="status">Carte insufficienti per {editor.missing.join(', ')}.
+            Cambia la selezione o aggiungi carte in <a target="_blank" rel="noopener noreferrer" href="/archivi">Carte e archivi ↗</a>.</p>}
           {!ready && <p className="hint">Aggiungi almeno due squadre e attendi che in ciascuna entri almeno una persona.</p>}
         </fieldset>
         <button type="submit" className="button button-primary"

@@ -40,8 +40,17 @@ export type VisibilityRule = {
 
 export type GenerationProfile = {
   topic: string; audience: string; difficulty: 1 | 2 | 3;
-  adultsOnly: boolean; explicitContent: boolean; fallback: boolean;
+  adultsOnly: boolean; explicitContent: boolean;
 };
+
+export type RoundSource = {
+  mode: 'deck' | 'ai';
+  decks?: string[];
+  topic?: string;
+  instructions?: string;
+  difficulty?: 0 | 1 | 2 | 3;
+};
+export type RoundSources = Partial<Record<Game, RoundSource>>;
 
 export type PlanReport = {
   model: string; stage: string; reason: string;
@@ -51,7 +60,7 @@ export type PlanReport = {
 
 export type GenerationResult = {
   report?: PlanReport | null;
-  source: 'chatgpt' | 'fallback' | 'catalog' | 'manual' | 'archive';
+  source: 'chatgpt' | 'deck' | 'player' | 'manual' | 'archive';
   model: string; message: string; requestedAI?: boolean;
 };
 
@@ -62,7 +71,7 @@ export type GamePolicies = { defaults: GamePolicy; overrides: Partial<Record<Gam
 export type PortraitScope = 'mine' | 'all' | 'global' | 'private' | 'room';
 
 export type Move = {
-  type: Action; board?: BoardOptions;
+  type: Action; board?: BoardOptions; sources?: RoundSources;
   teamId?: string;
   memberId?: string;
   game?: Game;
@@ -74,8 +83,8 @@ export type Move = {
   policies?: GamePolicies;
   sketchFilter?: SketchFilter;
   songClues?: boolean; songArchive?: boolean; zoomPhotos?: boolean;
-  morphImports?: boolean; portraits?: boolean; portraitScope?: PortraitScope; category?: string; maskId?: string; portraitConsent?: boolean;
-  personArchive?: boolean; generate?: boolean; provider?: 'chatgpt'; profile?: GenerationProfile; musicConsent?: boolean; echoSong?: boolean;
+  morphImports?: boolean; portraits?: boolean; portraitScope?: PortraitScope; category?: string; maskId?: string;
+  generate?: boolean; provider?: 'chatgpt'; profile?: GenerationProfile; musicConsent?: boolean; echoSong?: boolean;
   cardId?: string;
   playerId?: string;
   rules?: VisibilityRule[];
@@ -118,7 +127,8 @@ export async function api<T>(path: string, body?: unknown, signal?: AbortSignal,
   const close = () => request.abort();
   if (signal?.aborted) close();
   signal?.addEventListener('abort', close, { once: true });
-  const generating = path === '/api/generate' || path === '/api/chat/test' || (typeof body === 'object' && body !== null &&
+  const generating = (path.startsWith('/api/prepared/') && path.endsWith('/regenerate')) ||
+    path === '/api/generate' || path === '/api/chat/test' || (typeof body === 'object' && body !== null &&
     (('generate' in body && body.generate === true) || ('portraits' in body && body.portraits === true)));
   const echoSong = path.startsWith('/api/echo/') && path.endsWith('/command') &&
     typeof body === 'object' && body !== null && 'action' in body &&

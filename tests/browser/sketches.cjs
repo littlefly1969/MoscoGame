@@ -94,7 +94,8 @@ async function run(){
     await tv.locator('.tv-game').waitFor();
     await host.getByLabel('Modalità di gioco').selectOption('manual');
     await host.getByRole('radio',{name:'Indovina cosa disegno'}).check();
-    await host.getByText(/1 carta approvata/).waitFor();
+    await host.getByText('1 carta in archivio',{exact:true}).waitFor();
+    assert.equal(await host.getByLabel('Fonte della prova').count(),0);
     await button(host,'Avvia la partita').click();
     await tv.locator('.sketch-canvas').waitFor();
     await a.locator('.sketch-canvas').waitFor();

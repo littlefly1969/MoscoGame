@@ -1,4 +1,5 @@
-.prep-archive { overflow-wrap: anywhere; }
+.prep-archive { overflow-wrap: anywhere; min-width: 0; }
+.prep-archive :is(fieldset, label, details, form, .prep-grid, .prep-editor) { min-width: 0; }
 .prep-archive .section-heading { margin: 0; }
 .prep-archive h3 svg, .prep-archive .prep-amazon summary { color: var(--lilac); }
 .prep-archive :is(input,textarea,select,progress) { min-width: 0; max-width: 100%; }

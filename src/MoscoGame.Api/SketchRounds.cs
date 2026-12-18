@@ -11,14 +11,14 @@ public sealed partial class Rooms
     {
         await using var db=await pool.OpenConnectionAsync();
         return await db.Rows("""
-            SELECT category,audience,difficulty,scope,count(*)::int FROM sketches
+            SELECT category,audience,difficulty,scope,count(*)::int,coalesce(nullif(deck,''),'Disegni') FROM sketches
             WHERE state='approved' AND (owner_id=$1 OR scope='global')
-            GROUP BY category,audience,difficulty,scope ORDER BY category,audience,difficulty
+            GROUP BY category,audience,difficulty,scope,coalesce(nullif(deck,''),'Disegni') ORDER BY category,audience,difficulty
             """,r=>new {category=r.GetString(0),audience=r.GetString(1),difficulty=r.GetInt32(2),
-                scope=r.GetString(3),count=r.GetInt32(4)},actor.Id);
+                scope=r.GetString(3),count=r.GetInt32(4),deck=r.GetString(5)},actor.Id);
     }
 
-    private static async Task<Card> PickSketch(NpgsqlConnection db,Match m,SketchFilter? filter,int needed=1)
+    private static async Task<Card> PickSketch(NpgsqlConnection db,Match m,SketchFilter? filter,int needed=1,string[]? names=null)
     {
         var f=filter ?? new();
         if(f.Scope is not ("all" or "private" or "global") || f.Difficulty is <0 or >3 ||
@@ -30,17 +30,18 @@ public sealed partial class Rooms
             SELECT id,card->>'answer',revision FROM sketches WHERE state='approved'
             AND (owner_id=$1 OR scope='global') AND ($2='all' OR scope=$2)
             AND ($3='' OR category=$3) AND ($4=0 OR difficulty=$4) AND ($5='' OR audience=$5)
+            AND (cardinality($6::text[])=0 OR coalesce(nullif(deck,''),'Disegni')=ANY($6))
             ORDER BY random()
             """,r=>(Card:new Card {Game="sketch",Id=r.GetString(0),Answer=r.GetString(1)},Revision:r.GetInt32(2)),
-            m.OwnerId,f.Scope,f.Category,f.Difficulty,f.Audience);
+            m.OwnerId,f.Scope,f.Category,f.Difficulty,f.Audience,names??Names(m.Board,"sketch"));
         var available=candidates.Where(x=>Engine.CardAvailable(m,x.Card)).DistinctBy(x=>Engine.CardKey(x.Card)).ToList();
         if(available.Count<needed)
             throw Fault.Invalid($"Disegni approvati e non usati disponibili: {available.Count}. Richiesti: {needed}. Approva altre carte o amplia i filtri.");
         var selected=available[0];
         var text=await db.Scalar("""
             SELECT card::text FROM sketches WHERE id=$1 AND revision=$2 AND state='approved'
-            AND (owner_id=$3 OR scope='global') FOR SHARE
-            """,selected.Card.Id,selected.Revision,m.OwnerId) ?? throw Fault.Stale();
+            AND (owner_id=$3 OR scope='global') AND (cardinality($4::text[])=0 OR coalesce(nullif(deck,''),'Disegni')=ANY($4)) FOR UPDATE
+            """,selected.Card.Id,selected.Revision,m.OwnerId,names??Names(m.Board,"sketch")) ?? throw Fault.Stale();
         var card=Decode<Card>(text);
         card.Explanation=""; // Editorial feedback belongs only in the archive.
         return card;

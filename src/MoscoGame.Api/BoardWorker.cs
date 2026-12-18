@@ -46,7 +46,6 @@ public sealed class BoardWorker(NpgsqlDataSource pool, Rooms rooms, ILogger<Boar
 
 public sealed partial class Rooms
 {
-    private static bool UsesZoomPhotos(BoardState board,string game) => board.ZoomPhotos && game=="zoom";
 
     private static async Task QueueTurn(NpgsqlConnection db,Match m)
     {
@@ -73,18 +72,18 @@ public sealed partial class Rooms
             Settings settings;
             List<MusicChoice> choices=[];
             string game;
-            bool ai,echoSong;
+            bool echoSong;
             await using(var db=await pool.OpenConnectionAsync(ct))
             {
                 m=await Load(db,id,false);
                 if(m.Board is not {} b || m.Turn>=b.Schedule.Count ||
                     await db.Scalar("SELECT ticket FROM board_jobs WHERE room_id=$1 AND ticket=$2",id,ticket)==null) return;
                 game=b.Schedule[m.Turn];
-                profile=(await ReadDeck(db,m)).Profile;
-                if(game is "sketch" or "words" || UsesSongSheet(b,game) || UsesZoomPhotos(b,game))
+                profile=ApplyGuide((await ReadDeck(db,m)).Profile,Selection(b,game));
+                if(game!="morph" && Selection(b,game).Mode=="deck")
                 {
                     // Selection is inexpensive. Keep only a source marker while waiting for the teams.
-                    var marker=new Preparation(new(profile,game=="sketch" ? SketchSource() : null,[]),null);
+                    var marker=new Preparation(new(profile,game=="music" && !b.SongArchive ? new("player","Brano del lettore selezionato.","",false) : ArchiveSource(),[]),null);
                     await db.Exec("UPDATE board_jobs SET payload=$3::jsonb WHERE room_id=$1 AND ticket=$2",id,ticket,Encode(marker));
                     return;
                 }
@@ -94,25 +93,15 @@ public sealed partial class Rooms
                     return;
                 }
                 settings=await ReadSettings(db,m.OwnerId);
-                ai=b.Generate && (game!="music" || b.MusicConsent);
+
                 echoSong=game=="music" && b.EchoSong;
-                if(game=="music" && ai)
+                if(game=="music")
                     choices=await Choices(db,m,b.Player,0,echoSong);
             }
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromMinutes(3));
-            var prepared=ai ? await Prepare(new Actor(m.OwnerId,"","user",""),m,game,profile,
-                settings.For(game),choices,timeout.Token,echoSong)
-                : new Preparation(new(profile,new("catalog","Catalogo automatico.","",false),[]),null);
-            // Select a reserve now, then revalidate against all intervening
-            // draws (especially multi-card word rounds) at the actual start.
-            if(game!="music" && prepared.Card==null)
-            {
-                await using var db=await pool.OpenConnectionAsync(ct);
-                Card? card=game=="person" && ai ? await ReservePerson(db,m,m.OwnerId,profile) : null;
-                card??=await Reserve(db,m,game,profile);
-                prepared=prepared with {Card=card};
-            }
+            var prepared=await Prepare(new Actor(m.OwnerId,"","user",""),m,game,profile,
+                Instructions(settings,game,Selection(m.Board!,game)),choices,timeout.Token,echoSong);
             payload=JsonSerializer.Serialize(prepared,Db.Json);
         }
         catch(Exception ex) when(!ct.IsCancellationRequested)
@@ -136,7 +125,23 @@ public sealed partial class Rooms
     {
         var b=m.Board!;
         var profile=(info.Profile ?? (await ReadDeck(db,m)).Profile).Checked();
-        b.Generate=info.Generate;
+        if(info.Sources!=null)
+            foreach(var pair in info.Sources) ValidateSource(pair.Key,pair.Value);
+        var settings=await ReadSettings(db,m.OwnerId);
+        foreach(var game in b.Options.Weights.Keys)
+        {
+            bool dedicated=game=="music" && info.SongArchive || game=="person" && info.SongClues;
+            var selection=info.Sources==null
+                ? new GameSource(info.Generate && Dynamic(game) && !dedicated ? "ai":"deck",[])
+                : Selection(info,game);
+            if(selection.Mode=="ai")
+            {
+                if(dedicated) throw Fault.Invalid("Seleziona una sola fonte per la prova.");
+                ApplyGuide(profile,selection);
+                Instructions(settings,game,selection);
+            }
+            b.Sources[game]=selection;
+        }
         b.Player=info.PlayerId ?? "";
         b.MusicConsent=info.MusicConsent;
         b.EchoSong=info.EchoSong;
@@ -148,22 +153,19 @@ public sealed partial class Rooms
             await PickSong(db,m,profile,"",b.Player,b.EchoSong,0,b.MusicConsent);
         if(b.Options.Weights.ContainsKey("music") && !b.SongArchive)
         {
-            if(b.Generate && !b.MusicConsent) throw Fault.Invalid("Autorizza l’invio dei metadati dei brani a ChatGPT.");
+            if(Selection(b,"music").Mode=="ai" && !b.MusicConsent) throw Fault.Invalid("Autorizza l’invio dei metadati dei brani a ChatGPT.");
             var tracks=await Choices(db,m,b.Player,0,b.EchoSong);
             if(!b.EchoSong && tracks.Count<b.Schedule.Count(g=>g=="music"))
                 throw Fault.Invalid("Il lettore non ha abbastanza brani per tutti i turni musicali.");
         }
-        var words=b.Schedule.Count(g=>g=="words");
-        if(words>0 && await LocalWord(db,m,profile,words)==null)
-            throw Fault.Invalid($"Servono almeno {words} parole diverse tra archivio e catalogo. Approva altre carte o riduci i giri.");
         var sketches=b.Schedule.Count(g=>g=="sketch");
         if(sketches>0)
         {
             b.SketchFilter=info.SketchFilter;
             await PickSketch(db,m,b.SketchFilter,sketches);
         }
-        b.ZoomPhotos=info.ZoomPhotos;
-        var zoomTurns=b.Schedule.Count(g=>UsesZoomPhotos(b,g));
+
+        var zoomTurns=b.Schedule.Count(g=>g=="zoom");
         if(zoomTurns>0)
         {
             var available=(await ImportedImages(db,m,"zoom")).Count;
@@ -172,14 +174,12 @@ public sealed partial class Rooms
         }
         var morphTurns=b.Schedule.Count(g=>g=="morph");
         if(morphTurns>0) await ConfigureMorph(db,m,info,profile,morphTurns);
-        if(!b.Generate)
-            foreach(var group in b.Schedule.Where(g=>g is not ("music" or "morph" or "sketch" or "words")).GroupBy(g=>g))
-            {
-                if(UsesSongSheet(b,group.Key) || UsesZoomPhotos(b,group.Key)) continue;
-                var count=await db.Scalar("SELECT count(*)::text FROM starter_cards WHERE game=$1",group.Key);
-                if(int.Parse(count!)<group.Count())
-                    throw Fault.Invalid($"Carte insufficienti per {GameName(group.Key)}. Riduci i giri o cambia le frequenze.");
-            }
+        foreach(var group in b.Schedule.Where(g=>g is not ("music" or "morph" or "sketch" or "zoom")).GroupBy(g=>g))
+        {
+            if(UsesSongSheet(b,group.Key) || Selection(b,group.Key).Mode=="ai") continue;
+            if(await DrawCard(db,m,group.Key,profile,Names(b,group.Key),group.Count())==null)
+                throw Fault.Invalid($"{GameName(group.Key)} · servono {group.Count()} carte diverse. Aggiungi carte ai mazzi selezionati o riduci i turni.");
+        }
         await SaveDeck(db,m.Id,new(profile,null,[]));
     }
 
@@ -208,13 +208,14 @@ public sealed partial class Rooms
         {
             var profile=(await ReadDeck(db,m)).Profile;
             var game=b.Schedule[m.Turn];
-            // Ignore any legacy AI payload left by a previous version.
-            if(UsesSongSheet(b,game)) prepared=new(new(profile,SongSource(),[]),null);
-            else if(UsesZoomPhotos(b,game)) prepared=new(new(profile,new("archive","Zoom dall’archivio personale.","",false),[]),null);
-            else if(game=="words") prepared=new(new(profile,null,[]),null);
-            else if(game is not ("morph" or "sketch") && prepared==null && b.Generate && profile.Fallback)
-                prepared=new(new(profile,Backup("Generazione non disponibile.",game),[]),null);
-            if(prepared==null) throw Fault.Invalid("Preparazione non disponibile.");
+            var source=Selection(b,game);
+            // Never play old prefetched catalogue content, even after a rolling upgrade.
+            if(source.Mode=="deck" && game!="morph")
+                prepared=new(new(profile,game=="music" && !b.SongArchive
+                    ? new("player","Brano del lettore selezionato.","",false)
+                    : UsesSongSheet(b,game) ? SongSource() : ArchiveSource()),null);
+            if(prepared==null || source.Mode=="ai" && (prepared.Deck.Result?.SourceName!="chatgpt" || prepared.Card==null))
+                throw Fault.Invalid("Preparazione non disponibile.");
             // Older saved countdowns may predate the all-team readiness gate.
             if(m.Phase!="countdown" || !Engine.BoardReady(m))
             {
@@ -227,12 +228,11 @@ public sealed partial class Rooms
             if(game=="words")
             {
                 var needed=b.Schedule.Skip(m.Turn).Count(g=>g=="words");
-                prepared=await LocalWord(db,m,profile,needed) ?? throw Fault.Invalid("Parole esaurite.");
-                card=prepared.Card!;
+                card=await DrawCard(db,m,game,profile,Names(b,game),needed) ?? throw Fault.Invalid("Parole esaurite.");
             }
             else if(game=="sketch")
                 card=await PickSketch(db,m,b.SketchFilter);
-            else if(UsesZoomPhotos(b,game))
+            else if(game=="zoom")
             {
                 var candidates=await ImportedImages(db,m,"zoom");
                 if(candidates.Count==0) throw Fault.Invalid("Foto Zoom esaurite.");
@@ -245,37 +245,27 @@ public sealed partial class Rooms
                     ?? throw Fault.Invalid("Nessuna canzone disponibile.");
             else if(game=="music")
                 card=await Acquire(db,m,b.Player,0,false,card,b.EchoSong);
-            else if(card==null || !Engine.CardAvailable(m,card))
-            {
-                if(prepared.Deck.Result?.SourceName=="chatgpt" && !profile.Fallback) throw Fault.Invalid("Carta esaurita.");
-                card=await Reserve(db,m,game,profile) ?? throw Fault.Invalid("Mazzo esaurito.");
-                if (prepared.Deck.Result is {SourceName:"chatgpt"} original)
-                    prepared=prepared with { Deck=prepared.Deck with {
-                        Result=Backup("Carta ChatGPT già usata durante la preparazione.",game,original.Report),
-                        Remaining=[] } };
-            }
-            await SaveDeck(db,m.Id,prepared.Deck);
-            m.ExternalWordDeck=game=="words";
+            else if(source.Mode=="deck")
+                card=await DrawCard(db,m,game,profile,Names(b,game));
+            if(card==null || !Engine.CardAvailable(m,card)) throw Fault.Invalid("Carta non disponibile.");
+            await SaveDeck(db,m.Id,new(profile,prepared.Deck.Result,Names(b,game)));
             Engine.Launch(m,card,DateTimeOffset.UtcNow);
+            await RecordPlay(db,card);
         }
         catch(Exception ex) when(ex is Fault or InvalidOperationException)
         {
             await tx.RollbackAsync("launch");
             // Discard partially applied engine and audio changes together.
             m=await Load(db,m.Id,true);
-            var sketch=m.Board!.Schedule[m.Turn]=="sketch";
-            var morph=m.Board!.Schedule[m.Turn]=="morph";
             Engine.DeferTurn(m,now);
-            if(UsesSongSheet(m.Board,m.Board.Schedule[m.Turn]) && m.Phase=="boardBlocked")
-                m.Board.Notice="Canzoni non disponibili. Controlla le schede approvate e, per l’ascolto, il lettore.";
-            if(sketch && m.Phase=="boardBlocked")
-                m.Board.Notice="Disegni esauriti per i filtri scelti. Approva altre carte e riprova.";
-            if(UsesZoomPhotos(m.Board,m.Board.Schedule[m.Turn]) && m.Phase=="boardBlocked")
-                m.Board.Notice="Foto Zoom esaurite. Salva un nuovo soggetto nell’archivio personale e riprova.";
-            if(m.Board.Schedule[m.Turn]=="words" && m.Phase=="boardBlocked")
-                m.Board.Notice="Parole esaurite. Approva altre carte in archivio e riprova.";
-            if(morph && m.Phase=="boardBlocked")
-                m.Board.Notice="Morphing non disponibile. Controlla la maschera e i volti attivi o le sequenze importate, poi riprova.";
+            var board=m.Board!;
+            var failed=board.Schedule[m.Turn];
+            board.Notice=GameName(failed)+" · "+(Selection(board,failed).Mode=="ai"
+                ? "Generazione non riuscita. Controlla ChatGPT e le istruzioni, poi riprova."
+                : failed=="music" || UsesSongSheet(board,failed)
+                    ? "Controlla brani disponibili, schede e lettore, poi riprova."
+                    : failed=="morph" ? "Controlla maschera e volti attivi o sequenze, poi riprova."
+                    : "Controlla i mazzi selezionati, aggiungi carte disponibili e riprova.");
         }
         return m;
     }

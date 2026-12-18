@@ -211,8 +211,8 @@ public sealed partial class Rooms
         m.MusicPosition=0;
         m.MusicAnchorTicks=(seconds==0 ? m.Timings.Find(t=>t.Game=="music")?.Seconds ?? 30 : seconds)*TimeSpan.TicksPerSecond;
         if (echoSong && choice!=null) return choice;
-        if (echoSong && tracks.Length==0)
-            throw new Fault(503,"ChatGPT non ha fornito un brano valido e la lista Echo di riserva è vuota.");
+        if (echoSong)
+            throw new Fault(503,"La fonte scelta non ha fornito un brano valido per Echo.");
         var valid=Playable(m,tracks,seconds);
         if (choice!=null)
         {

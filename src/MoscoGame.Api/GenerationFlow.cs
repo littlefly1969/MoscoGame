@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 namespace MoscoGame.Api;
 
 public sealed record PartyProfile(string Topic = "", int Difficulty = 2, string Audience = "Famiglie",
-    bool AdultsOnly = false, bool ExplicitContent = false, bool Fallback = true)
+    bool AdultsOnly = false, bool ExplicitContent = false)
 {
     internal PartyProfile Checked()
     {
@@ -26,7 +26,7 @@ internal sealed record ReviewedDeck(List<Card> Cards,string Model,PersonSheet[]?
 
 public sealed partial class Rooms
 {
-    private static readonly string[] Games = ["words","quiz","draw","lips","discover","morph","music","guillotine","zoom","mime","person","order"];
+    private static readonly string[] Games = ["words","quiz","draw","lips","discover","music","guillotine","mime","person","order"];
     private sealed record Settings(PartyProfile Profile,Dictionary<string,string> Instructions)
     {
         public string For(string game) => Instructions.GetValueOrDefault(game) ?? PlanCards.DefaultInstructions(game);
@@ -35,7 +35,7 @@ public sealed partial class Rooms
     {
         public object Public() => new { source=SourceName,Message,Model,RequestedAI,Report };
     }
-    private sealed record RoundDeck(PartyProfile Profile,Source? Result,List<Card> Remaining);
+    private sealed record RoundDeck(PartyProfile Profile,Source? Result,string[]? Selected=null);
     private sealed record Preparation(RoundDeck Deck,Card? Card,string MaskId="",string PhotoId="");
 
     private static async Task<Settings> ReadSettings(NpgsqlConnection db,string owner,bool locked=false)
@@ -84,72 +84,10 @@ public sealed partial class Rooms
     private static Task<int> SaveDeck(NpgsqlConnection db,string id,RoundDeck deck) =>
         db.Exec("UPDATE rooms SET generation=$2::jsonb WHERE id=$1",id,JsonSerializer.Serialize(deck,Db.Json));
 
-    // The automatic reserve is the reviewed, family-friendly deck. Private imports
-    // have no audience classification and are only used by explicit selection.
-    private static Task<List<string>> StarterCandidates(NpgsqlConnection db,string game,PartyProfile profile) =>
-        db.Rows("""
-            SELECT data::text FROM starter_cards WHERE game=$1
-            ORDER BY abs(difficulty-$2), CASE WHEN $3<>'' AND
-                (position(lower(theme) in lower($3))>0 OR position(lower($3) in lower(theme))>0)
-                THEN 0 ELSE 1 END, random()
-            """,r=>r.GetString(0),game,profile.Difficulty,profile.Topic);
-
-    private static async Task<Card?> Reserve(NpgsqlConnection db,Match? m,string game,PartyProfile profile)
-    {
-        if (game=="morph") throw Fault.Invalid("Il Morphing richiede immagini già preparate.");
-        foreach (var json in await StarterCandidates(db,game,profile))
-        {
-            var card = JsonSerializer.Deserialize<Card>(json,Db.Json)!;
-            if (m==null || Engine.CardAvailable(m,card)) return card;
-        }
-        return null;
-    }
-
-    private static async Task<Card?> ReservePerson(NpgsqlConnection db,Match? match,string owner,PartyProfile profile)
-    {
-        // Only approved, currently active records. Never inspect drafts or other
-        // owners' private sheets, and never send a list of names to clients.
-        var candidates=await db.Rows("""
-            SELECT p.person_id,p.sheet::text FROM people p
-            WHERE (p.scope='global' OR p.owner_id=$1)
-              AND EXISTS(SELECT 1 FROM portraits r WHERE r.person_id=p.person_id AND r.owner_id=p.owner_id
-                  AND r.scope=p.scope AND r.active AND NOT r.mask)
-            ORDER BY CASE WHEN $3<>'' AND position(lower($3) in lower(concat_ws(' ',p.sheet->>'category',
-                p.sheet->>'profession',p.sheet->>'nationality',p.sheet->>'era')))>0 THEN 0 ELSE 1 END,
-                abs(CASE WHEN p.sheet->>'difficulty' IN ('1','2') THEN 1
-                         WHEN p.sheet->>'difficulty'='3' THEN 2 ELSE 3 END-$2), random()
-            LIMIT 512
-            """,r=>(Id:r.GetString(0),Sheet:r.GetString(1)),owner,profile.Difficulty,profile.Topic);
-        foreach (var candidate in candidates)
-        {
-            try
-            {
-                var sheet=JsonSerializer.Deserialize<PersonSheet>(candidate.Sheet,Db.Json);
-                if (sheet==null) continue;
-                sheet.Validate();
-                var card=CardService.ParseImport(JsonSerializer.Serialize(new Card
-                {
-                    Game="person",Prompt=PartyGameRules.PersonPrompt,Answer=sheet.Name,
-                    Items=[..sheet.Clues],Variants=[..sheet.Aliases],Explanation=sheet.Biography
-                },Db.Json));
-                card.Id="person-"+candidate.Id;
-                if (match==null || Engine.CardAvailable(match,card)) return card;
-            }
-            catch (Exception e) when (e is InvalidOperationException or JsonException or ArgumentException)
-            { /* An incompatible approved sheet is skipped, never exposed in an error. */ }
-        }
-        return null;
-    }
-
-    private static Source Backup(string reason,string game,PlanReport? report=null) => new("fallback",
-        reason+(game=="music" ? " Scelta dal catalogo del lettore." :
-            " Uso il catalogo per famiglie con la difficoltà disponibile più vicina."),report?.Model??"",true,report);
-
     private static PartyProfile Resolve(PartyProfile? input,string? topic,int? difficulty,PartyProfile saved)
     {
-        // Old clients had no consent to silently substitute a card on failure.
         if (input!=null) return input.Checked();
-        return (saved with { Topic=topic ?? saved.Topic,Difficulty=difficulty ?? saved.Difficulty,Fallback=false }).Checked();
+        return (saved with { Topic=topic ?? saved.Topic,Difficulty=difficulty ?? saved.Difficulty }).Checked();
     }
 
     private static void RequireSubscription(string game,string? provider)
@@ -163,58 +101,35 @@ public sealed partial class Rooms
     {
         if(match!=null && game=="words")
             throw Fault.Invalid("Prepara le carte di Parole vietate in archivio prima della partita.");
-        Source source;
-        try
+        // The model only sees ephemeral positions in this request, never stable player keys.
+        var aliases = choices.Select((choice,i)=>choice with { Id=$"t{i+1}" }).ToList();
+        var result = await chat.Generate(actor,echoSong?"echoSong":game,profile,instructions,aliases,ct);
+        if (echoSong)
         {
-            // The model only sees ephemeral positions in this request, never stable player keys.
-            var aliases = choices.Select((choice,i)=>choice with { Id=$"t{i+1}" }).ToList();
-            var result = await chat.Generate(actor,echoSong?"echoSong":game,profile,instructions,aliases,ct);
-            if (echoSong)
-            {
-                // A server-issued key distinguishes this round from saved tracks at restore.
-                result.Cards[0].Id="ai-"+Identity.Id();
-            }
-            else if (game=="music")
-            {
-                var index = aliases.FindIndex(c=>c.Id==result.Cards[0].Id);
-                if (index<0) throw new Fault(503,"La selezione musicale non è valida.");
-                result.Cards[0].Id = choices[index].Id;
-            }
-            var usable = result.Cards.Where(c=>match==null || (game=="music" && !echoSong) || Engine.CardAvailable(match,c)).ToList();
-            if (usable.Count==0) throw new Fault(503,"La carta è già uscita in questa partita.");
-            source = new("chatgpt",echoSong ? "Brano scelto e revisionato con ChatGPT per Echo." : "Carta generata e revisionata con ChatGPT.",result.Model,true,result.Report);
-            return new(new(profile,source,usable.Skip(1).ToList()),usable[0]);
+            // A server-issued key distinguishes this round from saved tracks at restore.
+            result.Cards[0].Id="ai-"+Identity.Id();
         }
-        catch (Fault error) when (profile.Fallback && error.Status is 403 or 503 or 504 && !ct.IsCancellationRequested)
+        else if (game=="music")
         {
-            source = Backup(error.Message,game,error.Report);
+            var index = aliases.FindIndex(c=>c.Id==result.Cards[0].Id);
+            if (index<0) throw new Fault(503,"La selezione musicale non è valida.");
+            result.Cards[0].Id = choices[index].Id;
         }
-        // Never hold a PostgreSQL connection while waiting for the local connector.
-        return new(new(profile,source,[]),null);
+        var usable = result.Cards.Where(c=>match==null || (game=="music" && !echoSong) || Engine.CardAvailable(match,c)).ToList();
+        if (usable.Count==0) throw new Fault(503,"La carta è già uscita in questa partita.");
+        var source = new Source("chatgpt",echoSong ? "Brano scelto e revisionato con ChatGPT per Echo." : "Carta generata e revisionata con ChatGPT.",result.Model,true,result.Report);
+        return new(new(profile,source),usable[0]);
     }
 
     private async Task<JsonObject> Preview(Actor actor,Generation input,CancellationToken ct)
     {
         RequireSubscription(input.Game,input.Provider);
-        if (input.Game=="morph") throw Fault.Invalid("Prepara i volti nell’archivio o importa una sequenza PNG.");
         if (input.Game=="music") throw Fault.Invalid("La prova musicale richiede il catalogo di un lettore in partita.");
         Settings settings;
         await using (var read = await pool.OpenConnectionAsync(ct)) settings = await ReadSettings(read,actor.Id);
         var profile = Resolve(input.Profile,input.Topic,input.Difficulty,settings.Profile);
         var prepared = await Prepare(actor,null,input.Game,profile,settings.For(input.Game),[],ct);
-        var card = prepared.Card;
-        if (card==null)
-        {
-            await using var db = await pool.OpenConnectionAsync(ct);
-            if (input.Game=="person")
-            {
-                card=await ReservePerson(db,null,actor.Id,profile);
-                if (card!=null) prepared=prepared with { Deck=prepared.Deck with { Result=new("fallback",
-                    prepared.Deck.Result!.Message+" Indizi dall’archivio dei personaggi approvati.",
-                    prepared.Deck.Result.Model,true,prepared.Deck.Result.Report) } };
-            }
-            card ??= await Reserve(db,null,input.Game,profile) ?? throw Fault.Invalid("Nessuna carta di riserva.");
-        }
+        var card = prepared.Card!;
         var json = JsonSerializer.SerializeToNode(card,Db.Json)!.AsObject();
         json["generationResult"]=JsonSerializer.SerializeToNode(prepared.Deck.Result!.Public(),Db.Json);
         return json;
@@ -226,10 +141,6 @@ public sealed partial class Rooms
         // The current turn is already counted. Leave at least one distinct
         // word for each later team even after repeated passes or verdicts.
         int later=m.Board?.Schedule.Skip(m.Turn).Count(game=>game=="words") ?? 0;
-        var next=await LocalWord(db,m,deck.Profile,later+1);
-        if(next==null) return null;
-        if(deck.Result!=next.Deck.Result || deck.Remaining.Count!=0)
-            await SaveDeck(db,m.Id,next.Deck);
-        return next.Card;
+        return await DrawCard(db,m,"words",deck.Profile,deck.Selected??[],later+1);
     }
 }

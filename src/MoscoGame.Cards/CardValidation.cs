@@ -14,7 +14,6 @@ internal static class CardValidation
     private const int MaximumFrameBytes = 48 * 1024;
     private const int MaximumImageDimension = 1024;
     private const string PngPrefix = "data:image/png;base64,";
-    private const string TrustedSvgPrefix = "data:image/svg+xml;base64,";
 
     internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -39,7 +38,7 @@ internal static class CardValidation
         }
     }
 
-    internal static Card Validate(Card input, bool trustedSvg = false)
+    internal static Card Validate(Card input)
     {
         var game = Game(input.Game);
         var prompt = Clean(input.Prompt, 500, "testo");
@@ -130,11 +129,7 @@ internal static class CardValidation
             if (frames.Count is < 4 or > 12)
                 throw new InvalidOperationException("Una trasformazione deve contenere da 4 a 12 fotogrammi.");
             foreach (var frame in frames)
-            {
-                if (game == "morph" && trustedSvg && frame?.StartsWith(TrustedSvgPrefix, StringComparison.Ordinal) == true)
-                    continue;
                 ValidatePngFrame(frame, game == "zoom");
-            }
             if (frames.Distinct(StringComparer.Ordinal).Count() < 3)
                 throw new InvalidOperationException("Una trasformazione deve contenere almeno tre fotogrammi diversi.");
         }
@@ -172,19 +167,6 @@ internal static class CardValidation
         "person" => "person",
         "order" => "order",
         _ => throw new InvalidOperationException("Tipo di prova sconosciuto.")
-    };
-
-    internal static Card Copy(Card card) => new()
-    {
-        Id = card.Id,
-        Game = card.Game,
-        Prompt = card.Prompt,
-        Answer = card.Answer,
-        Explanation = card.Explanation,
-        Forbidden = [.. card.Forbidden],
-        Variants = [.. card.Variants],
-        Frames = [.. card.Frames],
-        Items = [.. card.Items], PhotoCredit = card.PhotoCredit
     };
 
     internal static string Fingerprint(Card card)

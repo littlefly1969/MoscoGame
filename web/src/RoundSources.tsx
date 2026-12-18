@@ -1,0 +1,307 @@
+import { useEffect, useState } from 'react';
+import { Layers, RefreshCw, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { api, message, type BoardOptions, type Game, type GenerationProfile, type RoomView, type RoundSource, type RoundSources } from './api';
+import { ProfileFields } from './Generation';
+import { games } from './visuals';
+import './round-sources.css';
+
+type Choice = 'deck' | 'generate' | 'player' | 'songArchive' | 'songClues' | 'portraits' | 'imports';
+type Deck = { name:string; count:number; origin:string };
+type Inventory = { games: { game:Game; decks:Deck[] }[] };
+type GameSettings = Partial<Record<Game, {choice:Choice; source:RoundSource}>>;
+type Quota = {min:number; max:number};
+const ids = Object.keys(games) as Game[];
+const labels:Record<Choice,string> = {
+  deck:'Mazzo', generate:'AI dinamica · ChatGPT', player:'Catalogo del lettore',
+  songArchive:'Archivio canzoni approvate', songClues:'Canzoni dagli indizi · senza audio',
+  portraits:'Volti e maschera', imports:'Sequenze PNG importate',
+};
+function choices(game:Game):Choice[] {
+  switch(game) {
+    case 'music': return ['player','songArchive','generate'];
+    case 'person': return ['deck','songClues','generate'];
+    case 'morph': return ['portraits','imports'];
+    case 'sketch': case 'zoom': case 'words': return ['deck'];
+    default: return ['deck','generate'];
+  }
+}
+function setting(choice:Choice):{choice:Choice;source:RoundSource} {
+  return {choice,source:choice==='generate' ? {mode:'ai'} : {mode:'deck',decks:[]}};
+}
+
+export function guidanceIssue(profile:GenerationProfile,sources:RoundSources,preferences?:Partial<Record<Game,string>>) {
+  for (const id of ids) {
+    const source=sources[id];
+    if (source?.mode!=='ai') continue;
+    const topic=[profile.topic.trim(),source.topic].filter(s=>s?.trim()).join(' · ');
+    const instructions=[preferences?.[id],source.instructions].filter(s=>s?.trim()).join('\n');
+    if (topic.length>300)
+      return games[id].title+' · Accorcia il tema della partita o del gioco ('+topic.length+'/300 caratteri).';
+    if (instructions.length>1200)
+      return games[id].title+' · Accorcia le istruzioni della prova o quelle salvate ('+instructions.length+'/1200 caratteri).';
+  }
+  return '';
+}
+
+// Mirror the board's largest remainders without predicting its random tie-break.
+function required(weights:BoardOptions['weights'], gamesInPlay:Game[], turns:number) {
+  const total=gamesInPlay.reduce((sum,id)=>sum+weights[id]!,0);
+  const quotas=gamesInPlay.map(id=>({id,base:Math.floor(turns*weights[id]!/total),remainder:turns*weights[id]!%total}));
+  const extras=turns-quotas.reduce((sum,q)=>sum+q.base,0);
+  return new Map(quotas.map(q=>[q.id,{
+    min:q.base+Number(quotas.filter(x=>x.remainder>=q.remainder).length<=extras),
+    max:q.base+Number(quotas.filter(x=>x.remainder>q.remainder).length<extras),
+  }]));
+}
+
+function decksFor(inventory:Inventory|undefined, game:Game, choice:Choice) {
+  const target=choice==='songClues'?'music':game;
+  const available=inventory?.games.find(row=>row.game===target)?.decks??[];
+  const result=new Map<string,number>();
+  for (const deck of available) {
+    if(game==='morph' && deck.origin!==(choice==='portraits'?'portrait':'import')) continue;
+    if(deck.count>0) result.set(deck.name,(result.get(deck.name)??0)+deck.count);
+  }
+  return result;
+}
+
+export function useRoundSources(room:RoomView, automatic:boolean, game:Game, board:BoardOptions, rounds:number) {
+  const [inventory,setInventory]=useState<Inventory>();
+  const [error,setError]=useState('');
+  const [revision,setRevision]=useState(0);
+  const [setup,setSetup]=useState<GameSettings>(()=>room.game && room.generationResult?.requestedAI && choices(room.game).includes('generate')
+    ? {[room.game]:setting('generate')} : {});
+  const [cardId,setCardId]=useState('');
+  const refresh=()=>setRevision(n=>n+1);
+  useEffect(()=>{
+    const c=new AbortController();
+    setError('');
+    void api<Inventory>('/api/decks?roomId='+encodeURIComponent(room.id),undefined,c.signal)
+      .then(data=>{if(!c.signal.aborted)setInventory(data);})
+      .catch(e=>{if(!c.signal.aborted)setError(message(e));});
+    window.addEventListener('focus',refresh);
+    window.addEventListener('mosco-portraits-changed',refresh);
+    return ()=>{
+      c.abort();
+      window.removeEventListener('focus',refresh);
+      window.removeEventListener('mosco-portraits-changed',refresh);
+    };
+  },[room.id,revision]);
+  const active=automatic ? ids.filter(id=>board.weights[id]) : [game];
+  const turns=Number.isInteger(rounds) && rounds>0 ? rounds*room.teams.length : 0;
+  const quotas=automatic ? required(board.weights,active,turns) : new Map([[game,{min:1,max:1}]]);
+  const get=(id:Game)=>setup[id]??setting(choices(id)[0]);
+  const change=(id:Game,choice:Choice,source:RoundSource)=>{
+    setCardId('');
+    setSetup(previous=>({...previous,[id]:{choice,source}}));
+  };
+  const sources:RoundSources={};
+  const missing:string[]=[];
+  const rows=active.map(id=>{
+    const {source,choice}=get(id);
+    const decks=decksFor(inventory,id,choice);
+    const selected=source.decks??[];
+    const names=selected.length?selected:[...decks.keys()];
+    const count=names.reduce((acc,name)=>acc+(decks.get(name)??0),0);
+    const quota=quotas.get(id)!;
+    const usesDeck=choice!=='player' && choice!=='generate';
+    if(usesDeck && inventory && !cardId && count<quota.min) missing.push(games[id].title);
+    sources[id]=source;
+    return {id,choice,source,decks,count,quota,usesDeck};
+  });
+  const ai=rows.filter(row=>row.choice==='generate').map(row=>row.id);
+  return {rows,ai,sources,change,choice:(id:Game)=>get(id).choice,missing,cardId,setCardId,
+    inventory,error,refresh,hasDeck:rows.some(row=>row.usesDeck)};
+}
+
+function GuideFields({game,value,change}:{game:Game; value:RoundSource; change:(source:RoundSource)=>void}) {
+  const title=games[game].title;
+  return <div className="gen-fields">
+    <div className="gen-pair">
+      <label>Tema · {title}
+        <input value={value.topic??''} maxLength={150} placeholder="Es. Cinema italiano"
+          onChange={event=>change({...value,topic:event.target.value})}/>
+      </label>
+      <label>Difficoltà · {title}
+        <select value={value.difficulty??0} onChange={event=>change({...value,difficulty:Number(event.target.value) as RoundSource['difficulty']})}>
+          <option value="0">Come la partita</option>
+          <option value="1">Facile</option><option value="2">Media</option><option value="3">Difficile</option>
+        </select>
+      </label>
+    </div>
+    <label>Istruzioni · {title}
+      <textarea rows={3} maxLength={600} placeholder="Es. Concentrati sugli anni Novanta ed evita le date precise."
+        value={value.instructions??''} onChange={event=>change({...value,instructions:event.target.value})}/>
+    </label>
+    <p className="hint">Tema e istruzioni si aggiungono al profilo della partita e alle preferenze del gioco.</p>
+  </div>;
+}
+
+type ImportedCard={id:string;origin:string;deck:string;state:string;answer:string};
+
+function ManualPick({game,id,select,decks}:{game:Game;id:string;select:(id:string)=>void;decks:string[]}) {
+  const [items,setItems]=useState<ImportedCard[]>();
+  const [error,setError]=useState('');
+  const [open,setOpen]=useState(false);
+  useEffect(()=>{
+    if(!open) return;
+    const c=new AbortController();
+    setError('');
+    // Load only labels for this game, never every PNG sequence in the archive.
+    void api<{cards:ImportedCard[]}>('/api/decks/'+game+'?reveal=true&labelsOnly=true',undefined,c.signal)
+      .then(({cards})=>{if(!c.signal.aborted)setItems(cards.filter(c=>c.origin==='import'&&c.state==='approved'));})
+      .catch(e=>{if(!c.signal.aborted)setError(message(e));});
+    return ()=>c.abort();
+  },[game,open]);
+  const cards=items?.filter(card=>!decks.length || decks.includes(card.deck));
+  return <div className="manual-pick">
+    <button className="button button-plain button-small" type="button" aria-expanded={open}
+      onClick={()=>{setOpen(!open); setItems(undefined); select('');}}>
+      {open?'Chiudi e torna al mazzo':'Scegli una carta specifica'}</button>
+    {open && (error ? <p role="alert">{error}</p> : !cards ? <p>Caricamento…</p> : !cards.length
+      ? <p className="hint">Nessuna carta importata nei mazzi scelti.</p> :
+      <label>Carta importata<select value={id} onChange={event=>select(event.target.value)}>
+        <option value="">Estrai dal mazzo</option>
+        {cards.map(card=><option key={card.id} value={card.id.slice('import:'.length)}>{card.answer} · {card.deck}</option>)}
+      </select></label>)}
+  </div>;
+}
+
+type Sources=ReturnType<typeof useRoundSources>;
+function quotaLabel(quota:Quota) {
+  return quota.max!==quota.min ? quota.min+'–'+quota.max+' turni' : quota.min===1?'1 turno':quota.min+' turni';
+}
+
+function SourceRow({row,editor,automatic,onMusicChange}:{row:Sources['rows'][number];editor:Sources;automatic:boolean;onMusicChange:()=>void}) {
+  const {id,choice,source,decks,count,quota,usesDeck}=row;
+  const [open,setOpen]=useState(false);
+  const selected=source.decks??[];
+  const options=choices(id);
+  const {title,Icon}=games[id];
+  const change=(value:RoundSource)=>editor.change(id,choice,value);
+  const customized=!!(source.instructions || source.difficulty || source.topic);
+  const selectable=!automatic && usesDeck && id!=='sketch' && choice!=='songArchive' && choice!=='songClues' && choice!=='portraits';
+  const missing=editor.missing.includes(title);
+  return <section className={'round-source-row'+(missing?' is-short':'')} aria-label={'Carte · '+title}>
+    <div className="source-row-head">
+      <div>
+        <strong><Icon aria-hidden="true" size={17}/>{title}</strong>
+        <span className="source-caption">{automatic && quotaLabel(quota)+' · '}
+          {choice==='generate' ? (customized?'AI personalizzata':'Profilo della partita') :
+          choice==='player'?'Dal lettore':editor.cardId?'Carta specifica':
+          !editor.inventory?'Conteggio in corso…':count+(count===1?' carta':' carte')+(selected.length?' nei mazzi scelti':' in archivio')}</span>
+      </div>
+      {options.length>1 ? <label>
+        <select value={choice} aria-label={automatic?'Fonte · '+title:'Fonte della prova'} onChange={event=>{
+          const next=setting(event.target.value as Choice);
+          editor.change(id,next.choice,next.source);
+          if(id==='music')onMusicChange();
+          setOpen(false);
+        }}>
+          {options.map(key=><option key={key} value={key}>{labels[key]}</option>)}
+        </select>
+      </label>:<span className="source-fixed">{id==='sketch'?'Disegni approvati':id==='zoom'?'Sequenze PNG':'Carte in archivio'}</span>}
+      {choice==='generate' ? <button className="button button-small button-outline" aria-label={'Personalizza · '+title}
+        type="button" aria-expanded={open} onClick={()=>setOpen(!open)}><SlidersHorizontal size={16}/>Personalizza</button>
+        : usesDeck && !editor.cardId && <button className="button button-small button-outline" type="button"
+          aria-label={'Scegli mazzi · '+title} aria-expanded={open} onClick={()=>setOpen(!open)}>
+          <Layers size={16}/>{selected.length?selected.length+(selected.length===1?' mazzo':' mazzi'):'Scegli mazzi'}</button>}
+    </div>
+    {open && !editor.cardId && (choice==='generate' ? <GuideFields game={id} value={source} change={change}/> :
+      <fieldset className="source-decks">
+        <legend>Scegli uno o più mazzi</legend>
+        <p className="hint">Se non selezioni nomi, verranno usati tutti i mazzi di questa fonte.</p>
+        {selected.length>=200 && <p className="hint">Puoi indicare fino a 200 nomi o usare tutti i mazzi.</p>}
+        {Array.from(new Set([...decks.keys(),...selected])).map(name=>
+          <label key={name} className="check-label">
+            <input type="checkbox" checked={selected.includes(name)} disabled={selected.length>=200&&!selected.includes(name)}
+              onChange={e=>change({...source,decks:e.target.checked?[...selected,name]:selected.filter(d=>d!==name)})}/>
+            <span>{name}</span><small>{decks.get(name)??0}</small>
+          </label>)}
+        {selected.length>0 && <button type="button" className="button button-plain button-small"
+          onClick={()=>change({...source,decks:[]})}>Usa tutti i mazzi</button>}
+        <a target="_blank" rel="noopener noreferrer" href={'/archivi/'+(choice==='songClues'?'music':id)+'?view=manage'}>Gestisci mazzi ↗</a>
+      </fieldset>)}
+    {usesDeck && !editor.cardId && selected.length>0 && !open && <p className="hint">{selected.join(' · ')}</p>}
+    {missing && <p className="source-warning">{quota.min===1?'Serve almeno una carta.':'Servono almeno '+quota.min+' carte.'} <a target="_blank" rel="noopener noreferrer"
+      href={'/archivi/'+(choice==='songClues'?'music':id)}>Apri l’archivio ↗</a></p>}
+    {usesDeck && editor.inventory && !missing && count<quota.max && !editor.cardId &&
+      <p className="source-warning">Se il sorteggio assegna un turno in più, manca una carta. <a target="_blank" rel="noopener noreferrer"
+        href={'/archivi/'+(choice==='songClues'?'music':id)}>Apri l’archivio ↗</a></p>}
+    {selectable && <ManualPick key={choice} game={id} decks={selected} id={editor.cardId} select={editor.setCardId}/>}
+  </section>;
+}
+
+export function RoundSourcesPanel({editor,automatic,onMusicChange}:{editor:Sources;automatic:boolean;onMusicChange:()=>void}) {
+  if(!editor.rows.length) return null;
+  return <section className="round-sources" aria-label="Fonti delle prove">
+    <div className="section-heading">
+      <h3>{automatic?'Carte per ogni prova':'Carte della prova'}</h3>
+      {editor.hasDeck && <button type="button" className="button button-plain button-small"
+        onClick={editor.refresh}><RefreshCw size={15}/>Aggiorna mazzi</button>}
+    </div>
+    {automatic && <p className="hint">Le quote a pari merito si decidono al sorteggio. Al via il server verifica le carte disponibili dopo filtri e doppioni.</p>}
+    {editor.error && editor.hasDeck && <p role="alert">Conteggio non disponibile. {editor.error}</p>}
+    {editor.rows.map(row=><SourceRow key={row.id} editor={editor} row={row} automatic={automatic} onMusicChange={onMusicChange}/>)}
+    {editor.ai.length>0 && <p className="hint">Se la generazione fallisce puoi riprovare. La fonte resta quella selezionata.</p>}
+  </section>;
+}
+
+type Guidance={profile:GenerationProfile;sources:RoundSources};
+
+// Guidance belongs to the organizer. Never attach it to the public BoardView or a local preset.
+export function LiveGuidance({id,disabled}:{id:string; disabled:boolean}) {
+  const [data,setData]=useState<Guidance>();
+  const [reload,setReload]=useState(0);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const [notice,setNotice]=useState('');
+  const [game,setGame]=useState<Game|''>('');
+  const path='/api/rooms/'+encodeURIComponent(id)+'/guidance';
+  useEffect(()=>{
+    const c=new AbortController();
+    setError('');
+    void api<Guidance>(path,undefined,c.signal)
+      .then(result=>{if(!c.signal.aborted)setData(result);})
+      .catch(e=>{if(!c.signal.aborted)setError(message(e));});
+    return ()=>c.abort();
+  },[path,reload]);
+  const active=ids.filter(key=>data?.sources?.[key]?.mode==='ai');
+  if(!data && !error || data && !active.length) return null;
+  const changed=()=>{setNotice('');setError('');};
+  return <details className="sheet live-guidance">
+    <summary><Sparkles size={18} aria-hidden="true"/>Guida le prossime prove AI</summary>
+    {error && <p role="alert">{error}</p>}
+    {!data ? <button className="button button-outline" onClick={()=>setReload(r=>r+1)}>Ricarica istruzioni</button> :
+      <form className="stack" onSubmit={async event=>{
+        event.preventDefault();
+        if(busy||disabled) return;
+        changed();setBusy(true);
+        const source=game?data.sources[game]:undefined;
+        try {
+          await api(path,game?{game,topic:source?.topic??'',instructions:source?.instructions??'',difficulty:source?.difficulty??0}
+            :{profile:data.profile});
+          setNotice('Modifiche salvate per '+(game?games[game].title:'le prove AI')+'. La carta in gioco resta invariata.');
+        } catch(e) {setError(message(e));}
+        finally {setBusy(false);}
+      }}>
+        <p className="hint">Le modifiche valgono solo per le prossime generazioni di questa partita. Salva ogni sezione separatamente.</p>
+        <fieldset className="stack" disabled={busy||disabled}>
+          <label>Modifica indicazioni
+            <select value={game} onChange={event=>{changed();setGame(event.target.value as Game|'');}}>
+              <option value="">Profilo della partita</option>
+              {active.map(key=><option key={key} value={key}>{games[key].title}</option>)}
+            </select>
+          </label>
+          {game ? <GuideFields game={game} value={data.sources[game]!} change={source=>{
+              changed(); setData({...data,sources:{...data.sources,[game]:source}});
+            }}/>
+            : <ProfileFields profile={data.profile} change={profile=>{changed();setData({...data,profile});}}/>}
+          <button type="submit" className="button button-primary" disabled={!game&&!data.profile.audience.trim()}>
+            {busy?'Salvataggio…':'Applica alle prossime prove'}
+          </button>
+        </fieldset>
+        {notice && <p role="status">{notice}</p>}
+      </form>}
+  </details>;
+}

@@ -196,15 +196,17 @@ function BatchApproval({batch,index,cards,busy,submit}:{batch:Batch;index:number
   </section>;
 }
 
-export function SketchArchive() {
+export function SketchArchive({view='all',initialCard='',changed}:{
+  view?:'all'|'generate'|'review';initialCard?:string;changed?:()=>void;
+}={}) {
   const [data,setData]=useState<Archive>();
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
-  const [filter,setFilter]=useState('all');
+  const [filter,setFilter]=useState(view==='review' && !initialCard?'draft':'all');
   const [search,setSearch]=useState('');
-  const [batch,setBatch]=useState<string>();
-  const [selected,setSelected]=useState('');
+  const [batch,setBatch]=useState<string|undefined>(view==='review'?'':undefined);
+  const [selected,setSelected]=useState(initialCard);
   const [opened,setOpened]=useState('');
   const [names,setNames]=useState<Map<string,Labels>>();
   const [diagnosis,setDiagnosis]=useState('');
@@ -270,6 +272,7 @@ export function SketchArchive() {
     setNames(undefined);setSearch('');setDiagnosis('');
     try {
       const result=await api<{id?:string;approved?:number}>(root+path,body);
+      changed?.();
       if(!path || path.startsWith('/card/') || action==='bulk') setOpened('');
       if(!path){setFilter('draft');setBatch(result.id);setSelected('');}
       if(action==='next' && item){
@@ -321,7 +324,7 @@ export function SketchArchive() {
           <button className={btn} disabled={busy} onClick={()=>void submit('/batch/'+active.id+(active.state==='running'?'/pause':'/resume'),{})}>
             {active.state==='running'?'Pausa lotto':'Riprendi lotto'}</button>
           <button className={btn} disabled={busy} onClick={()=>void submit('/batch/'+active.id+'/cancel',{})}>Ferma e conserva le carte</button>
-        </div></div>:<details open={!data.cards.length}><summary>Nuovo lotto di disegni</summary>
+        </div></div>:<details open={view==='generate'||!data.cards.length}><summary>Nuovo lotto di disegni</summary>
           <NewBatch data={data} busy={busy} submit={submit}/></details>}
       {active?.state!=='paused' && <p role="status">{notice}</p>}
       <div className="sketch-grid">

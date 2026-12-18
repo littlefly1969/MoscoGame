@@ -4,6 +4,8 @@ public sealed record BoardOptions(Dictionary<string,int> Weights, int Interval=8
     string Confirmation="all", bool Rotate=true, bool Variety=true, int WordPasses=WordsModule.DefaultPasses, int SketchSeconds=30);
 public sealed record PlayedTurn(int Turn,string TeamId,string Game,string ExecutorId,string? ForcedBy=null,string[]? MissingTeams=null);
 public sealed record SketchFilter(string Scope="all",string Category="",string Audience="",int Difficulty=0);
+// Source selection and AI guidance are private to the organiser, never part of BoardView.
+public sealed record GameSource(string Mode="deck",string[]? Decks=null,string Instructions="",string Topic="",int Difficulty=0);
 public sealed class BoardState
 {
     public SketchFilter? SketchFilter { get; set; }
@@ -13,14 +15,14 @@ public sealed class BoardState
     public DateTimeOffset? Due { get; set; }
     public List<string> ReadyTeamIds { get; set; } = [];
     public string? ForcedBy { get; set; }
-    public List<string> Unavailable { get; set; } = [];
     public bool TechnicalStop { get; set; }
     public string Notice { get; set; } = "";
     public string Player { get; set; } = "";
+    public Dictionary<string,GameSource> Sources { get; set; } = [];
+    // Read-only compatibility with boards saved before per-game sources.
     public bool Generate { get; set; }
     // Private archive selection. BoardView never exposes the mask or candidate IDs.
     public bool MorphImports { get; set; }
-    public bool ZoomPhotos { get; set; }
     public string MaskId { get; set; } = "";
     public string PortraitScope { get; set; } = "mine";
     public string Category { get; set; } = "";
@@ -176,39 +178,21 @@ public static partial class Engine
         board.History.Add(new(m.Turn,m.CurrentTeamId,m.Game,m.ExecutorId,board.ForcedBy,missing));
         board.ReadyTeamIds.Clear();
         board.ForcedBy=null;
-        board.Unavailable.Clear();
         board.Due=null;
     }
 
-    // Swap only within this team's remaining turns. If all options are
-    // exhausted, stop with an explicit retry instead of consuming a turn.
+    // Never consume or replace a scheduled turn when its selected source fails.
     public static void DeferTurn(Match m,DateTimeOffset now)
     {
         var b=m.Board!;
-        var plan=b.Schedule;
-        b.Unavailable.Add(plan[m.Turn]);
-        var next=-1;
-        for(int i=m.Turn+m.Teams.Count;i<plan.Count;i+=m.Teams.Count)
-            if(!b.Unavailable.Contains(plan[i])) { next=i; break; }
-        if(next>=0)
-        {
-            (plan[next],plan[m.Turn])=(plan[m.Turn],plan[next]);
-            b.Notice="Risorsa non disponibile. Anticipo un’altra prova della squadra.";
-            b.Due=now.AddSeconds(2);
-            SetPhase(m,"preparing",now);
-        }
-        else
-        {
-            b.Notice="Prova non disponibile. Verifica carte, collegamenti e lettore, poi riprova.";
-            b.Due=null;
-            SetPhase(m,"boardBlocked",now);
-        }
+        b.Notice="Prova non disponibile. Verifica carte, collegamenti e lettore, poi riprova.";
+        b.Due=null;
+        SetPhase(m,"boardBlocked",now);
     }
 
     private static void Retry(Match m,DateTimeOffset now)
     {
-        m.Board!.Unavailable.Clear();
-        m.Board.Due=now;
+        m.Board!.Due=now;
         m.Board.Notice="";
         SetPhase(m,"preparing",now);
     }

@@ -108,12 +108,13 @@ function Review({draft, photo, blocked, replace, save, change}: {
     <button className="button button-primary" disabled={dirty || !consent || !answer.trim()} onClick={()=>void run(()=>save({
       id:'',game:'zoom',prompt:'Che cosa stai osservando?',answer:answer.trim(),forbidden:[],
       variants:variants.split(',').map(s=>s.trim()).filter(Boolean), frames:photo.frames,photoCredit:photo.credit
-    }))}>Approva e salva nel catalogo</button>
+    }))}>Approva e salva nel mazzo</button>
     {error && <p role="alert">{error}</p>}
   </fieldset>;
 }
 
-export function PhotoZoom({owner}: {owner: string}) {
+export function PhotoZoom({owner,changed}: {owner: string; changed?:()=>void}) {
+  const [deck,setDeck] = useState('Personale');
   const [text,setText] = useState('');
   const [drafts,setDrafts] = useState<Draft[]>([]);
   const [saved,setSaved] = useState<Saved[]>([]);
@@ -132,9 +133,8 @@ export function PhotoZoom({owner}: {owner: string}) {
   useEffect(()=>{
     const scope = new AbortController();
     async function init() {
-      const cards = api<Card[]>('/api/cards',undefined,scope.signal).then(data=>data
-        .filter(c=>c.game==='zoom' && c.photoCredit)
-        .map(c=>({answer:c.answer,pageId:c.photoCredit?.pageId}))).catch(e=>{
+      const cards = api<{cards:(Saved & {state:string})[]}>('/api/decks/zoom?reveal=true&labelsOnly=true',undefined,scope.signal)
+        .then(data=>data.cards.filter(c=>c.state==='approved' && !!c.pageId).map(({answer,pageId})=>({answer,pageId}))).catch(e=>{
           if (!scope.signal.aborted) setError(message(e));
           return [];
         });
@@ -239,8 +239,10 @@ export function PhotoZoom({owner}: {owner: string}) {
     <p>Prepara otto ritagli per carta, da un dettaglio alla foto intera. Il server cerca su Wikipedia e Wikimedia Commons. Controlla ogni proposta prima di salvarla.</p>
     <p className="hint">Puoi tenere fino a 12 bozze in questo browser. Lascia aperta la sezione durante la ricerca. Se la chiudi, riprendi le bozze al ritorno.</p>
     {storageError && <p role="alert">Il browser non riesce a salvare le bozze. Approvale prima di uscire.</p>}
-    {saved.length>0 && <details><summary>Foto Wikimedia nel catalogo · {saved.length}</summary>
+    {saved.length>0 && <details><summary>Foto Wikimedia nei mazzi · {saved.length}</summary>
       <p>{saved.map(c=>c.answer).join(' · ')}</p></details>}
+    <label>Nome del mazzo<input value={deck} onChange={event=>setDeck(event.target.value)} required maxLength={80}
+      disabled={busy} placeholder="Es. Natura"/></label>
     {slots>0 && <fieldset className="stack" disabled={busy}>
       <label>Soggetti da cercare, uno per riga<textarea rows={4} maxLength={1250} value={text}
         placeholder={'Girasole\nColosseo\nViolino'} onChange={e=>setText(e.target.value)} /></label>
@@ -264,11 +266,12 @@ export function PhotoZoom({owner}: {owner: string}) {
       <summary>{d.photo && <img alt="" src={d.photo.frames[7]} />}{d.query} · {d.photo ? 'Da approvare' : d.error ? 'Da riprovare' : 'In attesa'}</summary>
       <div className="stack">
         {d.error && <p role="alert">{d.error}</p>}
-        {d.photo && <Review key={d.photo.credit.pageId} draft={d} photo={d.photo} blocked={busy} change={change}
+        {d.photo && <Review key={d.photo.credit.pageId} draft={d} photo={d.photo} blocked={busy||!deck.trim()} change={change}
           replace={id=>void prepare([d],id)} save={async card=>{
             setSaving(true);
             try {
-              const stored=await api<Card>('/api/cards',card);
+              const stored=await api<Card>('/api/cards?deck='+encodeURIComponent(deck.trim()),card);
+              changed?.();
               await discard(d);
               setSaved(old=>[{answer:stored.answer,pageId:stored.photoCredit?.pageId},...old]);
             } finally { setSaving(false); }

@@ -338,6 +338,11 @@ internal static partial class SelfTest
                 await CheckFailure("validate",reason);
             }
             provider.ExpectedModel="gpt-6.9";
+            PrepareCard();
+            var textCard=await api.Generate(second,job with {Model=provider.ExpectedModel},ct);
+            Check(textCard.Model==provider.ExpectedModel && textCard.Report.Matches(textCard.Model,true) &&
+                !provider.Inputs[^1].Input.Contains(provider.ExpectedModel) &&
+                !provider.Inputs[^2].Input.Contains(provider.ExpectedModel),"Modello del lotto testuale senza metadati nel prompt");
             var songJob=PlanJob.Local("songbook","Pop italiano, anni Novanta") with
             { Difficulty=3, Songbook=new SongRequest(provider.ExpectedModel,[]) };
             provider.Outputs.Enqueue(SongCandidate);

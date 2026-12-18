@@ -3,56 +3,10 @@ using System.IO.Compression;
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using System.Xml.Linq;
 using MoscoGame.Cards;
 using MoscoGame.Core;
 
 var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-var offlineHandler = new Replies();
-using var offlineClient = new HttpClient(offlineHandler);
-Environment.SetEnvironmentVariable("MOSCO_AI_ENABLED", "false");
-var cards = new CardService(offlineClient);
-var corpus = cards.Catalog;
-Assert(corpus.Count(card => card.Game == "words") >= 50, "catalogo parole");
-Assert(corpus.Count(card => card.Game == "draw") >= 50, "catalogo disegno");
-Assert(corpus.Count(card => card.Game == "quiz") >= 50, "catalogo domande");
-Assert(corpus.Count(card => card.Game == "lips") >= 50, "catalogo lettura delle labbra");
-Assert(corpus.Count(card => card.Game == "discover") >= 50, "catalogo scova la parola");
-Assert(corpus.Count(card => card.Game == "morph") >= 8, "catalogo trasformazioni");
-foreach (var game in new[] { "guillotine", "zoom", "mime", "person", "order" })
-    Assert(corpus.Count(card => card.Game == game) >= 10, "riserva " + game);
-Assert(corpus.All(card => Guid.TryParse(card.Id, out _)), "identificativi stabili");
-Assert(corpus.Select(CardService.Fingerprint).Distinct().Count() == corpus.Count, "impronte distinte");
-Assert(cards.CatalogMetadata.All(info => info.Language == "it" && info.ReviewState == "approvata"), "metadati");
-
-var clock = await cards.NextAsync(new CardQuery("quiz", "tempo", 1), false, default);
-var metadata = cards.CatalogMetadata.Single(info => info.Id == clock.Id);
-Assert(metadata.Theme == "Tempo" && metadata.Difficulty == 1, "filtri catalogo");
-var usedIds = cards.CatalogMetadata.Where(info => info.Game == "quiz").Select(info => info.Id).ToHashSet();
-await ExpectFailure(() => cards.NextAsync(new CardQuery("quiz", UsedIds: usedIds), false, default), "Nessuna carta nuova");
-clock.Answer = "modifica temporanea";
-Assert(cards.Catalog.Single(card => card.Id == clock.Id).Answer != clock.Answer, "copie isolate");
-await ExpectFailure(() => cards.NextAsync("quiz", true, default), "disattivata");
-Assert(offlineHandler.Count == 0, "AI senza consenso");
-Assert(cards.NextHybrid("una-partita", new CardQuery("quiz")).Game == "quiz", "riserva ibrida");
-
-foreach (var card in corpus.Where(card => card.Game == "morph"))
-{
-    var frameMarkup = card.Frames.Select(frame =>
-    {
-        Assert(frame.StartsWith("data:image/svg+xml;base64,"), "formato SVG interno");
-        return Encoding.UTF8.GetString(Convert.FromBase64String(frame[(frame.IndexOf(',') + 1)..]));
-    }).ToArray();
-    Assert(frameMarkup.Length == 10 && frameMarkup.Distinct().Count() == 10, "sequenza di fotogrammi");
-    foreach (var markup in frameMarkup)
-    {
-        Assert(XDocument.Parse(markup).Root?.Name.LocalName == "svg", "SVG ben formato");
-        Assert(!markup.Contains("href=", StringComparison.OrdinalIgnoreCase) &&
-            !markup.Contains("<script", StringComparison.OrdinalIgnoreCase), "asset autonomo");
-        Assert(!markup.Contains(card.Answer, StringComparison.OrdinalIgnoreCase), "nessuna soluzione nei media");
-    }
-    await ExpectFailure(() => ParseAsync(JsonSerializer.Serialize(card, jsonOptions)), "PNG");
-}
 
 var lips = CardService.ParseImport("""{"game":"lips","answer":"La mamma balla"}""");
 Assert(lips.Prompt == "" && lips.Answer == "La mamma balla", "la frase rimane nel campo riservato");
@@ -110,25 +64,34 @@ await ExpectFailure(() => ParseAsync(JsonSerializer.Serialize(zoomWithMetadata, 
 zoomWithMetadata.Frames[0] = Pixel(10);
 Assert(CardService.ParseImport(JsonSerializer.Serialize(zoomWithMetadata, jsonOptions)).Frames.Count == 4, "zoom PNG senza metadati");
 
-var packageCards = corpus.Where(card => card.Game is "quiz" or "morph" or "lips" or "discover").Select(card =>
-{
-    var item = cards.CatalogMetadata.Single(info => info.Id == card.Id);
-    return new PackageCard(card, item.Theme, item.Difficulty, item.Language, item.Audience, item.Origin, item.License);
-}).ToArray();
+custom.Frames[0] = Pixel(10);
+var packageCards = new[] { custom, zoomWithMetadata, words, lips, board }
+    .Select(c=>new PackageCard(c,"Prove",2,"it","Famiglie","Organizzatore","Autorizzata")).ToArray();
+Assert(packageCards.Select(c=>CardService.Fingerprint(c.Card)).Distinct().Count()==packageCards.Length,
+    "le impronte separano i giochi");
+await ExpectFailure(()=>Task.FromResult(CardPackages.Export("Duplicati",[packageCards[0],packageCards[0]])),"duplicate");
 var exported = CardPackages.Export("Mazzo di prova", packageCards);
 var preview = CardPackages.Preview(exported);
 Assert(preview.Rows.Count == packageCards.Length && preview.Rows.All(row => row.Error is null), "pacchetto con immagini");
 var approved = CardPackages.Approve(preview, [1, preview.Rows.Count], "Valentina");
 Assert(approved.Count == 2 && approved.All(item => item.Info.Reviewer == "Valentina"), "approvazione selettiva");
-await ExpectFailure(() => Task.FromResult(CardPackages.Preview(exported.Replace("Geometria", "Teatro"))), "checksum");
+await ExpectFailure(() => Task.FromResult(CardPackages.Preview(exported.Replace("Prove", "Teatro"))), "checksum");
 
 // Personal subscription. Both passes carry immutable constraints in addition to
 // editable instructions. The public service and connector validate the same wire format.
-const string flower = """
-    {"game":"morph","answer":"Fiore","variants":["Margherita"],"shapes":[
-    [1,4,160,181,9,98,0],[0,4,184,182,55,18,-30],[0,3,160,64,44,55,0],[0,3,125,94,55,45,0],
-    [0,3,195,94,55,45,0],[0,3,160,126,44,55,0],[0,1,160,95,40,40,0]]}
-    """;
+// A visual challenge can only use personal images. No legacy generated shapes or trusted SVGs.
+foreach (var game in new[]{"morph","zoom","portrait"})
+{
+    await ExpectFailure(()=>Task.FromResult(PlanCards.GenerationPrompt(game)), "");
+    await ExpectFailure(()=>Task.FromResult(PlanCards.ReviewPrompt(game)), "");
+    await ExpectFailure(()=>Task.FromResult(PlanCards.ParseDeck(game,
+        JsonSerializer.Serialize(new{game,answer="Fiore",shapes=Array.Empty<int>()}))), "");
+    await ExpectFailure(()=>Task.FromResult(PlanCards.Parse(game,JsonSerializer.Serialize(custom,jsonOptions))), "");
+}
+var svg = new Card {Game="morph", Answer="Quadrato", Frames=Enumerable.Repeat("data:image/svg+xml;base64,PHN2Zy8+",4).ToList()};
+await ExpectFailure(()=>ParseAsync(JsonSerializer.Serialize(svg,jsonOptions)), "PNG");
+await ExpectFailure(()=>Task.FromResult(CardPackages.Export("Prove",[packageCards[0] with {Card=svg}])), "PNG");
+
 const string objectOne = """
     {"game":"words","answer":"Caffè","forbidden":["tazza","espresso","bar","zucchero","moka"]}
     """;
@@ -145,8 +108,6 @@ var fixtures = new Dictionary<string, string>
     ["lips"] = """{"game":"lips","answer":"La mamma balla"}""",
     ["discover"] = """{"game":"discover","prompt":"Spuntino","answer":"Il pane è in forno"}""",
     ["music"] = """{"choiceId":"track_42"}""",
-    ["morph"] = flower,
-    ["zoom"] = flower.Replace("\"morph\"", "\"zoom\""),
     ["guillotine"] = """{"game":"guillotine","answer":"Bianco","items":["Neve","Vino","Bandiera","Capelli","Foglio"],"explanation":"Neve bianca, vino bianco, bandiera bianca, capelli bianchi e foglio bianco."}""",
     ["mime"] = """{"game":"mime","answer":"Fare la pizza","explanation":"Mimare senza parole."}""",
     ["person"] = """{"game":"person","answer":"Marie Curie","variants":["Curie"],"items":["Nacqui a Varsavia","Studiai a Parigi","Studiai la radioattività","Contribuii a isolare il radio","Ricevetti due Nobel"],"explanation":"Nobel 1903 e 1911."}""",
@@ -170,9 +131,6 @@ foreach (var (game, payload) in fixtures)
     {
         var imported = CardService.ParseImport(JsonSerializer.Serialize(playable, jsonOptions));
         Assert(imported.Answer == playable.Answer, "carta direttamente importabile");
-        if (game is "morph" or "zoom")
-            Assert(imported.Frames.Distinct().Count() == 10 && imported.Frames.All(f => f.StartsWith("data:image/png;base64,")),
-                "trasformazione con dieci PNG verificati");
     }
 }
 var song=new SongSheet("L’estate","Banda Blu","Pop",1995,2,
@@ -221,79 +179,13 @@ foreach (var (game, payload) in new (string, string)[]
     ("words", Batch(objectOne, objectOne.Replace("Caffè", "CAFFE"))),
     ("words", Batch(Enumerable.Repeat(objectTwo, 9).ToArray())),
     ("words", Batch(objectOne, fixtures["draw"])),
-    ("morph", flower.Replace("1,4,160", "1,4,-1")),
-    ("morph", flower.Replace("-30", "1.5")),
-    ("morph", flower.Replace("\"shapes\"", "\"frames\":[\"data:image/svg+xml;base64,abc\"],\"shapes\"")),
-    ("morph", flower.Replace("[0,1,", "[0,3,")),
-    ("morph", flower.Replace("Fiore", "<script>")),
     ("guillotine", fixtures["guillotine"].Replace("\"Foglio\"", "\"Neve\"")),
     ("person", fixtures["person"].Replace("Studiai a Parigi", "Mi chiamavo Marie Curie")),
     ("order", fixtures["order"].Replace("Mercurio → Venere → Terra → Marte", "Marte → Terra → Venere → Mercurio")),
     ("order", fixtures["order"].Replace("\"Marte\"]", "\"Terra\"]")),
-    ("zoom", fixtures["zoom"].Replace("160,181", "999,181"))
 })
     await ExpectFailure(() => Task.FromResult(PlanCards.ParseDeck(game, payload)), "");
 
-// Exercise the real transport contract without consuming a provider quota.
-Environment.SetEnvironmentVariable("MOSCO_AI_ENABLED", "true");
-Environment.SetEnvironmentVariable("MOSCO_AI_ENDPOINT", "http://example.test/v1/chat/completions");
-Environment.SetEnvironmentVariable("MOSCO_AI_MODEL", "test-model");
-var insecure = new CardService(offlineClient);
-await ExpectFailure(() => insecure.GenerateAsync("quiz", "numeri", default), "HTTPS");
-Assert(offlineHandler.Count == 0, "nessuna chiamata in chiaro");
-
-Environment.SetEnvironmentVariable("MOSCO_AI_ENDPOINT", "https://example.test/v1/chat/completions");
-Environment.SetEnvironmentVariable("MOSCO_AI_API_KEY", "test-key");
-Environment.SetEnvironmentVariable("MOSCO_AI_DAILY_REQUESTS", "2");
-const string generation = """
-    {"language":"it","game":"quiz","prompt":"Se da sette togli quattro, quanto resta?","answer":"Tre","variants":["3"],"explanation":"Sette meno quattro fa tre."}
-    """;
-var goodReplies = new Replies(generation, """{"valid":true}""");
-using var goodClient = new HttpClient(goodReplies);
-var ai = new CardService(goodClient);
-var generated = await ai.GeneratePreviewAsync(new CardQuery("quiz", "numeri"), default);
-Assert(generated.Card.Answer == "Tre" && goodReplies.Count == 2 && generated.Info.Tokens == 32, "generazione e revisione AI");
-Assert(goodReplies.LastRequest.Contains("test-model") && !goodReplies.LastRequest.Contains("test-key"), "configurazione provider");
-await ExpectFailure(() => ai.NextAsync("quiz", true, default), "quota");
-Assert(goodReplies.Count == 2, "quota condivisa");
-
-foreach (var game in new[] { "discover", "lips" })
-{
-    var sample = corpus.First(card => card.Game == game);
-    var candidate = JsonSerializer.Serialize(new { language = "it", game, sample.Prompt, sample.Answer }, jsonOptions);
-    var replies = new Replies(candidate, """{"valid":true}""");
-    using var client = new HttpClient(replies);
-    var generatedCard = await new CardService(client).GenerateAsync(game, "", default);
-    Assert(generatedCard.Answer == sample.Answer && generatedCard.Game == game && replies.Count == 2, $"generazione e revisione {game}");
-}
-foreach (var game in new[] { "guillotine", "zoom", "mime", "person", "order" })
-{
-    var payload = fixtures[game];
-    var replies = new Replies(payload, "{\"valid\":true,\"card\":" + payload + "}");
-    using var client = new HttpClient(replies);
-    var generatedCard = await new CardService(client).GenerateAsync(game, "", default);
-    Assert(generatedCard.Game == game && replies.Count == 2, "generazione e revisione " + game);
-}
-var invalidBoard = new Replies("""{"language":"it","game":"discover","prompt":"A cena","answer":"Buon appetito"}""");
-using var invalidBoardClient = new HttpClient(invalidBoard);
-await ExpectFailure(() => new CardService(invalidBoardClient).GenerateAsync("discover", "", default), "indizio");
-Assert(invalidBoard.Count == 1, "nessun costo di revisione per una frase non valida");
-
-var badReplies = new Replies(generation, """{"valid":false}""");
-using var badClient = new HttpClient(badReplies);
-var rejected = new CardService(badClient);
-await ExpectFailure(() => rejected.GenerateAsync("quiz", "numeri", default), "respinto");
-await ExpectFailure(() => rejected.GenerateAsync("morph", "", default), "fotogrammi");
-Assert(badReplies.Count == 2, "uscita senza fallback a provider");
-var preparationReplies = new Replies(generation, """{"valid":true}""");
-using var preparationClient = new HttpClient(preparationReplies);
-var hybrid = new CardService(preparationClient);
-var filter = new CardQuery("quiz", "numeri");
-await hybrid.PrepareAsync("room-1", filter, default);
-await ExpectFailure(() => Task.FromResult(hybrid.NextHybrid("room-2", filter)), "Nessuna carta nuova");
-Assert(hybrid.NextHybrid("room-1", filter).Answer == "Tre", "buffer per partita");
-await ExpectFailure(() => Task.FromResult(hybrid.NextHybrid("room-1", filter)), "Nessuna carta nuova");
-Assert(preparationReplies.Count == 2, "nessun consumo quando si estrae dal buffer");
 // Wikimedia network protocol tests use a fixed synthetic photo, never the live API.
 const string commons = """
     {"query":{"pages":[
@@ -390,7 +282,7 @@ Assert(savedPhoto.PhotoCredit==selected.Credit,"attribuzione persistente");
 credited.PhotoCredit=selected.Credit with { License="All rights reserved" };
 await ExpectFailure(() => ParseAsync(JsonSerializer.Serialize(credited,jsonOptions)), "licenza");
 
-Console.WriteLine($"Verifiche carte superate ({corpus.Count} carte di catalogo).");
+Console.WriteLine("Verifiche carte superate. Importazione, pacchetti, generazione, immagini personali e regole delle prove.");
 
 static Task<Card> ParseAsync(string json) => Task.FromResult(CardService.ParseImport(json));
 
@@ -444,27 +336,6 @@ static void WriteChunk(Stream output, ReadOnlySpan<byte> type, ReadOnlySpan<byte
     BinaryPrimitives.WriteUInt32BigEndian(integer, ~crc);
     output.Write(integer);
 }
-
-sealed class Replies(params string[] replies) : HttpMessageHandler
-{
-    public int Count { get; private set; }
-    public string LastRequest { get; private set; } = "";
-
-    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-    {
-        if (request.RequestUri?.Scheme != "https" || request.Headers.Authorization?.Parameter != "test-key")
-            throw new Exception("Richiesta AI configurata male.");
-        LastRequest = await request.Content!.ReadAsStringAsync(ct);
-        var content = replies[Count++];
-        var body = JsonSerializer.Serialize(new
-        {
-            choices = new[] { new { message = new { content } } },
-            usage = new { total_tokens = 16 }
-        });
-        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
-    }
-}
-
 
 sealed class PhotoReplies(string json, byte[] image, bool redirect=false, Func<Uri,string>? api=null) : HttpMessageHandler
 {

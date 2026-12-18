@@ -89,7 +89,13 @@ def exercise(case, checkpoint=None):
     case.assertEqual(filters["count"],2)
     case.assertFalse(get("/filters",other))
     case.move(owner,room,"start",status=400,game="sketch",sketchFilter={"category":"Sport"})
-    view = case.start(owner,room,"sketch",seconds=30)
+    chosen = "sketch:" + first["id"]
+    case.expect(owner.request("POST", "/api/decks/sketch/move", {"ids": [chosen], "deck": "Cielo"}))
+    sources = {"sketch": {"mode": "deck", "decks": ["Cielo"]}}
+    case.move(owner,room,"board",status=400,sources=sources,**args)
+    view = case.start(owner,room,"sketch",seconds=30,sources=sources)
+    inventory = case.expect(owner.request("GET", "/api/decks/sketch"))["cards"]
+    case.assertEqual([card["id"] for card in inventory if card["uses"]], [chosen])
     observed = case.room_view(tv,room["id"])
     case.assertNotIn("Luna",json.dumps(observed))
     case.assertNotIn("Sole",json.dumps(observed))

@@ -450,10 +450,11 @@ export function Editor({ review, draft, count, roomId, canPublish, onSave, skip,
   </fieldset>;
 }
 
-function Archive({ roomId }: { roomId?: string }) {
+function Archive({ roomId, initialCard }: { roomId?: string; initialCard?:string }) {
   const [inventory, setInventory] = useState<Listing>();
   const [query, setQuery] = useState('');
   const [mine, setMine] = useState(false);
+  const [onlyCard, setOnlyCard] = useState(initialCard);
   const [queue, setQueue] = useState<Draft[]>([]);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -508,7 +509,7 @@ function Archive({ roomId }: { roomId?: string }) {
     });
   }
 
-  const items = (inventory?.items ?? []).filter(entry => (!mine || entry.mine) &&
+  const items = (inventory?.items ?? []).filter(entry => (!onlyCard || entry.id===onlyCard) && (!mine || entry.mine) &&
     [entry.name, ...entry.aliases, entry.category, entry.era, entry.nationality]
       .some(field => field.toLowerCase().includes(query.trim().toLowerCase())));
   const [limit, setLimit] = useState(20);
@@ -550,7 +551,8 @@ function Archive({ roomId }: { roomId?: string }) {
       <button type="button" className="button button-small button-plain" disabled={busy}
         onClick={() => { setError(''); setRevision(n => n + 1); }}><RefreshCw size={15} />Aggiorna archivio</button>
     </div>
-    {!!inventory?.items.length && <div className="portrait-fields">
+    {onlyCard?<button type="button" className="button button-outline button-small" onClick={()=>setOnlyCard('')}>Mostra tutte le immagini</button>:
+    !!inventory?.items.length && <div className="portrait-fields">
       <label>Cerca nell’archivio<input type="text" value={query} placeholder="Nome, categoria, epoca…"
         onChange={event => { setQuery(event.target.value); setLimit(20); }} /></label>
       <label className="check-label"><input type="checkbox" checked={mine}
@@ -583,12 +585,12 @@ function Archive({ roomId }: { roomId?: string }) {
   </div>;
 }
 
-export function PortraitArchive({ roomId }: { roomId?: string }) {
-  const [opened, setOpened] = useState(false);
-  return <details className="portrait-archive sheet" onToggle={event => {
+export function PortraitArchive({ roomId, expanded=false, initialCard }: { roomId?: string; expanded?:boolean; initialCard?:string }) {
+  const [opened, setOpened] = useState(expanded);
+  return <details className="portrait-archive sheet" open={expanded||undefined} onToggle={event => {
     if (event.currentTarget.open) setOpened(true);
   }}>
     <summary><Images size={20} aria-hidden="true" />Archivio volti e maschere</summary>
-    {opened && <Archive key={roomId || 'owner'} roomId={roomId} />}
+    {opened && <Archive key={roomId || 'owner'} roomId={roomId} initialCard={initialCard} />}
   </details>;
 }

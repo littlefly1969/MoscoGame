@@ -97,8 +97,8 @@ internal static partial class SelfTest
             provider.ExpectedRevocation = Refresh;
             provider.AllowPlan = false;
             await RejectAsync(() => openAi.SignInAsync(profile, consent: true, ct, CompleteInBrowser), "piano ChatGPT non è autorizzato");
-            // Two requests per sample, four rejected reviews, one revoked draft and one incomplete response.
-            Check(provider.ExchangeAttempts == 3 && provider.Responses == 2 * sampleCount + 10 && provider.Revocations == 2,
+            // Two requests per sample, three rejected reviews, one revoked draft and one incomplete response.
+            Check(provider.ExchangeAttempts == 3 && provider.Responses == 2 * sampleCount + 8 && provider.Revocations == 2,
                 "Richieste di scambio, inferenza e revoca delle sessioni");
 
             provider.AllowPlan=true;
@@ -118,7 +118,6 @@ internal static partial class SelfTest
     {
         const string draft = "bozza malformata da riparare";
         const string track = "9ab1aaaf04114d7c92a3d9625063a3f1";
-        const string portrait = "ritratto_uno";
         var samples = new Dictionary<string, string>
         {
             ["songbook"] = SongCandidate,
@@ -142,12 +141,10 @@ internal static partial class SelfTest
             ["discover"] = """{"game":"discover","prompt":"In cucina","answer":"Aspetta che bolla"}""",
             ["echoSong"] = """{"title":"Nuvole","artist":"Banda Blu"}""",
             ["music"] = JsonSerializer.Serialize(new { choiceId = track }),
-            ["portrait"] = JsonSerializer.Serialize(new { choiceId = portrait }),
-            ["morph"] = """
-                {"game":"morph","answer":"Fiore","variants":["Margherita"],"shapes":[[1,4,160,181,9,98,0],
-                 [0,4,184,182,55,18,-30],[0,3,160,64,44,55,0],[0,3,125,94,55,45,0],[0,3,195,94,55,45,0],
-                 [0,3,160,126,44,55,0],[0,1,160,95,40,40,0]]}
-                """
+            ["mime"] = """{"game":"mime","answer":"Fare la pizza","explanation":"Mimare senza parole."}""",
+            ["guillotine"] = """{"game":"guillotine","answer":"Bianco","items":["Neve","Vino","Bandiera","Capelli","Foglio"],"explanation":"Un colore condiviso."}""",
+            ["person"] = """{"game":"person","answer":"Marie Curie","items":["Nacqui a Varsavia","Studiai a Parigi","Studiai la radioattività","Contribuii a isolare il radio","Ricevetti due Nobel"],"explanation":"Nobel 1903 e 1911."}""",
+            ["order"] = """{"game":"order","prompt":"Ordina per distanza crescente dal Sole.","items":["Mercurio","Venere","Terra","Marte"],"answer":"Mercurio → Venere → Terra → Marte","explanation":"Primi quattro pianeti del Sistema solare."}"""
         };
         foreach (var (game, final) in samples)
         {
@@ -155,13 +152,13 @@ internal static partial class SelfTest
             {
                 Difficulty = 3, Audience = "Generazione X", AdultsOnly = true, ExplicitContent = true,
                 Instructions = "Contesto personalizzato\nPer questa partita",
+                Model = game=="words" ? model : "",
                 Songbook = game=="songbook"?new SongRequest(model,["Brezza"]):null,
                 Sketch = game=="sketch"?new SketchRequest("",["Pera"],false):null,
                 People = game=="people"?new PeopleRequest(1,["Nome precedente"],""):null,
                 Choices = game switch
                 {
                     "music" => [new PlanChoice(track, "Sole", "Orchestra")],
-                    "portrait" => [new PlanChoice(portrait, "Ada", "Scienza, XIX secolo")],
                     _ => []
                 }
             };
@@ -181,33 +178,24 @@ internal static partial class SelfTest
                     Check(p.GetProperty("exclude")[0].GetString()=="Brezza" && !p.TryGetProperty("model",out _) &&
                         instructions.Contains("clues") && instructions.Contains("facts") && !instructions.Contains(job.Instructions),
                         "Esclusioni e vincoli della canzone in entrambi i messaggi");
-                if (game == "portrait")
-                {
-                    var option = p.GetProperty("choices")[0];
-                    Check(option.EnumerateObject().Count() == 3 && option.GetProperty("id").GetString() == portrait &&
-                        option.GetProperty("title").GetString() == "Ada" && option.GetProperty("artist").GetString() == "Scienza, XIX secolo" &&
-                        instructions.Contains("choiceId") && !instructions.Contains(job.Instructions),
-                        "Solo metadati dei ritratti e vincoli fissi in entrambi i messaggi");
-                }
                 Check(p.GetProperty("game").GetString() == game && p.GetProperty("topic").GetString() == job.Topic &&
                     p.GetProperty("audience").GetString() == job.Audience && p.GetProperty("difficulty").GetInt32() == 3 &&
                     p.GetProperty("explicitContent").GetBoolean() && p.GetProperty("adultsOnly").GetBoolean() &&
                     p.GetProperty("instructions").GetString() == job.Instructions &&
                     p.GetProperty("choices").GetArrayLength() == job.Choices.Length &&
-                    p.GetProperty("draft").GetString() == (index == initial ? null : draft) && !p.TryGetProperty("id", out _),
+                    p.GetProperty("draft").GetString() == (index == initial ? null : draft) &&
+                    !p.TryGetProperty("id", out _) && !p.TryGetProperty("model", out _),
                     "Parametri e bozza integrali, senza identificativi interni");
-            }
-            if (game == "portrait")
-            {
-                var parsed = PlanCards.Parse("portrait", card.GetRawText());
-                Check(parsed.Game == "portrait" && parsed.Id == portrait && card.EnumerateObject().Count() == 1,
-                    "Solo l'identificativo autorizzato del ritratto");
             }
             if (game == "songbook")
                 Check(card.GetProperty("title").GetString()=="Luna piena" && card.GetProperty("clues").GetArrayLength()==5 &&
                     card.GetProperty("facts").GetArrayLength()==1 && card.EnumerateObject().Count()==7,
                     "Solo la scheda canzone revisionata");
-            if (game == "words") Check(card.GetProperty("cards").GetArrayLength() == 2, "Mazzo completo dopo la revisione");
+            if (game == "words")
+            {
+                var cards = card.GetProperty("cards").EnumerateArray().Select(c=>CardService.ParseImport(c.GetRawText())).ToList();
+                Check(cards.Select(c=>c.Answer).SequenceEqual(["Mela","Bicicletta"]), "Mazzo completo e importabile dopo la revisione");
+            }
             if (game == "quiz")
             {
                 var output = Path.Combine(directory, "carta.json");
@@ -238,14 +226,13 @@ internal static partial class SelfTest
         await RejectAsync(() => CardDraft.GenerateAsync(plan, session, model,
             quiz with { Game = "music", Choices = [new PlanChoice(track, "Sole", "Orchestra")] }, json, ct),
             "elenco autorizzato");
-        var portraits = quiz with { Game = "portrait", Choices = [new PlanChoice(portrait, "Ada", "Scienza")] };
-        await RejectAsync(() => CardDraft.GenerateAsync(plan, session, model,
-            portraits with { Choices = [new PlanChoice(portrait, "Ada", "data:image/png;base64,abc")] }, json, ct), "Parametri");
-        await RejectAsync(() => CardDraft.GenerateAsync(plan, session, model,
-            portraits with { Choices = [] }, json, ct), "Parametri");
-        provider.Outputs.Enqueue(samples["portrait"]);
-        provider.Outputs.Enqueue("""{"valid":true,"card":{"choiceId":"estraneo"}}""");
-        await RejectAsync(() => CardDraft.GenerateAsync(plan, session, model, portraits, json, ct), "elenco autorizzato");
+        foreach(var unsupported in new[]{"zoom","morph","portrait"})
+            await RejectAsync(() => CardDraft.GenerateAsync(plan,session,model,
+                quiz with { Game=unsupported },json,ct),"Parametri");
+        await RejectAsync(() => CardDraft.GenerateAsync(plan,session,model,
+            quiz with { Model="non valido" },json,ct),"Modello");
+        await RejectAsync(() => CardDraft.GenerateAsync(plan,session,model,
+            quiz with { Model="altro-modello" },json,ct),"modello richiesto");
         // Even a very fast model must not trigger the second charge if the owner revoked the job.
         provider.Outputs.Enqueue(Candidate);
         var revoked = new RevokedJob();

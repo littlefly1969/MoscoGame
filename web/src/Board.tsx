@@ -91,6 +91,7 @@ export function BoardEditor({ board, change, rounds, setRounds, room }: {
     <label className="check-label"><input type="checkbox" checked={board.variety}
       onChange={e => change({...board,variety:e.target.checked})} />Evita prove consecutive uguali quando possibile</label>
     <details><summary>Modelli su questo dispositivo</summary>
+      <p className="hint">Il modello salva giri, frequenze e regole del tabellone. Scegli i mazzi e le istruzioni AI per ogni partita.</p>
       {presets.filter(p => !room.lab || !p.board.weights.music).map(p => <div key={p.name} className="button-row">
         <button type="button" className="button button-outline" onClick={() => {change(p.board); setRounds(p.rounds);}}>{p.name}</button>
         <button type="button" className="button button-plain" onClick={() => save(presets.filter(v=>v.name!==p.name))}>Rimuovi</button>

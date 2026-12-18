@@ -80,7 +80,7 @@ public sealed partial class Rooms
                 return;
             }
             var request=new PeopleRequest(Math.Min(task.Needed,4),exclude,options.Model);
-            var result=await chat.Generate(task.Owner,"people",new PartyProfile(options.Criteria,2,options.Audience,Fallback:false),
+            var result=await chat.Generate(task.Owner,"people",new PartyProfile(options.Criteria,2,options.Audience),
                 options.Instructions+"\n"+options.Topic,[],ct,request);
             await using var db=await pool.OpenConnectionAsync(ct);
             await using var tx=await db.BeginTransactionAsync(ct);

@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { CheckCircle2, Database, RotateCcw, Sparkles } from 'lucide-react';
+import { CheckCircle2, RotateCcw, Sparkles } from 'lucide-react';
 import { api, message, type Game, type GenerationProfile, type GenerationResult, type PlanReport } from './api';
 import { Notice } from './ui';
 import { games } from './visuals';
@@ -12,10 +12,10 @@ export type LinkStatus = {
   serverAvailable?: boolean; server?: boolean; pending?: boolean; needsLogin?: boolean; unavailable?: boolean;
 };
 const savedEvent = 'mosco-chat-settings-saved';
-const gamesList = Object.keys(games).filter(id=>id!=='sketch') as Game[];
+const gamesList = Object.keys(games).filter(id => !['sketch','morph','zoom'].includes(id)) as Game[];
 
 export const family: GenerationProfile = {
-  topic: '', difficulty: 2, audience: 'Famiglie', adultsOnly: false, explicitContent: false, fallback: true,
+  topic: '', difficulty: 2, audience: 'Famiglie', adultsOnly: false, explicitContent: false,
 };
 
 export function useChatSettings(enabled = true) {
@@ -31,7 +31,12 @@ export function useChatSettings(enabled = true) {
       if (!scope.signal.aborted) setSettings(result);
     }).catch(issue => { if (!scope.signal.aborted) setError(message(issue)); });
     window.addEventListener(savedEvent, refresh);
-    return () => { scope.abort(); window.removeEventListener(savedEvent, refresh); };
+    window.addEventListener('focus', refresh);
+    return () => {
+      scope.abort();
+      window.removeEventListener(savedEvent, refresh);
+      window.removeEventListener('focus', refresh);
+    };
   }, [enabled, revision]);
   return { settings, error, retry: () => setRevision(old => old + 1) };
 }
@@ -52,7 +57,7 @@ export function linkLabel(status: LinkStatus) {
 
 type Fields = { profile: GenerationProfile; change: (next: GenerationProfile) => void };
 
-function ProfileFields({ profile, change, portraits }: Fields & { portraits?: boolean }) {
+export function ProfileFields({ profile, change }: Fields) {
   const listId = useId();
   return <div className="gen-fields">
     <div className="gen-pair">
@@ -73,7 +78,7 @@ function ProfileFields({ profile, change, portraits }: Fields & { portraits?: bo
       </datalist>
     </div>
     <label>Tema e indicazioni
-      <input name="topic" value={profile.topic} maxLength={300} placeholder="Es. cinema anni ’90, indizi brevi e ironici"
+      <input name="topic" value={profile.topic} maxLength={150} placeholder="Es. cinema anni ’90, indizi brevi e ironici"
         onChange={event => change({ ...profile, topic: event.target.value })} />
     </label>
     <div className="gen-switches">
@@ -86,11 +91,6 @@ function ProfileFields({ profile, change, portraits }: Fields & { portraits?: bo
       <label className="check-label"><input type="checkbox" checked={profile.explicitContent} disabled={!profile.adultsOnly}
         onChange={event => change({ ...profile, explicitContent: event.target.checked })} />Linguaggio esplicito</label>
     </div>
-    {!portraits && <><label className="check-label"><input type="checkbox" checked={profile.fallback}
-      onChange={event => change({ ...profile, fallback: event.target.checked })} />Usa il catalogo se ChatGPT non risponde</label>
-    <p className="hint">{profile.fallback
-      ? 'Anche se la revisione fallisce, il gioco cerca una carta disponibile. Il tema può variare.'
-      : 'Se la generazione o la revisione falliscono, puoi riprovare o passare al catalogo.'}</p></>}
   </div>;
 }
 
@@ -160,7 +160,7 @@ export function GenerationPreferences() {
   </details>;
 }
 
-export function GenerationPanel({ game, profile, change, instructions, portraits, echoSong }: Fields & { game: Game; instructions?: string; portraits?: boolean; echoSong?: boolean }) {
+export function GenerationPanel({ game, profile, change, instructions, echoSong, byGame }: Fields & { game: Game; instructions?: string; echoSong?: boolean; byGame?: Partial<Guidance> }) {
   const [status, setStatus] = useState<LinkStatus>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -181,21 +181,22 @@ export function GenerationPanel({ game, profile, change, instructions, portraits
       <h3><Sparkles size={18} aria-hidden="true" />ChatGPT personale</h3>
       <span>{failed ? 'Stato non disponibile' : status ? linkLabel(status) : 'Verifica collegamento…'}</span>
     </div>
-    <p className="hint">{portraits
-      ? 'ChatGPT sceglie un nome tra quelli disponibili e verifica la scelta con una seconda richiesta. Il server prepara le immagini.'
+    <p className="hint">{byGame
+      ? 'Questo profilo guida tutte le prove con AI dinamica. Per differenziare un gioco usa Personalizza accanto alla sua fonte.'
       : echoSong
-      ? 'ChatGPT verifica la proposta con una seconda richiesta. La disponibilità dipende da Amazon Music. Con la riserva attiva, se la generazione fallisce si usa un brano della lista salvata, se disponibile.'
+      ? 'ChatGPT propone titolo e artista e li verifica con una seconda richiesta. La disponibilità dipende da Amazon Music.'
       : game === 'music'
       ? 'ChatGPT sceglie e verifica un brano del lettore. Controlla tu che la selezione musicale sia adatta al pubblico.'
       : 'Il tuo piano ChatGPT genera una carta. Una seconda richiesta la verifica e può correggerla.'}</p>
     {status && (!status.linked || !status.online || status.compatible === false) &&
       <p className="gen-alert">Verifica il collegamento in Regia → Le mie risorse → ChatGPT personale.</p>}
-    <ProfileFields profile={profile} change={change} portraits={portraits} />
-    {instructions && <details className="gen-instructions">
-      <summary>Istruzioni per {games[game].title}</summary>
-      <p>{instructions}</p>
-      <p className="hint">Per modificarle vai in Le mie risorse → ChatGPT personale → Preferenze e istruzioni.</p>
-    </details>}
+    <ProfileFields profile={profile} change={change} />
+    {Object.entries(byGame??{[game]:instructions}).map(([id,text])=>text && <details className="gen-instructions" key={id}>
+      <summary>Istruzioni per {games[id as Game].title}</summary>
+      <p>{text}</p>
+      <p className="hint">Le indicazioni della partita si aggiungono alle <a target="_blank" rel="noopener noreferrer"
+        href="/archivi?view=ai">preferenze salvate ↗</a>.</p>
+    </details>)}
   </section>;
 }
 
@@ -221,12 +222,16 @@ export function TraceSteps({ report }: { report: PlanReport }) {
 }
 
 export function GenerationBadge({ result }: { result?: GenerationResult }) {
-  if (!result || !['chatgpt', 'fallback', 'archive'].includes(result.source)) return null;
-  const fallback = result.source === 'fallback';
-  return <div role="status" className={'gen-result' + (fallback ? ' gen-backup' : '')}>
-    {fallback ? <Database size={19} aria-hidden="true" /> : <CheckCircle2 size={19} aria-hidden="true" />}
+  if (!result) return null;
+  const labels = {
+    archive:'Archivio approvato', deck:'Dal mazzo', manual:'Carta scelta dalla regia',
+    player:'Lettore musicale', chatgpt:'ChatGPT · verifica completata',
+  };
+  if (!Object.hasOwn(labels,result.source)) return null;
+  return <div role="status" className="gen-result">
+    <CheckCircle2 size={19} aria-hidden="true" />
     <div>
-      <strong>{fallback ? 'Catalogo di riserva' : result.source === 'archive' ? 'Archivio approvato' : 'ChatGPT · verifica completata'}</strong>
+      <strong>{labels[result.source]}</strong>
       {result.model && <span> · {result.model}</span>}
       {result.message && <p>{result.message}</p>}
       {result.report && <details className="gen-detail">

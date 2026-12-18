@@ -44,9 +44,9 @@ internal static class PlanConnector
                 throw new InvalidOperationException("Nome dell'organizzatore non valido.");
             Console.WriteLine($"Regia {origin.Authority} · utente {owner.Name} · profilo locale {profile}.");
             Console.WriteLine("La regia potrà richiedere carte con il tuo piano ChatGPT fino a Ctrl+C o alla revoca.");
-            Console.WriteLine("Ogni carta usa due richieste sul tuo piano, per generare e poi correggere la bozza.");
+            Console.WriteLine("Ogni ciclo usa due richieste sul tuo piano, per generare e poi verificare la bozza.");
             Console.WriteLine("OpenAI riceve le preferenze di gioco e, per la musica, titoli, artisti e identificativi temporanei.");
-            Console.WriteLine("Per i ritratti invii nomi, descrizioni e identificativi delle opzioni. Le foto restano fuori dalle richieste a OpenAI.");
+            Console.WriteLine("Per la preparazione dei lotti invii anche i soggetti da escludere. Per la verifica visiva invii il disegno senza soluzione.");
             Console.WriteLine("La regia riceve il nome del modello e la carta rivista. Non includere dati sensibili nei temi.");
             Console.WriteLine("Controlla i limiti su https://chatgpt.com/settings/usage");
             Console.Write("È la tua regia e vuoi collegarla? Scrivi SI per continuare: ");

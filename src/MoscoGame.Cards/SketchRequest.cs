@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.IO.Compression;
 using MoscoGame.Core;
 
 namespace MoscoGame.Cards;
@@ -36,6 +38,54 @@ public sealed record SketchRequest(string Model,string[] Exclude,bool BlindRevie
                 }
             }
         }
-        return PlanMorph.IndexedPng(pixels,palette,800,480);
+        return IndexedPng(pixels,palette,800,480);
+    }
+
+    private static string IndexedPng(byte[] pixels,byte[] palette,int width,int height)
+    {
+        using var output = new MemoryStream();
+        output.Write([137,80,78,71,13,10,26,10]);
+        Span<byte> header = stackalloc byte[13];
+        header.Clear();
+        BinaryPrimitives.WriteInt32BigEndian(header, width);
+        BinaryPrimitives.WriteInt32BigEndian(header[4..], height);
+        header[8] = 8; // Eight-bit palette index
+        header[9] = 3;
+        Chunk(output, "IHDR"u8, header);
+
+        Chunk(output, "PLTE"u8, palette);
+        using var zipped = new MemoryStream();
+        using (var zlib = new ZLibStream(zipped, CompressionLevel.Fastest, true))
+            for (int y = 0; y < height; y++)
+            {
+                zlib.WriteByte(0);
+                zlib.Write(pixels.AsSpan(y * width, width));
+            }
+        Chunk(output, "IDAT"u8, zipped.ToArray());
+        Chunk(output, "IEND"u8, []);
+        return "data:image/png;base64," + Convert.ToBase64String(output.ToArray());
+    }
+
+    private static void Chunk(Stream output, ReadOnlySpan<byte> kind, ReadOnlySpan<byte> content)
+    {
+        Span<byte> value = stackalloc byte[4];
+        BinaryPrimitives.WriteInt32BigEndian(value, content.Length);
+        output.Write(value);
+        output.Write(kind);
+        output.Write(content);
+        uint crc = Update(Update(uint.MaxValue, kind), content);
+        BinaryPrimitives.WriteUInt32BigEndian(value, ~crc);
+        output.Write(value);
+    }
+
+    private static uint Update(uint crc, ReadOnlySpan<byte> data)
+    {
+        foreach (byte value in data)
+        {
+            crc ^= value;
+            for (int bit = 0; bit < 8; bit++)
+                crc = (crc >> 1) ^ ((crc & 1) == 1 ? 0xedb88320u : 0);
+        }
+        return crc;
     }
 }

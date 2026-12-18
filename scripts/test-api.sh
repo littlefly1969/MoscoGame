@@ -4,7 +4,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${ConnectionStrings__Postgres:?Use a disposable local PostgreSQL database}"
 export ASPNETCORE_URLS=https://127.0.0.1:8443
-export MOSCO_AI_ENABLED=false
 export MOSCO_CHECKPOINT_NAME="restart-$(openssl rand -hex 7)"
 export MOSCO_CHECKPOINT_PASSWORD="$(openssl rand -hex 20)"
 export NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1
@@ -42,7 +41,7 @@ for _ in {1..100}; do if [[ -S "$MOSCO_PLAN_SOCKET" ]]; then break; fi; sleep .1
 export MOSCO_KNOWN_PROXIES='' MOSCO_MORPH_CPUS='' MOSCO_FACES_SOCKET="$tmp/photos-test.sock"
 start_api
 suite
-for check in echo guests screens chatlink song portraits management labs words_prepare prepared_control song_bulk songbook zoom_board; do
+for check in echo guests screens chatlink song portraits management labs words_prepare prepared_control song_bulk songbook zoom_board batches_text decks; do
   python3 -B "tests/integration/$check.py" --ca-file "$tmp/localhost.pem"
 done
 python3 -B tests/integration/people.py --ca-file "$tmp/localhost.pem" --mock-photo-socket "$MOSCO_FACES_SOCKET"

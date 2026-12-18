@@ -1,6 +1,3 @@
-using MoscoGame.Cards;
-using MoscoGame.Core;
-
 namespace MoscoGame.Api;
 
 internal sealed class PreparedWorker(Rooms rooms,AmazonCatalog amazon,ILogger<PreparedWorker> log):BackgroundService
@@ -40,49 +37,12 @@ public sealed partial class Rooms
                     config.GetValue("MOSCO_INVITE_ONLY",false) && r.GetBoolean(3)),r.GetString(4),
                     Decode<PrepOptions>(r.GetString(5)),r.GetInt32(6),r.GetInt32(7),r.GetInt32(8)))).SingleOrDefault();
             if(job==null) return;
-            exclude=(await db.Rows("""
-                SELECT CASE WHEN kind='song' THEN (card->>'title') || ' - ' || (card->>'artist')
-                    ELSE card->>'answer' END FROM prepared_cards
-                WHERE kind=$1 AND (owner_id=$2 OR (scope='global' AND state='approved'))
-                ORDER BY (batch_id=$3) DESC,ordinal DESC LIMIT 200
-                """,r=>r.GetString(0),job.Kind,job.Owner.Id,job.Batch)).ToArray();
+            exclude=await RecentTopics(db,job);
         }
         try
         {
             var o=job.Options;
-            o.Validate(job.Owner,job.Kind);
-            var position=job.Produced+job.Attempts;
-            var song=job.Kind=="song";
-            int index=song?position:job.Produced/6;
-            int difficulty=o.Difficulty==0?1+(index+index/9)%3:o.Difficulty;
-            var topic=o.Topic;
-            var instructions=o.Instructions;
-            var decade=o.Decade==0?Eras[position%Eras.Length]:o.Decade;
-            if(song)
-            {
-                var genre=!string.IsNullOrWhiteSpace(o.Genre)?o.Genre:
-                    decade<1980?EarlyGenres[position%EarlyGenres.Length]:Genres[position%Genres.Length];
-                topic=$"{topic} · {genre} · {decade}–{Math.Min(DateTime.UtcNow.Year,decade+9)}".Trim(' ','·');
-                instructions+=$"\nRispetta genere ed epoca richiesti. Preferisci un brano {(position%2==0?"italiano":"internazionale")} se compatibile.";
-            }
-            else if(exclude.Length>0)
-            {
-                var skip=string.Join(", ",exclude.Take(40));
-                instructions+="\nEvita i soggetti già usati: "+(skip.Length>800?skip[..800]:skip);
-            }
-            var deck=await chat.Generate(job.Owner,song?"songbook":"words",
-                new PartyProfile(topic,difficulty,o.Audience,Fallback:false).Checked(),instructions,[],ct,
-                songbook:song?new SongRequest(o.Model,exclude):null);
-            var items=new List<PreparedItem>();
-            string amazon="{}";
-            if(song)
-            {
-                var sheet=deck.Song??throw Fault.Invalid("Nessuna scheda canzone ricevuta.");
-                if(sheet.Year/10*10!=decade) throw Fault.Invalid("Brano fuori dal decennio richiesto. Riprova.");
-                items.Add(ParsePrepared(job.Kind,Encode(sheet),difficulty));
-                amazon=Encode(await catalog.Check(sheet.Title,sheet.Artist,ct));
-            }
-            else foreach(var card in deck.Cards) items.Add(ParsePrepared(job.Kind,Encode(card),difficulty));
+            var (items,amazon)=await GeneratePrepared(job,exclude,catalog,ct);
 
             await using var db=await pool.OpenConnectionAsync(ct);
             await using var tx=await db.BeginTransactionAsync(ct);
@@ -92,19 +52,19 @@ public sealed partial class Rooms
                 SELECT id FROM prepared_batches WHERE id=$1 AND generation=$2 AND state='running'
                     AND produced=$3 FOR UPDATE
                 """,job.Batch,job.Generation,job.Produced)==null) return;
-            var approve=song && await ApprovingBatch(job.Owner.Id,job.Batch,job.Kind);
+            var approve=job.Kind=="song" && await ApprovingBatch(job.Owner.Id,job.Batch,job.Kind);
             await CheckArchiveScope(db,job.Owner,o.Scope,approve);
             int produced=job.Produced;
             foreach(var item in items)
             {
                 if(produced>=o.Target) break;
                 produced+=await db.Exec("""
-                    INSERT INTO prepared_cards(id,owner_id,kind,batch_id,scope,card,answer_key,difficulty,genre,decade,amazon,ordinal,state,revision)
-                    SELECT $1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11::jsonb,$12,$13,$14
+                    INSERT INTO prepared_cards(id,owner_id,kind,batch_id,scope,card,answer_key,difficulty,genre,decade,amazon,ordinal,state,revision,deck)
+                    SELECT $1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15
                     WHERE NOT EXISTS(SELECT 1 FROM prepared_cards WHERE scope='global' AND state='approved'
                         AND kind=$3 AND answer_key=$7) ON CONFLICT DO NOTHING
                     """,Identity.Id(),job.Owner.Id,job.Kind,job.Batch,o.Scope,item.Json,item.Key,item.Difficulty,
-                    item.Genre,item.Decade,amazon,produced+1,approve?"approved":"draft",approve?2:1);
+                    item.Genre,item.Decade,amazon,produced+1,approve?"approved":"draft",approve?2:1,o.Deck);
             }
             var attempts=produced==job.Produced?job.Attempts+1:0;
             await db.Exec("""

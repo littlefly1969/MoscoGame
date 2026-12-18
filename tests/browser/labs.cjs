@@ -2,6 +2,7 @@
 const { chromium } = require('playwright');
 const { randomUUID } = require('node:crypto');
 const assert = require('node:assert/strict');
+const {importDeck,words} = require('./deck-fixtures.cjs');
 
 async function run() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
@@ -26,6 +27,7 @@ async function run() {
     await page.getByLabel('Password').fill(randomUUID());
     await button(page, 'Registrati').click();
     await button(page, 'Simula una partita').click();
+    await importDeck(page,'Collaudo',words);
     const identity = await read('/api/me');
     await page.getByLabel('Nome della simulazione').fill('Prova multischermo');
     await button(page, 'Avvia simulazione').click();
@@ -86,6 +88,7 @@ async function run() {
     // Drive a real turn. Wait for each vote to reach the next phone before it votes.
     await button(host, 'Deseleziona tutte').click();
     await host.getByRole('checkbox', { name: 'Parole vietate', exact: true }).check();
+    await host.getByLabel('Giri per squadra').fill('1');
     await host.getByLabel('Conto alla rovescia (s)').fill('1');
     await button(host, 'Avvia il tabellone').click();
     await button(popup, 'Sono pronto').click();
@@ -96,7 +99,7 @@ async function run() {
     const speaker = phone('Luca');
     const judge = phone('Anna');
     const word = await speaker.locator('.word-card > strong').innerText();
-    assert.ok(word);
+    assert.ok(words.some(c=>c.answer===word));
     assert.equal(await judge.locator('.word-card > strong').innerText(), word);
     for (const guesser of [popup, phone('Mario')]) {
       await guesser.locator('.word-clock [role=timer]').waitFor();

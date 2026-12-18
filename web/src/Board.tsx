@@ -5,7 +5,7 @@ import { Notice } from './ui';
 
 export const defaults: BoardOptions = {
   interval: 8, countdown: 3, confirmation: 'all', rotate: true, variety: true, wordPasses: 3,
-  weights: { quiz: 20, words: 20, draw: 10, discover: 10, guillotine: 10, order: 10, person: 10, lips: 10 }
+  weights: { quiz: 20, words: 20, discover: 10, guillotine: 10, order: 10, person: 10, lips: 10 }
 };
 const gameIds = Object.keys(games) as Game[];
 type Preset = { name: string; board: BoardOptions; rounds: number };
@@ -75,7 +75,7 @@ export function BoardEditor({ board, change, rounds, setRounds, room, musicAvail
     } catch { setNotice('Memoria locale non disponibile. Puoi comunque avviare la partita.'); }
   };
   const uneven = room.teams.length < 2 || room.teams.some(t => room.members.filter(p => p.teamId === t.id).length < 2);
-  const eligible = gameIds.filter(id => (id!=='mime'||!uneven) && (id!=='music'||musicAvailable));
+  const eligible = gameIds.filter(id => (!['mime','draw'].includes(id)||!uneven) && (id!=='music'||musicAvailable));
   return <div className="stack board-editor">
     <div className="start-settings">
       <label>Giri per squadra<input type="number" min={1} max={20} required value={rounds || ''}
@@ -91,18 +91,19 @@ export function BoardEditor({ board, change, rounds, setRounds, room, musicAvail
     {!!board.weights.words && <WordPasses value={board.wordPasses}
       change={wordPasses => change({...board, wordPasses})} />}
     <p className="hint">Prima di ogni prova il telefono ufficiale di ogni squadra deve confermare «Sono pronto».</p>
+    {active.some(id=>!games[id].public) && <p className="hint">Per le prove di squadra, dopo il conto alla rovescia l’esecutore preme «Avvia» per scoprire la carta e far partire il tempo.</p>}
     <h3>{gameIds.length} giochi · {active.length} selezionati · {rounds * room.teams.length} turni</h3>
     <p className="hint">Scegli le prove e regola la frequenza con i cursori. Nei tabelloni brevi alcune prove potrebbero non uscire.</p>
     <div className="button-row">
       <button type="button" className="button button-outline button-small" onClick={() =>
-        change({...board,weights:{...board.weights,...Object.fromEntries(eligible.map(k=>[k,board.weights[k]??10]))}})}>Seleziona tutte</button>
+        change({...board,weights:Object.fromEntries(eligible.map(k=>[k,board.weights[k]??10]))})}>Seleziona tutte</button>
       <button type="button" className="button button-outline button-small" disabled={!active.length} onClick={() =>
         change({...board,weights:Object.fromEntries(active.map(k => [k,10]))})}>Pesi uguali</button>
       <button type="button" className="button button-plain button-small" onClick={() => change({...board,weights:{}})}>Deseleziona tutte</button>
     </div>
-    {((uneven && !board.weights.mime) || (!musicAvailable && !board.weights.music)) && <p className="hint">
+    {((uneven && (!board.weights.mime || !board.weights.draw)) || (!musicAvailable && !board.weights.music)) && <p className="hint">
       «Seleziona tutte» lascia fuori le prove senza requisiti.
-      {uneven && !board.weights.mime && ' Per Mimo servono almeno due persone in ogni squadra.'}
+      {uneven && (!board.weights.mime || !board.weights.draw) && ' Per Mimo e Disegno servono almeno due persone in ogni squadra.'}
       {!musicAvailable && !board.weights.music && <> Per Indovina la canzone serve un lettore {room.lab?'locale ':''}attivo con brani.
         {' '}<a href="/audio" target="_blank" rel="noopener noreferrer">Apri il lettore ↗</a></>}
     </p>}
@@ -116,8 +117,8 @@ export function BoardEditor({ board, change, rounds, setRounds, room, musicAvail
       </div>;
     })}</div>
     {!active.length && <Notice error>Seleziona almeno una prova.</Notice>}
-    {board.weights.mime && uneven && <Notice error>Il Mimo richiede due giocatori per squadra.</Notice>}
-    {uneven && active.some(k=>!games[k].public) && <p className="hint">Con un solo telefono di squadra, il telefono ufficiale fa anche da esecutore. Tieni nascosto lo schermo.</p>}
+    {(board.weights.mime || board.weights.draw) && uneven && <Notice error>Mimo e Disegno richiedono due giocatori per squadra.</Notice>}
+    {uneven && active.some(k=>k==='words'||k==='lips') && <p className="hint">Con un solo telefono di squadra, il telefono ufficiale fa anche da esecutore. Tieni nascosto lo schermo.</p>}
     <label className="check-label"><input type="checkbox" checked={board.rotate}
       onChange={e => change({...board,rotate:e.target.checked})} />Alterna gli esecutori</label>
     <label className="check-label"><input type="checkbox" checked={board.variety}

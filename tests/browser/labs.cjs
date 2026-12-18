@@ -112,6 +112,12 @@ async function run() {
     await button(phone('Marco'), 'Sono pronto').click();
     const speaker = phone('Luca');
     const judge = phone('Anna');
+    await button(speaker,'Avvia').waitFor();
+    for(const viewer of [host,tv,speaker,judge,popup]){
+      assert.equal(await viewer.locator('.word-card').count(),0);
+      assert.equal(await button(viewer,'Avvia').count(),Number(viewer===speaker));
+    }
+    await button(speaker,'Avvia').click();
     const word = await speaker.locator('.word-card > strong').innerText();
     assert.ok(words.some(c=>c.answer===word));
     assert.equal(await judge.locator('.word-card > strong').innerText(), word);

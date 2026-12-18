@@ -241,8 +241,8 @@ function TvRoom({ roomId, unlink, persistent }: { roomId: string; unlink: () => 
               </section>
               : <>
                 <RoundStage room={room} syncedAt={syncedAt} live={link === 'connected'} />
-                {room.game && !games[room.game].public && room.phase === 'verdict' && room.submission && <div className="tv-status"><p>Risposta di squadra <strong>«{room.submission}»</strong></p></div>}
-                {room.game && !games[room.game].public && room.proposal && <div className="tv-status"><Zap aria-hidden="true" size={22} />
+                {room.game && !games[room.game].public && room.game!=='draw' && room.phase === 'verdict' && room.submission && <div className="tv-status"><p>Risposta di squadra <strong>«{room.submission}»</strong></p></div>}
+                {room.game && !games[room.game].public && room.game!=='draw' && room.proposal && <div className="tv-status"><Zap aria-hidden="true" size={22} />
                   {room.proposal.contested ? 'Esito contestato' : room.proposal.value === 'correct' ? 'Successo proposto' : 'Errore proposto'}</div>}
               </>}
         </div>

@@ -45,6 +45,8 @@ public static partial class Engine
             case "start": Start(match, move, now, card); break;
             case "repeat": Repeat(match, now, card); break;
             case "finish": SetPhase(match, "finished", now); break;
+            case "beginTeam": BeginTeam(match, move, now); break;
+            case "answered": Propose(match, teamId, "correct", "", now); break;
             case "buzz": Buzz(match, teamId, now); break;
             case "submit":
                 if (Module(match.Game) is SimultaneousModule simultaneous)
@@ -56,8 +58,9 @@ public static partial class Engine
                 break;
             case "propose": Propose(match, teamId, move.Value, move.Reason, now); break;
             case "accept": Accept(match, actorId, now, card); break;
-            case "reject": match.Proposal!.Contested = true; break;
             case "pass": Pass(match, now, card); break;
+            case "reject" when match.Game != "draw": match.Proposal!.Contested = true; break;
+            case "reject":
             case "withdraw":
                 ResetAttempt(match);
                 SetPhase(match, "playing", now);
@@ -131,6 +134,17 @@ public static partial class Engine
     // already scored and waiting for everyone to resume. Never score it twice.
     private static bool ResolveLegacyAttempt(Match match, DateTimeOffset now)
     {
+        // Old drawing rounds waited for a written response to be judged. A new
+        // oral claim must come from the current official, with no inherited votes.
+        if (match.Game == "draw" && match.Phase == "verdict" &&
+            (match.Submission.Length > 0 || match.Proposal is not { Value: "correct" } claim || claim.TeamId != match.CurrentTeamId))
+        {
+            ResetAttempt(match);
+            if (match.TotalTicks > 0) SetPhase(match, "playing", now);
+            else Close(match, "timeout", now);
+            return true;
+        }
+
         if (match.Phase is not ("verdict" or "ready") || Module(match.Game) is not ProgressiveModule module)
             return false;
         if (match.Phase == "ready") ContinueRound(match, now);
@@ -195,14 +209,16 @@ public static partial class Engine
 
     private static void TransferOfficial(Match match, string actorId, Move move)
     {
-        var recipient = match.Members.Find(member => member.Id == move.MemberId);
-        Require(recipient is not null, "Scegli un componente della squadra.");
-        var team = match.Teams.First(candidate => candidate.Id == recipient!.TeamId);
+        var recipient = match.Members.Find(member => member.Id == move.MemberId)
+            ?? throw new InvalidOperationException("Scegli un componente della squadra.");
+        var team = match.Teams.First(candidate => candidate.Id == recipient.TeamId);
         Require(string.IsNullOrEmpty(move.TeamId) || team.Id == move.TeamId, "Il destinatario deve appartenere alla squadra selezionata.");
         Require(actorId == match.OwnerId || team.OfficialId == actorId, "Soltanto l'organizzatore o la console ufficiale possono effettuare questo trasferimento.");
-        Require(match.Phase == "lobby" || IsClosed(match.Phase) || match.ExecutorId != recipient!.Id || team.OfficialId == recipient.Id,
+        Require(match.Phase == "lobby" || IsClosed(match.Phase) || match.ExecutorId != recipient.Id || team.OfficialId == recipient.Id,
             "L'esecutore conosce la soluzione e non può diventare il telefono ufficiale durante la prova.");
-        team.OfficialId = recipient!.Id;
+        Require(IsClosed(match.Phase) || match.DrawingMemberId != recipient.Id,
+            "Il telefono usato come foglio non può diventare ufficiale durante la prova.");
+        team.OfficialId = recipient.Id;
     }
 
     private static void Start(Match match, Move move, DateTimeOffset now, Card? suppliedCard)
@@ -212,7 +228,9 @@ public static partial class Engine
         Require(move.Passes is null or (>= 0 and <= 10), "Sono consentiti da 0 a 10 salti per turno.");
         var module = Module(move.Game);
         var team = match.Teams[match.Turn % match.Teams.Count];
-        if (module.Key == "mime") Require(match.Members.Count(member => member.TeamId == team.Id) >= 2, "Il Mimo richiede almeno due giocatori nella squadra di turno.");
+        if (module.Key is "mime" or "draw")
+            Require(match.Members.Count(member => member.TeamId == team.Id) >= 2,
+                "Per il Mimo e il Disegno servono due giocatori nella squadra di turno.");
         var executor = ResolveExecutor(match, team, module, move.MemberId);
         var timing = ResolveTiming(match, move, module);
         var policies = move.Policies == null ? null : ValidatePolicies(move.Policies);
@@ -243,12 +261,28 @@ public static partial class Engine
         match.PauseResumeTeamIds.Clear();
         match.LastCard = null;
         match.Strokes.Clear();
+        match.DrawingMemberId = "";
         match.ActivityVisibility = ConfiguredVisibility(match, module);
         ResetAttempt(match);
         match.OrderOptions.Clear();
         match.SimultaneousAnswers.Clear();
         AssignCard(match, card!);
         if (module is SimultaneousModule simultaneous) simultaneous.Prepare(match);
+        SetPhase(match, module.Public ? "playing" : "teamReady", now);
+    }
+
+    private static void BeginTeam(Match match, Move move, DateTimeOffset now)
+    {
+        Require(move.Value == "" || (match.Game == "draw" && move.Value is "paper" or "sheet"),
+            "Scegli carta o foglio digitale solo per la prova di disegno.");
+        var sheet = move.Value == "sheet";
+        if (sheet)
+        {
+            Require(!string.IsNullOrEmpty(move.MemberId) && match.Members.Any(m => m.Id == move.MemberId)
+                && match.Teams.All(t => t.OfficialId != move.MemberId),
+                "Scegli come foglio il telefono di un partecipante che non sia caposquadra.");
+        }
+        match.DrawingMemberId = sheet ? move.MemberId : "";
         SetPhase(match, "playing", now);
     }
 

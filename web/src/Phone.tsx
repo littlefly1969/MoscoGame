@@ -123,7 +123,9 @@ export function PhoneBar({room,children,logout,back,connected,wakeWarning}: {
         <p>{room.name} · {team?.officialId===room.viewerId ? 'Telefono ufficiale' : room.isOwner ? 'Organizzatore' : 'Giocatore'}</p>
         {room.game && <details className="sheet"><summary>Regole · {games[room.game].title}</summary>
           <p>{games[room.game].direction}. {games[room.game].description}</p>
-          <p>{room.game === 'words' ? 'Rispondete a voce. Chi descrive preme Superata o Salta. Tutti gli avversari vedono la carta. Il loro telefono ufficiale conferma o segnala un errore.' :
+          {!games[room.game].public && <p>La carta e il tempo partono quando l’esecutore preme «Avvia».</p>}
+          <p>{room.game === 'draw' ? 'Rispondete a voce. Il caposquadra preme «Risposto» entro il tempo. Basta la conferma di un caposquadra avversario. Se rifiuta, la prova riprende con il tempo rimasto.' :
+            room.game === 'words' ? 'Rispondete a voce. Chi descrive preme Superata o Salta. Tutti gli avversari vedono la carta. Il loro telefono ufficiale conferma o segnala un errore.' :
             games[room.game].public ? room.simultaneous ? 'Ogni squadra conferma un solo ordine.' :
             'Prenota e invia la risposta dal telefono ufficiale. Il gioco verifica la risposta. Se sbagli o finisce il tempo per scrivere, la prova riprende automaticamente.' : 'L’esecutore tiene nascosto lo schermo. La squadra invia la soluzione dal telefono ufficiale.'}</p>
         </details>}

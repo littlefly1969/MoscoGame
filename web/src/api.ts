@@ -9,13 +9,13 @@ export type BoardOptions = {
 };
 export type Board = { readyTeamIds: string[]; options: BoardOptions; history: { turn: number; teamId: string; game: Game; executorId: string; forcedBy?: string|null; missingTeams?: string[]|null }[];
   delayMs: number | null; notice: string };
-export type Phase = 'preparing' | 'boardReady' | 'countdown' | 'boardBlocked' | 'lobby' | 'playing' | 'answering' | 'feedback' | 'verdict' | 'ready' | 'paused'
+export type Phase = 'preparing' | 'boardReady' | 'countdown' | 'boardBlocked' | 'teamReady' | 'lobby' | 'playing' | 'answering' | 'feedback' | 'verdict' | 'ready' | 'paused'
   | 'pauseVote' | 'finished' | 'suspended' | 'roundEnd' | 'musicStart' | 'musicResume' | 'musicPause';
 export type Point = number[];
 export type Stroke = Point[];
 export type Action = 'board' | 'changeExecutor' | 'confirmReady' | 'forceReady' | 'retryBoard' | 'team' | 'join' | 'official' | 'start' | 'buzz' | 'submit' | 'propose'
   | 'accept' | 'reject' | 'cancel' | 'yes' | 'no' | 'pause' | 'resume' | 'suspend' | 'restore'
-  | 'finish' | 'stroke' | 'clear' | 'undo' | 'pass' | 'withdraw' | 'visibility' | 'repeat';
+  | 'finish' | 'stroke' | 'clear' | 'undo' | 'pass' | 'withdraw' | 'visibility' | 'repeat' | 'beginTeam' | 'answered';
 export type RoomSummary = { lab?: boolean; id: string; name: string; phase: Phase; revision: number; ownerId: string };
 export type Identity = { id: string; name: string; role: 'user' | 'tv' | 'guest'; canInvite?: boolean; persistent?: boolean; roomId?: string };
 export type Team = { id: string; name: string; officialId: string; score: number };
@@ -91,6 +91,7 @@ export type Move = {
 };
 
 export type RoomView = RoomSummary & {
+  drawingMemberId: string;
   songClues?: boolean; songArchive?: boolean;
   board?: Board | null;
   policies?: GamePolicies; skipRemaining?: Record<string, number>;
@@ -224,6 +225,7 @@ export function useRoom(id: string, television = false) {
       const view = current.current;
       const progressive = !!view && ['morph', 'discover', 'person', 'sketch'].includes(view.game) && view.phase === 'playing';
       const interval = view?.phase==='feedback' ? 350
+        : view?.game==='draw' && view.drawingMemberId && view.phase==='playing' ? 1000
         : view?.board?.delayMs != null ? Math.min(1000, Math.max(300, view.board.delayMs + 40))
         : progressive && view.game === 'sketch' ? 300 : progressive ? Math.max(100, (view.remainingMs % 1000 || 1000) + 35)
         : view?.phase.startsWith('music') ? 1000 : television || (simulated && !view) ? 2000 : 5000;

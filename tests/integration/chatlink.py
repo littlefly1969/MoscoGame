@@ -299,6 +299,7 @@ def run(case):
                   generate=True, provider="chatgpt", profile=PROFILE)
         case.assertIsNone(connector.poll())
         first = case.start(owner, words, "words", memberId=speaker.identity["id"], profile=PROFILE)
+        first = case.begin_team(speaker, first, owner)
         case.assertEqual(first["generationResult"]["source"], "archive")
         case.assertFalse(first["generationResult"]["requestedAI"])
         case.assertFalse(first["card"]["answer"])

@@ -87,7 +87,7 @@ public sealed partial class Rooms
     {
         var v = Engine.View(m,team.OfficialId,now);
         var won = v.AnswerTeamId == team.Id && v.Phase is "musicPause" or "answering" or "verdict";
-        var mode = v.Actions.Contains("buzz") ? "buzz" : v.Actions.Contains("submit")
+        var mode = v.Actions.Contains("buzz") ? "buzz" : v.Actions.Contains("submit") || v.Actions.Contains("answered")
             ? v.Phase=="answering" ? "response" : "timer" : "idle";
         var remaining = v.Phase=="answering" ? v.ResponseRemainingMs : v.RemainingMs;
         var window = binding == "" ? m.Window : Identity.Hash(binding + ":" + m.Window)[..32];

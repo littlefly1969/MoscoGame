@@ -152,8 +152,8 @@ Il [connettore ChatGPT personale](../tools/plus/README.md) è facoltativo e revo
 
 ### 4.2 Flusso della partita
 
-1. Il server prepara gioco, carta, ruoli, visibilità e tempi. Sul tabellone automatico ogni telefono ufficiale conferma **Sono pronto** prima del conto alla rovescia, anche alla prima prova e in caso di ripetizione. La modalità manuale parte su comando della regia.
-2. Nelle prove di squadra agiscono i partecipanti designati. La conferma dell'esito segue le regole del gioco.
+1. Il server prepara gioco, carta, ruoli, visibilità e tempi. Sul tabellone automatico ogni telefono ufficiale conferma **Sono pronto** prima del conto alla rovescia, anche alla prima prova e in caso di ripetizione. In manuale la regia chiede la preparazione della prova.
+2. Nelle prove di squadra il server attende con la carta coperta e l’orologio fermo (`teamReady`). Solo l’esecutore può premere **Avvia** per svelare la carta e avviare il tempo. La conferma dell’esito segue le regole del gioco.
 3. Nelle prove pubbliche a prenotazione il telefono ufficiale della squadra che ha prenotato scrive la risposta. Il server la valuta subito. Se è corretta assegna i punti e chiude la prova. Dopo un errore o lo scadere del tempo di risposta applica la penalità e riapre le prenotazioni dopo 1,5 secondi.
 4. In **Metti in ordine** ogni telefono ufficiale può consegnare una sequenza. Il server assegna i punti alla chiusura, quando tutte le squadre hanno risposto o il tempo è scaduto.
 5. A fine prova la rotazione prosegue indipendentemente da chi ha segnato. La regia può ripetere una prova pubblica alle condizioni della sezione 4.4.
@@ -228,7 +228,7 @@ Le soglie non sono intercambiabili. Una squadra temporaneamente non ammessa a pr
 
 Il server valuta automaticamente **Domande**, **Indovina cosa disegno**, **Scova la parola**, **Indovina la canzone**, **Ghigliottina**, **Morphing** e **Indovina chi sono**. Le regole di confronto sono nella sezione 6.7. Una risposta corretta chiude subito la prova e assegna i punti. Un errore o la scadenza del tempo di risposta producono un avviso di 1,5 secondi (`feedback`). TV e telefoni mostrano la squadra interessata e il tipo di errore. Restano nascosti sia il testo inviato sia la soluzione. Il server riapre da solo le prenotazioni e riprende la prova dal punto interrotto.
 
-In **Parole vietate** il successo è proposto dall'esecutore e confermato da un'avversaria. La violazione segue la procedura della sezione 6.1. In **Disegno**, **Lettura delle labbra** e **Mimo** una squadra avversaria propone l'esito e la squadra di turno accetta o contesta.
+In **Parole vietate** il successo è proposto dall'esecutore e confermato da un'avversaria. La violazione segue la procedura della sezione 6.1. In **Disegno** il caposquadra di turno segnala la risposta e basta una conferma avversaria. In **Lettura delle labbra** e **Mimo** una squadra avversaria propone l'esito e la squadra di turno accetta o contesta.
 
 In caso di contestazione non si assegnano definitivamente i punti proposti. Le due squadre discutono e viene presentata una nuova versione della proposta fino all'accordo. Una modifica invalida l'accettazione della versione precedente. Il server verifica che una squadra non proponga e accetti da sola il proprio esito.
 
@@ -352,16 +352,11 @@ Chi descrive vede subito la soluzione e le parole vietate. Evita anche le parole
 
 ### 6.2 Disegno
 
-**Proposta:** disegno su telefono/tablet, riprodotto sulla TV, con variante su lavagna fisica. L'esecutore vede il soggetto, i compagni lo indovinano. La validazione segue il medesimo accordo tra avversaria proponente e squadra che gioca.
+In **Disegno** la squadra di turno deve avere un esecutore e un caposquadra distinti. Il disegnatore sceglie per ciascun turno la carta oppure il telefono di un partecipante di qualsiasi squadra. Sono esclusi tutti i capisquadra. Il server impedisce di promuovere a caposquadra chi presta il telefono durante la prova.
 
-| Contenuto | Disegnatore | Compagni | Tutte le avversarie e i loro componenti | TV |
-| --- | --- | --- | --- | --- |
-| Soggetto segreto | Sì | Dopo chiusura | Dopo chiusura, profilo da provare | Dopo chiusura |
-| Disegno in corso | Sì | Sì | Sì | Sì |
-| Timer e stato della prova | Sì | Sì | Sì | Sì |
-| Proposta/esito e accordo | Sì | Sì | Sì | Sì |
+Il comando **Avvia** rivela il soggetto al solo esecutore e avvia il tempo. Il foglio digitale permette di disegnare, annullare un tratto o cancellare tutto. La TV mostra il disegno. Se il telefono scelto è quello dell’esecutore, il primo tratto nasconde il soggetto.
 
-Il tratto compare subito sul dispositivo dell'esecutore e viene trasmesso con aggiornamenti raggruppati e coordinate normalizzate. Gomma, annulla e cancella; checkpoint per i rientri. Il server controlla autore e dimensione/frequenza dei messaggi. Il soggetto resta escluso dai metadati pubblici della tela.
+La squadra risponde a voce. Prima della scadenza il caposquadra di turno può premere **Risposto**. Il server ferma il tempo e il disegno. La prima conferma di un caposquadra avversario chiude la prova e assegna 3 punti. Un rifiuto riapre la stessa prova con il tempo residuo e i tratti esistenti. Se nessuno segnala una risposta in tempo la prova si chiude senza punti.
 
 ### 6.3 Domande
 
@@ -423,7 +418,7 @@ Il telefono ufficiale scrive la soluzione. In **Scova la parola** la risposta de
 
 Nelle altre prove a prenotazione il server confronta la risposta con la soluzione e le varianti ammesse. Si tollera una sola modifica in una parola della soluzione di almeno cinque lettere. In presenza di cifre il controllo è esatto. Per i titoli delle canzoni è ammessa l'aggiunta o l'omissione di un articolo italiano iniziale. Il nome dell'artista da solo non basta.
 
-In **Disegno**, **Lettura delle labbra** e **Mimo** il confronto è indicativo e resta necessario l'accordo fra le squadre. Per proporre il successo serve una risposta scritta. In **Parole vietate** la verifica avviene a voce.
+In **Lettura delle labbra** e **Mimo** il confronto è indicativo e resta necessario l'accordo fra le squadre. Per proporre il successo serve una risposta scritta. In **Parole vietate** e **Disegno** la verifica avviene a voce.
 
 ### 6.8 Altri moduli
 
@@ -696,7 +691,7 @@ Il connettore personale locale è distinto dall'offline multiplayer, che resta s
 
 La regia imposta il profilo della partita e può precisare tema, difficoltà e istruzioni per gioco. Con **Guida le prossime prove AI** aggiorna le richieste future della sola partita interessata. Una carta già in gioco rimane invariata.
 
-Il timer parte quando la prova è disponibile. In caso di timeout, quota esaurita o carta respinta, il turno manuale non parte. Il tabellone conserva prova e squadra e consente di riprovare. Nessun errore avvia la pesca da un altro mazzo o anticipa una prova successiva.
+Nelle prove di squadra il timer parte al comando **Avvia** dell’esecutore. Nelle altre prove parte quando la prova è disponibile. In caso di timeout, quota esaurita o carta respinta, il turno manuale non parte. Il tabellone conserva prova e squadra e consente di riprovare. Nessun errore avvia la pesca da un altro mazzo o anticipa una prova successiva.
 
 **Adattamento equo:** difficoltà inizialmente scelta dall'organizzatore. Successivamente si possono usare frequenza di successo, tempo di risposta e giudizi sulle carte; un suggerimento AI resta entro limiti fissati, viene registrato e si applica preferibilmente fra giri completi. Non si altera in segreto il vantaggio di una squadra.
 

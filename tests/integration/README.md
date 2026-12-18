@@ -26,6 +26,16 @@ python3 -B tests/integration/run.py --ca-file /percorso/certificato-locale.pem \
 | TV e SignalR | Abbinamento e uso singolo del codice segreto, sola lettura, viste filtrate, autorizzazione alla sottoscrizione e notifica della revisione via HTTPS Long Polling |
 | ESP32 | API con token per squadra, esclusività del buzzer, modalità buzz/risposta/timer, finestra obsoleta, deduplicazione e revoca |
 
+## Avvio delle prove a squadre
+
+La suite principale verifica che solo l’esecutore possa avviare Parole vietate, Disegno, Mimo e Labiale. Fino a quel momento la carta resta nascosta e il tempo non scorre. I test coprono anche il conto alla rovescia del tabellone e il cambio di turno. In Parole vietate si passa alla carta successiva senza chiedere un altro avvio.
+
+Per Disegno la suite principale prova la modalità su carta. Controlla che il caposquadra possa dichiarare «Risposto» entro il tempo e che basti la conferma di un caposquadra avversario. Un rifiuto fa ripartire il cronometro. La suite dedicata verifica il foglio digitale.
+
+```bash
+python3 -B tests/integration/drawing.py --ca-file /percorso/certificato-locale.pem
+```
+
 ## Morphing e Personaggi
 
 ```bash

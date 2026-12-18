@@ -18,6 +18,8 @@ class PhotoService(socketserver.StreamRequestHandler):
         request = json.loads(self.rfile.readline(2048))
         result = dict(photos=[], wikipedia="empty", commons="empty", openverse="empty")
         PhotoService.requests.append(request)
+        if request["google"] and not request["alternativeSources"]:
+            result = dict(photos=[],google="filtered",googleChecked=23,googleFaces=2)
         if request["subject"] == "Luna Rossa" and request["alternativeSources"] is True and not PhotoService.found:
             PhotoService.found = True
             result.update(photos=[dict(jpeg="/9j/2Q==", info=dict(
@@ -92,6 +94,7 @@ def exercise(case, mock_photos=False):
         case.assertIn("Wikipedia", retried["note"])
         case.assertTrue(all(r["alternativeSources"] for r in PhotoService.requests))
         case.assertEqual(get(path)["photos"], initial)
+        case.assertFalse(get()["drafts"][0]["recoverable"])
     item["revision"] = retried["revision"]
     post(path, {**item,"action":"reject"})
     case.assertEqual(get()["batches"][0]["approved"], 0)
@@ -168,6 +171,23 @@ def exercise(case, mock_photos=False):
             time.sleep(.1)
         case.assertEqual({d["name"] for d in drafts}, {s["name"] for s in sheets})
         case.assertEqual(get("/draft/"+drafts[0]["id"])["row"]["sheet"]["biography"], "è"*600)
+        if mock_photos:
+            for _ in range(120):
+                queue=get()
+                if queue["batches"][0]["state"]=="paused":
+                    break
+                time.sleep(.1)
+            case.assertEqual(queue["batches"][0]["state"],"paused")
+            case.assertIn("Tre ricerche",queue["batches"][0]["reason"])
+            case.assertIn("23",queue["batches"][0]["reason"])
+            case.assertEqual(sum(d["recoverable"] for d in queue["drafts"]),3)
+            recover=large.removesuffix("state/")+"recover"
+            post(recover,{"alternativeSources":True},409,other)
+            case.assertEqual(post(recover,{"alternativeSources":True})["count"],3)
+            resumed=get()
+            case.assertTrue(resumed["batches"][0]["options"]["alternativeSources"])
+            case.assertEqual({d["id"] for d in resumed["drafts"]},{d["id"] for d in drafts})
+            case.assertFalse(link.poll())
     finally:
         post(large+"cancel", {})
     # A bad sibling cannot discard reviewed sheets or trigger another paid request.

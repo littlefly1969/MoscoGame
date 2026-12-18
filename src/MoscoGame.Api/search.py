@@ -247,11 +247,11 @@ def flickr_candidates(name, page, deadline=None):
             yield url, source, credit
 
 
-def analyze(data, detector, source, license_text):
+def analyze(data, detector, source, license_text, min_side=160):
     if not data.startswith((b"\xff\xd8\xff", b"\x89PNG", b"RIFF")):
         return
     img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
-    if img is None or min(img.shape[:2]) < 160:
+    if img is None or min(img.shape[:2]) < min_side:
         return
     h, w = img.shape[:2]
     scale = min(1., 960 / max(w, h))
@@ -393,7 +393,7 @@ def browser_query(name, page):
         return dict(error="timeout")
 
 
-def google_photos(name, page, detector):
+def google_photos(name, page, detector, counts):
     try:
         reply = browser_query(name, page)
     except (ValueError, OSError):
@@ -411,15 +411,22 @@ def google_photos(name, page, detector):
             url = urlsplit(source)
             if url.scheme != "https" or not url.hostname or url.username or url.password or url.port:
                 continue
-            photo = analyze(base64.b64decode(raw, validate=True), detector, source, "")
-            if not photo or photo["info"]["score"] < 65 or photo["info"]["warning"]:
+            data = base64.b64decode(raw, validate=True)
+            counts["googleChecked"] += 1
+            # Narrow portrait thumbnails can still have a large, sharp face.
+            # Keep all face geometry, alignment and quality requirements.
+            photo = analyze(data, detector, source, "", min_side=112)
+            if not photo:
+                continue
+            counts["googleFaces"] += 1
+            if photo["info"]["score"] < 65 or photo["info"]["warning"]:
                 continue
             photo["info"]["google"] = True
             if add_distinct(photos, photo) and len(photos) == 5:
                 break
         except (KeyError, ValueError, OSError, cv2.error):
             continue
-    return photos, None if photos else reply.get("error") or "empty"
+    return photos, None if photos else reply.get("error") or ("filtered" if counts["googleChecked"] else "format")
 
 
 def add_distinct(photos, photo):
@@ -434,9 +441,12 @@ def add_distinct(photos, photo):
 
 
 def find_photos(name, page, detector, *, google=False, alternatives=False, blocked=None):
-    photos, status = (google_photos(name, page, detector) if google and not blocked
+    counts = dict(googleChecked=0, googleFaces=0)
+    photos, status = (google_photos(name, page, detector, counts) if google and not blocked
                       else ([], blocked or "disabled"))
     result = dict(google=status)
+    if status == "filtered":
+        result.update(counts)
     if alternatives and len(photos)<5:
         fallback = alternative_photos(name, page, detector, 36 if google else 55)
         for photo in fallback.pop("photos"):

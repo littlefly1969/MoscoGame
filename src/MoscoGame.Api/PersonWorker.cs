@@ -121,7 +121,19 @@ public sealed partial class Rooms
         }
     }
 
-    private sealed record SearchReply(PhotoResult[] Photos,string? Commons=null,string? Openverse=null,string? Error=null,string? Wikipedia=null,string? Google=null);
+    private sealed record SearchReply(PhotoResult[] Photos,string? Commons=null,string? Openverse=null,string? Error=null,
+        string? Wikipedia=null,string? Google=null,int GoogleChecked=0,int GoogleFaces=0);
+
+    private static string GoogleStatus(SearchReply reply) => reply.Google switch
+    {
+        "noImages" => "La pagina di Google Immagini non ha mostrato immagini visibili.",
+        "small" => "Le anteprime disponibili su Google Immagini sono troppo piccole.",
+        "unsupported" => "Non è stato possibile leggere il formato o l’origine delle anteprime di Google.",
+        "noSource" => "Anteprime trovate su Google, ma senza un collegamento valido alla pagina originale.",
+        "filtered" => $"Google Immagini · Anteprime analizzate: {reply.GoogleChecked}. " +
+            $"Volti singoli con posa e dimensioni idonee: {reply.GoogleFaces}. Nessuno ha superato tutti i controlli.",
+        _ => SourceStatus("Google Immagini",reply.Google)
+    };
 
     private static string SourceStatus(string source,string? code) => code switch
     {
@@ -176,10 +188,12 @@ public sealed partial class Rooms
         PhotoResult[] results=[];
         var message="Nessuna nuova foto idonea. Riprova o carica un ritratto.";
         var googleNotice="";
+        var blocked=false;
 
         try
         {
             var reply=await Acquire(image,ct);
+            blocked=!image.AlternativeSources && reply.Google is ("challenge" or "limit" or "denied" or "consent");
             if (reply.Google is "challenge" or "limit" or "denied" or "consent" or "browser")
                 googleNotice=SourceStatus("Google Immagini",reply.Google);
             results=reply.Photos.Where(p=>p.Info.Google ? GoogleImagesEnabled : image.AlternativeSources).ToArray();
@@ -189,7 +203,7 @@ public sealed partial class Rooms
                     "Il servizio foto non ha completato la ricerca. Riprova o carica una foto.";
             else if (results.Length==0 && (reply.Google!=null || reply.Commons!=null || reply.Wikipedia!=null || reply.Openverse!=null))
                 message=string.Join(" ",new[] {
-                    SourceStatus("Google Immagini",reply.Google),
+                    GoogleStatus(reply),
                     SourceStatus("Wikipedia",reply.Wikipedia),
                     SourceStatus("Wikimedia Commons",reply.Commons),
                     SourceStatus("Flickr tramite Openverse",reply.Openverse)
@@ -233,9 +247,22 @@ public sealed partial class Rooms
             if (valid.Count>0) message=(googleNotice+" "+valid[0].Info.Warning).Trim();
         }
         var state=valid.Count==0?"missing":message==""?"ready":"manual";
-        if (valid.Count==0 && await db.Scalar("SELECT id FROM person_photos WHERE draft_id=$1 LIMIT 1",image.Id)!=null)
+        var missing=valid.Count==0 && await db.Scalar("SELECT id FROM person_photos WHERE draft_id=$1 LIMIT 1",image.Id)==null;
+        if (valid.Count==0 && !missing)
             message+=" Restano disponibili le foto della ricerca precedente.";
         await db.Exec("UPDATE person_drafts SET state=$2,note=$3,revision=revision+1 WHERE id=$1",image.Id,state,message);
+        if (GoogleImagesEnabled || image.AlternativeSources)
+        {
+            var reason=blocked
+                ? message+" Le richieste a Google sono sospese per 30 minuti."
+                : "Tre ricerche consecutive senza foto. "+message;
+            await db.Exec("""
+                UPDATE person_batches SET photo_misses=CASE WHEN $2 THEN photo_misses+1 ELSE 0 END,
+                  state=CASE WHEN $3 OR ($2 AND photo_misses>=2) THEN 'paused' ELSE state END,
+                  reason=CASE WHEN $3 OR ($2 AND photo_misses>=2) THEN $4 ELSE reason END
+                WHERE id=$1
+                """,batch,missing,blocked,reason);
+        }
         await tx.CommitAsync(ct);
     }
 }

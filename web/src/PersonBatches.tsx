@@ -19,7 +19,7 @@ type Batch = {
   reason: string; approved: number; rejected: number;
 };
 const labels = {search: 'Ricerca foto', ready: 'Pronta', manual: 'Da verificare', missing: 'Senza nuove foto'};
-type Summary = {id: string; revision: number; name: string; state: keyof typeof labels; note: string};
+type Summary = {id: string; revision: number; name: string; state: keyof typeof labels; note: string; recoverable: boolean};
 type Queue = {googleEnabled: boolean; batches: Batch[]; drafts: Summary[]; canPublish: boolean; defaults: string};
 type Photo = {id: string; info: {google?: boolean; wikipedia?: 'it' | 'en'; source: string; license: string; points: number[][]; score: number; warning: string}};
 type Detail = {row: {sheet: Sheet; revision: number; model: string}; photos: Photo[]};
@@ -281,6 +281,7 @@ function Panel() {
   }, []);
   const active = queue?.batches.find(b => b.state==='running' || b.state==='paused');
   const drafts = queue?.drafts ?? [];
+  const missing = drafts.filter(d => d.recoverable).length;
   const first = drafts.find(d => d.state!=='search');
   const focus = drafts.find(d => d.id===current) ?? first ?? drafts[0];
   useEffect(() => { if (focus && !current) choose(focus.id); }, [focus,current]);
@@ -322,6 +323,21 @@ function Panel() {
         <span><b>{active.rejected}</b> Scartate</span>
       </div>
       {active.reason && <Notice error>{active.reason}</Notice>}
+      {active.state==='paused' && missing>0 && <form className="stack" key={active.id} onSubmit={event => {
+        event.preventDefault();
+        const alternativeSources = new FormData(event.currentTarget).has('alternativeSources');
+        if (window.confirm('Riprendere il lotto e cercare di nuovo le foto mancanti? Salva prima eventuali modifiche alla scheda.'))
+          void submit('/'+active.id+'/recover',{alternativeSources},true);
+      }}>
+        <strong>Recupera le foto mancanti</strong>
+        <p className="hint">Le schede restano salvate. Riproviamo dalla prima pagina per i personaggi senza foto e poi continuiamo il lotto.</p>
+        <label className="check-label">
+          <input type="checkbox" name="alternativeSources" defaultChecked={active.options.alternativeSources} autoComplete="off" />
+          Usa anche fonti alternative per questo lotto
+        </label>
+        <p className="hint">Wikipedia, Commons e Flickr intervengono solo se mancano proposte. La casella vale solo per il pulsante qui sotto.</p>
+        <button className={btn} disabled={busy}>Riprova le foto mancanti ({missing}) e riprendi</button>
+      </form>}
       <div className="button-row">
         <button className={btn} disabled={busy} onClick={() => state(active.state==='paused'?'resume':'pause')}>
           {active.state==='paused'?'Riprendi':'Sospendi'}</button>

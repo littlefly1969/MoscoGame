@@ -18,28 +18,48 @@ function permitted(request) {
 function collect() {
   const results = [];
   const seen = new Set();
+  let visible=0, sized=0, supported=0;
+  // A thumbnail can sit inside a Google button while the publisher link is
+  // in a sibling caption. Never leave the current result to find a source.
+  function publisher(image) {
+    const cell=image.closest('[data-lpage],[data-docid],[data-ri],[data-attrid="images universal"],[jsname="dTDiAc"]') ||
+      image.closest('[data-ved][jsname][role="button"]');
+    const links=[image.closest('[data-lpage]')?.getAttribute('data-lpage'),image.closest('a[href]')?.href];
+    if (cell && !cell.querySelector('[data-docid]')) {
+      for (const link of cell.querySelectorAll('a[href]')) links.push(link.href);
+    }
+    for (const link of links) {
+      if (!link) continue;
+      try {
+        let url=new URL(link,location.href);
+        if (url.hostname==='www.google.com') {
+          const target=url.searchParams.get('imgrefurl') || url.searchParams.get('url') ||
+            (url.pathname==='/url' && url.searchParams.get('q'));
+          if (!target) continue;
+          url=new URL(target);
+        }
+        if (url.protocol==='https:' && !url.username && !url.password && !url.port &&
+            !/(^|\.)(google\.com|gstatic\.com)$/.test(url.hostname) && url.href.length<=300) return url.href;
+      } catch { continue; }
+    }
+  }
   for (const image of document.images) {
     if (results.length >= 50) break;
-    if (image.naturalWidth < 160 || image.naturalHeight < 160 || !image.getClientRects().length) continue;
+    if (!image.naturalWidth || !image.getClientRects().length) continue;
+    visible++;
+    if (Math.min(image.naturalWidth,image.naturalHeight)<112) continue;
+    sized++;
     const src = image.currentSrc || image.src;
     if (!/^data:image\/(jpeg|png|webp);base64,/i.test(src) &&
         !/^https:\/\/encrypted-tbn[0-9]?\.gstatic\.com\//.test(src)) continue;
     if (src.length>260000 || seen.has(src)) continue;
-    const cell = image.closest('[data-lpage],[data-docid],[data-ri],[data-attrid="images universal"],[data-ved][jsname][role="button"]');
-    const anchor = image.closest('a[href]') || cell?.querySelector('a[href*="imgrefurl="],a[href^="https://"]');
-    let source = cell?.getAttribute('data-lpage') || anchor?.href;
+    supported++;
+    const source=publisher(image);
     if (!source) continue;
-    try {
-      let url = new URL(source,location.href);
-      if (url.hostname === 'www.google.com')
-        url = new URL(url.searchParams.get('imgrefurl') || url.searchParams.get('url') || '');
-      if (url.protocol !== 'https:' || url.username || url.password || url.port ||
-          /(^|\.)(google\.com|gstatic\.com)$/.test(url.hostname) || url.href.length>300) continue;
-      seen.add(src);
-      results.push({source:url.href,src});
-    } catch { continue; }
+    seen.add(src);
+    results.push({source,src});
   }
-  return results;
+  return {results,visible,sized,supported};
 }
 
 async function lookup(browser, name, pageNumber) {
@@ -69,7 +89,7 @@ async function lookup(browser, name, pageNumber) {
       } catch {await route.abort().catch(()=>{});}
     });
     const page=await context.newPage();
-    const q=new URLSearchParams({q:name,udm:'2',hl:'it',safe:'active',start:String(pageNumber*50)});
+    const q=new URLSearchParams({q:name+' ritratto primo piano',udm:'2',hl:'it',safe:'active',start:String(pageNumber*50)});
     let response;
     try {
       response=await page.goto('https://www.google.com/search?'+q,{timeout:8500,waitUntil:'domcontentloaded'});
@@ -78,16 +98,23 @@ async function lookup(browser, name, pageNumber) {
     }
     if(response?.status()===429) return {error:'limit'};
     if(!response?.ok()) return {error:'denied'};
-    if (await page.locator('#captcha-form,iframe[src*="recaptcha"],form[action*="/sorry/"]').count())
-      return {error:'challenge'};
-    if (await page.locator('form[action*="consent.google"]').count()) return {error:'consent'};
-    for(let i=0;i<5;i++){
-      await page.waitForTimeout(380);
-      await page.evaluate(()=>window.scrollBy(0,innerHeight));
+    const candidates=new Map();
+    let visible=0,sized=0,supported=0;
+    for(let i=0;i<7 && candidates.size<50;i++){
+      await page.waitForTimeout(i===0?700:450);
+      if (await page.locator('#captcha-form,iframe[src*="recaptcha"],form[action*="/sorry/"]').count())
+        return {error:'challenge'};
+      if (await page.locator('form[action*="consent.google"]').count()) return {error:'consent'};
+      const batch=await page.evaluate(collect);
+      visible=Math.max(visible,batch.visible);
+      sized=Math.max(sized,batch.sized);
+      supported=Math.max(supported,batch.supported);
+      for(const row of batch.results)
+        if(candidates.size<50 && !candidates.has(row.src)) candidates.set(row.src,row);
+      if (i<6) await page.evaluate(()=>window.scrollBy(0,innerHeight*.8));
     }
-    const candidates=await page.evaluate(collect);
     const rows=[];
-    for(const {source,src} of candidates) {
+    for(const {source,src} of candidates.values()) {
       if(src.startsWith('data:')) {
         rows.push({source,image:src.slice(src.indexOf(',')+1)});
       } else {
@@ -95,7 +122,9 @@ async function lookup(browser, name, pageNumber) {
         if(image && image.length<=260000) rows.push({source,image});
       }
     }
-    return {rows,error:rows.length?null:'empty'};
+    const error=rows.length?null:!visible?'noImages':!sized?'small':!supported?'unsupported':
+      !candidates.size?'noSource':'download';
+    return {rows,error};
   } finally {await context.close();}
 }
 

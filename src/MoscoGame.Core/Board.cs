@@ -2,7 +2,7 @@ namespace MoscoGame.Core;
 
 public sealed record BoardOptions(Dictionary<string,int> Weights, int Interval=8, int Countdown=3,
     string Confirmation="all", bool Rotate=true, bool Variety=true, int WordPasses=WordsModule.DefaultPasses, int SketchSeconds=30);
-public sealed record PlayedTurn(int Turn,string TeamId,string Game,string ExecutorId,string? ForcedBy=null,string[]? MissingTeams=null,int AttemptStart=0);
+public sealed record PlayedTurn(int Turn,string TeamId,string Game,string ExecutorId,string? ForcedBy=null,string[]? MissingTeams=null);
 public sealed record SketchFilter(string Scope="all",string Category="",string Audience="",int Difficulty=0);
 // Source selection and AI guidance are private to the organiser, never part of BoardView.
 public sealed record GameSource(string Mode="deck",string[]? Decks=null,string Instructions="",string Topic="",int Difficulty=0);
@@ -175,7 +175,7 @@ public static partial class Engine
             Seconds=m.Game=="sketch" ? board.Options.SketchSeconds : 0,
             Passes=m.Game=="words" ? board.Options.WordPasses : null},now,card);
         var missing=board.ForcedBy==null ? null : m.Teams.Where(t=>!board.ReadyTeamIds.Contains(t.Id)).Select(t=>t.Id).ToArray();
-        board.History.Add(new(m.Turn,m.CurrentTeamId,m.Game,m.ExecutorId,board.ForcedBy,missing,m.AttemptStart));
+        board.History.Add(new(m.Turn,m.CurrentTeamId,m.Game,m.ExecutorId,board.ForcedBy,missing));
         board.ReadyTeamIds.Clear();
         board.ForcedBy=null;
         board.Due=null;

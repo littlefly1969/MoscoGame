@@ -62,22 +62,39 @@ function collect() {
   return {results,visible,sized,supported};
 }
 
+function navigationError(url) {
+  if(url.hostname==='consent.google.com') return 'consent';
+  if(url.hostname==='www.google.com' && /^\/sorry(?:\/|$)/.test(url.pathname)) return 'challenge';
+  return 'redirect';
+}
+
 async function lookup(browser, name, pageNumber) {
   const context = await browser.newContext({locale:'it-IT',serviceWorkers:'block',acceptDownloads:false});
   try {
-    let blocked;
+    // The first HTTP 200 can be an intermediate page. Keep failures from
+    // subsequent main-frame loads even after goto has already resolved.
+    const page=await context.newPage();
+    let blocked, pending=0;
     const previews=new Map();
     await context.route('**/*',async route=>{
       const req=route.request();
-      if(!permitted(req)) return route.abort();
+      const main=req.isNavigationRequest() && req.frame()===page.mainFrame();
+      if(!permitted(req)) {
+        if(main) blocked??=navigationError(new URL(req.url()));
+        return route.abort();
+      }
+      if(main) pending++;
       try {
         const response=await route.fetch({maxRedirects:0,timeout:6500});
         if(response.status()>=300 && response.status()<400){
-          if(req.isNavigationRequest()){
-            const dest=new URL(response.headers().location,req.url());
-            blocked=dest.hostname==='consent.google.com'?'consent':
-              dest.pathname.startsWith('/sorry')?'challenge':'denied';
+          if(main){
+            const location=response.headers().location;
+            blocked??=location ? navigationError(new URL(location,req.url())) : 'redirect';
           }
+          return route.abort();
+        }
+        if(main && !response.ok()){
+          blocked??=response.status()===429?'limit':response.status()>=500?'network':'denied';
           return route.abort();
         }
         if(req.resourceType()==='image' && response.ok() && previews.size<100 &&
@@ -86,9 +103,11 @@ async function lookup(browser, name, pageNumber) {
           if(bytes.length<=195000) previews.set(req.url(),bytes.toString('base64'));
         }
         await route.fulfill({response});
-      } catch {await route.abort().catch(()=>{});}
+      } catch(error) {
+        if(main) blocked??=error.name==='TimeoutError'?'timeout':'network';
+        await route.abort().catch(()=>{});
+      } finally {if(main) pending--;}
     });
-    const page=await context.newPage();
     const q=new URLSearchParams({q:name+' ritratto primo piano',udm:'2',hl:'it',safe:'active',start:String(pageNumber*50)});
     let response;
     try {
@@ -96,12 +115,14 @@ async function lookup(browser, name, pageNumber) {
     } catch(error) {
       return {error:blocked || (error.name==='TimeoutError'?'timeout':'network')};
     }
-    if(response?.status()===429) return {error:'limit'};
+    if(blocked) return {error:blocked};
     if(!response?.ok()) return {error:'denied'};
     const candidates=new Map();
     let visible=0,sized=0,supported=0;
     for(let i=0;i<7 && candidates.size<50;i++){
       await page.waitForTimeout(i===0?700:450);
+      if(blocked) return {error:blocked};
+      if(pending) continue;
       if (await page.locator('#captcha-form,iframe[src*="recaptcha"],form[action*="/sorry/"]').count())
         return {error:'challenge'};
       if (await page.locator('form[action*="consent.google"]').count()) return {error:'consent'};
@@ -113,6 +134,8 @@ async function lookup(browser, name, pageNumber) {
         if(candidates.size<50 && !candidates.has(row.src)) candidates.set(row.src,row);
       if (i<6) await page.evaluate(()=>window.scrollBy(0,innerHeight*.8));
     }
+    if(blocked) return {error:blocked};
+    if(pending) return {error:'timeout'};
     const rows=[];
     for(const {source,src} of candidates.values()) {
       if(src.startsWith('data:')) {

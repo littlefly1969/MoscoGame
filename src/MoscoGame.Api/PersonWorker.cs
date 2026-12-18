@@ -142,6 +142,7 @@ public sealed partial class Rooms
         "browser" => "Browser della ricerca foto non disponibile. Controlla il servizio faces.",
         "challenge" => "Google Immagini richiede una verifica. Ricerca interrotta.",
         "consent" => "Google Immagini richiede una scelta sulla privacy. Ricerca interrotta.",
+        "redirect" => "Il browser ha interrotto un reindirizzamento di Google Immagini verso una pagina non consentita.",
         "busy" => $"La ricerca su {source} è sovraccarica.",
         "lag" => $"{source} è temporaneamente in ritardo.",
         "limit" => $"{source} ha raggiunto il limite di richieste. Attendi prima di riprovare.",
@@ -193,8 +194,9 @@ public sealed partial class Rooms
         try
         {
             var reply=await Acquire(image,ct);
-            blocked=!image.AlternativeSources && reply.Google is ("challenge" or "limit" or "denied" or "consent");
-            if (reply.Google is "challenge" or "limit" or "denied" or "consent" or "browser")
+            var googleStopped=reply.Google is "challenge" or "limit" or "denied" or "consent" or "redirect";
+            blocked=!image.AlternativeSources && googleStopped;
+            if (googleStopped || reply.Google=="browser")
                 googleNotice=SourceStatus("Google Immagini",reply.Google);
             results=reply.Photos.Where(p=>p.Info.Google ? GoogleImagesEnabled : image.AlternativeSources).ToArray();
 
@@ -254,7 +256,7 @@ public sealed partial class Rooms
         if (GoogleImagesEnabled || image.AlternativeSources)
         {
             var reason=blocked
-                ? message+" Le richieste a Google sono sospese per 30 minuti."
+                ? message+" Le richieste a Google sono sospese per 30 minuti. Puoi attivare le fonti alternative per recuperare le foto mancanti."
                 : "Tre ricerche consecutive senza foto. "+message;
             await db.Exec("""
                 UPDATE person_batches SET photo_misses=CASE WHEN $2 THEN photo_misses+1 ELSE 0 END,

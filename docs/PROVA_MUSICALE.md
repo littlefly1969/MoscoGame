@@ -2,6 +2,20 @@
 
 Per il controllo automatico dal server usa [Telecomando Echo](../tools/alexa/SERVER.md). Ogni organizzatore collega il suo dispositivo, sceglie la partita e salva il proprio elenco di titoli. In alternativa usa il [connettore sul PC](../tools/alexa/README.md). Scegli un solo lettore per prova.
 
+## Giocare con le schede già pronte
+
+1. Apri **Le mie risorse → Archivio canzoni** e prepara il lotto. Puoi specificare un tema, un genere, un decennio e la difficoltà. Se lasci le scelte miste, il server alterna le richieste a ChatGPT tra generi, periodi dagli anni Cinquanta a oggi e livelli di difficoltà.
+2. Controlla un campione di schede, per esempio tre o quattro. Dopo la prima approvazione puoi usare **Approva le restanti** senza vedere i titoli. Durante la generazione la scelta copre anche le nuove carte dello stesso lotto. Le carte ritirate o salvate in bozza dopo una modifica restano escluse. Puoi tornare alla revisione manuale. Pausa, errore, fine lotto e riavvio azzerano la scelta. Il testo e le curiosità generati possono contenere errori.
+3. Per giocare senza audio scegli la prova dei personaggi con **Canzoni dagli indizi**. Si indovina il titolo, con un massimo di cinque punti al primo indizio e un punto all’ultimo. La prenotazione ferma la rivelazione. Artista e curiosità appaiono alla soluzione.
+4. Per l’ascolto scegli **Indovina la canzone → Archivio canzoni approvate**, un lettore e il consenso alla riproduzione. Con un lettore locale serve un file autorizzato di durata sufficiente con titolo e artista corrispondenti. Per Echo basta una scheda approvata. Il controllo preventivo di titolo e artista su Amazon Music è facoltativo.
+5. Le due opzioni si possono combinare sul tabellone. Servono abbastanza brani distinti per i turni programmati.
+
+La preparazione non invia comandi a Echo. La ricerca automatica è disattivata per impostazione predefinita e richiede [accesso specifico al catalogo Amazon Music](AMAZON_CATALOGO.md). Puoi aprire **Cerca su Amazon Music** dalla scheda e confermare personalmente la corrispondenza. Modificare titolo o artista invalida la verifica precedente. Il risultato della ricerca non garantisce la versione scelta da Alexa al momento della riproduzione.
+
+### Se Alexa trova un altro brano
+
+Il connettore controlla titolo e artista all’avvio. Se non riesce a confermare il brano richiesto, tenta di fermare il lettore e segnala un errore. La partita si sospende senza avviare il tempo né assegnare punti. La regia può riprovare con **Riprendi partita**. Un telefono ufficiale può selezionare **Chiedi annullamento**. Se tutte le squadre sono d’accordo, la prova viene annullata senza punti. Il gioco non accetta come soluzione il titolo di una canzone diversa.
+
 ## Brani scelti da ChatGPT per Echo
 
 1. In **Le mie risorse** collega ChatGPT personale, associa Echo e assegnalo alla partita. Puoi lasciare la lista vuota.

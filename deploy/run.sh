@@ -23,7 +23,7 @@ if [[ -n $archive ]]; then
 else
     [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'Usa il file immagine fornito con il rilascio.' >&2; exit 2; }
     export MOSCO_IMAGE="$image@$digest"
-    docker pull "$MOSCO_IMAGE"
+    docker image inspect "$MOSCO_IMAGE" >/dev/null 2>&1 || docker pull "$MOSCO_IMAGE"
 fi
 [[ $(docker image inspect "$MOSCO_IMAGE" --format '{{.Id}}') == "$id" ]] ||
     { echo 'ID immagine inatteso.' >&2; exit 2; }
@@ -44,5 +44,6 @@ tmp=$(mktemp .env.XXXXXX)
 trap 'rm -f "$tmp"' EXIT
 awk '!/^MOSCO_IMAGE=/' .env > "$tmp"
 printf 'MOSCO_IMAGE=%s\n' "$MOSCO_IMAGE" >> "$tmp"
+if (( EUID == 0 )); then chown --reference=.env "$tmp"; fi
 mv -f "$tmp" .env
 echo "MoscoGame $revision pronto sul loopback. Controlla i due proxy."

@@ -26,6 +26,7 @@ public static class PlanCards
         "lips" => "Scrivi una frase naturale che si possa articolare in silenzio. Combina vocali diverse con consonanti ben visibili, come p, b, m e f. Evita scioglilingua e ambiguità fonetiche.",
         "discover" => "Crea una breve frase con un'immagine mentale nitida e un indizio suggestivo. Alterna espressioni quotidiane e piccole scene inattese. L'indizio deve aiutare senza rendere la soluzione ovvia.",
         "morph" => DefaultInstructions("portrait"),
+        "songbook" => "Scegli una canzone nota al pubblico indicato. Varia epoche, generi, interpreti e lingue. Usa cinque indizi progressivi e curiosità verificabili.",
         "sketch" => "Scegli un soggetto originale e riconoscibile. Inizia con indizi ambigui e aggiungi i dettagli decisivi verso la fine. Niente testo, numeri o simboli che scrivano la soluzione.",
         "people" => "Scegli personalità pubbliche riconoscibili in Italia con fotografie reperibili. Alterna generi, periodi e ambiti in base alla richiesta.",
         "portrait" => "Scegli un nome dell'archivio in base alla platea e al tema. Per una prova facile privilegia un riferimento familiare al pubblico. Per una difficile preferisci un nome meno immediato ma pertinente.",
@@ -64,6 +65,25 @@ public static class PlanCards
 
     private static string Format(string game)
     {
+        if (game == "songbook")
+            return """
+                Crea una sola scheda di una canzone reale rispettando genere ed epoca richiesti in topic
+                e instructions. Ripeti il valore numerico di difficulty. Evita i brani in exclude, anche
+                come cover, remix, edizioni live o rimasterizzate. Scegli la registrazione originale.
+                Formato esatto {"title":"...","artist":"...","genre":"...","year":1990,"difficulty":2,
+                "clues":["...","...","...","...","..."],"facts":["..."]}.
+                Titolo ufficiale in lingua originale e interprete principale (max 100 caratteri ciascuno),
+                genere (max 60), anno della prima pubblicazione. Niente suffissi commerciali.
+                Privilegia brani reperibili in Italia, non espliciti salvo autorizzazione. Controlla in
+                revisione l'abbinamento titolo-interprete, la grafia, la data e ciascun fatto. Sostituisci
+                il brano se i dati sono incerti, la versione è ambigua o il brano è già stato proposto.
+                Scrivi in italiano esattamente cinque indizi distinti, dal più difficile al più facile,
+                senza citare titolo, interprete o loro varianti. L'ultimo deve identificare il brano.
+                Aggiungi da una a tre curiosità brevi e diverse dagli indizi, utili dopo la soluzione.
+                Massimo 240 caratteri per indizio o curiosità. Usa solo dati attendibili e verificabili.
+                Niente testi o versi di canzoni, link, codici di catalogo o affermazioni su Amazon.
+                Non cercare di riprodurre musica. Il controllo del catalogo avviene separatamente.
+                """;
         if (game == "sketch")
             return """
                 Crea una sola illustrazione vettoriale originale. Escludi i soggetti di exclude e i loro sinonimi.

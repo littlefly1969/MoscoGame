@@ -1,3 +1,4 @@
+import { simulated } from './labClient';
 import { ArrowRight, Link2Off, Maximize, Monitor, Radio, RotateCw, Trophy, Volume2, VolumeX, Zap } from 'lucide-react';
 import { isPreparing } from './Board';
 import { useEffect, useRef, useState } from 'react';
@@ -196,7 +197,7 @@ function TvRoom({ roomId, unlink, persistent }: { roomId: string; unlink: () => 
   const { room, syncedAt, link, error, refresh } = useRoom(roomId, true);
   const [confirm, setConfirm] = useState(false);
   const firstFocus = useRef<HTMLButtonElement>(null);
-  useEffect(() => { firstFocus.current?.focus(); }, []);
+  useEffect(() => { if (!simulated) firstFocus.current?.focus(); }, []);
 
   if (!room) {
     return <main className="tv-empty">
@@ -204,7 +205,7 @@ function TvRoom({ roomId, unlink, persistent }: { roomId: string; unlink: () => 
         <Notice error>{error || 'Connessione interrotta. Riconnessione in corso…'}</Notice>
         <div className="button-row">
           {link === 'offline' && <button className="button button-outline" onClick={() => void refresh()}>Riprova</button>}
-          {!persistent && <button className="button button-primary" onClick={unlink}>Torna all’associazione</button>}
+          {!simulated && !persistent && <button className="button button-primary" onClick={unlink}>Torna all’associazione</button>}
         </div>
       </>}
     </main>;
@@ -223,9 +224,9 @@ function TvRoom({ roomId, unlink, persistent }: { roomId: string; unlink: () => 
               const action = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
               void action.catch(() => undefined);
             }}><Maximize size={21} aria-hidden="true" /></button>}
-          <button ref={firstFocus} className="button button-outline button-small" aria-expanded={confirm} onClick={() => setConfirm(!confirm)}>
+          {!simulated && <button ref={firstFocus} className="button button-outline button-small" aria-expanded={confirm} onClick={() => setConfirm(!confirm)}>
             <Link2Off size={20} aria-hidden="true" />{persistent ? 'Revoca TV' : 'Scollega TV'}
-          </button>
+          </button>}
           {confirm && <button className="button button-danger button-small" onClick={unlink}>Conferma</button>}
         </div>
       </div>
@@ -233,7 +234,7 @@ function TvRoom({ roomId, unlink, persistent }: { roomId: string; unlink: () => 
       <div className="tv-grid">
         <div className="stack">
           {room.phase === 'lobby' ? room.code ? <InvitePanel code={room.code} tv /> : <section className="tv-lobby">
-            <Trophy aria-hidden="true" size={52} /><h2>In attesa<br />delle squadre.</h2><p>La regia darà il via alla prima prova.</p>
+            <Trophy aria-hidden="true" size={52} /><h2>{room.lab ? 'Squadre al completo' : <>In attesa<br />delle squadre.</>}</h2><p>La regia darà il via alla prima prova.</p>
           </section> : room.phase === 'finished' ? <Winners room={room} />
             : room.phase === 'suspended' ? <section className="tv-lobby"><h2>Partita sospesa</h2>
                 <p>{room.game === 'music' ? 'Se senti ancora il brano, ferma il lettore. Attendi la regia.' : 'In attesa della ripresa dalla regia.'}</p>

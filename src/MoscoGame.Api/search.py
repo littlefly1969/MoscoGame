@@ -5,6 +5,7 @@ import json
 import re
 import sys
 import time
+import unicodedata
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, Request
@@ -19,12 +20,15 @@ client = build_opener(ProxyHandler({}), NoRedirect())
 agent = "MoscoGame/1.0 (https://github.com/littlefly1969/MoscoGame; portrait review)"
 
 
-def read(url, host, limit):
+def read(url, host, limit, deadline=None):
     parts = urlsplit(url)
     if parts.scheme != "https" or parts.netloc != host:
         raise ValueError("Unexpected image host")
     req = Request(url, headers={"User-Agent": agent})
-    with client.open(req, timeout=7) as response:
+    remaining = 7 if deadline is None else min(7, deadline - time.monotonic())
+    if remaining <= 0:
+        raise TimeoutError()
+    with client.open(req, timeout=remaining) as response:
         data = response.read(limit + 1)
         if len(data) > limit:
             raise ValueError("Image too large")
@@ -35,9 +39,9 @@ class SearchError(Exception):
     """Report only stable local codes, never upstream messages."""
 
 
-def lookup(url, host):
+def lookup(url, host, deadline=None):
     try:
-        result = json.loads(read(url, host, 1024 * 1024))
+        result = json.loads(read(url, host, 1024 * 1024, deadline))
         if not isinstance(result, dict):
             raise SearchError("format")
         return result
@@ -55,9 +59,11 @@ def lookup(url, host):
         raise SearchError("format") from exc
 
 
-def commons_query(params):
-    url = "https://commons.wikimedia.org/w/api.php?" + urlencode(params)
-    result = lookup(url, "commons.wikimedia.org")
+def wiki_query(host, params, deadline):
+    if host not in ("commons.wikimedia.org", "it.wikipedia.org", "en.wikipedia.org"):
+        raise ValueError("Unexpected wiki host")
+    url = f"https://{host}/w/api.php?" + urlencode(params)
+    result = lookup(url, host, deadline)
     if "error" in result:
         code = result["error"].get("code") if isinstance(result["error"], dict) else None
         raise SearchError({"cirrussearch-too-busy-error": "busy", "maxlag": "lag",
@@ -65,16 +71,20 @@ def commons_query(params):
     return result
 
 
-def candidates(name, page):
+def image_query(**params):
+    return dict(action="query", format="json", formatversion=2, maxlag=5, prop="imageinfo",
+                iiprop="url|mime|size|extmetadata", iiextmetadatafilter="Artist|LicenseShortName|LicenseUrl",
+                iiurlwidth=960, iiurlheight=960, **params)
+
+
+def candidates(name, page, deadline=None):
     clean = " ".join(re.findall(r"[\w’-]+", name))
     if not clean:
         return
-    query = dict(action="query", format="json", formatversion=2, generator="search",
-                 gsrnamespace=6, gsrsearch=f'"{clean}" filetype:bitmap', gsrlimit=10,
-                 gsroffset=page * 10, prop="imageinfo", iiprop="url|mime|extmetadata",
-                 iiextmetadatafilter="Artist|LicenseShortName|LicenseUrl", iiurlwidth=960, maxlag=5)
+    query = image_query(generator="search", gsrnamespace=6, gsrsearch=f'"{clean}" filetype:bitmap',
+                        gsrlimit=10, gsroffset=page * 10)
     try:
-        result = commons_query(query)
+        result = wiki_query("commons.wikimedia.org", query, deadline)
     except SearchError as exc:
         if str(exc) != "busy" or page != 0:
             raise
@@ -83,38 +93,125 @@ def candidates(name, page):
         category.update(generator="categorymembers", gcmtitle="Category:" + clean,
                         gcmtype="file", gcmlimit=10)
         time.sleep(1)
-        result = commons_query(category)
+        result = wiki_query("commons.wikimedia.org", category, deadline)
         if not result.get("query", {}).get("pages"):
             raise
     for item in sorted(result.get("query", {}).get("pages", []), key=lambda x: x.get("index", 99)):
-        info = (item.get("imageinfo") or [{}])[0]
-        if info.get("mime") not in ("image/jpeg", "image/png", "image/webp"):
+        yield from commons_file(item)
+
+
+def commons_file(item, origin=""):
+    """Only Commons metadata can authorize an article illustration for reuse."""
+    info = (item.get("imageinfo") or [{}])[0]
+    if (item.get("missing") or info.get("mime") not in ("image/jpeg", "image/png", "image/webp")
+            or min(info.get("width", 160), info.get("height", 160)) < 160):
+        return
+    url = info.get("thumburl") or info.get("url", "")
+    parts = urlsplit(url)
+    if (parts.scheme != "https" or parts.netloc != "upload.wikimedia.org"
+            or origin and not parts.path.startswith("/wikipedia/commons/")):
+        return
+    meta = info.get("extmetadata", {})
+
+    def field(key):
+        return " ".join(html.unescape(re.sub("<[^>]+>", "", meta.get(key, {}).get("value", ""))).split())
+
+    license_name, author = field("LicenseShortName"), field("Artist")
+    if not re.fullmatch(r"CC BY(?:-SA)? [1-4]\.0|Public domain|CC0(?: 1\.0)?", license_name, re.I):
+        return
+    if not author and license_name.upper().startswith("CC BY"):
+        return
+    if not isinstance(item.get("pageid"), int) or item["pageid"] <= 0:
+        return
+    source = "https://commons.wikimedia.org/?curid=" + str(item["pageid"])
+    license_text = " · ".join(filter(None, (license_name, author, field("LicenseUrl"),
+                                             "Ritaglio adattato, stessa licenza")))
+    if len(license_text) <= 300:
+        yield (url, source, license_text, origin) if origin else (url, source, license_text)
+
+
+def words(text):
+    plain = unicodedata.normalize("NFKD", text.casefold())
+    return re.findall(r"[^\W_]+", "".join(c for c in plain if not unicodedata.combining(c)))
+
+
+def article_files(result, name):
+    """Keep the lead, then photos named for the subject, not every face in a biography."""
+    for article in result.get("query", {}).get("pages", []):
+        if (article.get("ns") != 0 or article.get("missing")
+                or "disambiguation" in article.get("pageprops", {})):
             continue
-        meta = info.get("extmetadata", {})
+        aliases = [words(re.sub(r"\s*\([^()]*\)$", "", t)) for t in (name, article["title"])]
+        for index, file in enumerate([article.get("pageimage")] +
+                                     [i.get("title") for i in article.get("images", []) if i.get("ns") == 6]):
+            if not isinstance(file, str):
+                continue
+            file = re.sub(r"^(?:File|Immagine):", "", file, flags=re.I).replace("_", " ").strip()
+            if (not re.fullmatch(r"[^:|#<>{}\[\]\x00-\x1f]+\.(?:jpe?g|png|webp)", file, re.I)
+                    or len(file.encode()) > 240):
+                continue
+            tokens = words(file.rsplit(".", 1)[0])
+            if not tokens or set(tokens).intersection({"signature", "firma", "logo", "flag", "stemma", "map"}):
+                continue
+            # A surname on its own must start the filename. A different first
+            # name followed by the same surname is often a relative.
+            if index == 0:
+                rank = 0
+            elif any(alias and set(alias) <= set(tokens) for alias in aliases):
+                rank = 1
+            elif any(alias and len(alias[-1]) >= 4 and tokens[0] == alias[-1] for alias in aliases):
+                rank = 2
+            else:
+                continue
+            yield rank, "File:" + file
 
-        def field(key):
-            return " ".join(html.unescape(re.sub("<[^>]+>", "", meta.get(key, {}).get("value", ""))).split())
 
-        license_name, author = field("LicenseShortName"), field("Artist")
-        if not re.fullmatch(r"CC BY(?:-SA)? [1-4]\.0|Public domain|CC0(?: 1\.0)?", license_name, re.I):
-            continue
-        if not author and license_name.upper().startswith("CC BY"):
-            continue
-        source = "https://commons.wikimedia.org/wiki/Special:PermanentLink/" + str(item.get("lastrevid", ""))
-        if not item.get("lastrevid"):
-            source = "https://commons.wikimedia.org/?curid=" + str(int(item["pageid"]))
-        license_text = " · ".join(filter(None, (license_name, author, field("LicenseUrl"), "Ritaglio adattato; stessa licenza")))
-        if len(license_text) <= 300:
-            yield info.get("thumburl") or info["url"], source, license_text
+def wikipedia_candidates(name, page, deadline=None):
+    # Literal article titles only. No user-provided namespaces, multi-value
+    # separators, search operators, external URLs or local Wikipedia uploads.
+    clean = " ".join(re.findall(r"[\w'’().,-]+", name.replace("_", " ")))
+    if not words(clean):
+        return
+    plain = clean.replace("’", "'")
+    titles = dict.fromkeys((clean, plain, plain.title(), re.sub(r"\s*\([^()]*\)$", "", plain)))
+    query = dict(action="query", format="json", formatversion=2, redirects=1, maxlag=5,
+                 titles="|".join(filter(None, titles)), prop="pageimages|images|pageprops",
+                 piprop="name", pilicense="free", pilimit=4, imlimit=200, ppprop="disambiguation")
+    files, failure = [], None
+    for language in ("it", "en"):
+        try:
+            result = wiki_query(language + ".wikipedia.org", query, deadline)
+            for index, (rank, title) in enumerate(article_files(result, clean)):
+                files.append((rank, index, language, title))
+        except SearchError as exc:
+            failure = exc
+        except (ValueError, TypeError, KeyError, AttributeError, IndexError):
+            failure = SearchError("format")
+    if not files and failure:
+        raise failure
+    # Alternate languages after both lead images. Slice before requesting
+    # metadata so "more photos" never starts again from the same lead.
+    ordered = {}
+    for _, _, language, title in sorted(files, key=lambda x: x[:2]):
+        ordered.setdefault(title, language)
+    batch = list(ordered)[page * 6:(page + 1) * 6]
+    if not batch:
+        return
+    result = wiki_query("commons.wikimedia.org", image_query(titles="|".join(batch)), deadline)
+    pages = {item["title"].replace("_", " "): item for item in result.get("query", {}).get("pages", [])
+             if item.get("ns") == 6}
+    for title in batch:
+        if title in pages:
+            yield from commons_file(pages[title], ordered[title])
 
 
-def flickr_candidates(name, page):
+def flickr_candidates(name, page, deadline=None):
     clean = " ".join(re.findall(r"[\w’-]+", name))
     if not clean:
         return
     query = dict(q=f'"{clean}"', source="flickr", license="by,by-sa,cc0",
                  mature="false", page=page + 1, page_size=10)
-    data = lookup("https://api.openverse.org/v1/images/?" + urlencode(query), "api.openverse.org")
+    data = lookup("https://api.openverse.org/v1/images/?" + urlencode(query), "api.openverse.org", deadline)
     if not isinstance(data.get("results"), list):
         raise SearchError("format")
     for item in data["results"][:10]:
@@ -197,17 +294,22 @@ def analyze(data, detector, source, license_text):
                               warning=warning), jpeg=base64.b64encode(jpeg).decode("ascii"))
 
 
-def collect(items, host, detector, deadline):
+def collect(items, host, detector, deadline, cache):
     photos = []
     error = "empty"
     try:
-        for url, source, license_text in items:
+        for url, source, license_text, *language in items:
+            if source in cache or url in cache:
+                cached = cache.get(source) or cache.get(url)
+                if cached:
+                    photos.append(cached)
+                continue
             if time.monotonic() >= deadline:
                 error = "timeout"
                 break
             time.sleep(.5)
             try:
-                data = read(url, host, 5_000_000)
+                data = read(url, host, 5_000_000, deadline)
                 photo = analyze(data, detector, source, license_text)
             except HTTPError as exc:
                 if exc.code == 429:
@@ -215,26 +317,54 @@ def collect(items, host, detector, deadline):
                     break
                 error = "download"
                 continue
-            except (ValueError, OSError, cv2.error):
+            except (ValueError, OSError):
                 error = "download"
                 continue
+            except cv2.error:
+                error = "download"
+                continue
+            cache[source] = cache[url] = photo
             if photo:
+                if language:
+                    photo["info"]["wikipedia"] = language[0]
                 photos.append(photo)
     except SearchError as exc:
         error = str(exc)
     except (ValueError, TypeError, KeyError, AttributeError, IndexError):
         error = "format"
-    return sorted(photos, key=lambda x: -x["info"]["score"])[:5], None if photos else error
+    return photos, None if photos else error
+
+
+def shortlist(article, catalogue):
+    # Keep one viable article portrait and a distinct catalogue candidate
+    # even when one feed dominates the raw scores. Display best quality first.
+    def quality(photo):
+        return -photo["info"]["score"]
+
+    selected = {}
+    ranked = sorted(article + catalogue, key=quality)
+    alternatives = [photo for photo in ranked if not photo["info"].get("wikipedia")]
+    for photo in article[:1] + alternatives[:1] + ranked:
+        selected.setdefault(photo.get("jpeg") or photo["info"].get("source"), photo)
+        if len(selected) == 5:
+            break
+    return sorted(selected.values(), key=quality)
 
 
 def find_photos(name, page, detector):
     start = time.monotonic()
-    # Reserve time for the second catalogue within the worker's 70-second limit.
-    photos, commons = collect(candidates(name, page), "upload.wikimedia.org", detector, start + 30)
+    # Each source can use the unused time of earlier ones. Leave headroom
+    # for JPEG encoding and IPC within the worker's 70-second cutoff.
+    cache = {}
+    article, wikipedia = collect(wikipedia_candidates(name, page, start + 20), "upload.wikimedia.org",
+                                 detector, start + 20, cache)
+    catalogue, commons = collect(candidates(name, page, start + 40), "upload.wikimedia.org",
+                                 detector, start + 40, cache)
     openverse = None
-    if not photos:
-        photos, openverse = collect(flickr_candidates(name, page), "live.staticflickr.com", detector, start + 55)
-    return dict(photos=photos, commons=commons, openverse=openverse)
+    if not article and not catalogue:
+        catalogue, openverse = collect(flickr_candidates(name, page, start + 55), "live.staticflickr.com",
+                                       detector, start + 55, cache)
+    return dict(photos=shortlist(article, catalogue), commons=commons, openverse=openverse, wikipedia=wikipedia)
 
 
 def run(request):

@@ -18,6 +18,14 @@ CREATE TABLE IF NOT EXISTS rooms (
 );
 CREATE INDEX IF NOT EXISTS due_rooms ON rooms(due) WHERE due IS NOT NULL;
 CREATE INDEX IF NOT EXISTS owned_rooms ON rooms(owner_id);
+ALTER TABLE rooms ADD COLUMN IF NOT EXISTS lab boolean NOT NULL DEFAULT false;
+-- Test seats are owner-controlled projections, never login credentials.
+CREATE TABLE IF NOT EXISTS lab_seats (
+    room_id text NOT NULL REFERENCES rooms ON DELETE CASCADE,
+    id text NOT NULL, ordinal integer NOT NULL CHECK (ordinal BETWEEN 1 AND 26),
+    name text NOT NULL, television boolean NOT NULL, online boolean NOT NULL DEFAULT true,
+    PRIMARY KEY (room_id,id), UNIQUE (room_id,ordinal)
+);
 CREATE TABLE IF NOT EXISTS participants (
     room_id text NOT NULL REFERENCES rooms ON DELETE CASCADE,
     user_id text NOT NULL REFERENCES accounts, PRIMARY KEY (room_id, user_id)
@@ -204,6 +212,9 @@ CREATE TABLE IF NOT EXISTS sketch_batches (
     UNIQUE(id,owner_id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS sketch_active ON sketch_batches(owner_id) WHERE state IN ('running','paused');
+-- Generation has its own revision so a review decision does not discard an
+-- in-flight drawing.
+ALTER TABLE sketch_batches ADD COLUMN IF NOT EXISTS review_revision int NOT NULL DEFAULT 1;
 CREATE TABLE IF NOT EXISTS sketches (
     id text PRIMARY KEY, owner_id text NOT NULL, batch_id text NOT NULL,
     FOREIGN KEY(batch_id,owner_id) REFERENCES sketch_batches(id,owner_id) ON DELETE CASCADE,
@@ -217,3 +228,29 @@ CREATE TABLE IF NOT EXISTS sketches (
 CREATE UNIQUE INDEX IF NOT EXISTS sketch_public ON sketches(answer_key) WHERE scope='global' AND state='approved';
 CREATE INDEX IF NOT EXISTS sketch_batch ON sketches(batch_id);
 CREATE INDEX IF NOT EXISTS sketch_redraw ON sketches(created) WHERE state='redraw';
+
+-- Pre-generated material. Only approved cards are eligible for play.
+CREATE TABLE IF NOT EXISTS prepared_batches (
+    id text PRIMARY KEY, owner_id text NOT NULL REFERENCES accounts ON DELETE CASCADE,
+    kind text NOT NULL CHECK(kind IN ('song','words')), options jsonb NOT NULL,
+    target int NOT NULL CHECK(target BETWEEN 1 AND 200),
+    produced int NOT NULL DEFAULT 0 CHECK(produced BETWEEN 0 AND target), attempts int NOT NULL DEFAULT 0,
+    state text NOT NULL DEFAULT 'running' CHECK(state IN ('running','paused','cancelled','complete')),
+    revision int NOT NULL DEFAULT 1, generation int NOT NULL DEFAULT 1, reason text NOT NULL DEFAULT '',
+    created timestamptz NOT NULL DEFAULT now(), turn_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE(id,owner_id,kind)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS prepared_active ON prepared_batches(owner_id) WHERE state IN ('running','paused');
+CREATE TABLE IF NOT EXISTS prepared_cards (
+    id text PRIMARY KEY, owner_id text NOT NULL, kind text NOT NULL, batch_id text NOT NULL,
+    scope text NOT NULL CHECK(scope IN ('private','global')),
+    state text NOT NULL DEFAULT 'draft' CHECK(state IN ('draft','approved')),
+    card jsonb NOT NULL, answer_key text NOT NULL, difficulty int NOT NULL CHECK(difficulty BETWEEN 1 AND 3),
+    genre text NOT NULL DEFAULT '', decade int NOT NULL DEFAULT 0, amazon jsonb NOT NULL DEFAULT '{}',
+    revision int NOT NULL DEFAULT 1, ordinal int NOT NULL,
+    FOREIGN KEY(batch_id,owner_id,kind) REFERENCES prepared_batches(id,owner_id,kind) ON DELETE CASCADE,
+    UNIQUE(owner_id,kind,answer_key), UNIQUE(batch_id,ordinal)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS prepared_public ON prepared_cards(kind,answer_key)
+    WHERE state='approved' AND scope='global';
+ALTER TABLE prepared_cards ADD COLUMN IF NOT EXISTS needs_review boolean NOT NULL DEFAULT false;

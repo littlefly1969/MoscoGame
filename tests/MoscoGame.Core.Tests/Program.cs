@@ -24,6 +24,7 @@ var tests = new (string Name, Action Run)[]
     ("Tolleranza di un solo refuso, varianti e numeri", TypoTolerance),
     ("Disegno AI, rivelazione, prenotazione e ripresa", SketchRound),
     ("Morphing, fotogrammi e orologi indipendenti", Morphing),
+    ("Canzoni, indizi progressivi e curiosità alla soluzione", SongClues),
     ("Musica, articolo iniziale e refusi nel titolo", MusicTitles),
     ("Musica, conferme audio e segretezza dei titoli", MusicPlayback),
     ("Musica, voti e sospensioni senza riavvio automatico", MusicHolds),
@@ -811,8 +812,11 @@ static void SketchRound()
     var limit=Sketch.Project(ink,start.DurationMs,400,false);
     Equal(limit.Lines[0].Length,start.Lines[0].Length);
     Equal(limit.Lines[0].Length,room.View("p0",0).Card!.Sketch!.Lines[0].Length);
-    var visible=JsonSerializer.Serialize(room.View("tv",1));
-    True(!visible.Contains("Segreto") && !visible.Contains("Sinonimo") && !visible.Contains("542"));
+    var tv=room.View("tv",1);
+    var visible=JsonSerializer.Serialize(tv);
+    True(!visible.Contains("Segreto") && !visible.Contains("Sinonimo"));
+    // Random identifiers in the JSON may contain the same digits as a hidden coordinate.
+    True(!tv.Card!.Sketch!.Lines.Any(line=>line.Contains(542)));
     room.Illegal("p0","stroke",1);
     room.Send("p1","buzz",3);
     room.Send("owner","suspend",4);
@@ -880,6 +884,44 @@ static Card Track() => new()
     Game = "music", Id = "track-private", Prompt = "Testo del provider",
     Answer = "Cartolina segreta", Variants = ["La cartolina"], Explanation = "Arcobaleno",
 };
+
+static void SongClues()
+{
+    var song = new Card
+    {
+        Id = "song-1", Game = "person", Prompt = PartyGameRules.SongPrompt,
+        Answer = "La notte serena", Explanation = "Banda Blu",
+        Items = ["Estate", "Pianoforte", "Torino", "Festival", "1993"], SongFacts = ["Curiosità nascosta"],
+    };
+    var room = new TestRoom();
+    room.Start("person", 0, seconds: 50, card: song);
+    room.SaveAndLoad();
+    foreach (var actor in new[] {"p0", "p1", "owner", "tv"})
+    {
+        var view = room.View(actor, 0);
+        True(view.SongClues && !view.SongArchive);
+        Equal("Estate", view.Card!.Items.Single());
+        True(view.Card.SongFacts is null);
+        Equal("", view.Card.Answer);
+        Equal("", view.Card.Explanation);
+    }
+    room.Send("p1", "buzz", 10);
+    Equal(2, room.View("tv", 11).Card!.Items.Count);
+    room.Send("p1", "submit", 12, "Notte serena");
+    True(room.View("p0", 12).CanProposeCorrect);
+    room.Send("p0", "propose", 13, "correct");
+    True(room.View("tv", 13).Card!.SongFacts is null);
+    room.Send("p1", "accept", 14);
+    Equal("Curiosità nascosta", room.View("tv", 14).Card!.SongFacts!.Single());
+    Equal(4, room.Score(1));
+    True(!Engine.CardAvailable(room.Match, new Card
+        { Game = "music", Id = "local-file", Answer = song.Answer, Explanation = song.Explanation }));
+    var wrong = new TestRoom();
+    wrong.Start("person", 0, card: song);
+    wrong.Send("p0", "buzz", 1);
+    wrong.Send("p0", "submit", 2, song.Explanation);
+    wrong.Illegal("p1", "propose", 3, "correct");
+}
 
 static void MusicTitles()
 {

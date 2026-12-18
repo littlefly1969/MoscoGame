@@ -10,7 +10,7 @@ public record RoomName(string Name);
 public record RequestInfo(string RequestId, long? Revision, bool Generate, string? CardId, string? Topic, int? Difficulty, string? Provider = null, string? PlayerId = null,
     PartyProfile? Profile=null, bool MusicConsent=false, bool Portraits=false, string MaskId="",
     string PortraitScope="all", string Category="", bool PortraitConsent=false, bool PersonArchive=false, bool EchoSong=false, bool MorphImports=false,
-    SketchFilter? SketchFilter=null);
+    SketchFilter? SketchFilter=null, bool SongClues=false, bool SongArchive=false, bool ZoomPhotos=false);
 public record DeviceTeam(string TeamId, string? ControllerId = null);
 public record ControllerName(string Name);
 public record Press(string RequestId, string Window);
@@ -105,11 +105,12 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             """,actor.Id,id,actor.SessionKey) is null) throw Fault.Unauthorized();
     }
 
-    internal async Task<JsonObject> View(string id, Actor actor)
+    internal async Task<JsonObject> View(string id, Actor actor, string? labSeat=null)
     {
         await using var db = await pool.OpenConnectionAsync();
-        await Identity.Access(db,actor,id);
-        if (actor.Role == "tv")
+        if (labSeat!=null) actor=await ResolveSeat(db,id,labSeat,actor);
+        else await Identity.Access(db,actor,id);
+        if (labSeat==null && actor.Role == "tv")
             await db.Exec("UPDATE rooms SET tv_seen=clock_timestamp() WHERE id=$1 AND (tv_seen IS NULL OR tv_seen<now()-interval '1 second')",id);
         var m = await Load(db,id,false);
         if (Engine.Tick(m,DateTimeOffset.UtcNow))
@@ -118,7 +119,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             m = await Load(db,id,false);
         }
         var now = DateTimeOffset.UtcNow;
-        await VerifyGuest(db,id,actor);
+        if (labSeat==null) await VerifyGuest(db,id,actor);
         var v = Engine.View(m,actor.Id,now);
         var devices = await db.Rows("""
             SELECT d.team_id, (d.controller_id IS NULL OR coalesce(c.last_seen > clock_timestamp()-interval '25 seconds',false))
@@ -130,10 +131,16 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         if (activeDeviceTeams.Contains(v.TeamId)) v.Actions.Remove("buzz");
         await ResolveFrame(db,id,v.Card);
         await ResolveFrame(db,id,v.LastCard);
+        var lab=labSeat!=null;
+        var code="";
+        if (!lab && (actor.Id==m.OwnerId || actor.Role=="tv" && m.Phase=="lobby"))
+            (lab,code)=(await db.Rows("SELECT lab,code FROM rooms WHERE id=$1",
+                r=>(r.GetBoolean(0),r.GetString(1)),id)).SingleOrDefault();
+        if (lab) v.Actions.RemoveAll(a=>a is "team" or "join");
         var json = JsonSerializer.SerializeToNode(v,Db.Json)!.AsObject();
         json["isOwner"] = m.OwnerId == actor.Id;
-        json["code"] = actor.Id == m.OwnerId || (actor.Role == "tv" && m.Phase == "lobby") ?
-            await db.Scalar("SELECT code FROM rooms WHERE id=$1",id) : "";
+        json["code"] = lab ? "" : code;
+        if (lab) json["lab"]=true;
         json["deviceTeams"] = JsonSerializer.SerializeToNode(deviceTeams);
         json["activeDeviceTeams"] = JsonSerializer.SerializeToNode(activeDeviceTeams);
         if (actor.Id == m.OwnerId)
@@ -142,8 +149,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             json["generationProfile"]=JsonSerializer.SerializeToNode(deck.Profile,Db.Json);
             if (deck.Result!=null)
                 json["generationResult"]=JsonSerializer.SerializeToNode(deck.Result.Public(),Db.Json);
-            var inventory = await Inventory(db,actor.Id);
-            json["controllers"] = JsonSerializer.SerializeToNode(inventory);
+            json["controllers"] = lab ? new JsonArray() : JsonSerializer.SerializeToNode(await Inventory(db,actor.Id));
         }
         json["serverNow"] = now;
         return json;
@@ -160,24 +166,39 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                     teamId=r.IsDBNull(3)?"":r.GetString(3),online=r.GetBoolean(4),
                     roomName=r.IsDBNull(5)?"":r.GetString(5)},ownerId);
 
-    internal async Task<JsonObject> Create(RoomName body, Actor actor)
+    private static Match NewRoom(string? value, Actor actor)
     {
-        var name = body.Name?.Trim() ?? "";
+        var name = value?.Trim() ?? "";
         if (name.Length is < 1 or > 60 || name.Any(char.IsControl))
             throw Fault.Invalid("Scegli un nome di 1–60 caratteri.");
-        var m = Engine.Create(Identity.Id(),name,actor.Id);
+        return Engine.Create(Identity.Id(),name,actor.Id);
+    }
+
+    // The owner lock serializes concurrent creations. Simulations have their own quota.
+    private async Task InsertRoom(NpgsqlConnection db, Match m, bool lab)
+    {
+        await db.Exec("SELECT id FROM accounts WHERE id=$1 FOR UPDATE",m.OwnerId);
+        var quota = lab ? config.GetValue("MaxActiveLabsPerOwner",2) : config.GetValue("MaxActiveRoomsPerOwner",20);
+        // The legacy column is NOT NULL and unique. A lowercase lab marker can
+        // never match a normalized (uppercase) admission code.
+        var code=lab ? "lab:"+m.Id : Identity.Code();
+        if (await db.Exec("""
+            INSERT INTO rooms(id,owner_id,code,state,lab)
+            SELECT $1,$2,$3,$4::jsonb,$6 WHERE
+              (SELECT count(*) FROM rooms WHERE owner_id=$2 AND lab=$6 AND state->>'phase'<>'finished') < $5
+            """,m.Id,m.OwnerId,code,JsonSerializer.Serialize(m,Db.Json),quota,lab) != 1)
+            throw new Fault(429,lab ? "Limite di simulazioni aperte raggiunto. Termina o elimina un collaudo dalla regia."
+                : "Limite di partite aperte raggiunto.");
+        await db.Exec("INSERT INTO participants VALUES($1,$2)",m.Id,m.OwnerId);
+    }
+
+    internal async Task<JsonObject> Create(RoomName body, Actor actor)
+    {
+        var m = NewRoom(body.Name,actor);
         await using (var db = await pool.OpenConnectionAsync())
         {
             await using var tx = await db.BeginTransactionAsync();
-            await db.Exec("SELECT id FROM accounts WHERE id=$1 FOR UPDATE",actor.Id);
-            var quota = config.GetValue("MaxActiveRoomsPerOwner",20);
-            if (await db.Exec("""
-                INSERT INTO rooms(id,owner_id,code,state)
-                SELECT $1,$2,$3,$4::jsonb WHERE
-                  (SELECT count(*) FROM rooms WHERE owner_id=$2 AND state->>'phase'<>'finished') < $5
-                """,m.Id,actor.Id,Identity.Code(),JsonSerializer.Serialize(m,Db.Json),quota) != 1)
-                throw new Fault(429,"Limite di partite aperte raggiunto.");
-            await db.Exec("INSERT INTO participants VALUES($1,$2)",m.Id,actor.Id);
+            await InsertRoom(db,m,false);
             await tx.CommitAsync();
         }
         return await View(m.Id,actor);
@@ -200,10 +221,10 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
     {
         await using var db = await pool.OpenConnectionAsync();
         return await db.Rows("""
-            SELECT id,state->>'name',state->>'phase',(state->>'revision')::bigint,owner_id
+            SELECT id,state->>'name',state->>'phase',(state->>'revision')::bigint,owner_id,lab
             FROM rooms JOIN participants ON id=room_id WHERE user_id=$1 ORDER BY updated DESC
             """, r=>new {id=r.GetString(0),name=r.GetString(1),phase=r.GetString(2),
-                revision=r.GetInt64(3),ownerId=r.GetString(4)},actor.Id);
+                revision=r.GetInt64(3),ownerId=r.GetString(4),lab=r.GetBoolean(5)},actor.Id);
     }
 
     internal async Task DeleteRoom(string id,long revision,Actor actor)
@@ -231,8 +252,16 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             throw Fault.Invalid("Identificativo comando non valido.");
     }
 
-    internal async Task Move(string id, Actor actor, JsonElement body, CancellationToken ct)
+    internal async Task Move(string id, Actor actor, JsonElement body, CancellationToken ct, string? labSeat=null)
     {
+        var owner=actor;
+        if (labSeat!=null)
+        {
+            // Never run preparation or check permissions as the owner on a seat route.
+            await using var read=await pool.OpenConnectionAsync(ct);
+            actor=await ResolveSeat(read,id,labSeat,owner);
+            if (actor.Role=="tv") throw Fault.Denied();
+        }
         var info = body.Deserialize<RequestInfo>(Db.Json) ?? throw Fault.Invalid("Richiesta mancante.");
         var move = body.Deserialize<Move>(Db.Json)!;
         CheckId(info.RequestId);
@@ -240,11 +269,29 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             move.Value is null || move.MemberId is null || move.Rules is null ||
             move.Rules.Any(r=>r?.Content == null || r.Phase == null || r.Audience == null))
             throw Fault.Invalid("Comando incompleto.");
+        // A lab has a fixed roster and must never acquire a physical audio player.
+        if (move.Type is "team" or "join" || move.Type=="start" && move.Game=="music" ||
+            move.Type=="board" && move.Board?.Weights?.ContainsKey("music")==true)
+        {
+            await using var read=await pool.OpenConnectionAsync(ct);
+            if (labSeat!=null || await read.Scalar("SELECT id FROM rooms WHERE id=$1 AND lab",id)!=null)
+                throw Fault.Denied();
+        }
+        if (move.Type=="start" && move.Game=="words")
+        {
+            // Older controllers still send the shared AI toggle. A live word
+            // round only reads previously prepared or explicitly selected cards.
+            if(info.Portraits) throw Fault.Invalid("I volti non si applicano a Parole vietate.");
+            info=info with { Generate=false };
+        }
         if (move.Type=="start" && move.Game=="sketch" && (info.Generate || info.Portraits || !string.IsNullOrEmpty(info.CardId)))
             throw Fault.Invalid("Indovina cosa disegno usa solo l’archivio dei disegni approvati.");
+        if (info.ZoomPhotos && (move.Type!="board" || move.Board?.Weights?.ContainsKey("zoom")!=true))
+            throw Fault.Invalid("Seleziona Zoom misterioso nel tabellone per usare le foto personali.");
         if (info.PersonArchive && (move.Type!="start" || move.Game!="person" || info.Generate || info.Portraits || !string.IsNullOrEmpty(info.CardId)))
             throw Fault.Invalid("Seleziona l’archivio personaggi soltanto per Indovina chi sono.");
-        if (info.EchoSong && (!info.Generate || !info.MusicConsent || (info.Portraits && move.Type!="board") ||
+        info=ValidateSongSource(info,move);
+        if (info.EchoSong && (!info.Generate && !info.SongArchive || !info.MusicConsent || (info.Portraits && move.Type!="board") ||
             !(move.Type=="start" && move.Game=="music" || move.Type=="board" && move.Board?.Weights?.ContainsKey("music")==true)))
             throw Fault.Invalid("Autorizza la scelta automatica di un brano su Echo per la prova musicale.");
         if (move.Type=="start" && move.Game=="morph" && !info.Portraits && string.IsNullOrEmpty(info.CardId))
@@ -306,7 +353,8 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         await using var tx = await db.BeginTransactionAsync(ct);
         var m = await Load(db,id,true);
         // A logout may have removed the guest while this command waited for the room lock.
-        await VerifyGuest(db,id,actor);
+        if (labSeat!=null) actor=await ResolveSeat(db,id,labSeat,owner);
+        else await VerifyGuest(db,id,actor);
         if (await IsDuplicate(db,id,actor.Id,info.RequestId)) return;
         var now = DateTimeOffset.UtcNow;
         if (await Advance(db,m,now) && !(move.Type=="buzz" && m.Phase=="playing" && m.Revision==info.Revision))
@@ -340,6 +388,12 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 card=await PickSketch(db,m,info.SketchFilter);
                 deck=deck with {Result=SketchSource()};
             }
+            else if (info.SongClues || info.SongArchive)
+            {
+                card=await PickSong(db,m,deck.Profile,move.Game,info.PlayerId ?? "",info.EchoSong,move.Seconds,info.MusicConsent)
+                    ?? throw Fault.Invalid("Nessuna canzone disponibile.");
+                deck=deck with {Result=SongSource()};
+            }
             else if (move.Game=="music")
             {
                 if (!string.IsNullOrEmpty(info.CardId))
@@ -351,6 +405,13 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 var raw = await db.Scalar("SELECT data::text FROM cards WHERE id=$1 AND owner_id=$2",
                     info.CardId,actor.Id) ?? throw Fault.Denied();
                 card = JsonSerializer.Deserialize<Card>(raw,Db.Json);
+            }
+            if(move.Game=="words" && card==null)
+            {
+                var word=await LocalWord(db,m,deck.Profile) ??
+                    throw Fault.Invalid("Parole esaurite. Approva altre carte in archivio o scegli un altro gioco.");
+                card=word.Card;
+                deck=word.Deck;
             }
             if (info.PersonArchive || (card==null && move.Game=="person" && deck.Result?.SourceName=="fallback"))
             {

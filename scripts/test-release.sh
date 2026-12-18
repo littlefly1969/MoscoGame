@@ -41,6 +41,15 @@ sha256sum deploy/.env > "$tmp/credentials"
 sha256sum -c "$tmp/credentials"
 test ! -e deploy/certs
 bash deploy/run.sh "$archive"
+# SSH upgrades must be possible from the tested image alone. No .env,
+# key material or generated files may be part of the deploy directory.
+container=$(docker create "$image")
+docker cp "$container:/opt/mosco-deploy" "$tmp/bundle"
+docker rm "$container" >/dev/null
+files=(compose.yaml transport-http.yaml transport-tls.yaml run.sh echo.sh echo-native.sh upgrade.sh)
+[[ $(find "$tmp/bundle" -mindepth 1 | wc -l) == "${#files[@]}" ]]
+for file in "${files[@]}"; do cmp "deploy/$file" "$tmp/bundle/$file"; done
+bash -n "$tmp/bundle/upgrade.sh"
 bash -n deploy/echo.sh
 docker run --rm --read-only --tmpfs /tmp -w /echo --entrypoint node "$image" --check server.mjs
 docker run --rm --read-only --tmpfs /tmp -w /echo --entrypoint node "$image" --input-type=module -e '

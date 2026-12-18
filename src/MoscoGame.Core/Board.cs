@@ -20,11 +20,14 @@ public sealed class BoardState
     public bool Generate { get; set; }
     // Private archive selection. BoardView never exposes the mask or candidate IDs.
     public bool MorphImports { get; set; }
+    public bool ZoomPhotos { get; set; }
     public string MaskId { get; set; } = "";
     public string PortraitScope { get; set; } = "mine";
     public string Category { get; set; } = "";
     public bool MusicConsent { get; set; }
     public bool EchoSong { get; set; }
+    public bool SongClues { get; set; }
+    public bool SongArchive { get; set; }
 }
 public sealed record BoardView(BoardOptions Options,List<PlayedTurn> History,int? DelayMs,string Notice,List<string> ReadyTeamIds);
 

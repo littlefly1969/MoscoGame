@@ -73,6 +73,7 @@ services:
     volumes:
       - plan-socket:/run/mosco-ai:ro
       - faces-socket:/run/mosco-faces:ro
+      - ./amazon-token:/run/mosco-amazon:ro
     depends_on:
       database:
         condition: service_healthy
@@ -91,6 +92,12 @@ services:
       MOSCO_PORTRAIT_OWNER_MIB: "${MOSCO_PORTRAIT_OWNER_MIB:-128}"
       MOSCO_PORTRAIT_TOTAL_MIB: "${MOSCO_PORTRAIT_TOTAL_MIB:-1024}"
       MOSCO_FINISHED_DAYS: "${MOSCO_FINISHED_DAYS:-0}"
+      MOSCO_AMAZON_MUSIC_AUTHORIZED: "${MOSCO_AMAZON_MUSIC_AUTHORIZED:-false}"
+      MOSCO_AMAZON_MUSIC_DEVICE_ID: "${MOSCO_AMAZON_MUSIC_DEVICE_ID:-}"
+      MaxActiveLabsPerOwner: "${MaxActiveLabsPerOwner:-2}"
+      MaxActiveRoomsPerOwner: "${MaxActiveRoomsPerOwner:-20}"
+      MOSCO_AMAZON_MUSIC_TOKEN_FILE: "${MOSCO_AMAZON_MUSIC_TOKEN_FILE:-}"
+      MOSCO_AMAZON_MUSIC_TOKEN: "${MOSCO_AMAZON_MUSIC_TOKEN:-}"
       MOSCO_AI_DAILY_REQUESTS: "${MOSCO_AI_DAILY_REQUESTS:-40}"
       MOSCO_AI_ENABLED: "${MOSCO_AI_ENABLED:-false}"
       MOSCO_AI_ENDPOINT: "${MOSCO_AI_ENDPOINT:-}"

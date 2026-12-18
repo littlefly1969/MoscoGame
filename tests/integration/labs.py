@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""Verify that simulation seats play real turns without changing the owner session."""
+import argparse
+
+from client import loopback_origin
+from run import MoscoGameIntegration, random_id, team_by_id
+
+
+def check_labs(case):
+    expect = case.expect
+    owner, stranger, guest = case.register(), case.register(), case.browser()
+    real = case.create_room(owner)
+    real_guest = expect(guest.request("POST", "/api/guest", {"code": real["code"], "name": "Mario"}))
+    red = {"name": "Rossi", "players": ["Mario", "Luca"]}
+    blue = {"name": "Blu", "players": ["Anna", "Sara"]}
+    setup = {"name": "Collaudo", "teams": [red, blue], "televisions": 2}
+
+    expect(case.browser().request("POST", "/api/labs", setup), 401)
+    expect(guest.request("POST", "/api/labs", setup), 403)
+    expect(owner.request("POST", "/api/labs", setup, mosco=False), 403)
+    for bad in (
+        {"name": " "}, {"televisions": -1}, {"televisions": 3},
+        {"teams": [red]},
+        {"teams": [{"name": f"Team {i}", "players": [f"Test {i}"]} for i in range(7)]},
+        {"teams": [red, {**blue, "players": []}]},
+        {"teams": [red, {**blue, "players": ["Anna", "Sara", "Ada", "Mia", "Leo"]}]},
+        {"teams": [red, {**blue, "players": ["mARIO"]}]},
+        {"teams": [red, {**blue, "name": "rossi"}]},
+    ):
+        expect(owner.request("POST", "/api/labs", {**setup, **bad}), 400)
+    case.assertEqual([x["id"] for x in expect(owner.request("GET", "/api/rooms"))], [real["id"]])
+
+    lab = expect(owner.request("POST", "/api/labs", setup))
+    room_id = lab["id"]
+    path = "/api/labs/" + room_id
+    case.assertEqual(lab["name"], setup["name"])
+    case.assertEqual(expect(owner.request("GET", path))["seats"], lab["seats"])
+    rooms = {r["id"]: r for r in expect(owner.request("GET", "/api/rooms"))}
+    case.assertTrue(rooms[room_id]["lab"])
+    case.assertFalse(rooms[real["id"]].get("lab"))
+    case.assertFalse(expect(stranger.request("GET", "/api/rooms")))
+    room = case.room_view(owner, room_id)
+    case.assertTrue(room["isOwner"])
+    case.assertFalse(room["code"])
+    seats = lab["seats"]
+    case.assertEqual(len(seats), 6)
+    case.assertEqual(len({s["id"] for s in seats}), 6)
+    case.assertTrue(all(s["online"] for s in seats))
+    players = {s["name"]: s for s in seats if s["role"] == "guest"}
+    tvs = [s for s in seats if s["role"] == "tv"]
+    case.assertEqual(len(tvs), 2)
+
+    def endpoint(seat):
+        return path + "/seats/" + seat["id"]
+
+    def view(seat):
+        result = expect(owner.request("GET", endpoint(seat)))
+        case.assertFalse(result["isOwner"])
+        case.assertFalse(result["code"])
+        case.assertNotIn("controllers", result)
+        case.assertEqual(result["id"], room_id)
+        return result
+
+    def move(seat, current, action, status=200, **fields):
+        payload = case.payload(current, action, **fields)
+        return expect(owner.request("POST", endpoint(seat) + "/moves", payload), status)
+
+    for team in setup["teams"]:
+        for index, name in enumerate(team["players"]):
+            seat = players[name]
+            case.assertEqual(seat["teamName"], team["name"])
+            case.assertEqual(seat["official"], index == 0)
+            phone = view(seat)
+            case.assertEqual(phone["viewerId"], seat["id"])
+            case.assertEqual(phone["teamId"], seat["teamId"])
+            if seat["official"]:
+                case.assertEqual(team_by_id(room, seat["teamId"])["officialId"], seat["id"])
+
+    # Knowing the seat URL grants no access. A real guest cannot be impersonated
+    # even by the owner of both rooms, nor can a real room act as a lab.
+    mario = players["Mario"]
+    url = endpoint(mario)
+    for client, status in ((case.browser(), 401), (stranger, 403), (guest, 403)):
+        expect(client.request("GET", path), status)
+        expect(client.request("GET", url), status)
+        expect(client.request("POST", url + "/moves", case.payload(room, "join", teamId=mario["teamId"])), status)
+        expect(client.request("POST", url + "/connection", {"online": False}), status)
+    expect(owner.request("GET", "/api/labs/" + real["id"]), 403)
+    expect(owner.request("GET", f"/api/labs/{real['id']}/seats/{real_guest['id']}"), 403)
+    expect(owner.request("GET", endpoint(real_guest)), 403)
+    expect(owner.request("GET", endpoint(owner.identity)), 403)
+    expect(owner.request("POST", url + "/connection", {"online": False}, mosco=False), 403)
+    case.move(owner, room, "team", status=403, value="Negata")
+    move(mario, room, "join", 403, teamId=players["Anna"]["teamId"])
+    move(mario, room, "team", 403, value="Negata")
+    move(tvs[0], room, "team", 403, value="Negata")
+    pairing = expect(case.browser().request("POST", "/api/tv/pair", {}))
+    expect(owner.request("POST", f"/api/rooms/{room_id}/pair", {"code": pairing["code"]}), 403)
+    expect(owner.request("POST", f"/api/rooms/{room_id}/device", {"teamId": mario["teamId"]}), 403)
+    case.move(owner, room, "start", status=403, game="music", seconds=45, playerId="player")
+    case.move(owner, room, "board", status=403, rounds=1, board={
+        "weights": {"music": 1, "quiz": 1}, "interval": 2, "countdown": 1, "confirmation": "all",
+    })
+
+    # Seats are scoped to a specific lab, even when both belong to the same user.
+    other = expect(owner.request("POST", "/api/labs", {
+        "name": "Seconda simulazione", "televisions": 0,
+        "teams": [{"name": f"Team {i}", "players": [f"Test {i}{j}" for j in range(4)]} for i in range(6)],
+    }))
+    case.assertEqual(len(other["seats"]), 24)
+    expect(owner.request("POST", "/api/labs", setup), 429)
+    foreign = endpoint(other["seats"][0])
+    expect(owner.request("GET", foreign), 403)
+    expect(owner.request("POST", foreign + "/connection", {"online": False}), 403)
+    expect(owner.request("POST", foreign + "/moves", case.payload(room, "official", memberId=mario["id"])), 403)
+    expect(owner.request("DELETE", f"/api/rooms/{other['id']}?revision={other['revision']}"), 204, json_body=False)
+
+    # Closing one lab frees its slot, even under concurrent creation.
+    pair = case.parallel(*(lambda: owner.request("POST", "/api/labs", setup) for _ in range(2)))
+    case.assertCountEqual([r.status for r in pair], [200, 429])
+    new_lab = expect(next(r for r in pair if r.status == 200))
+    expect(owner.request("DELETE", f"/api/rooms/{new_lab['id']}?revision={new_lab['revision']}"), 204, json_body=False)
+
+    # One physical cookie, four distinct participants and a read-only TV.
+    room = case.start(owner, room, "lips")
+    actor = next(p for p in players.values() if p["id"] == room["executorId"])
+    guesser = next(p for p in players.values() if p["official"] and p["teamId"] == actor["teamId"])
+    judge = next(p for p in players.values() if p["official"] and p["teamId"] != actor["teamId"])
+    secret = view(actor)["card"]["answer"]
+    case.assertTrue(secret)
+    case.assertFalse(room["card"]["answer"])
+    for seat in seats:
+        if seat != actor:
+            case.assertFalse(view(seat)["card"]["answer"])
+    move(actor, room, "submit", 403, value=secret)
+    move(tvs[0], room, "submit", 403, value=secret)
+    url = endpoint(guesser)
+    disconnected = expect(owner.request("POST", url + "/connection", {"online": False}))
+    case.assertEqual([s["id"] for s in disconnected["seats"] if not s["online"]], [guesser["id"]])
+    expect(owner.request("GET", url), 423)
+    move(guesser, room, "submit", 423, value=secret)
+    case.assertEqual(view(actor)["card"]["answer"], secret)
+    restored = expect(owner.request("POST", url + "/connection", {"online": True}))
+    case.assertTrue(all(s["online"] for s in restored["seats"]))
+    recovered = view(guesser)
+    case.assertEqual(recovered["viewerId"], guesser["id"])
+    verdict = move(guesser, recovered, "submit", value=secret)
+    case.assertEqual(verdict["viewerId"], guesser["id"])
+    case.assertTrue(verdict["answerMatches"])
+    move(judge, recovered, "propose", 409, value="correct")
+    proposed = move(judge, verdict, "propose", value="correct")
+    closed = move(guesser, proposed, "accept")
+    case.assertEqual(team_by_id(closed, guesser["teamId"])["score"], 3)
+    for tv in tvs:
+        case.assertEqual(view(tv)["card"]["answer"], secret)
+    case.assertEqual(expect(owner.request("GET", "/api/me")), owner.identity)
+    case.assertEqual(case.room_view(guest, real["id"])["viewerId"], real_guest["id"])
+
+    # A physical buzzer must still work in its real room, even while the owner
+    # operates the simulated phones in the same session.
+    real = case.move(owner, case.room_view(owner, real["id"]), "team", value="Prima")
+    real = case.move(owner, real, "team", value="Seconda")
+    first, second = [t["id"] for t in real["teams"]]
+    real = case.move(guest, real, "join", teamId=first)
+    real = case.move(owner, real, "join", teamId=second)
+    device = case.browser()
+    controller = expect(owner.request("POST", "/api/controllers", {"name": "Pulsante di prova"}))
+    auth = {"Authorization": "Bearer " + controller["token"]}
+    expect(owner.request("POST", f"/api/rooms/{real['id']}/device", {
+        "teamId": first, "controllerId": controller["id"],
+    }))
+    expect(owner.request("POST", f"/api/rooms/{room_id}/device", {
+        "teamId": mario["teamId"], "controllerId": controller["id"],
+    }), 403)
+    case.assertFalse(case.room_view(owner, room_id)["controllers"])
+    case.start(owner, case.room_view(owner, real["id"]), "quiz")
+    window = expect(device.request("GET", "/api/device", headers=auth))
+    case.assertTrue(window["armed"])
+    pressed = expect(device.request("POST", "/api/device", {
+        "window": window["window"], "requestId": random_id(),
+    }, headers=auth, mosco=False))
+    case.assertTrue(pressed["won"])
+    case.assertEqual(case.room_view(guest, real["id"])["answerTeamId"], first)
+    case.assertEqual(view(guesser)["revision"], closed["revision"])
+
+    # Two simulated teams compete with the same cookie and booking window.
+    quiz = case.start(owner, closed, "quiz")
+    def press(seat):
+        return owner.request("POST", endpoint(seat) + "/moves", case.payload(quiz, "buzz"))
+
+    replies = case.parallel(lambda: press(guesser), lambda: press(judge))
+    case.assertCountEqual([reply.status for reply in replies], [200, 409])
+    winner = guesser if replies[0].status == 200 else judge
+    booked = view(tvs[0])
+    case.assertEqual(booked["answerTeamId"], winner["teamId"])
+    case.assertEqual(booked["phase"], "answering")
+    suspended = case.move(owner, booked, "suspend")
+    expect(owner.request("DELETE", f"/api/rooms/{room_id}?revision={suspended['revision']}"), 204, json_body=False)
+    expect(owner.request("GET", path), 403)
+    expect(owner.request("GET", url), 403)
+    case.assertEqual([x["id"] for x in expect(owner.request("GET", "/api/rooms"))], [real["id"]])
+
+    # The 20 standard rooms and two simulations use independent slots.
+    for _ in range(19):
+        case.create_room(owner)
+    expect(owner.request("POST", "/api/labs", setup))
+    expect(owner.request("POST", "/api/labs", setup))
+    expect(owner.request("POST", "/api/rooms", {"name":"Oltre il limite"}), 429)
+    expect(owner.request("POST", "/api/labs", setup), 429)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="MoscoGame local simulation tests")
+    parser.add_argument("--base-url", type=loopback_origin, default="https://localhost:8443")
+    parser.add_argument("--ca-file", help="Trust this local CA or self-signed PEM certificate")
+    args = parser.parse_args()
+    fixture = MoscoGameIntegration()
+    fixture.base_url = args.base_url
+    fixture.ca_file = args.ca_file
+    check_labs(fixture)
+    print("OK: simulazione, isolamento dei posti, turni, riconnessione ed eliminazione.")

@@ -2,11 +2,12 @@
 import argparse
 import json
 import time
+from pathlib import Path
 from chatlink import Connector, MODEL
 from run import MoscoGameIntegration, loopback_origin
 
 
-def exercise(case):
+def exercise(case, checkpoint=None):
     owner, other = case.register(), case.register()
     root = "/api/sketches"
     def get(path="", user=owner, status=200):
@@ -79,7 +80,8 @@ def exercise(case):
         post(path,edit,409)
         if i==0:
             case.move(owner,room,"board",status=400,**args)
-    case.assertEqual(get("/filters")[0]["count"],2)
+    filters=get("/filters")[0]
+    case.assertEqual(filters["count"],2)
     case.assertFalse(get("/filters",other))
     case.move(owner,room,"start",status=400,game="sketch",sketchFilter={"category":"Sport"})
     view = case.start(owner,room,"sketch",seconds=30)
@@ -122,16 +124,162 @@ def exercise(case):
     wait(lambda:get()["cards"][0]["state"]=="draft")
     post(path,dict(action="delete",revision=get(path)["revision"]))
     get(path,owner,403)
-    print("OK: sketch generation, validation, approval, privacy, TV, board, clocks, redraw and deletion.")
 
+    # This batch has one sample, a saved correction, a withdrawn card and a fresh
+    # draft. Two more cards will arrive after the owner has made the decision.
+    link.poll()
+    batch_id=post("",{**options,"target":6,"topic":"Bosco"})["id"]
+    prefix="/batch/"+batch_id+"/"
+    approve=prefix+"approve-rest"
+
+    def summary():
+        return next(b for b in get()["batches"] if b["id"]==batch_id)
+
+    def revision():
+        return {"revision":summary()["revision"]}
+
+    def drawings():
+        return {c["answer"]:c for c in get()["cards"] if c["batch"]==batch_id}
+
+    def edit_card(answer,action):
+        card=drawings()[answer]
+        body=dict(action=action,revision=card["revision"])
+        if action in ("save","approve"):
+            body.update(answer=answer,category="Bosco",audience="Famiglie",difficulty=2,variants=[])
+        post("/card/"+card["id"],body)
+
+    for answer in ("Quercia","Castagna","Pigna","Sentiero"):
+        propose(answer)
+    wait(lambda:summary()["produced"]==4)
+    post(prefix+"pause",{})
+    case.assertEqual(summary()["eligible"],4)
+    post(approve,revision(),409)  # No sample has been approved in this batch.
+    edit_card("Quercia","approve")
+    stale=revision()
+    edit_card("Castagna","save")
+    edit_card("Pigna","approve")
+    edit_card("Pigna","withdraw")
+    case.assertEqual(summary()["eligible"],1)
+    edit_card("Pigna","redraw")
+    blind=get("?blind=true")
+    for card in blind["cards"]:
+        case.assertFalse({"answer","category","audience","note","review","variants"}.intersection(card))
+    for answer,card in drawings().items():
+        case.assertNotIn(answer,json.dumps(blind))
+        case.assertEqual(get("/card/"+card["id"])["answer"],answer)
+    case.assertEqual(summary()["approved"],1)
+    current=revision()
+    post(approve,stale,409)
+    post(approve,current,409,other)
+    post(approve,current,401,case.browser())
+    post(approve,current,403,tv)
+    case.expect(owner.request("POST",root+approve,current,mosco=False),403)
+    case.assertEqual(get("/filters")[0]["count"],1)
+
+    # A double click or another open tab must not approve or count anything twice.
+    def confirm():
+        return owner.request("POST",root+approve,current)
+
+    replies=case.parallel(confirm,confirm)
+    case.assertCountEqual([r.status for r in replies],[200,409])
+    result=case.expect(next(r for r in replies if r.status==200))
+    case.assertEqual(result["approved"],1)
+    case.assertTrue(result["autoApprove"])
+    case.assertNotIn("Sentiero",json.dumps(result))
+    case.assertEqual({name:c["state"] for name,c in drawings().items()},{
+        "Quercia":"approved","Castagna":"draft","Pigna":"redraw","Sentiero":"approved",
+    })
+    case.assertEqual(drawings()["Quercia"]["revision"],drawings()["Sentiero"]["revision"])
+    case.assertEqual(summary()["approved"],2)
+    post(approve,revision(),409)
+    edit_card("Pigna","stop")
+    post(prefix+"resume",{})
+    case.assertIn("Quercia",propose("Quercia")["sketch"]["exclude"])
+    propose("Cascata")
+    wait(lambda:summary()["produced"]==5)
+    case.assertEqual(drawings()["Cascata"]["state"],"approved")
+    case.assertEqual(summary()["approved"],3)
+    case.assertNotIn("manualApproved",summary())
+    for card in drawings().values():
+        case.assertNotIn("automatic",card)
+        case.assertNotIn("automatic",get("/card/"+card["id"]))
+    post(prefix+"manual",revision(),409,other)
+    case.assertFalse(post(prefix+"manual",revision())["autoApprove"])
+    propose("Radura")
+    wait(lambda:summary()["state"]=="complete")
+    case.assertEqual(len(drawings()),6)
+    case.assertEqual(drawings()["Radura"]["state"],"draft")
+    case.assertFalse(summary()["autoApprove"])
+    case.assertEqual(summary()["eligible"],1)
+    forest=next(f for f in get("/filters") if f["category"]=="Bosco")
+    case.assertEqual(forest["count"],3)
+    case.assertFalse(get("/filters",other))
+    room,_=case.teams(owner,[[owner],[other]])
+    selected=case.start(owner,room,"sketch",sketchFilter={"category":"Bosco"})
+    case.assertNotIn(selected["card"].get("answer"),drawings())
+    selected=case.move(owner,selected,"buzz")
+    selected=case.move(owner,selected,"submit",value="Tentativo")
+    selected=case.move(other,selected,"propose",value="correct")
+    selected=case.move(owner,selected,"accept")
+    case.assertIn(selected["card"]["answer"],{"Quercia","Sentiero","Cascata"})
+
+    # Applying consent to an already complete batch never changes future batches.
+    result=post(approve,revision())
+    case.assertFalse(result["autoApprove"])
+    case.assertEqual(result["approved"],1)
+    case.assertEqual(summary()["approved"],4)
+    case.assertFalse(summary()["autoApprove"])
+    case.assertEqual(drawings()["Radura"]["state"],"approved")
+    case.assertEqual(drawings()["Castagna"]["state"],"draft")
+    post(approve,revision(),409)
+    fresh=post("",{**options,"target":2})["id"]
+    case.assertFalse(next(b for b in get()["batches"] if b["id"]==fresh)["autoApprove"])
+    if checkpoint:
+        # Keep a live opt-in across the CI server stop. The approved card must
+        # survive in PostgreSQL while the permission to approve new cards ends.
+        link.poll()
+        propose("Nuvola")
+        wait(lambda:get()["batches"][0]["produced"]==1)
+        batch_id=fresh
+        post("/batch/"+fresh+"/pause",{})
+        edit_card("Nuvola","approve")
+        post("/batch/"+fresh+"/approve-rest",revision())
+        case.assertTrue(summary()["autoApprove"])
+        case.assertFalse(summary()["beforeRestart"])
+        checkpoint.write_text(json.dumps({"login":owner.credentials,"id":fresh}))
+    else:
+        post("/batch/"+fresh+"/cancel",{})
+    print("OK: sketch generation, individual and bulk approval, privacy, filters, TV, board, redraw and deletion.")
+
+
+
+def check_restart(case, checkpoint):
+    state=json.loads(checkpoint.read_text())
+    owner=case.browser()
+    case.expect(owner.request("POST","/api/login",state["login"]))
+    batch_id=state["id"]
+    archive=case.expect(owner.request("GET","/api/sketches?blind=true"))
+    batch=next(b for b in archive["batches"] if b["id"]==batch_id)
+    case.assertEqual(batch["approved"],1)
+    case.assertFalse(batch["autoApprove"])
+    case.assertTrue(batch["beforeRestart"])
+    case.expect(owner.request("POST","/api/sketches/batch/"+batch_id+"/cancel",{}))
+    checkpoint.unlink()
+    print("OK: sketch approvals survive a restart, temporary consent does not.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--ca-file", required=True)
     parser.add_argument("--base-url", type=loopback_origin, default="https://localhost:8443")
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument("--prepare-restart",type=Path)
+    mode.add_argument("--verify-restart",type=Path)
     args = parser.parse_args()
     fixture = MoscoGameIntegration()
     fixture.base_url = args.base_url
     fixture.ca_file = args.ca_file
-    exercise(fixture)
+    if args.verify_restart:
+        check_restart(fixture,args.verify_restart)
+    else:
+        exercise(fixture,args.prepare_restart)

@@ -45,6 +45,17 @@ In **Dispositivi e regole**, registra ogni pulsante una volta e scrivi la creden
 
 **Per giocare con più telefoni** serve un indirizzo HTTPS raggiungibile da tutti, con certificato attendibile anche sui dispositivi. Il QR usa l'indirizzo aperto dalla regia. Su ciascun telefono, `localhost` indica quel telefono. Leggere la [configurazione di rete](docs/ESERCIZIO.md) prima di aprire il servizio in LAN o in cloud.
 
+## Simulare più telefoni sullo stesso PC
+
+1. Accedi una volta in **Regia** e scegli **Simula una partita**. Funziona anche in una finestra in incognito.
+2. Scegli da 2 a 6 squadre, da 1 a 4 giocatori per squadra e fino a 2 TV. Puoi cambiare i nomi e variare il numero di giocatori di ogni squadra. Il primo di ciascuna parte come telefono ufficiale.
+3. Premi **Avvia simulazione**. Dal riquadro **Regia** scegli il tabellone o la regia manuale. Agisci in ciascun telefono per confermare, prenotarti, rispondere o votare.
+4. Usa le icone del riquadro per ingrandirlo, aprirlo in una finestra separata oppure disconnettere e riconnettere la postazione. Per riprendere la prova vai in **Regia → Mostra → Collaudi**.
+
+Ogni finestra aperta dal pannello conserva il proprio ruolo anche dopo un aggiornamento. Aprire due volte lo stesso riquadro mostra lo stesso giocatore. Per giocatori diversi scegli riquadri diversi. Tutte le finestre richiedono la sessione dell’organizzatore. Tieni il pannello sul tuo PC perché include anche le carte private.
+
+Ogni organizzatore può tenere aperte due simulazioni oltre alle 20 partite reali. Il collaudo usa il motore di gioco. Puoi sospenderlo o terminarlo ed eliminarlo dalla regia. Non prevede codici d’ingresso, dispositivi fisici o prove musicali. Se scegli la generazione con IA, la richiesta è reale e può consumare credito.
+
 ## Tabellone automatico
 
 1. Crea la partita. In sala d’attesa scegli i giri, le prove e i pesi. La quota di ciascun gioco è il suo peso diviso per la somma dei pesi. Il numero di turni è dato dai giri moltiplicati per le squadre. I modelli salvati nel browser includono giri e impostazioni del tabellone. Scegli ogni volta lettore, fonte, consensi e profilo.
@@ -61,6 +72,8 @@ Se il server si riavvia durante il conto alla rovescia, il conteggio riparte per
 ## Telefono e recupero
 
 Apri MoscoGame via HTTPS e scegli **Installa MoscoGame**. Su iPhone usa Safari, Condividi e Aggiungi alla schermata Home. Durante il gioco apri **Menu partita** per classifica, storico, ruoli e richieste di pausa o annullamento. I voti e le azioni urgenti restano nella schermata principale.
+
+**Mantieni schermo acceso** è attivo per impostazione predefinita sui telefoni. Puoi disattivarlo in sala d’attesa o dal **Menu partita**. La scelta resta nel browser. Su HTTPS, finché la partita è in primo piano, MoscoGame chiede al dispositivo di mantenere acceso lo schermo anche nelle pause. Al rientro ripete la richiesta. All’uscita o a fine partita la rilascia. Il browser o il risparmio energetico possono impedirlo. In quel caso controlla l’avviso nel menu e usa il pulsante per riprovare, se disponibile.
 
 - Con la sessione valida riapri la Home. Gli ospiti tornano alla stanza. Per gli account con una sola partita in corso il rientro è diretto. Per più partite usa la regia.
 - Come ospite genera e conserva in privato il **Codice personale di recupero** dopo aver scelto la squadra, prima di cambiare dispositivo o installare l’app. Nella Home senza sessione usa **Recupera il tuo posto come ospite**. Il codice di 16 caratteri funziona una volta per 48 ore, finché la partita è aperta. Generarne uno nuovo revoca il precedente. Chi possiede il codice può prendere il tuo posto. Il recupero disconnette la sessione precedente.
@@ -97,7 +110,17 @@ Il gioco alterna le squadre. Un successo fuori turno non sposta la rotazione. Do
 
 ## Carte e AI
 
-In **Regia → Le mie risorse → Archivio disegni AI** prepara da 1 a 200 bozze, verifica l’animazione e approva le carte una per volta. In partita scegli tema, pubblico e difficoltà. Anche con ChatGPT attivo per le altre prove, il disegno proviene unicamente dall’archivio. [Preparazione e regole](docs/DISEGNI.md).
+In **Regia → Le mie risorse → Archivio disegni AI** prepara da 1 a 200 disegni. L’elenco parte con le soluzioni coperte. Dopo aver esaminato e approvato almeno una carta di quel lotto, puoi scegliere **Approva le restanti** senza vedere i soggetti. In partita scegli tema, pubblico e difficoltà. Anche con ChatGPT attivo per le altre prove, il disegno proviene unicamente dall’archivio. [Preparazione e regole](docs/DISEGNI.md).
+
+Per i ritratti dei personaggi e le foto di Zoom la ricerca include Wikipedia in italiano e inglese. I volti richiedono sempre la revisione e l’approvazione individuale.
+
+### Carte da preparare prima di giocare
+
+In **Regia → Le mie risorse** scegli l’archivio. Per parole e canzoni collega ChatGPT personale aggiornato e avvia un lotto da 1 a 200 carte. Puoi mettere in pausa, riprendere o fermare il lotto conservando le schede già pronte. Il server prepara un lotto di parole o canzoni alla volta per account. L’elenco tiene coperte le risposte. Dopo la prima approvazione individuale puoi confermare le altre bozze disponibili in quel momento. Per le parole conferma a parte le schede arrivate in seguito. Per le canzoni puoi includere nella stessa approvazione anche quelle in preparazione. Le bozze musicali ritirate o modificate restano da esaminare singolarmente. La pubblicazione per tutti è riservata agli amministratori abilitati.
+
+- **Archivio parole vietate** genera il soggetto e cinque divieti. In partita si pescano prima le carte approvate, poi quelle del catalogo di base, anche sul tabellone. Durante il turno non parte alcuna generazione. In modalità manuale puoi anche selezionare una carta personale.
+- **Archivio canzoni** prepara titolo, artista, anno, genere, difficoltà, cinque indizi e fino a tre curiosità. Puoi variare decenni e difficoltà. Per provare senza audio, scegli la prova dei personaggi e la fonte **Canzoni dagli indizi**. Le curiosità compaiono solo alla soluzione. Per l’ascolto consulta la [guida alle schede musicali](docs/PROVA_MUSICALE.md).
+- **Zoom fotografico** propone soggetti misti o accetta un elenco. Puoi preparare fino a 12 bozze alla volta, regolare il punto di zoom e controllare otto fotogrammi. Approva e salva ogni foto singolarmente. Le bozze restano nel browser per il tuo account e si perdono chiudendo la sessione privata. Le carte salvate sono disponibili sul server. Scegline una manualmente oppure abilita sul tabellone le sequenze Zoom personali, comprese quelle PNG importate.
 
 Il catalogo comprende **328 carte originali** (258 preesistenti e 70 per le nuove prove). Le otto sequenze dimostrative sono escluse dalle partite di Morphing. Si possono importare sequenze PNG proprie già preparate. Per la modalità fotografica carica una maschera e un ritratto autorizzati in **Regia → Le mie risorse → Archivio volti e maschere**. Scegli **Morphing → Volti**. Il server prepara tutta la sequenza prima di avviare il tempo. Consulta [Archivio, tempi e penalità](docs/MORPHING.md).
 

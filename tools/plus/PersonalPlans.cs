@@ -232,7 +232,7 @@ internal sealed class PersonalPlans(PlanVault vault, OpenAiPlan plan)
                 var model=await plan.SelectModelAsync(updated.Session,null,stop.Token);
                 if (model!=updated.Model) vault.Update(binding,updated=updated with { Model=model });
             }
-            var selected=(job.People?.Model ?? job.Sketch?.Model) is {Length:>0} requested
+            var selected=(job.People?.Model ?? job.Sketch?.Model ?? job.Songbook?.Model) is {Length:>0} requested
                 ? await plan.SelectModelAsync(updated.Session,requested,stop.Token) : updated.Model;
             trace.Model = selected;
             var card=await CardDraft.GenerateAsync(plan,updated.Session,selected,job,Json,stop.Token,trace:trace);

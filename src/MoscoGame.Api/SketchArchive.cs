@@ -1,6 +1,7 @@
 using MoscoGame.Cards;
 using MoscoGame.Core;
 using Npgsql;
+using System.Text.Json.Nodes;
 
 namespace MoscoGame.Api;
 
@@ -29,11 +30,17 @@ public sealed partial class Rooms
     internal static void MapSketches(WebApplication app)
     {
         var g=app.MapGroup("/api/sketches");
-        g.MapGet("",async (Identity auth,HttpContext c,Rooms r)=>await r.SketchList(await auth.Authenticate(c)));
+        g.MapGet("",async (Identity auth,HttpContext c,Rooms r,bool? blind)=>
+            await r.SketchList(await auth.Authenticate(c),blind==true));
         g.MapPost("",async (Identity auth,HttpContext c,Rooms r,SketchOptions body)=>
             await r.CreateSketchBatch(await auth.Authenticate(c),body));
-        g.MapPost("/batch/{id}/{action}",async (Identity auth,HttpContext c,Rooms r,string id,string action)=>
-            await r.SetSketchBatch(await auth.Authenticate(c),id,action));
+        g.MapPost("/batch/{id}/{action}",async (Identity auth,HttpContext c,Rooms r,string id,string action,SketchDecision? decision)=>
+        {
+            var actor=await auth.Authenticate(c);
+            return action is "approve-rest" or "manual"
+                ? await r.ReviewBatch(actor,id,action=="approve-rest",decision?.Revision??0)
+                : await r.SetSketchBatch(actor,id,action);
+        });
         g.MapGet("/card/{id}",async (Identity auth,HttpContext c,Rooms r,string id)=>
             await r.SketchDetail(await auth.Authenticate(c),id));
         g.MapPost("/card/{id}",async (Identity auth,HttpContext c,Rooms r,string id,SketchEdit body)=>
@@ -61,43 +68,91 @@ public sealed partial class Rooms
         await using var db=await pool.OpenConnectionAsync();
         await using var tx=await db.BeginTransactionAsync();
         if(await db.Exec("""
-            UPDATE sketch_batches SET state=$3,reason='',attempts=0,revision=revision+1
+            UPDATE sketch_batches SET state=$3,reason='',attempts=0,revision=revision+1,
+                review_revision=review_revision+1
             WHERE id=$1 AND owner_id=$2 AND state IN ('running','paused') AND state<>$3
             """,id,actor.Id,state)!=1) throw Changed();
         if(state=="cancelled")
+        {
             await db.Exec("""
                 UPDATE sketches SET state='draft',revision=revision+1,note=''
                 WHERE batch_id=$1 AND state='redraw'
                 """,id);
-        await tx.CommitAsync();
+            await CommitBatchDecision(tx,actor.Id,id,false);
+        }
+        else await tx.CommitAsync();
         return new {state};
     }
 
-    private async Task<object> SketchList(Actor actor)
+    private record SketchBatchSummary(string Id,string State,string Reason,SketchOptions Options,int Produced,
+        int Revision,bool AutoApprove,bool BeforeRestart,int Approved=0,int Eligible=0);
+
+    private async Task<object> SketchList(Actor actor,bool blind)
     {
         await using var db=await pool.OpenConnectionAsync();
-        var batches=await db.Rows("""
-            SELECT id,state,reason,options::text,produced FROM sketch_batches WHERE owner_id=$1
-            ORDER BY (state IN ('running','paused')) DESC,created DESC LIMIT 10
-            """,r=>new {id=r.GetString(0),state=r.GetString(1),reason=r.GetString(2),
-                options=Decode<SketchOptions>(r.GetString(3)),produced=r.GetInt32(4)},actor.Id);
-        var cards=await db.Rows("""
-            SELECT id,batch_id,card->>'answer',category,difficulty,audience,state,scope,revision,note
-            FROM sketches WHERE owner_id=$1 ORDER BY created DESC,id
-            """,r=>new {id=r.GetString(0),batch=r.GetString(1),answer=r.GetString(2),category=r.GetString(3),
-                difficulty=r.GetInt32(4),audience=r.GetString(5),state=r.GetString(6),scope=r.GetString(7),
-                revision=r.GetInt32(8),note=r.GetString(9)},actor.Id);
-        return new {batches,cards,canPublish=actor.CanInvite,defaults=PlanCards.DefaultInstructions("sketch")};
+        await using var tx=await db.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
+        List<SketchBatchSummary> batches;
+        // Establish one consistent snapshot of the live decision, revision and
+        // cards. Release the gate before fetching the potentially large archive.
+        await reviewGate.WaitAsync();
+        try
+        {
+            var active=batchApprovals.GetValueOrDefault((actor.Id,"sketch"));
+            batches=await db.Rows("""
+                SELECT id,state,reason,options::text,produced,review_revision,created<$2
+                FROM sketch_batches WHERE owner_id=$1 ORDER BY (state IN ('running','paused')) DESC,created DESC
+                """,r=>
+                {
+                    var options=Decode<SketchOptions>(r.GetString(3));
+                    if(blind) options=options with {Instructions=""};
+                    return new SketchBatchSummary(r.GetString(0),r.GetString(1),blind?"":r.GetString(2),
+                        options,r.GetInt32(4),r.GetInt32(5),active==r.GetString(0),r.GetBoolean(6));
+                },actor.Id,reviewSessionStart);
+        }
+        finally { reviewGate.Release(); }
+        var cards=await db.Rows($"""
+            SELECT s.id,s.batch_id,s.category,s.difficulty,s.audience,s.state,s.scope,s.revision,s.note,
+                (row_number() OVER (PARTITION BY s.batch_id ORDER BY s.created,s.id))::int,
+                {FreshSketch},s.card->>'answer'
+            FROM sketches s JOIN sketch_batches b ON b.id=s.batch_id
+            WHERE s.owner_id=$1 ORDER BY s.created DESC,s.id
+            """,r=>
+            {
+                var batch=r.GetString(1);
+                var eligible=r.GetBoolean(10);
+                var approved=r.GetString(5)=="approved";
+                var item=new JsonObject {
+                    ["id"]=r.GetString(0),["batch"]=batch,["difficulty"]=r.GetInt32(3),
+                    ["state"]=r.GetString(5),["scope"]=r.GetString(6),["revision"]=r.GetInt32(7),
+                    ["ordinal"]=r.GetInt32(9),["eligible"]=eligible
+                };
+                if(!blind)
+                {
+                    item["answer"]=r.GetString(11);
+                    item["category"]=r.GetString(2);
+                    item["audience"]=r.GetString(4);
+                    item["note"]=r.GetString(8);
+                }
+                return (batch,approved,eligible,item);
+            },actor.Id);
+        await tx.CommitAsync();
+        var byBatch=cards.ToLookup(c=>c.batch);
+        return new {
+            batches=batches.Select(b=>b with {Approved=byBatch[b.Id].Count(c=>c.approved),
+                Eligible=byBatch[b.Id].Count(c=>c.eligible)}),
+            cards=cards.Select(c=>c.item),canPublish=actor.CanInvite,defaults=PlanCards.DefaultInstructions("sketch")};
     }
 
     private async Task<object> SketchDetail(Actor actor,string id)
     {
         await using var db=await pool.OpenConnectionAsync();
         var row=(await db.Rows("""
-            SELECT card::text,model,revision FROM sketches WHERE id=$1 AND owner_id=$2
-            """,r=>new {card=Decode<Card>(r.GetString(0)),model=r.GetString(1),revision=r.GetInt32(2)},
+            SELECT card::text,model,revision,category,audience,note FROM sketches WHERE id=$1 AND owner_id=$2
+            """,r=>new {card=Decode<Card>(r.GetString(0)),model=r.GetString(1),revision=r.GetInt32(2),
+                category=r.GetString(3),audience=r.GetString(4),note=r.GetString(5)},
             id,actor.Id)).SingleOrDefault()??throw Fault.Denied();
-        return new {id,row.model,row.revision,row.card.Variants,review=row.card.Explanation,
+        return new {id,row.model,row.revision,row.card.Answer,row.category,row.audience,row.note,
+            row.card.Variants,review=row.card.Explanation,
             sketch=Sketch.Project(row.card.Ink!,17000,17000,false)};
     }
 
@@ -105,11 +160,16 @@ public sealed partial class Rooms
     {
         await using var db=await pool.OpenConnectionAsync();
         await using var tx=await db.BeginTransactionAsync();
+        // All review and worker paths lock the batch before touching its cards.
+        var batch=await db.Scalar("""
+            SELECT b.id FROM sketch_batches b JOIN sketches s ON s.batch_id=b.id
+            WHERE s.id=$1 AND b.owner_id=$2 AND s.revision=$3 FOR UPDATE OF b
+            """,id,actor.Id,input.Revision)??throw Changed();
         var row=(await db.Rows("""
             SELECT card::text,state,scope FROM sketches WHERE id=$1 AND owner_id=$2 AND revision=$3 FOR UPDATE
             """,r=>new {card=Decode<Card>(r.GetString(0)),state=r.GetString(1),scope=r.GetString(2)},
             id,actor.Id,input.Revision)).SingleOrDefault()??throw Changed();
-        if(row.scope=="global" && !actor.CanInvite) throw Fault.Denied();
+        await CheckArchiveScope(db,actor,row.scope,input.Action=="approve");
         try
         {
             if(input.Action=="delete")
@@ -138,7 +198,11 @@ public sealed partial class Rooms
                     """,id,input.Action=="approve"?"approved":"draft",Encode(card),PersonSheet.Key(card.Answer),
                     input.Category.Trim(),input.Difficulty,input.Audience.Trim());
             }
-            await tx.CommitAsync();
+            await db.Exec("UPDATE sketch_batches SET review_revision=review_revision+1 WHERE id=$1",batch);
+            if(row.state=="approved" && input.Action!="approve" &&
+                await db.Scalar("SELECT id FROM sketches WHERE batch_id=$1 AND state='approved' LIMIT 1",batch)==null)
+                await CommitBatchDecision(tx,actor.Id,batch,false);
+            else await tx.CommitAsync();
         }
         catch(PostgresException e) when(e.SqlState==PostgresErrorCodes.UniqueViolation)
         { throw new Fault(409,"Soluzione già presente nell’archivio."); }

@@ -105,8 +105,10 @@ public sealed partial class ChatLink
         }
     }
 
-    private static ReviewedDeck ValidateResult(string game,List<MusicChoice> choices,JsonElement value,string model,PeopleRequest? people)
+    private static ReviewedDeck ValidateResult(Job job,JsonElement value,string model)
     {
+        var game=job.Game;
+        var people=job.People;
         if (value.ValueKind!=JsonValueKind.Object || value.GetRawText().Length>PlanCards.MaxOutputChars(people) ||
             string.IsNullOrWhiteSpace(model) || model.Length>160 || model.Any(char.IsControl))
             throw new InvalidOperationException();
@@ -116,10 +118,15 @@ public sealed partial class ChatLink
             var group=PersonSheet.ReadDelivery(value,people);
             return new([],model,group.People,Skipped:group.Skipped);
         }
+        if (game=="songbook" && job.Songbook is {} request)
+        {
+            if (request.Model.Length>0 && request.Model!=model) throw new InvalidOperationException();
+            return new([],model,Song:SongSheet.Read(value,request,job.Profile.Difficulty));
+        }
         var parsed=PlanCards.ParseDeck(game,value.GetRawText());
         if (game is "music" or "portrait")
         {
-            if (parsed.Count!=1 || !choices.Any(t=>t.Id==parsed[0].Id)) throw new InvalidOperationException();
+            if (parsed.Count!=1 || !job.Choices.Any(t=>t.Id==parsed[0].Id)) throw new InvalidOperationException();
         }
         else foreach (var card in parsed) card.Id=Identity.Id();
         return new(parsed,model);
@@ -130,10 +137,10 @@ public sealed partial class ChatLink
         var p=job.Profile;
         var result=await server.Call<ServerResult>("generate",new {id=Binding(actor,digest),
             job=new {job.Id,job.Game,p.Topic,p.Difficulty,p.Audience,p.AdultsOnly,p.ExplicitContent,
-                job.Instructions,job.Choices,job.People,job.Sketch}},ct);
+                job.Instructions,job.Choices,job.People,job.Sketch,job.Songbook}},ct);
         if (!result.Reviewed || await Digest(actor)!=digest)
             throw new Fault(503,"Collegamento ChatGPT cambiato o verifica non completata.");
-        try { return ValidateResult(job.Game,job.Choices,result.Card,result.Model,job.People) with { Report=result.Report }; }
+        try { return ValidateResult(job,result.Card,result.Model) with { Report=result.Report }; }
         catch (PersonValidationException ex)
         {
             throw new Fault(503,$"Controllo carta · {ex.Issue.Describe()} (CHAT_VALIDATE_INVALID).")

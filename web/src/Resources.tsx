@@ -1,4 +1,6 @@
 import { SketchArchive } from './SketchArchive';
+import { PreparationArchive } from './PreparationArchive';
+import { PhotoZoom } from './PhotoZoom';
 import { PersonBatches } from './PersonBatches';
 import { EchoRemote } from './EchoRemote';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -269,11 +271,13 @@ const resourceSections = [
   { id: 'tv', label: 'TV' }, { id: 'buttons', label: 'Pulsanti ESP32' },
   { id: 'echo', label: 'Telecomando Echo' }, { id: 'audio', label: 'Lettori audio' },
   { id: 'chat', label: 'ChatGPT personale' }, { id: 'portraits', label: 'Archivio volti e maschere' },
-  { id: 'people', label: 'Lotti personaggi' }, { id: 'sketches', label: 'Archivio disegni AI' }
+  { id: 'people', label: 'Lotti personaggi' }, { id: 'sketches', label: 'Archivio disegni AI' },
+  { id: 'photozoom', label: 'Zoom fotografico' },
+  { id: 'words', label: 'Archivio parole vietate' }, { id: 'song', label: 'Archivio canzoni' }
 ] as const;
 type ResourceSection = typeof resourceSections[number]['id'];
 
-export function Resources({rooms}: {rooms: RoomSummary[]}) {
+export function Resources({rooms,owner}: {rooms: RoomSummary[]; owner: string}) {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<ResourceSection>('tv');
   return <details className="sheet resources" onToggle={event => setOpen(event.currentTarget.open)}>
@@ -292,6 +296,8 @@ export function Resources({rooms}: {rooms: RoomSummary[]}) {
         {selected === 'portraits' && <PortraitArchive />}
         {selected === 'sketches' && <SketchArchive />}
         {selected === 'people' && <PersonBatches />}
+        {(selected === 'words' || selected === 'song') && <PreparationArchive key={owner+selected} kind={selected} />}
+        {selected === 'photozoom' && <PhotoZoom key={owner} owner={owner} />}
       </section>
     </div>}
   </details>;

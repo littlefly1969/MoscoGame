@@ -323,7 +323,7 @@ internal static class EchoRemote
             if (await db.Exec("""
                 UPDATE echo_remotes SET room_id=NULLIF($1,'') WHERE owner_id=$2 AND id=$3 AND expires IS NULL
                 AND EXISTS (SELECT 1 FROM music_players p WHERE p.id=$3 AND p.room_id IS NULL FOR UPDATE)
-                AND ($1='' OR EXISTS (SELECT 1 FROM rooms WHERE id=$1 AND owner_id=$2))
+                AND ($1='' OR EXISTS (SELECT 1 FROM rooms WHERE id=$1 AND owner_id=$2 AND NOT lab))
                 """,input.RoomId??"",owner.Id,id)!=1) throw Fault.Denied();
             return new {ok=true};
         });

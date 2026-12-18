@@ -190,9 +190,10 @@ public sealed partial class Rooms
         var tracks = JsonSerializer.Deserialize<Track[]>(catalog,Db.Json)!;
         // The player row is locked. Recheck assignment after inference or board prefetch.
         var generated=restore ? m.Card : choice;
-        var fromAi=generated?.Id.StartsWith("ai-",StringComparison.Ordinal)==true;
-        if (echoSong || (restore && fromAi)) await RequireEcho(db,id,m);
-        if (restore && !fromAi)
+        var remoteSong=generated?.Id.StartsWith("ai-",StringComparison.Ordinal)==true ||
+            generated?.SongFacts!=null && generated.Id.StartsWith("song-",StringComparison.Ordinal);
+        if (echoSong || (restore && remoteSong)) await RequireEcho(db,id,m);
+        if (restore && !remoteSong)
         {
             if (!tracks.Any(t=>t.Id==m.Card?.Id && t.Title==m.Card.Answer && t.Artist==m.Card.Explanation))
                 throw Fault.Invalid("Il brano originale non è più disponibile. Proponi l’annullamento.");
@@ -200,8 +201,8 @@ public sealed partial class Rooms
         }
         if (restore || (echoSong && choice!=null))
         {
-            if (!fromAi || generated is not {Game:"music"} || !Label(generated.Answer) || !Label(generated.Explanation))
-                throw Fault.Invalid("Brano ChatGPT non valido.");
+            if (!remoteSong || generated is not {Game:"music"} || !Label(generated.Answer) || !Label(generated.Explanation))
+                throw Fault.Invalid("Brano Echo non valido.");
             if (restore) return generated;
             if (!Engine.CardAvailable(m,generated)) throw Fault.Invalid("Brano già giocato.");
         }
@@ -213,8 +214,13 @@ public sealed partial class Rooms
         if (echoSong && tracks.Length==0)
             throw new Fault(503,"ChatGPT non ha fornito un brano valido e la lista Echo di riserva è vuota.");
         var valid=Playable(m,tracks,seconds);
-        if (choice!=null) return valid.Find(c=>c.Id==choice.Id) ??
-            throw new Fault(409,"Il catalogo del lettore è cambiato. Riprova con il catalogo aggiornato.");
+        if (choice!=null)
+        {
+            var track=valid.Find(c=>c.Id==choice.Id) ??
+                throw new Fault(409,"Il catalogo del lettore è cambiato. Riprova con il catalogo aggiornato.");
+            track.SongFacts=choice.SongFacts;
+            return track;
+        }
         return valid[RandomNumberGenerator.GetInt32(valid.Count)];
     }
 

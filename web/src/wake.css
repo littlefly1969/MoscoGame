@@ -1,0 +1,4 @@
+.sheet.wake-option { padding: .5rem 1rem 1rem; }
+.wake-option label { min-height: 2.75rem; cursor: pointer; }
+.wake-option .button { margin-top: .75rem; }
+.wake-warning { vertical-align: text-bottom; color: var(--coral); }

@@ -184,7 +184,8 @@ public sealed partial class Rooms
               note=CASE WHEN $3='search' THEN '' ELSE note END
             WHERE id=$1 AND revision=$2
             """,id,input.Revision,next,sheet==null?"":Encode(sheet),input.Action,input.Action=="restart" || sheet?.Name!=row.name)!=1) throw Changed();
-        if (next is "approved" or "rejected" or "search")
+        // Keep previous results until a replacement is ready, but never mix different people.
+        if (next is "approved" or "rejected" || next=="search" && sheet?.Name!=row.name)
             await db.Exec("DELETE FROM person_photos WHERE draft_id=$1",id);
         if (next=="approved")
             await db.Exec("""

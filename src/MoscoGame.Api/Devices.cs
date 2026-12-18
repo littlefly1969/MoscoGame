@@ -45,7 +45,7 @@ public sealed partial class Rooms
     {
         await using var db = await pool.OpenConnectionAsync();
         await using var tx = await db.BeginTransactionAsync();
-        await Identity.RequireOwner(db,id,actor);
+        await Identity.RequireDeviceTarget(db,id,actor);
         var digest = team.ControllerId == null ? null : await db.Scalar(
             "SELECT digest FROM controllers WHERE id=$1 AND owner_id=$2 FOR UPDATE",
             team.ControllerId,actor.Id) ?? throw Fault.Denied();

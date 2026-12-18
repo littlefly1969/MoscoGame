@@ -25,3 +25,6 @@ sdkconfig
 sdkconfig.old
 managed_components/
 certs/
+
+# Local Amazon Music catalog credentials
+amazon-token/

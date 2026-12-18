@@ -74,23 +74,35 @@ public sealed partial class Rooms
                 return;
             }
             await using var tx=await db.BeginTransactionAsync(ct);
+            // Read consent at commit time, never from the job queued before the
+            // remote call. Manual edits, cancellation and bulk review share this lock.
             if(await db.Scalar("""
-                SELECT id FROM sketch_batches WHERE id=$1 AND revision=$2 AND state='running' AND produced<target FOR UPDATE
-                """,job.Batch,job.Revision)==null) return;
+                SELECT id FROM sketch_batches WHERE id=$1 AND revision=$2 AND owner_id=$3 AND options->>'scope'=$4
+                    AND state='running' AND produced<target FOR UPDATE
+                """,job.Batch,job.Revision,job.Owner.Id,o.Scope)==null) return;
+            var approve=await ApprovingBatch(job.Owner.Id,job.Batch);
+            await CheckArchiveScope(db,job.Owner,o.Scope,approve);
+            var json=Encode(card);
+            var key=PersonSheet.Key(card.Answer);
+            if(approve && !ValidSketch(json,key))
+                throw Fault.Invalid("Il nuovo disegno non supera i controlli di validità.");
             int n=await db.Exec("""
-                INSERT INTO sketches(id,owner_id,batch_id,scope,card,answer_key,category,difficulty,audience,model)
-                SELECT $1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10
+                INSERT INTO sketches(id,owner_id,batch_id,scope,card,answer_key,category,difficulty,audience,model,
+                                     state,revision)
+                SELECT $1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12
                 WHERE NOT EXISTS(SELECT 1 FROM sketches WHERE scope='global' AND state='approved' AND answer_key=$6)
                 ON CONFLICT DO NOTHING
-                """,card.Id,job.Owner.Id,job.Batch,o.Scope,Encode(card),PersonSheet.Key(card.Answer),
-                o.Topic.Trim(),o.Difficulty,o.Audience.Trim(),result.Model);
-            await db.Exec("""
+                """,card.Id,job.Owner.Id,job.Batch,o.Scope,json,key,
+                o.Topic.Trim(),o.Difficulty,o.Audience.Trim(),result.Model,approve?"approved":"draft",approve?2:1);
+            var state=await db.Scalar("""
                 UPDATE sketch_batches SET produced=produced+$2,attempts=CASE WHEN $2=1 THEN 0 ELSE attempts+1 END,
+                    review_revision=review_revision+CASE WHEN $2=0 AND attempts>=2 THEN 1 ELSE 0 END,
                     state=CASE WHEN produced+$2=target THEN 'complete' WHEN $2=0 AND attempts>=2 THEN 'paused' ELSE state END,
                     reason=CASE WHEN $2=0 AND attempts>=2 THEN 'Tre duplicati consecutivi. Controlla il tema prima di riprendere.' ELSE '' END
-                WHERE id=$1
+                WHERE id=$1 RETURNING state
                 """,job.Batch,n);
-            await tx.CommitAsync(ct);
+            if(state=="complete") await CommitBatchDecision(tx,job.Owner.Id,job.Batch,false);
+            else await tx.CommitAsync(ct);
         }
         catch(Exception ex) when(!ct.IsCancellationRequested)
         {
@@ -102,7 +114,7 @@ public sealed partial class Rooms
                     WHERE id=$1 AND revision=$2 AND state='redraw'
                     """,job.Redraw,job.CardRevision,reason);
             else await db.Exec("""
-                UPDATE sketch_batches SET state='paused',reason=$3,revision=revision+1
+                UPDATE sketch_batches SET state='paused',reason=$3,revision=revision+1,review_revision=review_revision+1
                 WHERE id=$1 AND revision=$2 AND state='running'
                 """,job.Batch,job.Revision,reason);
         }

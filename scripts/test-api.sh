@@ -31,6 +31,7 @@ suite() { python3 -B tests/integration/run.py --ca-file "$tmp/localhost.pem" "$@
 check_proxy() {
   python3 -B tests/integration/proxy.py "$tmp/localhost.pem" "$1"
 }
+dotnet run --no-build -c Release --project tests/MoscoGame.Amazon.Tests
 python3 -B tools/plus/test_pair.py
 export MOSCO_PLAN_SOCKET="$tmp/plan.sock" MOSCO_PLAN_DATA="$tmp/plans" MOSCO_PLAN_KEY_DIR="$tmp/key"
 mkdir -m 700 "$MOSCO_PLAN_DATA" "$MOSCO_PLAN_KEY_DIR"
@@ -38,12 +39,15 @@ dotnet tools/plus/bin/Release/net10.0/MoscoGame.Plus.dll serve >"$tmp/worker.log
 worker=$!
 for _ in {1..100}; do if [[ -S "$MOSCO_PLAN_SOCKET" ]]; then break; fi; sleep .1; done
 [[ -S "$MOSCO_PLAN_SOCKET" ]] || { cat "$tmp/worker.log"; exit 1; }
-export MOSCO_KNOWN_PROXIES='' MOSCO_MORPH_CPUS=''
+export MOSCO_KNOWN_PROXIES='' MOSCO_MORPH_CPUS='' MOSCO_FACES_SOCKET="$tmp/photos-test.sock"
 start_api
 suite
-for check in echo guests screens chatlink song portraits people sketches management; do
+for check in echo guests screens chatlink song portraits management labs words_prepare prepared_control song_bulk songbook zoom_board; do
   python3 -B "tests/integration/$check.py" --ca-file "$tmp/localhost.pem"
 done
+python3 -B tests/integration/people.py --ca-file "$tmp/localhost.pem" --mock-photo-socket "$MOSCO_FACES_SOCKET"
+unset MOSCO_FACES_SOCKET
+python3 -B tests/integration/sketches.py --ca-file "$tmp/localhost.pem" --prepare-restart "$tmp/sketch-test.json"
 # With no explicit affinity the scheduler must remain free to choose all three cores.
 grep -Fq 'Affinità verificata auto,auto,auto.' "$tmp/api.log"
 suite --prepare-checkpoint "$tmp/checkpoint.json"
@@ -75,6 +79,7 @@ export MOSCO_MORPH_CPUS=${MOSCO_MORPH_CPUS:-0,0,0}
 export MOSCO_KNOWN_PROXIES=127.0.0.1
 start_api
 suite --verify-checkpoint "$tmp/checkpoint.json"
+python3 -B tests/integration/sketches.py --ca-file "$tmp/localhost.pem" --verify-restart "$tmp/sketch-test.json"
 python3 -B tests/integration/concurrency.py --ca-file "$tmp/localhost.pem"
 if [[ "${MOSCO_BROWSER_TEST:-0}" == 1 ]]; then
   node tests/browser/smoke.cjs
@@ -84,6 +89,10 @@ if [[ "${MOSCO_BROWSER_TEST:-0}" == 1 ]]; then
   node tests/browser/profile.cjs
   node tests/browser/people.cjs
   node tests/browser/sketches.cjs
+  node tests/browser/labs.cjs
+  node tests/browser/wake.cjs
+  node tests/browser/preparation.cjs
+  node tests/browser/photozoom.cjs
 fi
 check_proxy trusted
 expected=$MOSCO_MORPH_CPUS

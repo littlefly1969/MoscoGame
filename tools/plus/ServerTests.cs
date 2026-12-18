@@ -286,6 +286,15 @@ internal static partial class SelfTest
                 provider.Outputs.Enqueue(review);
                 await CheckFailure("validate",reason);
             }
+            provider.ExpectedModel="gpt-6.9";
+            var songJob=PlanJob.Local("songbook","Pop italiano, anni Novanta") with
+            { Difficulty=3, Songbook=new SongRequest(provider.ExpectedModel,[]) };
+            provider.Outputs.Enqueue(SongCandidate);
+            provider.Outputs.Enqueue("{\"valid\":true,\"card\":"+SongCandidate+"}");
+            var song=await api.Generate(second,songJob,ct);
+            Check(song.Model==provider.ExpectedModel && song.Report.Matches(song.Model,true) &&
+                song.Card.GetProperty("title").GetString()=="Luna piena","Scheda canzone con il modello scelto");
+            provider.ExpectedModel=generated.Model;
             await TestPeopleStreamAsync(api, second, provider, ct);
             await TestPersonChecks(api, second, provider, ct);
             var trace=new PlanTrace { Model=generated.Model };

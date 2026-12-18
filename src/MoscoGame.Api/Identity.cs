@@ -154,6 +154,7 @@ public sealed partial class Identity(NpgsqlDataSource pool, IConfiguration confi
         await db.Exec("DELETE FROM generation_usage WHERE account_id=$1",actor.Id);
         if (await db.Exec("DELETE FROM accounts WHERE id=$1",actor.Id)!=1) throw Fault.Denied();
         await tx.CommitAsync();
+        await ctx.RequestServices.GetRequiredService<Rooms>().ForgetBatchApprovals(actor.Id);
         ctx.Response.Cookies.Delete(Cookie,new CookieOptions {Path="/",Secure=true,HttpOnly=true});
         return Results.NoContent();
     }
@@ -217,7 +218,7 @@ public sealed partial class Identity(NpgsqlDataSource pool, IConfiguration confi
         {
             var actor = await auth.Authenticate(c);
             await using var db = await pool.OpenConnectionAsync();
-            await RequireOwner(db,id,actor);
+            await RequireDeviceTarget(db,id,actor);
             if (await db.Exec("""
                 UPDATE pairing SET room_id=$1 WHERE code=$2 AND room_id IS NULL AND screen_id IS NULL AND expires>now()
                 """,id,Clean(input.Code)) != 1) throw Fault.Invalid("Codice TV scaduto o inesistente.");
@@ -239,6 +240,11 @@ public sealed partial class Identity(NpgsqlDataSource pool, IConfiguration confi
                 throw new Fault(410,"Codice scaduto. Avvia un nuovo abbinamento.");
             return Results.Json(new { }, statusCode:202);
         });
+    }
+
+    internal static async Task RequireDeviceTarget(NpgsqlConnection db, string id, Actor actor)
+    {
+        if (await db.Scalar("SELECT owner_id FROM rooms WHERE id=$1 AND NOT lab",id) != actor.Id) throw Fault.Denied();
     }
 
     public static async Task RequireOwner(NpgsqlConnection db, string id, Actor actor)

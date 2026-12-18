@@ -31,6 +31,8 @@ public sealed class RequestLimits : IDisposable
             "/api/enter" => ("enter",60),
             "/api/account/delete" => ("delete-account",5),
             "/api/me" => ("session-poll",240),
+            "/api/labs" => ("create-lab",30),
+            _ when ctx.Request.Path.StartsWithSegments("/api/labs") => ("lab",9000),
             _ when (ctx.Request.Path.StartsWithSegments("/api/rooms") && !HttpMethods.IsDelete(ctx.Request.Method)) ||
                 ctx.Request.Path.StartsWithSegments("/hub") => ("game",3000),
             _ => ("administration",300)

@@ -1,11 +1,12 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using MoscoGame.Core;
 
 namespace MoscoGame.Cards;
 
-/// <summary>Bounded search and downloads from one fixed public repository.
+/// <summary>Search Wikipedia and Commons. Only Commons supplies images and credits.
 /// The browser supplies search terms or a numeric page ID, never a URL.</summary>
 public sealed class CommonsPhotos(HttpClient http)
 {
@@ -15,6 +16,9 @@ public sealed class CommonsPhotos(HttpClient http)
         + "&iiurlwidth=640&iiextmetadatafilter=Artist%7CLicenseShortName&format=json&formatversion=2";
     private static readonly SemaphoreSlim Capacity = new(3,3);
     private sealed record Candidate(PhotoCredit Credit, Uri Thumbnail, string Mime);
+    private sealed record Lead(string Title, string Language);
+    public sealed record PhotoResult(int PageId, string Title, string Author, string License,
+        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? Wikipedia);
     public sealed record PhotoSelection(PhotoCredit Credit, string Mime, string Base64);
 
     public static string SearchTerm(string? value)
@@ -25,13 +29,63 @@ public sealed class CommonsPhotos(HttpClient http)
         return string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     }
 
-    public async Task<PhotoCredit[]> Search(string? input, CancellationToken ct)
+    public Task<PhotoResult[]> Search(string? input, CancellationToken ct)
     {
         var query = SearchTerm(input);
-        return (await Limited(async token =>
-            await Lookup(Api + "?action=query&generator=search&gsrnamespace=6&gsrlimit=8&gsrsearch="
-                + Uri.EscapeDataString(query + " filetype:bitmap") + Properties, token), ct))
-            .Select(c=>c.Credit).ToArray();
+        return Limited(async token =>
+        {
+            // One call per site, then at most one batched Commons lookup for missing files.
+            var direct = Optional(t => Lookup(Api + "?action=query&generator=search&gsrnamespace=6&gsrlimit=8&gsrsearch="
+                + Uri.EscapeDataString(query + " filetype:bitmap") + Properties, t), token);
+            var italian = Optional(t => Wikipedia("it", query, t), token);
+            var english = Optional(t => Wikipedia("en", query, t), token);
+            await Task.WhenAll(direct, italian, english);
+
+            var commons = await direct;
+            var leads = (await italian ?? []).Concat(await english ?? []).DistinctBy(l => l.Title).ToArray();
+            var missing = leads.Select(l => l.Title).Except((commons ?? []).Select(c => c.Credit.Title)).ToArray();
+            Candidate[] extra = [];
+            if (missing.Length > 0)
+                extra = await Optional(t => Lookup(Api + "?action=query&titles="
+                    + Uri.EscapeDataString(string.Join('|', missing)) + Properties, t), token) ?? [];
+
+            static PhotoResult Result(PhotoCredit c, string? language) =>
+                new(c.PageId, c.Title, c.Author, c.License, language);
+            var featured = from lead in leads
+                           join match in extra.Concat(commons ?? []) on lead.Title equals match.Credit.Title
+                           select Result(match.Credit, lead.Language);
+            var photos = featured.Concat((commons ?? []).Select(c => Result(c.Credit, null)))
+                .DistinctBy(c => c.PageId).ToArray();
+            if (commons is null && photos.Length == 0)
+                throw new InvalidOperationException("Wikimedia non è disponibile. Riprova tra poco.");
+            return photos;
+        }, ct);
+    }
+
+    // A slow site must leave time for the second batch within the shared ten-second limit.
+    private static async Task<T[]?> Optional<T>(Func<CancellationToken,Task<T[]>> load, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(4));
+        try { return await load(limit.Token); }
+        catch (Exception e) when (!ct.IsCancellationRequested && e is HttpRequestException or IOException
+            or JsonException or InvalidOperationException or OperationCanceledException or RegexMatchTimeoutException)
+        { return null; }
+    }
+
+    private async Task<Lead[]> Wikipedia(string language, string query, CancellationToken ct)
+    {
+        // Article page IDs, URLs and attribution never cross into the Commons selection flow.
+        using var doc = await Query("https://" + language + ".wikipedia.org/w/api.php?action=query"
+            + "&generator=search&gsrnamespace=0&gsrlimit=3&gsrsearch=" + Uri.EscapeDataString(query)
+            + "&prop=pageimages&piprop=name&pilicense=free&format=json&formatversion=2", ct);
+        var pages = Items(Get(Get(doc.RootElement, "query"), "pages"));
+        return pages.Where(p => Number(p, "ns") == 0 && Number(p, "pageid") > 0)
+            .OrderBy(p => Number(p, "index")).Take(3).Select(p => Text(p, "pageimage"))
+            .Where(name => name.Length is > 0 and <= 195 && !name.Any(char.IsControl)
+                && name.IndexOfAny(['|', ':', '/', '\\', '#', '<', '>', '[', ']', '{', '}']) < 0
+                && Path.GetExtension(name).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png")
+            .Select(name => new Lead("File:" + name.Replace('_', ' '), language)).ToArray();
     }
 
     public Task<PhotoSelection> Select(int pageId, CancellationToken ct)
@@ -96,11 +150,19 @@ public sealed class CommonsPhotos(HttpClient http)
         uri=null!;return false;
     }
 
-    private async Task<Candidate[]> Lookup(string url,CancellationToken ct)
+    private async Task<JsonDocument> Query(string url,CancellationToken ct)
     {
         var (bytes,mime)=await Read(new Uri(url),MaxJson,ct);
         if(mime!="application/json") throw new InvalidOperationException("Risposta Wikimedia non valida.");
-        using var doc=JsonDocument.Parse(bytes,new JsonDocumentOptions{MaxDepth=20,AllowDuplicateProperties=false});
+        var doc=JsonDocument.Parse(bytes,new JsonDocumentOptions{MaxDepth=20,AllowDuplicateProperties=false});
+        if(Get(doc.RootElement,"error").ValueKind==JsonValueKind.Undefined)return doc;
+        doc.Dispose();
+        throw new InvalidOperationException("Wikimedia non è disponibile.");
+    }
+
+    private async Task<Candidate[]> Lookup(string url,CancellationToken ct)
+    {
+        using var doc=await Query(url,ct);
         var list=new List<Candidate>();
         foreach(var page in Items(Get(Get(doc.RootElement,"query"),"pages")).Take(8))
         {
@@ -125,10 +187,10 @@ public sealed class CommonsPhotos(HttpClient http)
 
     private async Task<(byte[] Bytes,string Mime)> Read(Uri uri,int max,CancellationToken ct)
     {
-        // Defense in depth: requests are confined to the two provider hosts;
-        // the app's HttpClient additionally disables redirects and cookies.
-        if(uri.Scheme!="https" || uri.Host is not ("commons.wikimedia.org" or "upload.wikimedia.org")
-            || !uri.IsDefaultPort || uri.UserInfo!="")
+        // Wikipedia is used only for the Action API. Downloads stay on Commons.
+        if(uri.Host=="upload.wikimedia.org" ? !Thumbnail(uri.AbsoluteUri,out _)
+            : uri.Scheme!="https" || !uri.IsDefaultPort || uri.UserInfo!="" || uri.AbsolutePath!="/w/api.php"
+                || uri.Host is not ("commons.wikimedia.org" or "it.wikipedia.org" or "en.wikipedia.org"))
             throw new InvalidOperationException("Origine fotografia non consentita.");
         using var req=new HttpRequestMessage(HttpMethod.Get,uri);
         req.Headers.UserAgent.ParseAdd("MoscoGame/1.0 (+https://github.com/littlefly1969/MoscoGame)");

@@ -4,7 +4,7 @@
 
 Una serata di giochi a squadre con regia, telefoni e schermo condiviso. Il tabellone può guidare la partita in autonomia oppure lasciare la scelta di ogni prova alla regia. Il server conserva la partita, assegna le prenotazioni e mostra a ciascun giocatore soltanto i contenuti consentiti.
 
-**Versione di prova per gruppi privati.** Il repository comprende i sorgenti, il profilo di avvio locale, la verifica automatica e i progetti per Android TV, Fire OS ed ESP32. Per giocare sullo stesso computer bastano due sessioni browser separate. Gli archivi partono vuoti. Per una prima prova senza account AI puoi importare la [domanda di esempio](#importare-una-carta).
+**Versione di prova per gruppi privati.** Il repository comprende i sorgenti, il profilo di avvio locale, la verifica automatica e i progetti per Android TV, Fire OS ed ESP32. Con **Solo regia** basta un browser sul telefono o sul computer dell’organizzatore. Gli archivi partono vuoti. Per una prima prova senza account AI puoi importare la [domanda di esempio](#importare-una-carta).
 
 [Progetto e regole](docs/PROGETTO_MOSCOGAME.md) · [Esiti del collaudo e limiti](docs/COLLAUDO.md) · [API, configurazione e sicurezza](docs/ESERCIZIO.md) · [TV](tv/README.md) · [Pulsanti](firmware/README.md) · [ChatGPT personale](tools/plus/README.md)
 
@@ -30,9 +30,9 @@ Per rinnovare il certificato di **localhost** eseguire `bash scripts/prepare-loc
 
 1. Aprire [MoscoGame](https://localhost:8443), scegliere **Organizza una partita** e registrarsi con nome e password di almeno 12 caratteri.
 2. Prima di creare la partita aprire **Carte e archivi → Importa ed esporta → Importa JSON**. Dare un nome al mazzo, incollare la [carta di esempio](#importare-una-carta) e premere **Approva e importa**. Una nuova installazione parte senza carte. Per questo primo turno basta una domanda. Per più turni servono domande diverse.
-3. Tornare in regia, creare una partita, aggiungere due squadre e unirsi alla prima. L'organizzatore può anche restare fuori dalle squadre.
+3. Tornare in regia, creare una partita e aggiungere due squadre. Per provare con un solo telefono scegliere **Solo regia**, inserire almeno un nome in ciascuna squadra con **Aggiungi giocatore** e passare al punto 5. Per provare con due telefoni lasciare **Telefoni ufficiali** e unirsi alla prima squadra.
 4. In un altro profilo browser, entrare con il codice, scegliere un soprannome come ospite e unirsi alla seconda squadra. Il primo componente diventa il telefono ufficiale. Un nuovo accesso allo stesso account sostituisce la sessione precedente. Per collegare la TV aprire [Modalità TV](https://localhost:8443/tv) in una terza sessione. Scegliere **Mostra codice TV**, poi nella regia aprire **Dispositivi e regole** e confermare quel codice.
-5. Scegliere **Regia manuale** in **Modalità di gioco**. Selezionare **Domande**, fonte **Mazzo**, impostare i secondi di risposta e premere **Avvia la partita**. Prenotarsi e inviare la risposta dal telefono ufficiale. Il server assegna i punti o riapre la prova dopo l’errore.
+5. Scegliere **Regia manuale** in **Modalità di gioco**. Selezionare **Domande**, fonte **Mazzo**, impostare i secondi di risposta e premere **Avvia la partita**. Prenotarsi e inviare la risposta dalla regia per conto della squadra oppure dal suo telefono ufficiale. Il server assegna i punti o riapre la prova dopo l’errore.
 6. In **Gestisci partita** scegliere **Salva e sospendi**. Dalla regia si può rientrare nella stanza e riprendere la stessa prova.
 
 Per fermare e riavviare i contenitori usare `docker compose stop` e `docker compose start`. I dati risiedono nel volume PostgreSQL. Evitare di cancellare il volume se si vogliono conservare partite e account.
@@ -44,6 +44,19 @@ Per fermare e riavviare i contenitori usare `docker compose stop` e `docker comp
 In **Dispositivi e regole**, registra ogni pulsante una volta e scrivi la credenziale sulla scheda. Selezionalo per assegnarlo alla squadra. Con un pulsante registrato online la prenotazione dal telefono ufficiale è disabilitata. Dopo 25 secondi senza segnale torna disponibile automaticamente. Per le associazioni temporanee precedenti scollega manualmente il pulsante se è scarico o per spostarlo. La chiusura della partita libera automaticamente le schede. La sospensione mantiene le assegnazioni.
 
 **Per giocare con più telefoni** serve un indirizzo HTTPS raggiungibile da tutti, con certificato attendibile anche sui dispositivi. Il QR usa l'indirizzo aperto dalla regia. Su ciascun telefono, `localhost` indica quel telefono. Leggere la [configurazione di rete](docs/ESERCIZIO.md) prima di aprire il servizio in LAN o in cloud.
+
+## Giocare con un solo telefono o con squadre miste
+
+In sala d’attesa scegli chi comanda le prove e chi decide i turni. Le due scelte sono indipendenti e rimangono valide per tutta la partita, anche dopo una sospensione.
+
+- **Solo regia**. Basta il telefono dell’organizzatore. La regia raccoglie a voce le decisioni e preme il comando della squadra interessata, dalle prenotazioni alle conferme avversarie. Per **Metti in ordine** inserisce separatamente la sequenza di ogni squadra. I pulsanti ESP32 restano associati e inattivi.
+- **Telefoni ufficiali**. Serve un telefono per squadra. L’esecutore con telefono riceve la carta sul proprio dispositivo. Se gioca senza telefono, o se si indica solo la squadra, usa quello ufficiale della squadra.
+- **Esecutore a rotazione**. Il gioco indica un nome nelle prove di squadra. Alterna i giocatori dando precedenza a chi ha eseguito meno prove, poi a chi aspetta da più tempo. In modalità con telefoni ufficiali il caposquadra resta libero per le risposte se ci sono altri componenti.
+- **Solo squadra**. Compare la squadra di turno. Decidete a voce chi esegue la prova. Il gioco non registra il nome di chi viene scelto.
+
+Sotto la squadra inserisci **Nome senza telefono** e premi **Aggiungi giocatore**. Chi ha un telefono può invece entrare via QR o codice e scegliere la squadra. Per collegare una persona già inserita a mano, rimuovi il suo nome prima che entri, sempre in sala d’attesa. Per Disegno e Mimo servono due persone nella squadra di turno, anche senza dispositivi personali.
+
+Prima di **Avvia** passa il telefono che riceve la carta a chi deve eseguire la prova. Usa **Nascondi** sulle carte riservate prima di restituirlo. Se usi **Solo regia**, ogni conferma delle sezioni seguenti viene registrata sul telefono della regia per la squadra indicata. La regia deve quindi restare disponibile anche durante il tabellone automatico.
 
 ## Simulare più telefoni sullo stesso PC
 
@@ -62,7 +75,7 @@ Ogni organizzatore può tenere aperte due simulazioni oltre alle 20 partite real
 
 1. Crea la partita. In sala d’attesa scegli i giri, le prove e i pesi. La quota di ciascun gioco è il suo peso diviso per la somma dei pesi. Il numero di turni è dato dai giri moltiplicati per le squadre. I modelli salvati nel browser includono giri e impostazioni del tabellone. Scegli ogni volta lettore, fonte, consensi e profilo.
 2. In **Carte per ogni prova** scegli la fonte per ciascun gioco. Con **Scegli mazzi** limita la pesca ai mazzi desiderati. Dopo aver aggiunto carte in un'altra scheda, premi **Aggiorna mazzi**. Controlla **Salti per turno · Parole vietate** e, se hai attivato il Morphing, controlla la disponibilità dei personaggi con foto. Al via il server verifica il numero di soggetti distinti tenendo conto dei filtri.
-3. Premi **Avvia il tabellone**. Prima di ogni prova, inclusa la prima, ciascun telefono ufficiale preme **Sono pronto**. Lo schermo elenca le squadre mancanti. Il conto alla rovescia parte all’ultimo OK. Se un telefono è fuori uso, dopo almeno un OK solo la regia può scegliere **Telefono fuori uso? → Conferma avvio di emergenza**. La cronologia registra chi è intervenuto e le squadre mancanti. Il comando vale per una sola prova e non sostituisce il telefono per le risposte. La regia può chiudere la pagina se non è anche telefono ufficiale. Tieni accesi gli eventuali lettori, la TV per la musica e il connettore locale se lo usi. Se l’organizzatore è anche telefono ufficiale deve restare disponibile come giocatore.
+3. Premi **Avvia il tabellone**. Prima di ogni prova, inclusa la prima, ciascun telefono ufficiale preme **Sono pronto**. Con **Solo regia** l’organizzatore raccoglie le conferme e seleziona ogni squadra pronta. Lo schermo elenca le squadre mancanti. Il conto alla rovescia parte all’ultimo OK. Se un telefono è fuori uso, dopo almeno un OK solo la regia può scegliere **Telefono fuori uso? → Conferma avvio di emergenza**. La cronologia registra chi è intervenuto e le squadre mancanti. Il comando vale per una sola prova e non sostituisce il telefono per le risposte. Con **Telefoni ufficiali** la regia può chiudere la pagina se non è anche telefono ufficiale. Tieni accesi gli eventuali lettori, la TV per la musica e il connettore locale se lo usi. Se l’organizzatore è anche telefono ufficiale deve restare disponibile come giocatore.
 4. I telefoni gestiscono le votazioni e gli esiti delle sole prove che richiedono un giudizio umano. A fine turno la classifica rimane visibile per l’intervallo scelto. La preparazione può richiedere più tempo per le carte generate. Apri **Tabellone** per vedere lo storico e i turni rimanenti.
 
 Il server salva un calendario privato. Arrotonda le quote complessive con il metodo dei maggiori resti e distribuisce i turni residui tra squadre, con scarto massimo di uno per tipo di prova. Cerca di distanziare le ripetizioni rispettando le quote. Ogni prova comune conta per la squadra di turno anche se i punti vanno ad altri. Un annullamento conserva il turno e compensa i punti. Se manca una risorsa o la generazione fallisce, il tabellone si ferma sulla prova prevista senza consumare il turno. Ripristina la risorsa e premi **Riprova** da un telefono ufficiale o dalla regia.
@@ -95,20 +108,20 @@ Apri MoscoGame via HTTPS e scegli **Installa MoscoGame**. Su iPhone usa Safari, 
 | Scova la parola | Tutti | Un indizio e una sola frase nascosta. Ogni passo scopre tutte le occorrenze di una lettera. Punteggio come nelle domande |
 | [Indovina la canzone](docs/PROVA_MUSICALE.md) | Tutti | Usa il [controllo remoto Echo](tools/alexa/README.md) sperimentale o i file locali autorizzati. Prenota e scrivi il titolo |
 | Ghigliottina | Tutti | Cinque parole collegate; prenota e proponi la soluzione |
-| Mimo | Squadra di turno | Un esecutore diverso dal telefono ufficiale mima un soggetto segreto |
+| Mimo | Squadra di turno | Un giocatore mima un soggetto segreto |
 | Indovina chi sono | Tutti | Cinque indizi progressivi, da 5 a 1 punto alla prenotazione |
 | Metti in ordine | Tutti contemporaneamente | Quattro elementi, una consegna privata per squadra, +3 se l’ordine è esatto |
 
 ### Avvio delle prove di squadra
 
-In **Parole vietate**, **Disegno**, **Mimo** e **Lettura delle labbra**, il server prepara una carta e attende. Solo l’esecutore vede **Avvia**. Quando lo preme, la carta si scopre e parte il tempo. Sul tabellone automatico si arriva a questo passaggio dopo le conferme dei telefoni ufficiali e il conto alla rovescia. In manuale basta la preparazione da parte della regia. Per Parole vietate **Avvia** serve solo alla prima carta del turno.
+In **Parole vietate**, **Disegno**, **Mimo** e **Lettura delle labbra**, il server prepara una carta e attende. Solo il telefono destinato all’esecutore mostra **Avvia**. Quando lo preme, la carta si scopre e parte il tempo. Sul tabellone automatico si arriva a questo passaggio dopo le conferme dei telefoni ufficiali e il conto alla rovescia. In manuale basta la preparazione da parte della regia. Per Parole vietate **Avvia** serve solo alla prima carta del turno.
 
 ### Disegno
 
-Il disegnatore e il caposquadra usano telefoni distinti. Prima di **Avvia**, il disegnatore sceglie il supporto per quel turno.
+Il disegnatore può usare un telefono condiviso. Prima di **Avvia**, il disegnatore sceglie il supporto per quel turno.
 
 - **Carta e penna** per disegnare dal vivo.
-- **Telefono** di un partecipante di qualsiasi squadra, esclusi i capisquadra. Il telefono scelto diventa il foglio e i tratti compaiono anche sulla TV. Se il disegnatore sceglie il proprio telefono, il primo tratto nasconde il soggetto.
+- **Telefono** di un partecipante di qualsiasi squadra, esclusi i telefoni ufficiali e quello che comanda in **Solo regia**. Il telefono scelto diventa il foglio e i tratti compaiono anche sulla TV. Se il disegnatore sceglie il proprio telefono, il primo tratto nasconde il soggetto.
 
 Solo il disegnatore vede il soggetto durante la prova. I compagni provano a indovinarlo a voce. Il caposquadra preme **Risposto** prima della scadenza per fermare il tempo. Basta **Conferma** da un solo caposquadra avversario per assegnare 3 punti. Con **Rifiuta** riprende lo stesso disegno con il tempo residuo. Se il tempo finisce senza una segnalazione, la prova si chiude senza punti.
 

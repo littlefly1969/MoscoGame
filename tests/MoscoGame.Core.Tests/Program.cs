@@ -4,6 +4,14 @@ using MoscoGame.Core;
 var tests = new (string Name, Action Run)[]
 {
     ("Annullamento in corso alla scadenza finale", PendingCancellation),
+    ("Giocatori senza telefono e permessi della sala", OfflinePlayers),
+    ("Rotazione manuale e telefono di controllo", PlayerRotation),
+    ("Turno per squadra e soluzione privata", TeamTurn),
+    ("Regia unica, tabellone e Parole vietate", OrganizerBoard),
+    ("Regia unica, Disegno e conferma avversaria", OrganizerDrawing),
+    ("Regia unica con esecutore collegato e organizzatore in squadra", OrganizerHandsets),
+    ("Regia unica, prenotazioni e voti delle squadre", OrganizerVotes),
+    ("Regia unica, ordine simultaneo per squadra", OrganizerOrder),
     ("Avvio delle prove di squadra a carta coperta", TeamReadiness),
     ("La visibilità del testo non svela il soggetto", SecretPrompt),
     ("Quiz, valutazione automatica e rotazione", QuizAndRotation),
@@ -548,6 +556,260 @@ static void PendingCancellation()
         Equal(choice=="yes" ? "cancelled" : "timeout",room.Match.RoundOutcome);
         Equal(0,room.View("p0",14).Actions.Count);
     }
+}
+
+static void OfflinePlayers()
+{
+    var room = new TestRoom();
+    Equal("auto", room.View("owner", 0).TurnMode);
+    Equal("officials", room.View("owner", 0).ControlMode);
+    room.Illegal("p0", "controlMode", 0, "organizer");
+    room.Illegal("p1", "turnMode", 0, "team");
+    room.Illegal("owner", "turnMode", 0, "invalid");
+    room.Illegal("owner", "controlMode", 0, "invalid");
+    room.Illegal("owner", "addPlayer", 0, "Nessuna squadra");
+    MustReject(() => room.ForTeam(0, "addPlayer", 0, "Intruso", "p0"));
+    MustReject(() => room.AddOffline(0, "   "));
+    MustReject(() => room.AddOffline(0, new string('a', 33)));
+    var id = room.AddOffline(0, "  Anna  ");
+    MustReject(() => room.AddOffline(1, "ANNA"));
+    var name = room.View("tv", 0).Members.Single(m => m.Id == id);
+    True(name.Offline && name.TeamId == room.Team(0) && name.Name == "Anna");
+    Equal(0, room.View(id, 0).Actions.Count);
+    room.Illegal("owner", "official", 0, member: id);
+    room.Illegal("p0", "removePlayer", 0, member: id);
+    room.Illegal("owner", "removePlayer", 0, member: "p0");
+    room.Send("owner", "removePlayer", 0, member: id);
+    True(!room.Match.Members.Any(m => m.Id == id));
+
+    // Moving the only connected member must not promote a roster entry.
+    var other = room.AddOffline(0, "Bea");
+    room.Join("p0", 1);
+    Equal("", room.Match.Teams[0].OfficialId);
+    True(!room.View("owner", 0).Actions.Contains("start"));
+    room.Join("p0", 0);
+    Equal("p0", room.Match.Teams[0].OfficialId);
+    room.Start("draw", 1, executor: other);
+    Equal("p0", room.View("tv", 1).ControllerId);
+    room.Illegal("p0", "beginTeam", 1, "sheet", other);
+    room.Send("p0", "beginTeam", 1, "paper");
+    True(room.View("p0", 2).Card!.Answer.Length > 0);
+    Equal("", room.View(other, 2).Card!.Answer);
+    Equal("", room.View("p1", 2).Card!.Answer);
+}
+
+static void PlayerRotation()
+{
+    var room = new TestRoom();
+    var names = new[]
+    {
+        new[] { room.AddOffline(0, "Ada"), room.AddOffline(0, "Bea") },
+        new[] { room.AddOffline(1, "Leo"), room.AddOffline(1, "Luca") },
+    };
+    for (int i = 0; i < 6; i++)
+    {
+        int team = i % 2, at = i * 5;
+        var phone = $"p{team}";
+        room.Start("words", at, seconds: 2);
+        room.SaveAndLoad();
+        var view = room.View(phone, at);
+        Equal(room.Team(team), view.CurrentTeamId);
+        Equal(names[team][(i / 2) % 2], view.ExecutorId);
+        Equal(phone, view.ControllerId);
+        True(view.Card == null && view.Actions.Contains("beginTeam"));
+        room.Illegal(view.ExecutorId, "beginTeam", at);
+        room.Illegal("owner", "turnMode", at, "team");
+        room.Illegal("owner", "controlMode", at, "organizer");
+        room.Illegal("owner", "removePlayer", at, member: view.ExecutorId);
+        room.Send(phone, "beginTeam", at);
+        True(room.View(phone, at).Actions.Contains("pass"));
+        True(room.View(phone, at).Card!.Answer.Length > 0);
+        True(Engine.Tick(room.Match, room.At(at + 2)));
+    }
+    Equal("finished", room.Match.Phase);
+}
+
+static void TeamTurn()
+{
+    var room = new TestRoom();
+    room.Join("friend", 0);
+    room.Send("owner", "turnMode", 0, "team");
+    room.SaveAndLoad();
+    MustReject(() => room.Start("mime", 0, executor: "friend"));
+    room.Start("mime", 0);
+    var view = room.View("p0", 0);
+    Equal("team", view.TurnMode);
+    Equal("", view.ExecutorId);
+    Equal("p0", view.ControllerId);
+    room.Illegal("friend", "beginTeam", 0);
+    room.Send("p0", "beginTeam", 1);
+    True(room.View("p0", 1).Card!.Answer.Length > 0);
+    foreach (var actor in new[] { "owner", "friend", "tv", "p1" })
+        Equal("", room.View(actor, 1).Card!.Answer);
+}
+
+static TestRoom OfflineOrganizer()
+{
+    var room = new TestRoom(connected: false);
+    room.Send("owner", "controlMode", 0, "organizer");
+    room.AddOffline(0, "Ada");
+    True(!room.View("owner", 0).Actions.Contains("start"));
+    room.AddOffline(1, "Bea");
+    room.SaveAndLoad();
+    var lobby = room.View("owner", 0);
+    Equal("organizer", lobby.ControlMode);
+    True(lobby.Teams.All(t => t.OfficialId == ""));
+    True(lobby.Actions.Contains("start") && lobby.Actions.Contains("board"));
+    return room;
+}
+
+static void OrganizerBoard()
+{
+    var room = OfflineOrganizer();
+    room.AddOffline(0, "Ciro");
+    var replacement = room.Match.Members.Single(m => m.Name == "Ciro").Id;
+    room.Apply("owner", new Move { Type = "board", Rounds = 2, Board = new(new() { ["words"] = 1 }) }, 0);
+    Engine.PrepareTurn(room.Match, room.At(1));
+    room.Illegal("owner", "confirmReady", 1);
+    True(room.CanForTeam(0, "confirmReady", 1));
+    room.ForTeam(0, "confirmReady", 1);
+    MustReject(() => room.ForTeam(0, "confirmReady", 1));
+    room.Send("owner", "changeExecutor", 1, member: replacement);
+    Equal(0, room.Match.Board!.ReadyTeamIds.Count);
+    room.ForTeam(0, "confirmReady", 2);
+    room.ForTeam(1, "confirmReady", 2);
+    Engine.Launch(room.Match, new Card { Id="word", Game="words", Answer="Ponte" }, room.At(5));
+    room.SaveAndLoad();
+    var waiting = room.View("owner", 5);
+    Equal("teamReady", waiting.Phase);
+    Equal("owner", waiting.ControllerId);
+    Equal(replacement, waiting.ExecutorId);
+    True(waiting.Card is null && waiting.Actions.Contains("beginTeam"));
+    True(!room.CanForTeam(0, "beginTeam", 5));
+    room.Send("owner", "beginTeam", 6);
+    Equal("Ponte", room.View("owner", 6).Card!.Answer);
+    Equal("", room.View("tv", 6).Card!.Answer);
+    room.Illegal("owner", "pass", 7);
+    MustReject(() => room.ForTeam(1, "pass", 7));
+    room.ForTeam(0, "pass", 7);
+    Equal(2, room.Match.RemainingPasses);
+    MustReject(() => room.ForTeam(1, "propose", 8, "correct"));
+    room.ForTeam(0, "propose", 8, "correct");
+    MustReject(() => room.ForTeam(0, "accept", 9));
+    room.ForTeam(1, "accept", 9);
+    Equal(1, room.Score(0));
+    Equal("playing", room.Match.Phase);
+    Equal("owner", room.Match.Moves.Single().ActorId);
+    room.ForTeam(1, "propose", 10, "wrong");
+    room.ForTeam(0, "accept", 11);
+    Equal(0, room.Score(0));
+}
+
+static void OrganizerDrawing()
+{
+    var room = OfflineOrganizer();
+    var actor = room.AddOffline(0, "Carla");
+    room.Send("owner", "turnMode", 0, "team");
+    room.Start("draw", 0);
+    Equal("", room.Match.ExecutorId);
+    Equal("owner", room.View("tv", 0).ControllerId);
+    room.Illegal("owner", "beginTeam", 1, "sheet", actor);
+    room.Send("owner", "beginTeam", 1, "paper");
+    True(room.View("owner", 1).Card!.Answer.Length > 0);
+    Equal("", room.View("tv", 1).Card!.Answer);
+    room.Illegal("owner", "answered", 2);
+    MustReject(() => room.ForTeam(1, "answered", 2));
+    room.ForTeam(0, "answered", 2);
+    MustReject(() => room.ForTeam(0, "accept", 3));
+    room.ForTeam(1, "reject", 3);
+    room.ForTeam(0, "answered", 4);
+    room.ForTeam(1, "accept", 5);
+    Equal(3, room.Score(0));
+    Equal("roundEnd", room.Match.Phase);
+}
+
+static void OrganizerHandsets()
+{
+    var room = new TestRoom();
+    room.Join("owner", 1);
+    room.Send("owner", "controlMode", 0, "organizer");
+    room.Start("lips", 0, executor: "p0");
+    var view = room.View("owner", 0);
+    Equal("p0", view.ExecutorId);
+    Equal("owner", view.ControllerId);
+    room.Illegal("p0", "beginTeam", 0);
+    room.Send("owner", "beginTeam", 0);
+    Equal("", room.View("p0", 1).Card!.Answer);
+    Equal("Buona mattina", room.View("owner", 1).Card!.Answer);
+    room.Illegal("p0", "submit", 1, "Buona mattina");
+    room.Illegal("owner", "submit", 1, "Buona mattina");
+    MustReject(() => room.ForTeam(1, "submit", 1, "Buona mattina"));
+    room.ForTeam(0, "submit", 1, "Buona mattina");
+    True(room.View("owner", 1).CanProposeCorrect);
+    MustReject(() => room.ForTeam(0, "propose", 1, "correct"));
+    room.ForTeam(1, "propose", 1, "correct");
+    MustReject(() => room.ForTeam(1, "accept", 2));
+    room.ForTeam(0, "accept", 2);
+    Equal(3, room.Score(0));
+    Equal(0, room.Score(1));
+}
+
+static void OrganizerVotes()
+{
+    var room = new TestRoom(3);
+    room.Send("owner", "controlMode", 0, "organizer");
+    room.Send("owner", "controlMode", 0, "officials");
+    Equal("p0", room.Match.Teams[0].OfficialId);
+    room.Send("owner", "controlMode", 0, "organizer");
+    room.Start("quiz", 0);
+    Equal(0, room.View("tv", 0).TeamActions.Count);
+    Equal(0, room.View("p0", 0).TeamActions.Count);
+    room.Illegal("owner", "buzz", 1);
+    MustReject(() => room.Apply("owner", new Move { Type="buzz", TeamId="missing" }, 1));
+    MustReject(() => room.ForTeam(0, "buzz", 1, actor: "p0"));
+    room.ForTeam(1, "pause", 1);
+    MustReject(() => room.ForTeam(1, "yes", 1));
+    room.ForTeam(0, "yes", 2);
+    Equal("paused", room.Match.Phase);
+    room.ForTeam(1, "resume", 3);
+    MustReject(() => room.ForTeam(1, "resume", 3));
+    room.ForTeam(0, "resume", 3);
+    Equal("paused", room.Match.Phase);
+    room.ForTeam(2, "resume", 4);
+    room.ForTeam(1, "buzz", 5);
+    Equal(room.Team(1), room.Match.AnswerTeamId);
+    room.Illegal("owner", "submit", 5, "Sei");
+    MustReject(() => room.ForTeam(0, "submit", 5, "Sei"));
+    room.ForTeam(1, "submit", 6, "Sei");
+    Equal(2, room.Score(1));
+    room.ForTeam(0, "cancel", 7);
+    room.ForTeam(1, "yes", 7);
+    room.SaveAndLoad();
+    MustReject(() => room.ForTeam(1, "yes", 8));
+    Equal(2, room.Score(1));
+    room.ForTeam(2, "yes", 8);
+    Equal(0, room.Score(1));
+    Equal("cancelled", room.Match.RoundOutcome);
+}
+
+static void OrganizerOrder()
+{
+    var room = OfflineOrganizer();
+    room.Start("order", 0);
+    var correct = string.Join(",", room.Match.Card!.Items.Select(item => room.Match.OrderOptions.IndexOf(item) + 1));
+    var wrong = string.Join(",", correct.Split(',').Reverse());
+    room.Illegal("owner", "submit", 1, correct);
+    room.ForTeam(1, "submit", 1, correct);
+    room.SaveAndLoad();
+    Equal(1, room.View("tv", 1).SubmittedCount);
+    Equal(0, room.Score(1));
+    True(!room.CanForTeam(1, "submit", 1) && room.CanForTeam(0, "submit", 1));
+    MustReject(() => room.ForTeam(1, "submit", 1, wrong));
+    room.ForTeam(0, "submit", 1, wrong);
+    Equal("roundEnd", room.Match.Phase);
+    Equal(0, room.Score(0));
+    Equal(3, room.Score(1));
+    Equal(2, room.View("owner", 1).SimultaneousResults.Count);
 }
 
 static void TeamReadiness()
@@ -1569,13 +1831,13 @@ sealed class TestRoom
 {
     private static readonly DateTimeOffset Origin = new(2026, 12, 13, 12, 0, 0, TimeSpan.Zero);
 
-    public TestRoom(int teams = 2)
+    public TestRoom(int teams = 2, bool connected = true)
     {
         Match = Engine.Create("stanza", "Partita di verifica", "owner");
         for (var index = 0; index < teams; index++)
         {
             Send("owner", "team", 0, value: $"Squadra {index}");
-            Join($"p{index}", index);
+            if (connected) Join($"p{index}", index);
         }
     }
 
@@ -1596,6 +1858,18 @@ sealed class TestRoom
 
     public void Send(string actor, string operation, double at, string value = "", string member = "") =>
         Apply(actor, new Move { Type = operation, Value = value, MemberId = member, Window = Match.Window }, at);
+
+    public string AddOffline(int team, string name)
+    {
+        Apply("owner", new Move { Type = "addPlayer", TeamId = Team(team), Value = name }, 0);
+        return Match.Members.Single(m => m.Offline && m.Name == name.Trim()).Id;
+    }
+
+    public void ForTeam(int team, string operation, double at, string value = "", string actor = "owner") =>
+        Apply(actor, new Move { Type = operation, TeamId = Team(team), Value = value, Window = Match.Window }, at);
+
+    public bool CanForTeam(int team, string operation, double at) =>
+        View("owner", at).TeamActions.TryGetValue(Team(team), out var actions) && actions.Contains(operation);
 
     // Explicit, test-only cards stand in for the deck selected by the organizer.
     private Card Fixture(string game)

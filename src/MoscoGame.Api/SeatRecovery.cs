@@ -12,7 +12,7 @@ public sealed partial class Identity
         await using var db=await pool.OpenConnectionAsync();
         await using var tx=await db.BeginTransactionAsync();
         var match=await Rooms.Load(db,actor.RoomId,true);
-        if(match.Phase=="finished" || !match.Members.Any(p=>p.Id==actor.Id)) throw Fault.Denied();
+        if(match.Phase=="finished" || !match.Members.Any(p=>p.Id==actor.Id && !p.Offline)) throw Fault.Denied();
         if(await db.Scalar("SELECT guest_id FROM sessions WHERE digest=$1 AND expires>clock_timestamp()",
             actor.SessionKey)==null) throw Fault.Unauthorized();
         var code=Code()+Code();
@@ -37,7 +37,7 @@ public sealed partial class Identity
             DELETE FROM seat_codes WHERE digest=$1 AND room_id=$2 AND expires>clock_timestamp()
             RETURNING guest_id
             """,digest,id);
-        var member=m.Members.Find(p=>p.Id==guest);
+        var member=m.Members.Find(p=>p.Id==guest && !p.Offline);
         if(member==null || m.Phase=="finished") throw Fault.Denied();
         await db.Exec("DELETE FROM sessions WHERE guest_id=$1",member.Id);
         return await Issue(ctx,db,tx,new Actor(member.Id,member.Name,"guest",id));

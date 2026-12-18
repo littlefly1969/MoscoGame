@@ -370,7 +370,32 @@ details > summary::marker { color: var(--lilac); }
 .team-color-4 { color: #f2bf75; }
 .team-color-5 { color: #a1c6f9; }
 .team-mark { width: 2.35rem; height: 2.35rem; }
-.team-list { display: grid; gap: .55rem; }
+.lobby-mode {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: .55rem;
+  margin-bottom: 1rem;
+}
+.lobby-mode legend { font-weight: 750; padding: 0 0 .45rem; }
+.lobby-mode label {
+  display: flex;
+  align-items: flex-start;
+  gap: .55rem;
+  color: var(--muted);
+  font-size: .88rem;
+  font-weight: 500;
+  border: 1px solid var(--line);
+  border-radius: .8rem;
+  padding: .7rem;
+  cursor: pointer;
+}
+.lobby-mode label:has(:checked) { background: var(--surface-raised); border-color: var(--lemon); }
+.lobby-mode label strong { color: var(--cream); display: block; font-size: 1rem; }
+.lobby-mode label input { flex-shrink: 0; width: 1rem; height: 1rem; margin: .2rem 0 0; }
+.team-confirmations { justify-content: center; }
+.team-confirmations .button { max-width: 100%; overflow-wrap: anywhere; }
+.team-sheet .hint + .team-list { margin-top: .65rem; }
+.team-list { display: grid; gap: .55rem; grid-template-columns: minmax(0, 1fr); }
 .team-list > li {
   border-radius: .85rem;
   border: 1px solid var(--line);
@@ -384,6 +409,28 @@ details > summary::marker { color: var(--lilac); }
 .team-members { display: flex; flex-wrap: wrap; gap: .3rem .55rem; margin: .65rem 0 .2rem 3.05rem; }
 .team-members > li { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .4rem; color: #e7d8ee; font-size: .85rem; }
 .team-members > li > span { display: inline-flex; align-items: center; gap: .25rem; color: var(--mint); }
+.team-members > li { overflow-wrap: anywhere; min-width: 0; }
+.team-members > li:has(.member-offline) { border-radius: .6rem; padding-left: .5rem; background: var(--surface-raised); }
+.team-members > li > .member-offline { color: var(--lilac); padding-right: .4rem; }
+.remove-player {
+  display: inline-flex;
+  align-items: center;
+  gap: .15rem;
+  padding: .4rem;
+  min-height: 2.5rem;
+  background: none;
+  color: var(--coral);
+  font-weight: 650;
+  border: 0;
+  border-radius: .5rem;
+}
+.remove-player:hover { background: var(--ink); }
+.add-player { margin-top: .65rem; }
+.add-player label { color: var(--muted); font-size: .9rem; }
+@media (max-width: 35rem) {
+  .team-sheet .team-members { margin-left: 0; }
+  .add-player .button { flex: 1 1 auto; }
+}
 .team-add { margin-top: 1rem; }
 .official-form { margin-top: .6rem; }
 .official-form select { min-height: 2.5rem; padding: .4rem .6rem; }

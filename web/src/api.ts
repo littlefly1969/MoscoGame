@@ -15,11 +15,12 @@ export type Point = number[];
 export type Stroke = Point[];
 export type Action = 'board' | 'changeExecutor' | 'confirmReady' | 'forceReady' | 'retryBoard' | 'team' | 'join' | 'official' | 'start' | 'buzz' | 'submit' | 'propose'
   | 'accept' | 'reject' | 'cancel' | 'yes' | 'no' | 'pause' | 'resume' | 'suspend' | 'restore'
-  | 'finish' | 'stroke' | 'clear' | 'undo' | 'pass' | 'withdraw' | 'visibility' | 'repeat' | 'beginTeam' | 'answered';
+  | 'finish' | 'stroke' | 'clear' | 'undo' | 'pass' | 'withdraw' | 'visibility' | 'repeat' | 'beginTeam' | 'answered'
+  | 'turnMode' | 'controlMode' | 'addPlayer' | 'removePlayer';
 export type RoomSummary = { lab?: boolean; id: string; name: string; phase: Phase; revision: number; ownerId: string };
 export type Identity = { id: string; name: string; role: 'user' | 'tv' | 'guest'; canInvite?: boolean; persistent?: boolean; roomId?: string };
 export type Team = { id: string; name: string; officialId: string; score: number };
-export type Member = { id: string; name: string; teamId: string };
+export type Member = { id: string; name: string; teamId: string; offline: boolean };
 export type Card = { id: string; game: Game; prompt: string; answer: string; forbidden: string[]; items?: string[]; variants?: string[]; explanation?: string };
 export type Sketch = { durationMs:number; elapsedMs:number; steps:number; lines:number[][] };
 export type SketchFilter = {scope:string; category:string; difficulty:number; audience:string};
@@ -91,6 +92,10 @@ export type Move = {
 };
 
 export type RoomView = RoomSummary & {
+  turnMode: 'auto' | 'team';
+  controlMode: 'officials' | 'organizer';
+  controllerId: string;
+  teamActions: Record<string, Action[]>;
   drawingMemberId: string;
   songClues?: boolean; songArchive?: boolean;
   board?: Board | null;
@@ -276,7 +281,8 @@ export function useRoom(id: string, television = false) {
       return true;
     } catch (issue) {
       if (signal?.aborted) return false;
-      setError(issue instanceof ApiError && issue.status === 409 && !move.generate && move.game !== 'morph' && move.game !== 'music' && view.game !== 'music'
+      const roster = move.type === 'addPlayer' || move.type === 'join';
+      setError(issue instanceof ApiError && issue.status === 409 && !roster && !move.generate && move.game !== 'morph' && move.game !== 'music' && view.game !== 'music'
         ? 'Lo stato della partita è cambiato. Controlla la schermata aggiornata.'
         : message(issue));
       await refresh(signal);

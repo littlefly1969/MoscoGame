@@ -32,12 +32,12 @@ export function WordPasses({ value, change }: { value?: number; change: (n: numb
 
 export type GameAvailability = (id:Game)=>{text:string;warning?:boolean};
 
-export function GameChoice({id,selected,availability,choose,multiple=false}: {
-  id:Game; selected:boolean; availability:GameAvailability; choose:(checked:boolean)=>void; multiple?:boolean;
+export function GameChoice({id,selected,availability,choose,central,multiple=false}: {
+  id:Game; selected:boolean; availability:GameAvailability; choose:(checked:boolean)=>void; multiple?:boolean; central:boolean;
 }) {
   const {title,Icon,color}=games[id];
   const status=availability(id);
-  const mode=id==='order'?'Simultanea · senza pulsante':games[id].public?'Al pulsante':'Di squadra';
+  const mode=id==='order'?'Simultanea · senza pulsante':!games[id].public?'Di squadra':central?'Prenota la regia':'Al pulsante';
   return <label className="game-choice">
     <span className={'choice-icon tile-'+color}><Icon aria-hidden="true" size={20}/></span>
     <span className="choice-label">
@@ -49,6 +49,16 @@ export function GameChoice({id,selected,availability,choose,multiple=false}: {
       checked={selected} aria-label={title} aria-describedby={'game-mode-'+id+' game-availability-'+id}
       onChange={event=>choose(event.target.checked)}/>
   </label>;
+}
+
+export function TeamInstructions({ room }: { room: RoomView }) {
+  const central = room.controlMode === 'organizer';
+  return <p className="hint">
+    {central ? 'Nelle prove di squadra l’esecutore usa il telefono della regia.'
+      : room.turnMode === 'team' ? 'Nelle prove di squadra passate il telefono ufficiale a chi esegue la prova.'
+      : 'Chi esegue la prova usa il proprio telefono. Se gioca senza telefono, usa quello ufficiale della squadra.'}
+    {' '}Con «Avvia» si scopre la carta e parte il tempo. Tenete lo schermo nascosto a chi deve indovinare.
+  </p>;
 }
 
 export function BoardEditor({ board, change, rounds, setRounds, room, musicAvailable, availability }: {
@@ -90,8 +100,10 @@ export function BoardEditor({ board, change, rounds, setRounds, room, musicAvail
         onChange={event => change({...board,sketchSeconds:Number(event.target.value)})} /></label>}
     {!!board.weights.words && <WordPasses value={board.wordPasses}
       change={wordPasses => change({...board, wordPasses})} />}
-    <p className="hint">Prima di ogni prova il telefono ufficiale di ogni squadra deve confermare «Sono pronto».</p>
-    {active.some(id=>!games[id].public) && <p className="hint">Per le prove di squadra, dopo il conto alla rovescia l’esecutore preme «Avvia» per scoprire la carta e far partire il tempo.</p>}
+    <p className="hint">{room.controlMode === 'organizer'
+      ? 'Prima di ogni prova la regia conferma «Sono pronto» per ciascuna squadra.'
+      : 'Prima di ogni prova il telefono ufficiale di ogni squadra deve confermare «Sono pronto».'}</p>
+    {active.some(id=>!games[id].public) && <TeamInstructions room={room}/>}
     <h3>{gameIds.length} giochi · {active.length} selezionati · {rounds * room.teams.length} turni</h3>
     <p className="hint">Scegli le prove e regola la frequenza con i cursori. Nei tabelloni brevi alcune prove potrebbero non uscire.</p>
     <div className="button-row">
@@ -103,24 +115,21 @@ export function BoardEditor({ board, change, rounds, setRounds, room, musicAvail
     </div>
     {((uneven && (!board.weights.mime || !board.weights.draw)) || (!musicAvailable && !board.weights.music)) && <p className="hint">
       «Seleziona tutte» lascia fuori le prove senza requisiti.
-      {uneven && (!board.weights.mime || !board.weights.draw) && ' Per Mimo e Disegno servono almeno due persone in ogni squadra.'}
+      {uneven && (!board.weights.mime || !board.weights.draw) && ' Per Mimo e Disegno servono almeno due persone in ogni squadra, anche senza telefono.'}
       {!musicAvailable && !board.weights.music && <> Per Indovina la canzone serve un lettore {room.lab?'locale ':''}attivo con brani.
         {' '}<a href="/audio" target="_blank" rel="noopener noreferrer">Apri il lettore ↗</a></>}
     </p>}
     <div className="weight-list">{gameIds.map(id => {
       const n = board.weights[id] || 0;
       return <div key={id} className="weight-row">
-        <GameChoice id={id} multiple selected={!!n} availability={availability} choose={checked=>weight(id,checked ? 10 : 0)} />
+        <GameChoice id={id} multiple central={room.controlMode === 'organizer'} selected={!!n} availability={availability} choose={checked=>weight(id,checked ? 10 : 0)} />
         <input type="range" min={1} max={100} disabled={!n} aria-label={'Peso di ' + games[id].title}
           value={n || 1} onChange={e => weight(id,Number(e.target.value))} />
         <output>{n ? +(100*n/total).toFixed(1)+'%' : '—'}</output>
       </div>;
     })}</div>
     {!active.length && <Notice error>Seleziona almeno una prova.</Notice>}
-    {(board.weights.mime || board.weights.draw) && uneven && <Notice error>Mimo e Disegno richiedono due giocatori per squadra.</Notice>}
-    {uneven && active.some(k=>k==='words'||k==='lips') && <p className="hint">Con un solo telefono di squadra, il telefono ufficiale fa anche da esecutore. Tieni nascosto lo schermo.</p>}
-    <label className="check-label"><input type="checkbox" checked={board.rotate}
-      onChange={e => change({...board,rotate:e.target.checked})} />Alterna gli esecutori</label>
+    {(board.weights.mime || board.weights.draw) && uneven && <Notice error>Mimo e Disegno richiedono almeno due giocatori per squadra. Contano anche i giocatori senza telefono.</Notice>}
     <label className="check-label"><input type="checkbox" checked={board.variety}
       onChange={e => change({...board,variety:e.target.checked})} />Evita prove consecutive uguali quando possibile</label>
     <details><summary>Modelli su questo dispositivo</summary>
@@ -157,7 +166,8 @@ export function BoardStage({ room, syncedAt, live, send, disabled }: {
   if (!board) return null;
   const team = room.teams.find(t=>t.id===room.currentTeamId);
   const waiting = room.teams.filter(t => !board.readyTeamIds.includes(t.id));
-  const person = room.members.find(p=>p.id===(room.executorId || team?.officialId));
+  const person = room.members.find(p=>p.id===room.executorId);
+  const central = room.controlMode === 'organizer';
   const game = room.game && games[room.game];
   if (room.phase==='roundEnd') return <div className="board-recap" role="status">
     <strong>{room.roundOutcome==='cancelled' ? 'Prova annullata' : 'Prova conclusa'}</strong>
@@ -172,26 +182,32 @@ export function BoardStage({ room, syncedAt, live, send, disabled }: {
       room.actions.includes('retryBoard') && <button className="button button-primary" disabled={disabled}
         onClick={()=>void send?.({type:'retryBoard'})}>Riprova</button> : game && <>
       <strong>Tocca a {team?.name}</strong>
-      <game.Icon size={48} aria-hidden="true" /><h2>{game.title}</h2><p>{game.direction}</p>
-      {room.executorId && <p>Esecutore · {person?.name}</p>}
-      {room.actions.includes('changeExecutor') && <label>Cambia esecutore
+      <game.Icon size={48} aria-hidden="true" /><h2>{game.title}</h2><p>{central && room.game === 'order' ? 'La regia inserisce un ordine per ogni squadra' : game.direction}</p>
+      {room.turnMode !== 'team' && person && <p>Esecutore · {person.name}
+        {central ? ' · telefono della regia' : person.offline && ' · telefono ufficiale'}</p>}
+      {room.turnMode !== 'team' && room.actions.includes('changeExecutor') && <label>Cambia esecutore
         <select value={room.executorId} disabled={disabled} onChange={event=>void send?.({type:'changeExecutor',memberId:event.target.value})}>
-          {room.members.filter(p=>p.teamId===room.currentTeamId && p.id!==team?.officialId).map(p=>
-            <option key={p.id} value={p.id}>{p.name}</option>)}
+          {room.members.filter(p=>p.teamId===room.currentTeamId && (central || p.id!==team?.officialId)).map(p=>
+            <option key={p.id} value={p.id}>{p.name}{p.offline && ' · senza telefono'}</option>)}
         </select>
       </label>}
       {room.phase==='countdown' ? <strong className="count-in" role="timer">{left || 'Via!'}</strong>
         : <>
           <p>Squadre pronte · {board.readyTeamIds.length}/{room.teams.length}</p>
           <p>In attesa di {waiting.map(t => t.name).join(', ')}</p>
-          {room.actions.includes('forceReady') && <details key={room.revision}>
+          {!central && room.actions.includes('forceReady') && <details key={room.revision}>
             <summary>Telefono fuori uso?</summary>
             <p>La regia può far partire il conto alla rovescia senza l’OK di {waiting.map(t=>t.name).join(', ')}.
               Controlla che possano giocare. L’intervento sarà registrato nella cronologia.</p>
             <button type="button" className="button button-danger" disabled={disabled}
               onClick={()=>void send?.({type:'forceReady'})}>Conferma avvio di emergenza</button>
           </details>}
-          {room.actions.includes('confirmReady') &&
+          {central && room.isOwner && room.phase === 'boardReady' && <div className="button-row team-confirmations">
+            {waiting.filter(t=>room.teamActions?.[t.id]?.includes('confirmReady')).map(t=>
+              <button key={t.id} type="button" className="button button-primary" disabled={disabled}
+                onClick={()=>void send?.({type:'confirmReady',teamId:t.id})}>Sono pronto · {t.name}</button>)}
+          </div>}
+          {!central && room.actions.includes('confirmReady') &&
             <button className="button button-primary" disabled={disabled} onClick={()=>void send?.({type:'confirmReady'})}>Sono pronto</button>}
         </>}
     </>}
@@ -214,7 +230,7 @@ export function History({room}: {room: RoomView}) {
         {games[h.game]?.title ?? 'Prova ritirata'}
         {h.forcedBy && <div>Avvio di emergenza · {room.members.find(p=>p.id===h.forcedBy)?.name || 'Regia'}
           {' '}· senza OK di {room.teams.filter(t=>h.missingTeams?.includes(t.id)).map(t=>t.name).join(', ')}</div>}
-        {h.executorId && <> · {room.members.find(p=>p.id===h.executorId)?.name}</>}
+        {room.turnMode !== 'team' && h.executorId && <> · {room.members.find(p=>p.id===h.executorId)?.name}</>}
         {room.teams.map(team=>{
           const score=scores.get(h.turn)?.get(team.id);
           return score ? <div key={team.id}>{team.name} {score>0?'+':''}{score} pt</div> : null;

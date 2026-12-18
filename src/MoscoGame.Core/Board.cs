@@ -123,13 +123,7 @@ public static partial class Engine
         var team=m.Teams[m.Turn%m.Teams.Count];
         m.CurrentTeamId=team.Id;
         var module=Module(m.Game);
-        var executor=ResolveExecutor(m,team,module,"");
-        if(!module.Public && board.Options.Rotate)
-            executor=m.Members.Where(p=>p.TeamId==team.Id && p.Id!=team.OfficialId)
-                .OrderBy(p=>board.History.Count(h=>h.ExecutorId==p.Id))
-                .ThenBy(p=>board.History.FindLastIndex(h=>h.ExecutorId==p.Id))
-                .Select(p=>p.Id).FirstOrDefault() ?? executor;
-        m.ExecutorId=executor;
+        m.ExecutorId=ResolveExecutor(m,team,module,"");
         board.Notice="";
         board.ReadyTeamIds.Clear();
         board.ForcedBy=null;

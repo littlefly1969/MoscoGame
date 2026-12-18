@@ -27,6 +27,7 @@ public sealed class Team
 
 public sealed class Member
 {
+    public bool Offline { get; set; }
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string TeamId { get; set; } = "";
@@ -34,6 +35,7 @@ public sealed class Member
 
 public sealed class Match
 {
+    public List<string> PerformerHistory { get; set; } = [];
     public BoardState? Board { get; set; }
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
@@ -46,6 +48,8 @@ public sealed class Match
     public int Rounds { get; set; } = 3;
     public int Turn { get; set; }
     public string CurrentTeamId { get; set; } = "";
+    public string ControlMode { get; set; } = "officials";
+    public string TurnMode { get; set; } = "auto";
     public string ExecutorId { get; set; } = "";
     public string AnswerTeamId { get; set; } = "";
     public int WindowNumber { get; set; }
@@ -177,6 +181,8 @@ public sealed class ScoreMove
 
 public sealed class RoomView
 {
+    public Dictionary<string,List<string>> TeamActions { get; set; } = [];
+    public string ControllerId { get; set; } = "";
     public bool SongClues { get; set; }
     public bool SongArchive { get; set; }
     public int WordPasses { get; set; }
@@ -192,6 +198,8 @@ public sealed class RoomView
     public List<Member> Members { get; set; } = [];
     public string TeamId { get; set; } = "";
     public string CurrentTeamId { get; set; } = "";
+    public string ControlMode { get; set; } = "officials";
+    public string TurnMode { get; set; } = "auto";
     public string ExecutorId { get; set; } = "";
     public string AnswerTeamId { get; set; } = "";
     public string Window { get; set; } = "";

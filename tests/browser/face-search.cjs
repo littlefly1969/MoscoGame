@@ -1,7 +1,36 @@
 // Exercise the packaged browser and the extraction logic without any online search.
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
-const {collect,permitted}=require(process.env.MOSCO_EXTRACTOR || '../../src/MoscoGame.Api/google-images.cjs');
+const {collect,permitted,lookup}=require(process.env.MOSCO_EXTRACTOR || '../../src/MoscoGame.Api/google-images.cjs');
+
+// A 200 document can start a second navigation after DOMContentLoaded.
+// Exercise the real route handler and Chromium without contacting Google.
+async function checkNavigation(browser,status,location,expected) {
+  const context=await browser.newContext({offline:true});
+  const urls=[];
+  const fixture={newContext:()=>({
+    newPage:()=>context.newPage(),
+    close:()=>context.close(),
+    route:(pattern,handle)=>context.route(pattern,route=>handle({
+      request:()=>route.request(),
+      abort:()=>route.abort(),
+      fetch:async options=>{
+        urls.push(route.request().url());
+        assert.equal(options.maxRedirects,0);
+        const code=urls.length===1 ? 200 : status;
+        if(!code) throw Error('offline');
+        return {status:()=>code,ok:()=>code===200,headers:()=>({location})};
+      },
+      fulfill:()=>route.fulfill({contentType:'text/html',body:urls.length===1
+        ? '<script>setTimeout(()=>location.replace("/search?second=1"),100)</script>'
+        : '<p>End</p>'})
+    }))
+  })};
+  const result=await lookup(fixture,'Prova',0);
+  assert.equal(result.error,expected);
+  assert.equal(urls.length,2);
+  assert.equal(urls[1],'https://www.google.com/search?second=1');
+}
 async function run(){
   const allowed=url=>permitted({url:()=>url,method:()=>'GET',isNavigationRequest:()=>false,resourceType:()=>'image'});
   assert.equal(allowed('https://encrypted-tbn0.gstatic.com/images?id=test'),true);
@@ -45,6 +74,12 @@ async function run(){
     });
     const {results}=await page.evaluate(collect);
     assert.deepEqual(results.map(x=>x.source),['https://example.org/a','https://example.org/b','https://example.org/c']);
+    await checkNavigation(browser,302,'https://consent.google.com/m','consent');
+    await checkNavigation(browser,302,'/sorry/index','challenge');
+    await checkNavigation(browser,302,'https://example.org/','redirect');
+    await checkNavigation(browser,403,null,'denied');
+    await checkNavigation(browser,429,null,'limit');
+    await checkNavigation(browser,0,null,'network');
     console.log('OK: anteprime del browser, ordine, doppioni e origini.');
   } finally {await browser.close();}
 }

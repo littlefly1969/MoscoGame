@@ -34,7 +34,7 @@ class Handler(socketserver.StreamRequestHandler):
             )
             if 0 < len(result.stdout) <= MAX_OUTPUT:
                 status = json.loads(result.stdout).get("google")
-                if not blocked and status in ("challenge", "limit", "denied", "consent"):
+                if not blocked and status in ("challenge", "limit", "denied", "consent", "redirect"):
                     Handler.blocked_until = time.monotonic() + 1800
                     Handler.reason = status
                 self.wfile.write(result.stdout)

@@ -1,9 +1,12 @@
-"""One name in, up to five normalized JPEG candidates out. No browser or OpenAI session."""
+"""One name in, up to five normalized JPEG candidates out. No account session."""
 import base64
 import html
 import json
 import re
 import sys
+import os
+import signal
+import subprocess
 import time
 import unicodedata
 from urllib.error import HTTPError
@@ -290,7 +293,9 @@ def analyze(data, detector, source, license_text):
     warning = "Controlla posa, luce e nitidezza." if score < 65 or face[-1] < .85 else ""
     ok, jpeg = cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 94])
     if ok:
-        return dict(info=dict(source=source, license=license_text, points=points, score=score,
+        small = cv2.resize(gray, (9, 8), interpolation=cv2.INTER_AREA)
+        fingerprint = int.from_bytes(np.packbits(small[:, 1:] > small[:, :-1]).tobytes(), "big")
+        return dict(_hash=fingerprint, info=dict(source=source, license=license_text, points=points, score=score,
                               warning=warning), jpeg=base64.b64encode(jpeg).decode("ascii"))
 
 
@@ -351,26 +356,103 @@ def shortlist(article, catalogue):
     return sorted(selected.values(), key=quality)
 
 
-def find_photos(name, page, detector):
+def alternative_photos(name, page, detector, budget=55):
     start = time.monotonic()
     # Each source can use the unused time of earlier ones. Leave headroom
     # for JPEG encoding and IPC within the worker's 70-second cutoff.
     cache = {}
-    article, wikipedia = collect(wikipedia_candidates(name, page, start + 20), "upload.wikimedia.org",
-                                 detector, start + 20, cache)
-    catalogue, commons = collect(candidates(name, page, start + 40), "upload.wikimedia.org",
-                                 detector, start + 40, cache)
+    article, wikipedia = collect(wikipedia_candidates(name, page, start + budget * 20 / 55), "upload.wikimedia.org",
+                                 detector, start + budget * 20 / 55, cache)
+    catalogue, commons = collect(candidates(name, page, start + budget * 40 / 55), "upload.wikimedia.org",
+                                 detector, start + budget * 40 / 55, cache)
     openverse = None
     if not article and not catalogue:
-        catalogue, openverse = collect(flickr_candidates(name, page, start + 55), "live.staticflickr.com",
-                                       detector, start + 55, cache)
+        catalogue, openverse = collect(flickr_candidates(name, page, start + budget), "live.staticflickr.com",
+                                       detector, start + budget, cache)
     return dict(photos=shortlist(article, catalogue), commons=commons, openverse=openverse, wikipedia=wikipedia)
+
+
+def browser_query(name, page):
+    # A per-query process group also bounds the lifetime of Chromium children.
+    proc = subprocess.Popen(
+        ["/usr/local/bin/node", "/opt/faces/google-images.cjs"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        start_new_session=True, env={"HOME": "/tmp", "PATH": "/usr/local/bin:/usr/bin:/bin",
+                                     "PLAYWRIGHT_BROWSERS_PATH": "/opt/chromium"})
+    try:
+        data, _ = proc.communicate(json.dumps(dict(name=name, page=page)).encode(), timeout=20)
+        if proc.returncode or len(data) > 14_000_000:
+            return dict(error="browser")
+        return json.loads(data)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.communicate()
+        return dict(error="timeout")
+
+
+def google_photos(name, page, detector):
+    try:
+        reply = browser_query(name, page)
+    except (ValueError, OSError):
+        return [], "browser"
+    if not isinstance(reply, dict) or not isinstance(reply.get("rows", []), list):
+        return [], "format"
+    photos = []
+    for row in reply.get("rows", [])[:50]:
+        if not isinstance(row, dict):
+            continue
+        try:
+            source, raw = row["source"], row["image"]
+            if not isinstance(source, str) or not isinstance(raw, str) or len(raw)>260000 or len(source)>300:
+                continue
+            url = urlsplit(source)
+            if url.scheme != "https" or not url.hostname or url.username or url.password or url.port:
+                continue
+            photo = analyze(base64.b64decode(raw, validate=True), detector, source, "")
+            if not photo or photo["info"]["score"] < 65 or photo["info"]["warning"]:
+                continue
+            photo["info"]["google"] = True
+            if add_distinct(photos, photo) and len(photos) == 5:
+                break
+        except (KeyError, ValueError, OSError, cv2.error):
+            continue
+    return photos, None if photos else reply.get("error") or "empty"
+
+
+def add_distinct(photos, photo):
+    # Compare the same aligned face region even when previews differ in size.
+    for previous in photos:
+        if previous["jpeg"] == photo["jpeg"]:
+            return False
+        if "_hash" in previous and "_hash" in photo and (previous["_hash"] ^ photo["_hash"]).bit_count() <= 5:
+            return False
+    photos.append(photo)
+    return True
+
+
+def find_photos(name, page, detector, *, google=False, alternatives=False, blocked=None):
+    photos, status = (google_photos(name, page, detector) if google and not blocked
+                      else ([], blocked or "disabled"))
+    result = dict(google=status)
+    if alternatives and len(photos)<5:
+        fallback = alternative_photos(name, page, detector, 36 if google else 55)
+        for photo in fallback.pop("photos"):
+            if add_distinct(photos, photo) and len(photos)==5:
+                break
+        result.update(fallback)
+    for photo in photos:
+        photo.pop("_hash", None)
+    return dict(result, photos=photos)
 
 
 def run(request):
     cv2.setNumThreads(1)
     detector = cv2.FaceDetectorYN.create("/opt/faces/yunet.onnx", "", (320, 320), .72, .3)
-    return find_photos(request["name"], request["page"], detector)
+    return find_photos(request["subject"], request["page"], detector, google=request.get("google") is True,
+                       alternatives=request.get("alternativeSources") is True, blocked=request.get("blocked"))
 
 
 if __name__ == "__main__":

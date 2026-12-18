@@ -12,11 +12,13 @@ from run import MoscoGameIntegration, loopback_origin
 class PhotoService(socketserver.StreamRequestHandler):
     """First search succeeds, the next one has no compatible replacement."""
     found = False
+    requests = []
 
     def handle(self):
         request = json.loads(self.rfile.readline(2048))
         result = dict(photos=[], wikipedia="empty", commons="empty", openverse="empty")
-        if request["name"] == "Luna Rossa" and not PhotoService.found:
+        PhotoService.requests.append(request)
+        if request["subject"] == "Luna Rossa" and request["alternativeSources"] is True and not PhotoService.found:
             PhotoService.found = True
             result.update(photos=[dict(jpeg="/9j/2Q==", info=dict(
                 source="https://commons.wikimedia.org/?curid=42", license="CC0",
@@ -39,7 +41,8 @@ def exercise(case, mock_photos=False):
                    model="", difficulty=3, instructions="Scegli un attore", topic="Teatro", audience="Adulti")
     post("", {**options, "scope":"global"}, 403)
     post("", {**options, "target":0}, 400)
-    batch = "/" + post("", options)["id"] + "/state/"
+    batch = "/" + post("", {**options, "alternativeSources":True})["id"] + "/state/"
+    case.assertTrue(get()["batches"][0]["options"]["alternativeSources"])
     post("", options, 409)
     post(batch+"pause", {}, 409, other)
     post(batch+"pause", {})
@@ -87,6 +90,7 @@ def exercise(case, mock_photos=False):
     case.assertEqual(retried["state"], "missing")
     if mock_photos:
         case.assertIn("Wikipedia", retried["note"])
+        case.assertTrue(all(r["alternativeSources"] for r in PhotoService.requests))
         case.assertEqual(get(path)["photos"], initial)
     item["revision"] = retried["revision"]
     post(path, {**item,"action":"reject"})
@@ -141,6 +145,7 @@ def exercise(case, mock_photos=False):
     # A large reviewed group must reach the database through the PC connector too.
     link.poll()
     large = "/" + post("", {**options, "target":10})["id"] + "/state/"
+    case.assertFalse(get()["batches"][0]["options"]["alternativeSources"])
     try:
         for _ in range(120):
             job = link.poll()

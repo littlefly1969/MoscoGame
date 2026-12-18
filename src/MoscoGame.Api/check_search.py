@@ -42,7 +42,7 @@ class PhotoTests(unittest.TestCase):
 
         with patch.object(search.time, "sleep"), patch.object(search, "analyze", side_effect=analyze), \
              patch.object(search, "read", side_effect=[it, en, metadata, b"1", b"2", b"3", b"4", common, b"5"]) as read:
-            result = search.find_photos("Mario Rossi", 0, None)
+            result = search.alternative_photos("Mario Rossi", 0, None)
             calls = read.call_args_list
             self.assertEqual([x.args[1] for x in calls[:3]],
                              ["it.wikipedia.org", "en.wikipedia.org", "commons.wikimedia.org"])
@@ -88,7 +88,7 @@ class PhotoTests(unittest.TestCase):
                 side_effect=[TimeoutError(), b'{"error":{"code":"maxlag"}}',
                              json.dumps({"query": {"pages": [self.photo(1, "Alt.jpg")]}}).encode(), b"data"]), \
              patch.object(search, "analyze", return_value={"info": {"score": 88}}):
-            result = search.find_photos("Mario Rossi", 0, None)
+            result = search.alternative_photos("Mario Rossi", 0, None)
             self.assertEqual(len(result["photos"]), 1)
             self.assertEqual(result["wikipedia"], "lag")
             self.assertIsNone(result["commons"])
@@ -152,7 +152,7 @@ class PhotoTests(unittest.TestCase):
         busy = b'{"error":{"code":"cirrussearch-too-busy-error","info":"private"}}'
         with patch.object(search.time,"sleep"), patch.object(search,"read",side_effect=[b"{}",b"{}",busy,b"{}",data,b"JPEG"]) as read, \
              patch.object(search,"analyze",return_value={"info":{"score":85}}) as analyze:
-            result = search.find_photos("Nome Persona",0,None)
+            result = search.alternative_photos("Nome Persona",0,None)
             self.assertEqual(result["commons"],"busy")
             self.assertEqual(len(result["photos"]),1)
             self.assertEqual(read.call_count,6)
@@ -168,15 +168,54 @@ class PhotoTests(unittest.TestCase):
         with patch.object(search.time,"sleep"), patch.object(search,"candidates",return_value=[("url","src","cc")]), \
              patch.object(search,"read",return_value=b"data"), patch.object(search,"analyze",return_value=hit), \
              patch.object(search,"flickr_candidates") as other:
-            self.assertEqual(search.find_photos("Nome",0,None)["photos"],[hit])
+            self.assertEqual(search.alternative_photos("Nome",0,None)["photos"],[hit])
             other.assert_not_called()
         with patch.object(search,"read",side_effect=[b"{}",b"{}",b"{}",b'{"results":[]}']) as read:
-            self.assertEqual(search.find_photos("Nome",0,None),dict(photos=[],commons="empty",openverse="empty",wikipedia="empty"))
+            self.assertEqual(search.alternative_photos("Nome",0,None),dict(photos=[],commons="empty",openverse="empty",wikipedia="empty"))
             self.assertEqual(read.call_count,4)
         with patch.object(search,"read",side_effect=[b"{}",b"{}",b'{"error":{"code":"ratelimited","info":"private"}}',
                                                      TimeoutError("private")]):
-            result = search.find_photos("Nome",0,None)
+            result = search.alternative_photos("Nome",0,None)
             self.assertEqual(result,dict(photos=[],commons="limit",openverse="timeout",wikipedia="empty"))
+
+    def test_source_consent(self):
+        # No implicit lookup, including while Google is throttled or disabled.
+        with patch.object(search, "alternative_photos") as other, patch.object(search, "browser_query") as browser:
+            self.assertEqual(search.find_photos("Nome", 0, None), dict(photos=[], google="disabled"))
+            browser.assert_not_called()
+            self.assertEqual(search.find_photos("Nome", 0, None, google=True, blocked="challenge")["google"], "challenge")
+            browser.assert_not_called()
+            browser.return_value = {"error":"limit"}
+            self.assertEqual(search.find_photos("Nome", 0, None, google=True)["photos"], [])
+            other.assert_not_called()
+            other.return_value = dict(photos=[{"jpeg":"a"}])
+            self.assertEqual(search.find_photos("Nome", 0, None, alternatives=True)["photos"], [{"jpeg":"a"}])
+            other.assert_called_once()
+            browser.assert_called_once()
+
+    def test_google_order_and_filling(self):
+        def row(index):
+            return dict(image=base64.b64encode(str(index).encode()).decode(),
+                        source=f"https://example.org/{index}")
+        def analyze(data, detector, source, license_text):
+            score = 44 if data==b"0" else 71+int(data)
+            return dict(info=dict(license=license_text,source=source,score=score,warning=""),
+                        jpeg=data.decode())
+        with patch.object(search, "alternative_photos") as other, patch.object(search, "browser_query") as browser, \
+                patch.object(search, "analyze", side_effect=analyze):
+            browser.return_value = dict(rows=[row(i) for i in [0,1,1,2,3,4,5,6]])
+            result=search.find_photos("Nome", 2, None, google=True, alternatives=True)
+            self.assertEqual([x["jpeg"] for x in result["photos"]],list("12345"))
+            self.assertTrue(all(x["info"]["google"] for x in result["photos"]))
+            browser.assert_called_once_with("Nome", 2)
+            other.assert_not_called()
+            browser.return_value = dict(rows=[row(1), row(2)])
+            self.assertEqual(len(search.find_photos("Nome", 2, None, google=True)["photos"]),2)
+            other.assert_not_called()
+            other.return_value=dict(photos=[dict(jpeg=str(n)) for n in [2,3,4,5,6]])
+            result=search.find_photos("Nome", 2, None, google=True, alternatives=True)
+            self.assertEqual([x["jpeg"] for x in result["photos"]],list("12345"))
+            self.assertFalse(search.add_distinct([{"jpeg":"a","_hash":1}],{"jpeg":"b","_hash":3}))
 
     def test_alignment(self):
         try:

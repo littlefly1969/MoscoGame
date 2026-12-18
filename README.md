@@ -112,7 +112,7 @@ Il gioco alterna le squadre. Un successo fuori turno non sposta la rotazione. Do
 
 In **Regia → Le mie risorse → Archivio disegni AI** prepara da 1 a 200 disegni. L’elenco parte con le soluzioni coperte. Dopo aver esaminato e approvato almeno una carta di quel lotto, puoi scegliere **Approva le restanti** senza vedere i soggetti. In partita scegli tema, pubblico e difficoltà. Anche con ChatGPT attivo per le altre prove, il disegno proviene unicamente dall’archivio. [Preparazione e regole](docs/DISEGNI.md).
 
-Per i ritratti dei personaggi e le foto di Zoom la ricerca include Wikipedia in italiano e inglese. I volti richiedono sempre la revisione e l’approvazione individuale.
+Nei [lotti personaggi](docs/MORPHING.md) la casella **Usa anche fonti alternative** è disattivata per ogni nuovo lotto. La ricerca automatica su Google Immagini richiede autorizzazione e configurazione del server. I volti richiedono sempre la revisione e l’approvazione individuale. Zoom fotografico conserva la ricerca su Wikipedia e Commons.
 
 ### Carte da preparare prima di giocare
 

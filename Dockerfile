@@ -5,6 +5,11 @@ RUN npm ci
 COPY web/ ./
 RUN npm run build
 
+FROM node:24-bookworm-slim AS browser
+WORKDIR /browser
+COPY tests/browser/package*.json ./
+RUN npm ci --ignore-scripts && PLAYWRIGHT_BROWSERS_PATH=/opt/chromium node node_modules/playwright/cli.js install --only-shell chromium
+
 FROM node:24-bookworm-slim AS echo
 WORKDIR /echo
 COPY tools/alexa/package*.json ./
@@ -47,8 +52,14 @@ COPY src/MoscoGame.Api/search.py src/MoscoGame.Api/check_search.py src/MoscoGame
 RUN /opt/faces/bin/python -I /opt/faces/search.py --check
 
 FROM noble
-RUN sh /tmp/install-ubuntu.sh python3 libglib2.0-0t64 libgomp1
+RUN sh /tmp/install-ubuntu.sh python3 libglib2.0-0t64 libgomp1 fonts-liberation \
+    libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libcairo2 libcups2t64 \
+    libdbus-1-3 libdrm2 libgbm1 libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 \
+    libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2
 COPY --from=faces /opt/faces /opt/faces
+COPY --from=browser /opt/chromium /opt/chromium
+COPY --from=browser /browser/node_modules /opt/faces/node_modules
+COPY src/MoscoGame.Api/google-images.cjs /opt/faces/
 RUN /opt/faces/bin/python -I /opt/faces/search.py --check && /opt/faces/bin/python -I /opt/faces/check_search.py
 LABEL org.opencontainers.image.source="https://github.com/littlefly1969/MoscoGame"
 WORKDIR /app

@@ -6,6 +6,7 @@ import { defaultPoints, Editor, type Draft } from './PortraitArchive';
 import { Notice } from './ui';
 
 type Options = {
+  alternativeSources: boolean;
   target: number; scope: 'private'|'global'; topic: string; audience: string; instructions: string;
   model: string; category: string; nationality: string; era: string; difficulty: number;
 };
@@ -19,8 +20,8 @@ type Batch = {
 };
 const labels = {search: 'Ricerca foto', ready: 'Pronta', manual: 'Da verificare', missing: 'Senza nuove foto'};
 type Summary = {id: string; revision: number; name: string; state: keyof typeof labels; note: string};
-type Queue = {batches: Batch[]; drafts: Summary[]; canPublish: boolean; defaults: string};
-type Photo = {id: string; info: {wikipedia?: 'it' | 'en'; source: string; license: string; points: number[][]; score: number; warning: string}};
+type Queue = {googleEnabled: boolean; batches: Batch[]; drafts: Summary[]; canPublish: boolean; defaults: string};
+type Photo = {id: string; info: {google?: boolean; wikipedia?: 'it' | 'en'; source: string; license: string; points: number[][]; score: number; warning: string}};
 type Detail = {row: {sheet: Sheet; revision: number; model: string}; photos: Photo[]};
 type Submit = (path: string, data: object, advance?: boolean) => Promise<void>;
 const root = '/api/people';
@@ -51,7 +52,7 @@ function Setup({queue, submit, busy}: {queue: Queue; submit: Submit; busy: boole
   return <form className="stack" onSubmit={event => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget));
-    void submit('', {...data, target: Number(data.target), difficulty: Number(data.difficulty), model: data.model || ''});
+    void submit('', {...data, alternativeSources: data.alternativeSources==='on', target: Number(data.target), difficulty: Number(data.difficulty), model: data.model || ''});
   }}>
     <div className="portrait-heading"><strong>Prepara nuove carte</strong>
       <button type="button" className={btn} onClick={() => retry(n => n+1)}>Verifica ChatGPT</button>
@@ -85,7 +86,16 @@ function Setup({queue, submit, busy}: {queue: Queue; submit: Submit; busy: boole
           defaultValue={last?.instructions ?? queue.defaults} />
         <p className="hint">Le istruzioni restano disponibili per il prossimo lotto. Il formato e i controlli sono fissi.</p>
       </details>
-      <p className="hint">ChatGPT riceve i criteri e i nomi delle proposte recenti da escludere. Per le foto il server cerca il nome su Wikipedia in italiano e inglese e su Wikimedia Commons. Se non trova ritratti adatti, cerca lo stesso nome su Flickr tramite Openverse. Le immagini restano fuori da ChatGPT.</p>
+      <div className="stack">
+        <strong>Ricerca dei volti · Google Immagini</strong>
+        <p className="hint">Il server cerca il nome e propone le prime cinque foto idonee in ordine di ricerca. Le immagini restano fuori da ChatGPT.</p>
+        <label className="check-label">
+          <input type="checkbox" name="alternativeSources" defaultChecked={false} autoComplete="off" />
+          Usa anche fonti alternative
+        </label>
+        <p className="hint">Solo per questo lotto. Se mancano foto, completa le proposte con Wikipedia, Wikimedia Commons e Flickr tramite Openverse.</p>
+        {!queue.googleEnabled && <Notice>Google Immagini non è abilitato sul server. Lasciando la casella vuota prepari solo le schede e potrai caricare i ritratti a mano.</Notice>}
+      </div>
       <p className="hint">Puoi chiudere il browser. Se usi il connettore locale, lascialo acceso e aggiornato. Ogni scarto richiede un sostituto.</p>
       <button className="button button-primary" disabled={!chat?.online || !chat.compatible}>Prepara il lotto</button>
     </fieldset>
@@ -167,16 +177,17 @@ function Review({item, scope, submit, busy}: {item: Summary; scope: Options['sco
   return <fieldset className="stack" disabled={busy}>
     <div ref={heading} className="portrait-heading"><strong>{item.name}</strong><small>{detail.row.model}</small></div>
     {item.note && <p className="hint">{item.note}</p>}
+    {detail.photos.length>0 && detail.photos.length<5 && <p className="hint">{detail.photos.length} di 5 foto disponibili. Puoi cercarne altre o scegliere tra queste.</p>}
     <div className="people-options">
       {detail.photos.map((p,i) => <button key={p.id} type="button" aria-pressed={p.id===selected?.id}
         onClick={() => select(p)}><img alt={'Foto '+(i+1)} src={endpoint(p.id)} />
-        <small>{p.info.wikipedia ? 'Wikipedia ' + p.info.wikipedia.toUpperCase()
+        <small>{p.info.google ? 'Google Immagini' : p.info.wikipedia ? 'Wikipedia ' + p.info.wikipedia.toUpperCase()
           : p.info.source.startsWith('https://www.flickr.com/') ? 'Flickr' : 'Commons'}</small>
         <span>{p.info.score}/100</span></button>)}
     </div>
-    {selected && <p className="hint"><a href={selected.info.source} target="_blank" rel="noreferrer">{selected.info.source.startsWith('https://www.flickr.com/')?'Fonte su Flickr':'Fonte su Commons'} ↗</a>
+    {selected && <p className="hint"><a href={selected.info.source} target="_blank" rel="noreferrer">{selected.info.google?'Pagina originale':selected.info.source.startsWith('https://www.flickr.com/')?'Fonte su Flickr':'Fonte su Commons'} ↗</a>
       {' · '}{selected.info.license} {selected.info.warning}</p>}
-    <p className="hint">La ricerca include Wikipedia in italiano e inglese. Il punteggio valuta la qualità della foto. Prima di approvare verifica sulla fonte identità, autore e licenza. Controlla ritaglio, punti e indizi. Ctrl o ⌘ + Invio approva dopo la conferma.</p>
+    <p className="hint">Il punteggio valuta la qualità della foto. Prima di approvare verifica sulla fonte identità, autore e licenza. Controlla ritaglio, punti e indizi. Ctrl o ⌘ + Invio approva dopo la conferma.</p>
     <div className="button-row">
       <button className={btn} onClick={() => void act('restart')}>Riprova dalla prima pagina</button>
       <button className={btn} onClick={() => void act('retry')}>Cerca altre foto</button>
@@ -304,6 +315,7 @@ function Panel() {
         <span>{active.options.scope==='global'?'Tutti gli organizzatori':'Archivio personale'} · {active.state==='paused'?'In pausa':
           drafts.length+active.approved<active.options.target?'Preparazione in corso':drafts.some(x=>x.state==='search')?'Ricerca foto':'In attesa di revisione'}</span>
       </div>
+      <p className="hint">{queue.googleEnabled ? 'Google Immagini' : 'Google Immagini non abilitato'} · Fonti alternative {active.options.alternativeSources?'attive':'disattivate'}</p>
       <progress aria-label="Carte approvate" max={active.options.target} value={active.approved} />
       <div className="people-counts">
         {Object.entries(labels).map(([key,title]) => <span key={key}><b>{drafts.filter(row=>row.state===key).length}</b> {title}</span>)}

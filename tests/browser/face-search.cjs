@@ -1,7 +1,49 @@
 // Exercise the packaged browser and the extraction logic without any online search.
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
-const {collect,permitted,lookup}=require(process.env.MOSCO_EXTRACTOR || '../../src/MoscoGame.Api/google-images.cjs');
+const {collect,permitted,lookup,verify,manualResource}=require(process.env.MOSCO_EXTRACTOR || '../../src/MoscoGame.Api/google-images.cjs');
+
+async function manualPage(browser) {
+  const session={}, urls=[];
+  // A local, synthetic button stands in for the interactive page. No Internet traffic.
+  const fixture={newContext:async options=>{
+    const c=await browser.newContext({...options,offline:true});
+    return {
+      newPage:()=>c.newPage(),close:()=>c.close(),unrouteAll:opts=>c.unrouteAll(opts),
+      route:(pattern,handle)=>c.route(pattern,route=>handle({
+        request:()=>route.request(),abort:()=>route.abort(),
+        fetch:async ()=>{
+          urls.push(route.request().url());
+          const step=urls.length;
+          const code=[0,302,429,302,200][step];
+          return {status:()=>code,ok:()=>code===200,headers:()=>({location:step===1?'/sorry/index':urls[0]})};
+        },
+        fulfill:options=>options.response?route.fulfill({contentType:'text/html',body:urls.length===2
+          ? '<button style="width:200px;height:80px" onclick="location.href=\'/sorry/index?done=1\'">Test</button>'
+          : '<a data-docid="item" href="https://example.org"><img></a><script>document.images[0].src=document.createElement("canvas").toDataURL("image/jpeg")</script>'})
+          :route.fulfill(options)
+      }))
+    };
+  }};
+  try {
+    assert.equal((await lookup(fixture,'Prova',0,session)).error,'challenge');
+    assert.equal(urls.length,1);
+    const screen=await verify(session,{action:'open'});
+    assert.equal(screen.state,'waiting');
+    assert.ok(screen.image.startsWith('/9j/'));
+    const stale=await verify(session,{action:'click',frame:0,x:45,y:34});
+    assert.equal(stale.state,'waiting');
+    assert.equal(urls.length,2);
+    const ok=await verify(session,{action:'click',frame:stale.frame,x:45,y:34});
+    assert.equal(ok.state,'verified');
+    assert.equal(ok.image,undefined);
+    const recovered=await lookup(fixture,'Prova',0,session);
+    assert.equal(recovered.rows.length,1);
+    assert.equal(urls.length,4);
+    assert.equal(urls[0],urls[3]);
+    assert.equal((await verify(session,{action:'open'})).state,'expired');
+  } finally {await session.context?.close();}
+}
 
 // A 200 document can start a second navigation after DOMContentLoaded.
 // Exercise the real route handler and Chromium without contacting Google.
@@ -22,14 +64,14 @@ async function checkNavigation(browser,status,location,expected) {
         return {status:()=>code,ok:()=>code===200,headers:()=>({location})};
       },
       fulfill:()=>route.fulfill({contentType:'text/html',body:urls.length===1
-        ? '<script>setTimeout(()=>location.replace("/search?second=1"),100)</script>'
+        ? '<script>setTimeout(()=>location.replace(location.href+"&second=1"),100)</script>'
         : '<p>End</p>'})
     }))
   })};
   const result=await lookup(fixture,'Prova',0);
   assert.equal(result.error,expected);
   assert.equal(urls.length,2);
-  assert.equal(urls[1],'https://www.google.com/search?second=1');
+  assert.equal(urls[1],urls[0]+"&second=1");
 }
 async function run(){
   const allowed=url=>permitted({url:()=>url,method:()=>'GET',isNavigationRequest:()=>false,resourceType:()=>'image'});
@@ -39,6 +81,12 @@ async function run(){
     assert.equal(allowed(url),false);
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
   try {
+    const resource=url=>manualResource({url:()=>url,method:()=>'POST'});
+    assert.ok(resource('https://www.google.com/recaptcha/api2/test'));
+    for (const url of ['https://www.google.com/search','http://www.google.com/recaptcha/',
+      'https://accounts.google.com/recaptcha/','https://www.google.com.example.org/recaptcha/'])
+      assert.equal(resource(url),false);
+    await manualPage(browser);
     const page=await browser.newPage({offline:true});
     await page.evaluate(async ()=>{
       const canvas=document.createElement('canvas');

@@ -105,3 +105,10 @@
 .face-preview img { max-width: 22rem; justify-self: center; }
 .people-file { flex: 1 1 16rem; }
 .people .portrait-heading { scroll-margin-block-start: 1.5rem; }
+.google-verification { padding: 1rem; border: 1px solid var(--mint); border-radius: .9rem; }
+.google-verification strong { color: var(--mint); }
+.google-page {
+  display: block; width: min(100%, 480px); justify-self: center; padding: 0;
+  border: none; background: white; cursor: pointer; touch-action: manipulation;
+}
+.google-page img { display: block; width: 100%; aspect-ratio: 480 / 740; }

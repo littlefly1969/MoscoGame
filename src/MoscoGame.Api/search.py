@@ -4,9 +4,6 @@ import html
 import json
 import re
 import sys
-import os
-import signal
-import subprocess
 import time
 import unicodedata
 from urllib.error import HTTPError
@@ -208,45 +205,6 @@ def wikipedia_candidates(name, page, deadline=None):
             yield from commons_file(pages[title], ordered[title])
 
 
-def flickr_candidates(name, page, deadline=None):
-    clean = " ".join(re.findall(r"[\w’-]+", name))
-    if not clean:
-        return
-    query = dict(q=f'"{clean}"', source="flickr", license="by,by-sa,cc0",
-                 mature="false", page=page + 1, page_size=10)
-    data = lookup("https://api.openverse.org/v1/images/?" + urlencode(query), "api.openverse.org", deadline)
-    if not isinstance(data.get("results"), list):
-        raise SearchError("format")
-    for item in data["results"][:10]:
-        if not isinstance(item, dict) or item.get("source") != "flickr" or item.get("mature") or item.get("sensitive"):
-            continue
-        kind, version = item.get("license"), item.get("license_version")
-        if kind not in ("by", "by-sa", "cc0") or version not in ("1.0", "2.0", "2.5", "3.0", "4.0"):
-            continue
-        if kind == "cc0" and version != "1.0":
-            continue
-        creator = item.get("creator")
-        author = " ".join(creator.split()) if isinstance(creator, str) else ""
-        if (not author and kind != "cc0") or any(c in author for c in "<>"):
-            continue
-        # Construct both URLs from matching IDs. Never fetch arbitrary indexed URLs.
-        page_match = re.fullmatch(r"https?://(?:www\.)?flickr\.com/photos/([A-Za-z0-9_@.-]+)/([0-9]+)/?",
-                                  str(item.get("foreign_landing_url")))
-        image = re.fullmatch(r"https?://(?:live|farm[0-9]+)\.staticflickr\.com/([0-9]+)/([0-9]+)_([A-Za-z0-9]+)(?:_[a-z0-9]+)?\.jpg",
-                             str(item.get("url")), re.I)
-        if not page_match or not image or page_match[2] != image[2] or page_match[1] in (".", ".."):
-            continue
-        source = f"https://www.flickr.com/photos/{page_match[1]}/{page_match[2]}/"
-        url = f"https://live.staticflickr.com/{image[1]}/{image[2]}_{image[3]}_b.jpg"
-        license_url = ("https://creativecommons.org/publicdomain/zero/1.0/" if kind == "cc0"
-                       else f"https://creativecommons.org/licenses/{kind}/{version}/")
-        label = "CC0" if kind == "cc0" else "CC " + kind.upper()
-        credit = " · ".join(filter(None, (f"{label} {version}", author, license_url,
-                                           "Flickr via Openverse", "Ritaglio adattato, stessa licenza")))
-        if len(credit) <= 300 and len(source) <= 300:
-            yield url, source, credit
-
-
 def analyze(data, detector, source, license_text, min_side=160):
     if not data.startswith((b"\xff\xd8\xff", b"\x89PNG", b"RIFF")):
         return
@@ -361,43 +319,14 @@ def alternative_photos(name, page, detector, budget=55):
     # Each source can use the unused time of earlier ones. Leave headroom
     # for JPEG encoding and IPC within the worker's 70-second cutoff.
     cache = {}
-    article, wikipedia = collect(wikipedia_candidates(name, page, start + budget * 20 / 55), "upload.wikimedia.org",
-                                 detector, start + budget * 20 / 55, cache)
-    catalogue, commons = collect(candidates(name, page, start + budget * 40 / 55), "upload.wikimedia.org",
-                                 detector, start + budget * 40 / 55, cache)
-    openverse = None
-    if not article and not catalogue:
-        catalogue, openverse = collect(flickr_candidates(name, page, start + budget), "live.staticflickr.com",
-                                       detector, start + budget, cache)
-    return dict(photos=shortlist(article, catalogue), commons=commons, openverse=openverse, wikipedia=wikipedia)
+    article, wikipedia = collect(wikipedia_candidates(name, page, start + budget * .5), "upload.wikimedia.org",
+                                 detector, start + budget * .5, cache)
+    catalogue, commons = collect(candidates(name, page, start + budget), "upload.wikimedia.org",
+                                 detector, start + budget, cache)
+    return dict(photos=shortlist(article, catalogue), commons=commons, wikipedia=wikipedia)
 
 
-def browser_query(name, page):
-    # A per-query process group also bounds the lifetime of Chromium children.
-    proc = subprocess.Popen(
-        ["/usr/local/bin/node", "/opt/faces/google-images.cjs"],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-        start_new_session=True, env={"HOME": "/tmp", "PATH": "/usr/local/bin:/usr/bin:/bin",
-                                     "PLAYWRIGHT_BROWSERS_PATH": "/opt/chromium"})
-    try:
-        data, _ = proc.communicate(json.dumps(dict(name=name, page=page)).encode(), timeout=20)
-        if proc.returncode or len(data) > 14_000_000:
-            return dict(error="browser")
-        return json.loads(data)
-    except subprocess.TimeoutExpired:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        proc.communicate()
-        return dict(error="timeout")
-
-
-def google_photos(name, page, detector, counts):
-    try:
-        reply = browser_query(name, page)
-    except (ValueError, OSError):
-        return [], "browser"
+def google_photos(reply, detector, counts):
     if not isinstance(reply, dict) or not isinstance(reply.get("rows", []), list):
         return [], "format"
     photos = []
@@ -440,10 +369,10 @@ def add_distinct(photos, photo):
     return True
 
 
-def find_photos(name, page, detector, *, google=False, alternatives=False, blocked=None):
+def find_photos(name, page, detector, *, google=False, alternatives=False, reply=None):
     counts = dict(googleChecked=0, googleFaces=0)
-    photos, status = (google_photos(name, page, detector, counts) if google and not blocked
-                      else ([], blocked or "disabled"))
+    photos, status = (google_photos(reply, detector, counts) if google
+                      else ([], "disabled"))
     result = dict(google=status)
     if status == "filtered":
         result.update(counts)
@@ -462,7 +391,7 @@ def run(request):
     cv2.setNumThreads(1)
     detector = cv2.FaceDetectorYN.create("/opt/faces/yunet.onnx", "", (320, 320), .72, .3)
     return find_photos(request["subject"], request["page"], detector, google=request.get("google") is True,
-                       alternatives=request.get("alternativeSources") is True, blocked=request.get("blocked"))
+                       alternatives=request.get("alternativeSources") is True, reply=request.get("reply"))
 
 
 if __name__ == "__main__":

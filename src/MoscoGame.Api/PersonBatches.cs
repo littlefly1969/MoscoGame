@@ -49,6 +49,8 @@ public sealed partial class Rooms
             await rooms.BatchState(await auth.Authenticate(c),id,action));
         group.MapPost("/{id}/recover",async (string id,PhotoRecovery body,Identity auth,HttpContext c,Rooms rooms)=>
             await rooms.RecoverPhotos(await auth.Authenticate(c),id,body));
+        group.MapPost("/{id}/verification",async (string id,VerificationInput body,Identity auth,HttpContext c,Rooms rooms)=>
+            await rooms.VerifyGoogle(await auth.Authenticate(c),id,body,c.RequestAborted));
         group.MapGet("/draft/{id}",async (string id,Identity auth,HttpContext c,Rooms rooms)=>
             await rooms.Draft(await auth.Authenticate(c),id));
         group.MapPost("/draft/{id}",async (string id,ReviewAction body,Identity auth,HttpContext c,Rooms rooms)=>
@@ -82,10 +84,11 @@ public sealed partial class Rooms
         var batches=await db.Rows("""
             SELECT b.id,b.state,b.reason,b.options::text,
                 (SELECT count(*) FROM person_drafts d WHERE d.batch_id=b.id AND d.state='approved'),
-                (SELECT count(*) FROM person_drafts d WHERE d.batch_id=b.id AND d.state='rejected')
+                (SELECT count(*) FROM person_drafts d WHERE d.batch_id=b.id AND d.state='rejected'),b.google_check
             FROM person_batches b WHERE b.owner_id=$1 ORDER BY b.created DESC LIMIT 10
             """,r=>new {id=r.GetString(0),state=r.GetString(1),reason=r.GetString(2),
-                options=Decode<BatchOptions>(r.GetString(3)),approved=r.GetInt64(4),rejected=r.GetInt64(5)},actor.Id);
+                options=Decode<BatchOptions>(r.GetString(3)),approved=r.GetInt64(4),rejected=r.GetInt64(5),
+                googleCheck=r.GetBoolean(6)},actor.Id);
         var drafts=await db.Rows("""
             SELECT d.id,d.sheet->>'name',d.state,d.revision,d.note,
               d.state='missing' AND NOT EXISTS(SELECT 1 FROM person_photos p WHERE p.draft_id=d.id)
@@ -120,7 +123,7 @@ public sealed partial class Rooms
         await using var db=await pool.OpenConnectionAsync();
         await using var tx=await db.BeginTransactionAsync();
         if (await db.Exec("""
-            UPDATE person_batches SET state='running',reason='',attempts=0,photo_misses=0,
+            UPDATE person_batches SET state='running',reason='',attempts=0,photo_misses=0,google_check=false,
               options=jsonb_set(options,'{alternativeSources}',to_jsonb($3::boolean))
             WHERE id=$1 AND owner_id=$2 AND state='paused'
             """,id,actor.Id,input.AlternativeSources)!=1) throw Changed();

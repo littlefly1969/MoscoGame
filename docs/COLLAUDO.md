@@ -6,12 +6,14 @@ La [verifica delle correzioni della PR #2](https://github.com/littlefly1969/Mosc
 
 La [pipeline della prima versione](https://github.com/littlefly1969/MoscoGame/actions/runs/49153766005) ha completato con successo tutti e tre i lavori. Oltre alle prove descritte sotto, GitHub ha avviato i contenitori con Compose, verificato la salute del database e ricevuto via HTTPS la risposta di salute del server e la pagina TV.
 
-## Che cosa è stato verificato
+## Verifiche storiche della prima versione
+
+Queste evidenze si riferiscono alle build indicate sopra. Per verificare la versione con gli archivi per gioco segui i controlli successivi.
 
 | Componente | Evidenza | Limite della prova |
 | --- | --- | --- |
 | Release .NET 10 | Soluzione compilata con SDK 10.0.405, zero errori e zero avvisi. Test deterministici del motore superati in 11 scenari | I punteggi e i valori iniziali restano da valutare giocando |
-| Carte | 158 elementi iniziali controllati. Verifiche di validazione, contenuti duplicati, pacchetti e risposte AI simulate | La validazione automatica non certifica la correttezza editoriale |
+| Carte | Verifiche di validazione, contenuti duplicati, pacchetti e risposte AI simulate | La validazione automatica non certifica la correttezza editoriale |
 | API HTTPS e PostgreSQL 18.7 | 11 scenari di integrazione superati, inclusi accessi negati, cambio del telefono ufficiale, segreti delle carte, isolamento TV e pulsanti, notifiche SignalR e timer | Ambiente locale con database temporaneo. [Dettagli delle prove](../tests/integration/README.md) |
 | Recupero | Arresto e riavvio di Kestrel sullo stesso database. Ripristinate una proposta in sospeso e una seconda partita interrotta durante il conto alla rovescia | Non sono stati simulati guasti del disco, corruzioni del database o ripristini da backup remoto |
 | Browser | Chromium con tre sessioni isolate. Registrazione, creazione squadre, codice di ingresso, associazione TV, quiz, prenotazione fuori turno, accordo e +2 visibili sulla TV | I profili desktop, telefono e TV usano dimensioni diverse dello stesso browser. Restano da provare installazione PWA, sospensione del telefono e Wi-Fi reale |
@@ -19,9 +21,19 @@ La [pipeline della prima versione](https://github.com/littlefly1969/MoscoGame/ac
 | ESP32 | Build ESP-IDF 5.5.3 per il target generico esp32. Immagine da 986.288 byte, 37% della partizione applicativa libero. Verificati checksum, hash, logica C e tre modalità API | Nessun firmware caricato su schede. Restano da validare GPIO, buzzer, batteria, contenitore e ordine di pressione con due moduli fisici |
 | ChatGPT personale | Il test locale copre consenso, callback di loopback, PKCE, rifiuto di stato errato, retry controllato, lettura dello stream, revoca e carta importabile | Provider simulato. Il piano Plus dell'organizzatore non è stato usato né addebitato |
 
+## Verifica delle fonti delle carte
+
+Esegui questi controlli su una base dati di prova. Per la migrazione usa una copia di un'installazione precedente.
+
+1. Con un account nuovo e senza carte condivise apri **Carte e archivi → Panoramica**. Verifica che i conteggi siano zero e che la regia segnali le carte mancanti per **Domande → Mazzo**. Nessun turno deve partire.
+2. Importa una [domanda](../README.md#importare-una-carta), scegli il suo mazzo e avvia una prova manuale. Prova a riutilizzarla nella stessa partita. Verifica il blocco all'esaurimento. Aggiungi un'altra domanda al mazzo, premi **Aggiorna mazzi** e controlla che sia disponibile.
+3. Sul tabellone programma più prove e ritira una carta necessaria prima che inizi il relativo turno. Verifica che prova, squadra e ordine non cambino. Ripristina la carta e premi **Riprova**.
+4. Per **Parole vietate** prova sia il salto sia la conferma di un esito sull'ultima carta disponibile per il turno. Verifica che il turno termini, che il punteggio sia registrato una sola volta e che resti almeno una parola per ciascun turno successivo.
+5. Confronta gli archivi prima e dopo l'[aggiornamento](ESERCIZIO.md#aggiornare-gli-archivi). Verifica importazioni, lotti, approvazioni e bozze. Ripeti l'avvio sullo stesso database e controlla che nessun mazzo si ripopoli automaticamente.
+
 ## Collaudo multigiocatore e schermo acceso
 
-Dalla [regia sul PC](../README.md#simulare-più-telefoni-sullo-stesso-pc) apri un collaudo con le impostazioni iniziali. Scegli solo **Parole vietate**, avvia il tabellone e conferma da Mario, Anna e Marco. Controlla che Luca e gli avversari vedano la carta mentre Mario e la TV vedono il tempo. Apri Mario in una finestra separata e verifica che la disconnessione dal pannello blocchi anche quella finestra. Riconnettilo, poi assegna un punto con **Superata** e la conferma di un avversario.
+Prima della simulazione prepara e approva più parole del numero di turni previsti, così da poter verificare anche salti e conferme. Dalla [regia sul PC](../README.md#simulare-più-telefoni-sullo-stesso-pc) apri un collaudo con le impostazioni iniziali. Scegli solo **Parole vietate**, avvia il tabellone e conferma da Mario, Anna e Marco. Controlla che Luca e gli avversari vedano la carta mentre Mario e la TV vedono il tempo. Apri Mario in una finestra separata e verifica che la disconnessione dal pannello blocchi anche quella finestra. Riconnettilo, poi assegna un punto con **Superata** e la conferma di un avversario.
 
 Le prove automatiche in `tests/integration/labs.py` e `tests/browser/labs.cjs` controllano identità, permessi, azioni, punteggi e isolamento dalle partite normali. Gli indirizzi di collaudo richiedono la sessione dell’organizzatore. Se il proxy aggiunge una politica di sicurezza propria, verifica che consenta al solo pannello di incorporare i suoi schermi della stessa origine.
 
@@ -45,9 +57,9 @@ Prima del rilascio pubblico restano da eseguire una valutazione ASVS con evidenz
 
 ## ChatGPT personale
 
-Il collaudo del connettore usa OAuth e risposte simulate, senza consumare un piano reale. Controlla la scelta del modello, la seconda chiamata, la riparazione di una bozza malformata e il rifiuto di risposte prive di revisione. Il server esegue nuovamente le verifiche di struttura e di gioco, compresi i limiti delle immagini. I test HTTP verificano la separazione fra proprietari, la revoca, il consenso musicale e la riserva. Il test browser usa un profilo personalizzato con ChatGPT scollegato, controlla il passaggio a PostgreSQL e verifica che le preferenze non raggiungano la TV o i telefoni ospiti.
+Il collaudo del connettore usa OAuth e risposte simulate, senza consumare un piano reale. Controlla la scelta del modello per lotto, la seconda chiamata, la riparazione di una bozza malformata e il rifiuto di risposte prive di revisione. Il server esegue nuovamente le verifiche di struttura e di gioco. Il test locale verifica anche il rifiuto di richieste di generazione diretta per Morphing e Zoom misterioso.
 
-Per la prova reale seguire la [guida al connettore](../tools/plus/README.md). Verificare il modello mostrato in regia, generare un’anteprima e controllare che compaia la conferma della revisione. Poi arrestare il connettore e controllare che la regia indichi il catalogo di riserva. Questo collaudo personale è distinto dalle verifiche simulate.
+Per il collaudo reale segui la [guida al connettore](../tools/plus/README.md). Prepara una domanda nel mazzo e scegli **AI dinamica · ChatGPT** per la stessa prova. Scollega il connettore prima della generazione e verifica che la prova non parta e che la domanda del mazzo resti disponibile. Ricollega il piano, modifica il tema e riprova. Controlla il modello e il risultato della verifica. Sul tabellone modifica **Guida le prossime prove AI** e verifica che le istruzioni si applichino alla prossima generazione, lasciando invariata la carta corrente. Controlla che TV e telefoni ospiti non ricevano le preferenze dell'organizzatore.
 
 ## Prova musicale
 

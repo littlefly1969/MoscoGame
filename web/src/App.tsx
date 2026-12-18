@@ -1,9 +1,6 @@
 import { ArrowDownRight, ArrowLeft, ArrowRight, Gamepad2, Library, LogOut, Monitor, Plus, Radio, Settings2, Trash2 } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { api, ApiError, message, type Identity, type RoomSummary, type RoomView } from './api';
-import { Decks } from './Decks';
-import { AudioPlayer } from './AudioPlayer';
-import { Resources } from './Resources';
 import { Install, Recover } from './Phone';
 import { Lab, LabSetup } from './Lab';
 import { labScreen } from './labClient';
@@ -13,6 +10,9 @@ import { Television } from './Television';
 import { getCode, Loading, Notice, phaseLabel } from './ui';
 import { games, HeroArt, Wordmark } from './visuals';
 
+const Decks = lazy(() => import('./Decks').then(m => ({default:m.Decks})));
+const Resources = lazy(() => import('./Resources').then(m => ({default:m.Resources})));
+const AudioPlayer = lazy(() => import('./AudioPlayer').then(m => ({default:m.AudioPlayer})));
 type Navigate = (to: string) => void;
 
 function localLink(event: MouseEvent, to: string, navigate: Navigate) {
@@ -344,7 +344,7 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError, onDeleted }: 
           {user.canInvite && <Invitations />}
         </aside>
       </div>
-      <Resources owner={user.id} rooms={(rooms ?? []).filter(r => !r.lab && r.ownerId === user.id && r.phase !== 'finished')} />
+      <Suspense fallback={<Loading />}><Resources owner={user.id} rooms={(rooms ?? []).filter(r => !r.lab && r.ownerId === user.id && r.phase !== 'finished')} /></Suspense>
       <details className="sheet">
         <summary>Account e dati personali</summary>
         <p>Per eliminare il tuo account devi prima cancellare le partite che gestisci, chiedere la cancellazione di quelle altrui a cui hai partecipato e revocare ChatGPT ed Echo (anche presso i rispettivi fornitori). I backup seguono la politica di conservazione del server.</p>
@@ -364,7 +364,7 @@ export default function App() {
   if (labScreen) return <LabScreen {...labScreen} />;
   const lab = /^\/collaudo\/([0-9a-f]{32})$/.exec(location.pathname);
   if (lab) return <Lab id={lab[1]} back={() => location.assign('/regia')} />;
-  return location.pathname === '/audio' ? <AudioPlayer /> : <GameApp />;
+  return location.pathname === '/audio' ? <Suspense fallback={<Loading />}><AudioPlayer /></Suspense> : <GameApp />;
 }
 
 function GameApp() {
@@ -526,7 +526,7 @@ function GameApp() {
       content = <Auth register={register} setRegister={value => { setRegister(value); setAuthError(''); }}
         submit={authenticate} pendingCode={pendingCode} error={authError} busy={authBusy} />;
     } else if (archives) {
-      content = <Decks owner={user.id} key={user.id} navigate={navigate} url={url} />;
+      content = <Suspense fallback={<Loading />}><Decks owner={user.id} key={user.id} navigate={navigate} url={url} /></Suspense>;
     } else if (match) {
       content = <Room logout={logout} guest={guest} key={match[1]} id={match[1]} onBack={() => navigate(guest ? '/' : '/regia')}
         onSignIn={() => { setUser(null); navigate(guest ? '/' : `/accesso?room=${match[1]}`); }} />;

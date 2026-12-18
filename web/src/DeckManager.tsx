@@ -80,7 +80,12 @@ export function DeckManager({game,review,changed}:{
     const c=new AbortController();
     setData(undefined);setError('');
     void api<Listing>(path+(reveal?'?reveal=true&labelsOnly=true':''),undefined,c.signal)
-      .then(result=>{if(!c.signal.aborted) setData(result);})
+      .then(result=>{
+        if(c.signal.aborted) return;
+        setData(result);
+        setDeck(value=>result.cards.some(card=>card.deck===value)?value:'');
+        setOrigin(value=>result.cards.some(card=>card.origin===value)?value:'');
+      })
       .catch(e=>{if(!c.signal.aborted)setError(message(e));});
     return ()=>c.abort();
   },[path,refresh,reveal]);
@@ -142,7 +147,7 @@ export function DeckManager({game,review,changed}:{
       const link=document.createElement('a');
       link.href=downloadUrl; link.download='moscogame-'+game+'.json';link.click();
       setTimeout(()=>URL.revokeObjectURL(downloadUrl),10000);
-      setNotice('Esportazione avviata · '+chosen.length+' carte.');
+      setNotice('Esportazione avviata · '+chosen.length+(chosen.length===1?' carta.':' carte.'));
     });
   }
   return <section className="stack deck-manager" aria-label="Gestione mazzi">
@@ -177,7 +182,7 @@ export function DeckManager({game,review,changed}:{
       {reveal && <label>Cerca per soggetto<input type="search" value={query} placeholder="Soluzione o categoria"
         onChange={e=>{reset();setQuery(e.target.value);}}/></label>}
       <div className="button-row deck-found">
-        <strong>{matches.length} di {all.length} carte</strong>
+        <strong>{matches.length} di {all.length} {all.length===1?'carta':'carte'}</strong>
         {!!matches.length && <button className={small} onClick={()=>setSelected(
           selected.length===matches.length?[]:matches.map(c=>c.id))}>
           {selected.length===matches.length?'Deseleziona tutte':'Seleziona tutte le filtrate'}</button>}

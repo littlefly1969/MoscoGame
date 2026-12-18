@@ -12,13 +12,22 @@ Nel profilo locale la registrazione è aperta a chi raggiunge l'istanza. Il [pro
 
 ## Configurazione AI
 
-Il [servizio personale](../tools/plus/README.md) del profilo Ubuntu accetta chiamate dal gioco tramite il socket Unix configurato in `MOSCO_PLAN_SOCKET`. L’identificativo deriva dall’account autenticato e da un riferimento casuale in PostgreSQL. Il client non sceglie l’organizzatore. Il servizio verifica il token di identità e rifiuta il riuso dello stesso identificativo di soggetto o registrazione OAuth fra due profili server. Il rinnovo viene serializzato per profilo e salvato prima della generazione. La regia ricontrolla il collegamento prima di usare la carta. In assenza del piano può intervenire il catalogo. Non esiste un account OpenAI comune.
+Il [servizio personale](../tools/plus/README.md) del profilo Ubuntu accetta chiamate dal gioco tramite il socket Unix configurato in `MOSCO_PLAN_SOCKET`. L’identificativo deriva dall’account autenticato e da un riferimento casuale in PostgreSQL. Il client non sceglie l’organizzatore. Il servizio verifica il token di identità e rifiuta il riuso dello stesso identificativo di soggetto o registrazione OAuth fra due profili server. Il rinnovo viene serializzato per profilo e salvato prima della generazione. La regia ricontrolla il collegamento prima di usare la carta. Se il piano non è disponibile, la generazione si ferma e la regia riceve un errore. Non esiste un account OpenAI comune.
 
 Il [connettore locale](../tools/plus/README.md) usa Sign in with ChatGPT per l’account dell’organizzatore. L’accesso e la chiamata al modello avvengono sul computer che avvia il connettore. La regia riceve solo il nome del modello e il risultato rivisto. I token OpenAI rimangono in memoria sul computer locale. Il server conserva l’impronta del codice di collegamento. Verificare sempre dominio e utente prima di consentire l'uso del piano.
 
-La generazione nel gioco accetta soltanto il piano personale. Una richiesta esplicita con provider `api` viene respinta anche se sono ancora presenti le vecchie variabili `MOSCO_AI_*`. L'adattatore generico rimane separato per uno sviluppo futuro. La bozza viene revisionata con una seconda richiesta. Se la revisione fallisce, il connettore non invia la bozza. Non inserire dati personali o credenziali nei campi di gioco.
+Il gioco usa il piano personale per generare e verificare una carta. Se la verifica fallisce, il connettore scarta la bozza. Il server rifiuta il provider `api`. Le vecchie impostazioni `MOSCO_AI_*` non sono più utilizzate. Non inserire dati personali o credenziali nei campi di gioco.
 
-Al primo avvio e dopo gli aggiornamenti il server allinea la tabella `starter_cards` al catalogo per famiglie incluso nella release. Non modificare la tabella a mano. Le carte importate restano separate in `cards` e disponibili per la scelta manuale. Impostazioni e coda di parole sono salvate in PostgreSQL nel profilo dell'organizzatore e nella singola stanza. Limitare l'accesso ai backup che contengono questi dati.
+## Aggiornare gli archivi
+
+1. Prima di aggiornare salva un backup di PostgreSQL, della configurazione e delle chiavi usate dall'installazione. Segui la [procedura di rilascio](../deploy/README.md) conservando i volumi esistenti. Aggiorna anche il connettore sul PC se lo utilizzi.
+2. All'avvio il server applica [Schema.sql](../src/MoscoGame.Api/Schema.sql). La migrazione elimina `starter_cards`, la tabella delle vecchie carte fornite con il gioco. Aggiunge i campi per organizzare i mazzi e conteggiare gli utilizzi. La vista `deck_entries` legge gli archivi esistenti. Nessuna copia di carte viene creata al riavvio.
+3. In **Regia → Carte e archivi → Panoramica** verifica quantità e stati. Le importazioni precedenti senza nome di mazzo compaiono in **Carte importate**. Le altre raccolte mantengono i dati e le approvazioni nelle rispettive tabelle, con nomi come **Carte preparate**, **Disegni**, **Canzoni**, **Volti** e **Personaggi approvati**.
+4. Su una nuova installazione gli archivi sono vuoti. Importa una [carta di prova](../README.md#importare-una-carta) o genera e approva un lotto. In una partita già avviata la carta corrente rimane nel salvataggio. Per i turni successivi controlla la disponibilità nei mazzi scelti. Se il tabellone si blocca per mancanza di carte, aggiungile alla fonte indicata e premi **Riprova**.
+
+Per tornare alla versione precedente con il suo vecchio archivio di sistema usa il backup precedente alla migrazione. Limita l'accesso ai backup che contengono soluzioni, immagini e dati degli organizzatori.
+
+### Sequenze PNG
 
 Per importare manualmente un morphing preparare da 4 a 12 immagini PNG in ordine, al massimo 48 KiB per fotogramma e 1 MiB per carta JSON. Impostare `game` a `morph`, `answer` alla soluzione e `frames` a un elenco di URI `data:image/png;base64,...`. Usare soltanto materiali autorizzati. Nella vista dei partecipanti compare solo il fotogramma consentito in quel momento. Il proprietario dell'archivio può sempre rivedere le proprie carte e conoscerne la soluzione. Per una gara fra squadre, affidare l'archivio a una regia esterna.
 
@@ -47,8 +56,14 @@ I POST usano JSON. Per le operazioni web che modificano lo stato inviare `X-Mosc
 | `POST /api/rooms/{id}/device` e suffisso `/revoke` | Assegnare o liberare una scheda con `teamId` e `controllerId`. Il percorso precedente con solo `teamId` resta temporaneo per 12 ore |
 | `GET /api/device`, `POST /api/device` | Leggere modalità e finestra, inviare pressione autenticata con `window` e `requestId` |
 | `GET /api/cards`, `POST /api/cards`, `DELETE /api/cards/{id}` | Archivio personale. I dati della carta già in partita restano nel checkpoint |
-| `POST /api/generate` | Anteprima per `game`, `profile` e `provider=chatgpt`. Per giocare inviare anche `generate=true` nel comando `start`. La musica richiede `start`, `playerId` e `musicConsent=true` e non ha anteprima senza lettore |
+| `GET /api/decks`, `GET /api/decks/{game}` | Conteggi per gioco e mazzo, poi elenco delle carte accessibili. Il parametro facoltativo `roomId` sulla panoramica include le risorse della partita del proprietario |
+| `POST /api/decks/{game}/{import,export,move}` | Importare carte, esportare la selezione o spostarla in un mazzo. L'importazione usa `deck` e `cards` per un solo gioco |
+| `POST /api/prepared/{kind}` | Avviare un lotto per una prova testuale o per le schede musicali (`song`). Disegni e personaggi con foto hanno i propri archivi |
+| `POST /api/generate` | Anteprima testuale per `game`, `profile` e `provider=chatgpt`. Permette l’anteprima di Parole vietate, che in partita usa solo carte già pronte |
+| `GET/POST /api/rooms/{id}/guidance` | Consultare o modificare le indicazioni per le prossime generazioni AI del tabellone. Accesso riservato al proprietario |
 | `/hub` | SignalR. Dopo `Watch(id)`, il messaggio `Changed(revision)` invita a richiedere la vista aggiornata |
+
+Nei comandi `start` e `board` la mappa `sources` specifica una fonte per gioco. Per esempio, `{"quiz":{"mode":"ai","topic":"Geografia","instructions":"Domande sui fiumi"},"words":{"mode":"deck","decks":["Natura"]}}`. Un elenco `decks` vuoto comprende tutti i mazzi disponibili della fonte. Per la musica occorrono il lettore e, per la selezione AI, il consenso all'invio dei metadati. I campi di guida valgono solo per la partita in questione.
 
 Con un codice 409 ricaricare la stanza. Ritentare una richiesta di esito incerto con lo stesso identificativo e non eseguire automaticamente nella finestra successiva una pressione rimasta in sospeso. I comandi di gioco vengono serializzati per stanza con un blocco di riga PostgreSQL. Stato, registro dei punti e ricevuta sono persistiti prima della notifica. Il browser rilegge periodicamente la vista anche in caso di mancata notifica.
 
@@ -56,7 +71,7 @@ Con un codice 409 ricaricare la stanza. Ritentare una richiesta di esito incerto
 
 Ogni istanza assume un blocco esclusivo PostgreSQL. Il prototipo ammette un processo attivo per database con molte stanze, con un limite iniziale di 20 partite aperte per proprietario tramite `MaxActiveRoomsPerOwner`. Le simulazioni hanno un limite separato di due stanze aperte per proprietario tramite `MaxActiveLabsPerOwner`. Le stanze sospese occupano un posto nella rispettiva categoria. Una sospensione esplicita conserva lo stato. Alla ripartenza una prova rimasta in corso passa in fermo tecnico, usando l'ultima conferma di attività o l'ultima modifica persistita. L'intervallo nominale di aggiornamento è 250 ms e non costituisce una garanzia sull'errore del timer. La regia può riprendere dal punto salvato. Una gara di prenotazione segue l'ordine osservato dal server, non l'istante fisico esatto di pressione.
 
-Le scelte modificabili per la prova sono durata, tempo di risposta, numero di giri iniziali, passaggi, esecutore, salto della finestra, carta e matrice di visibilità. La regia sceglie il modulo a ogni turno. Le votazioni non hanno una scadenza automatica. Se una squadra si disconnette, ricollegare il giocatore o trasferire la funzione ufficiale a un altro componente. Una penalità di pausa respinta rimane nel registro anche se viene annullata la prova.
+Le scelte modificabili per la prova sono durata, tempo di risposta, numero di giri iniziali, passaggi, esecutore, salto della finestra, carta e matrice di visibilità. In modalità manuale la regia sceglie il gioco a ogni turno. Sul tabellone un errore di generazione o una risorsa indisponibile lasciano invariati prova, squadra e ordine dei turni. Le votazioni non hanno una scadenza automatica. Se una squadra si disconnette, ricollegare il giocatore o trasferire la funzione ufficiale a un altro componente. Una penalità di pausa respinta rimane nel registro anche se viene annullata la prova.
 
 ## Certificati, proxy e limiti
 

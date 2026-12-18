@@ -2,9 +2,11 @@
 
 Per il controllo automatico dal server usa [Telecomando Echo](../tools/alexa/SERVER.md). Ogni organizzatore collega il suo dispositivo, sceglie la partita e salva il proprio elenco di titoli. In alternativa usa il [connettore sul PC](../tools/alexa/README.md). Scegli un solo lettore per prova.
 
+Le fonti disponibili sono **Catalogo del lettore**, **Archivio canzoni approvate** e **AI dinamica · ChatGPT**. La prima usa i brani che hai reso disponibili sul lettore. La seconda usa le schede che hai preparato o che sono state condivise con te. La terza richiede il piano personale e il consenso per la modalità scelta. Il gioco non include una raccolta di canzoni.
+
 ## Giocare con le schede già pronte
 
-1. Apri **Le mie risorse → Archivio canzoni** e prepara il lotto. Puoi specificare un tema, un genere, un decennio e la difficoltà. Se lasci le scelte miste, il server alterna le richieste a ChatGPT tra generi, periodi dagli anni Cinquanta a oggi e livelli di difficoltà.
+1. Apri **Carte e archivi → Canzoni** e prepara il lotto. Puoi specificare un tema, un genere, un decennio e la difficoltà. Se lasci le scelte miste, il server alterna le richieste a ChatGPT tra generi, periodi dagli anni Cinquanta a oggi e livelli di difficoltà.
 2. Controlla un campione di schede, per esempio tre o quattro. Dopo la prima approvazione puoi usare **Approva le restanti** senza vedere i titoli. Durante la generazione la scelta copre anche le nuove carte dello stesso lotto. Le carte ritirate o salvate in bozza dopo una modifica restano escluse. Puoi tornare alla revisione manuale. Pausa, errore, fine lotto e riavvio azzerano la scelta. Il testo e le curiosità generati possono contenere errori.
 3. Per giocare senza audio scegli la prova dei personaggi con **Canzoni dagli indizi**. Si indovina il titolo, con un massimo di cinque punti al primo indizio e un punto all’ultimo. La prenotazione ferma la rivelazione. Artista e curiosità appaiono alla soluzione.
 4. Per l’ascolto scegli **Indovina la canzone → Archivio canzoni approvate**, un lettore e il consenso alla riproduzione. Con un lettore locale serve un file autorizzato di durata sufficiente con titolo e artista corrispondenti. Per Echo basta una scheda approvata. Il controllo preventivo di titolo e artista su Amazon Music è facoltativo.
@@ -18,11 +20,11 @@ Il connettore controlla titolo e artista all’avvio. Se non riesce a confermare
 
 ## Brani scelti da ChatGPT per Echo
 
-1. In **Le mie risorse** collega ChatGPT personale, associa Echo e assegnalo alla partita. Puoi lasciare la lista vuota.
+1. Collega il piano personale in **Carte e archivi → Configurazione AI**. In **Le mie risorse → Telecomando Echo** associa Echo e assegnalo alla partita. Per la scelta libera puoi lasciare la lista vuota.
 2. Collega la TV. Scegli **Indovina la canzone** nel turno singolo oppure includila nel tabellone.
-3. Come fonte scegli **ChatGPT personale**, seleziona il lettore Echo e lascia **Scelta libera su Amazon Music**. In alternativa, **Solo dalla lista salvata** limita la scelta ai brani preparati.
-4. Imposta tema, difficoltà e pubblico. Per esempio, usa come tema «Pop italiano anni Novanta, singoli da classifica». Puoi personalizzare anche le istruzioni della prova nelle preferenze ChatGPT.
-5. Autorizza la riproduzione e avvia. Per ogni turno musicale ChatGPT propone e revisiona un brano. Nella scelta libera riceve fino a 100 coppie titolo e artista già giocate come esclusioni. La lista salvata resta privata e invariata. Se la generazione fallisce, la riserva può scegliere un brano salvato solo se abilitata e disponibile.
+3. Come fonte scegli **AI dinamica · ChatGPT**, seleziona il lettore Echo e lascia **Scelta libera su Amazon Music**. In alternativa, **Solo dalla lista salvata** limita la scelta ai brani preparati.
+4. Imposta tema, difficoltà e pubblico. Per esempio, usa come tema «Pop italiano anni Novanta, singoli da classifica». Sul tabellone usa **Guida le prossime prove AI** per modificare le istruzioni delle prossime scelte.
+5. Autorizza la riproduzione e avvia. Per ogni turno musicale ChatGPT propone e revisiona un brano. Nella scelta libera riceve fino a 100 coppie titolo e artista già giocate come esclusioni. La lista salvata resta privata e invariata. Se la generazione fallisce la prova resta in attesa, anche con una lista salvata disponibile. Controlla il collegamento al piano personale e riprova.
 
 Alexa cerca il brano su Amazon Music. Disponibilità, versione e contenuto effettivo dipendono dal servizio. Per controllare in anticipo cosa può partire, usa la lista salvata. Se Alexa non conferma titolo, artista o avvio, la partita si sospende senza penalità. Il ripristino conserva la stessa carta.
 

@@ -31,6 +31,18 @@ async function draftsDb() {
   });
 }
 
+// Count local drafts without reading any of the photos or solutions.
+export async function countZoomDrafts(owner:string) {
+  const db=await draftsDb();
+  try {
+    return await new Promise<number>((resolve,reject)=>{
+      const req=db.transaction('drafts','readonly').objectStore('drafts').index('owner').count(owner);
+      req.onsuccess=()=>resolve(req.result);
+      req.onerror=()=>reject(req.error);
+    });
+  } finally {db.close();}
+}
+
 function restore(db: IDBDatabase, owner: string) {
   return new Promise<Draft[]>((resolve,reject) => {
     const req = db.transaction('drafts').objectStore('drafts').index('owner').getAll(owner);
@@ -113,7 +125,7 @@ function Review({draft, photo, blocked, replace, save, change}: {
   </fieldset>;
 }
 
-export function PhotoZoom({owner,changed}: {owner: string; changed?:()=>void}) {
+export function PhotoZoom({owner,changed,onDrafts}: {owner: string; changed?:()=>void; onDrafts?:(count:number)=>void}) {
   const [deck,setDeck] = useState('Personale');
   const [text,setText] = useState('');
   const [drafts,setDrafts] = useState<Draft[]>([]);
@@ -126,6 +138,7 @@ export function PhotoZoom({owner,changed}: {owner: string; changed?:()=>void}) {
   const task = useRef<AbortController|null>(null);
   const db = useRef<IDBDatabase|null>(null);
   const busy = !!progress || saving;
+  useEffect(()=>{if(ready)onDrafts?.(drafts.length);},[ready,onDrafts,drafts.length]);
   const persist = async (items:Draft[],discard=false) => {
     if(db.current) await store(db.current,items,discard).catch(()=>setStorageError(true));
   };

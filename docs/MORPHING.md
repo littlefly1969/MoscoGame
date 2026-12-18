@@ -2,24 +2,24 @@
 
 ## Prima prova con due immagini
 
-1. Apri **Regia → Le mie risorse → Archivio volti e maschere**. Per materiale riservato a una partita apri **Dispositivi e regole** dalla partita.
+1. Apri **Regia → Carte e archivi → Volti e maschere**. Per materiale riservato a una partita apri **Dispositivi e regole** dalla partita.
 2. Seleziona un’immagine di partenza e imposta **Maschera di partenza**. Centra il volto con lo zoom e il trascinamento. Posiziona i cinque punti su occhi, naso, centro della bocca e mento. Gli occhi sono ordinati come appaiono sullo schermo. Controlla il ritaglio, conferma i diritti e salva.
 3. Ripeti per almeno un **Volto da indovinare**. Inserisci il nome, le risposte alternative e la difficoltà del personaggio. Volti frontali di dimensioni simili danno i risultati migliori. Una maschera può essere riutilizzata per più prove.
-4. In regia manuale scegli **Morphing → Fonte della prova → Volti**, quindi maschera, ambito e categoria. Con **Fai scegliere il volto a ChatGPT** autorizzi l’invio dei nomi e delle informazioni descrittive dei candidati. Per una prova interamente locale lascia la casella disattivata.
+4. In regia manuale scegli **Morphing → Volti e maschera**, poi maschera, ambito e categoria. Con **Scegli mazzi** limita la scelta ai volti di uno o più mazzi. Il server sceglie fra i soggetti attivi che corrispondono ai filtri.
 5. Con 30 fotogrammi e 10 secondi finali la prova dispone di 40 secondi di gioco effettivo. Il server prepara e registra la sequenza completa prima di avviare il timer. Il fotogramma iniziale occupa il primo secondo e il trentesimo mostra il risultato. Il volto rimane fermo per gli ulteriori 10 secondi.
 
 ## Scelta nel tabellone automatico
 
-Attiva **Morphing** e controlla **Fonte del Morphing**. Con **Volti e maschera dell’archivio** il filtro iniziale è **Solo i miei volti**, inclusi quelli preparati per la stanza. Le schede approvate entrano nel sorteggio se il ritratto è attivo. Scegli la maschera e, se serve, restringi la categoria. Con **Le mie sequenze PNG importate** si usano invece le sequenze del catalogo personale, in ordine casuale.
+In **Carte per ogni prova** scegli **Volti e maschera** oppure **Sequenze PNG importate**. La prima fonte richiede una maschera e volti attivi. Puoi usare anche le immagini preparate per la stanza e restringere l’ambito, la categoria e i mazzi. La seconda estrae a caso una sequenza inedita dai mazzi selezionati. Per caricare sequenze usa **Carte e archivi → Importa ed esporta → Importa JSON** e segui le [specifiche delle immagini](ESERCIZIO.md#sequenze-png).
 
-Il server conta i soggetti diversi richiesti dal calendario e avvisa se mancano carte. Prima del via prepara la sequenza successiva e al momento di mostrarla ricontrolla che il materiale sia ancora disponibile. Il tabellone esclude le illustrazioni di esempio, la generazione AI e le carte di riserva per questa prova anche se attive per gli altri giochi.
+Il server conta i soggetti diversi richiesti dal calendario e avvisa se mancano carte. Prima del via prepara la sequenza successiva e al momento di mostrarla ricontrolla la disponibilità del materiale. Se una risorsa viene ritirata e non è più possibile avviare la prova, il tabellone resta sullo stesso turno. Ripristina la risorsa o aggiungi materiale compatibile alla fonte scelta e premi **Riprova**.
 
 Ogni telefono ufficiale preme **Sono pronto** prima del conto alla rovescia. TV e telefoni mostrano lo stesso fotogramma. Tra i telefoni può prenotarsi solo quello ufficiale di una squadra ammessa. Il telefono vincitore scrive la risposta. Il sistema la confronta con il nome e le varianti e mostra l’esito del confronto. Le squadre confermano il risultato con la procedura delle prove pubbliche.
 
 ## Preparare un lotto di personaggi
 
-1. Apri **Regia → Le mie risorse → ChatGPT personale** e controlla che il collegamento sia online. Il profilo sul server continua a lavorare con il browser e il PC spenti. Se usi il connettore locale, aggiornalo e tienilo acceso.
-2. In **Gestione personaggi** indica il numero di approvazioni desiderate (da 1 a 200, predefinito 100). Scegli archivio personale o, per i gestori abilitati, globale. Puoi scegliere un modello fra quelli del collegamento sul server. Il connettore locale usa il proprio modello.
+1. Apri **Regia → Carte e archivi → Configurazione AI** e controlla che il collegamento sia online. Il profilo sul server continua a lavorare con il browser e il PC spenti. Se usi il connettore locale, aggiornalo e tienilo acceso.
+2. In **Carte e archivi → Personaggi** indica il numero di approvazioni desiderate (da 1 a 200, predefinito 100). Scegli archivio personale o, per i gestori abilitati, globale. Puoi scegliere un modello fra quelli del collegamento sul server. Il connettore locale usa il proprio modello.
 3. Imposta pubblico, difficoltà del volto da 1 a 5 o mista, categoria, epoca, nazionalità e richieste libere. Puoi modificare anche le istruzioni di base. **Prepara il lotto** avvia il lavoro. Per una prima verifica usa un lotto da due carte.
 4. Scegli una proposta dal menu. Esamina le foto, visita la fonte e verifica identità, autore e licenza. Il punteggio stima la qualità per il ritaglio. Puoi richiedere altre foto o caricarne una. Correggi i punti, prova la trasformazione con una tua maschera o con l’esempio e verifica biografia, risposte e indizi. Il mento è stimato. Il riconoscimento automatico della persona non viene eseguito.
 5. **Salva dati in bozza** mantiene le correzioni testuali. Se cambi nome riparte la ricerca. Salva prima di rimandare una proposta o cambiare scheda. Foto locali e ritocchi al ritaglio vengono inviati solo per l’anteprima e l’approvazione. La conferma dei diritti si applica al singolo ritratto. **Approva e continua** o Ctrl/⌘ + Invio pubblica la carta in una transazione. **Rimanda** sposta la proposta in fondo e **Scarta e sostituisci** ne richiede una nuova. L’obiettivo conta solo le approvazioni.
@@ -53,7 +53,7 @@ Aggiorna insieme i servizi `game` e `faces`. Il servizio foto usa Python, OpenCV
 | Personale | Organizzatore | Le sue partite |
 | Di partita | Proprietario della partita | Solo quella partita |
 
-Maschere e ritratti si possono disattivare o eliminare. La modifica vale per le prove future. Una prova già avviata mantiene i fotogrammi necessari per sospensione e ripristino. Puoi caricare le immagini manualmente oppure preparare proposte con Gestione personaggi. Il catalogo fotografico è inizialmente vuoto.
+Maschere e ritratti si possono disattivare o eliminare. La modifica vale per le prove future. Una prova già avviata mantiene i fotogrammi necessari per sospensione e ripristino. Puoi caricare le immagini manualmente oppure preparare proposte con Gestione personaggi. L’archivio fotografico è inizialmente vuoto.
 
 Si possono selezionare insieme fino a 25 immagini (JPEG, PNG o WebP, massimo 15 MB ciascuna e 100 MB totali) e un file JSON opzionale con le relative schede. L’organizzatore controlla ogni ritaglio e conferma la destinazione. Il seguente esempio descrive due file locali.
 
@@ -73,7 +73,7 @@ I punti sono coordinate intere da 0 a 479 sul ritaglio. Il browser segnala possi
 
 Le immagini con lo stesso nome, proprietario, tipo e ambito sono raggruppate. La scelta scarta i nomi già usciti nella partita, preferisce la difficoltà più vicina e usa tema e pubblico per ordinare i candidati. La difficoltà della prova facile, media o difficile corrisponde ai livelli 1, 3 o 5 dell'archivio. A parità di criteri l'ordine è casuale.
 
-Con il [connettore personale aggiornato](../tools/plus/README.md) il piano ChatGPT valuta fino a 40 candidati, poi verifica la scelta. Al modello arrivano profilo, istruzioni, nomi, metadati di gioco e identificativi temporanei. Le immagini restano su MoscoGame. Questa opzione è disponibile in regia manuale. Se la selezione assistita fallisce, riprova oppure disattiva la selezione assistita per usare direttamente l’archivio. Se nessuna foto soddisfa i filtri la regia può cambiarli prima di riprovare.
+ChatGPT può preparare le schede dei personaggi prima della partita. La selezione durante la partita avviene sul server di gioco. Le immagini, i nomi e le descrizioni dei candidati non vengono inviati a ChatGPT per scegliere il volto. Se la selezione è vuota, controlla il mazzo, l’ambito, la categoria e lo stato di attivazione dei volti.
 
 ## Regole della partita
 
@@ -102,7 +102,7 @@ Su Linux puoi vincolare i tre thread impostando `MOSCO_MORPH_CPUS` nel file `.en
 
 Il server salva i PNG in una tabella separata e consegna soltanto il fotogramma visibile. A fine prova elimina le immagini intermedie. La sequenza successiva sostituisce quella precedente. Il tempo di preparazione dipende dalle foto e dal processore.
 
-I test automatici usano immagini sintetiche per verificare gli estremi pixel per pixel, la visibilità, i permessi, la prenotazione, le penalità, il finale, la selezione simulata e l’esclusione delle riserve. Per il collaudo dell’installazione verifica anche due ritratti autorizzati sulla TV fisica, la qualità delle transizioni e il tempo di preparazione con più partite attive.
+I test automatici usano immagini sintetiche per verificare gli estremi pixel per pixel, la visibilità, i permessi, la prenotazione, le penalità, il finale e la selezione fra i soggetti disponibili. Per il collaudo dell’installazione verifica anche due ritratti autorizzati sulla TV fisica, la qualità delle transizioni e il tempo di preparazione con più partite attive.
 
 ### Conservazione, quote e diritti delle immagini
 

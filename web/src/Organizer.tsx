@@ -1,12 +1,11 @@
 import { ArrowRight, Clipboard, KeyRound, Monitor, Plus, Settings2 } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react';
 import { api, message, type Game, type GenerationProfile, type Move, type RoomView, type Team, type VisibilityRule } from './api';
 import { getCode, makeQr, Notice } from './ui';
 import { games } from './visuals';
-import { GameOptions } from './CardLibrary';
+import { GameOptions, gameIds } from './GameOptions';
 import { guidanceIssue, RoundSourcesPanel, useRoundSources } from './RoundSources';
 import { PolicyEditor, initialPolicies } from './GamePolicies';
-import { PortraitArchive } from './PortraitArchive';
 import { PortraitSource, usePortraitSource } from './PortraitSource';
 import { Screens } from './Screens';
 import { family, GenerationPanel, useChatSettings } from './Generation';
@@ -14,7 +13,8 @@ import { family, GenerationPanel, useChatSettings } from './Generation';
 import { SketchSource, emptyFilter } from './Sketch';
 import { BoardEditor, defaults, WordPasses } from './Board';
 
-const gameIds = Object.keys(games) as Game[];
+
+const PortraitArchive = lazy(() => import('./PortraitArchive').then(m => ({default:m.PortraitArchive})));
 
 type Controls = {
   room: RoomView;
@@ -421,7 +421,7 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
         {messageText && <Notice>{messageText}</Notice>}
         {!room.lab && <>
         <Screens roomId={room.id} />
-        <PortraitArchive roomId={room.id} />
+        <Suspense fallback={<p>Caricamento dei volti…</p>}><PortraitArchive roomId={room.id} /></Suspense>
         <h3>Associazione TV temporanea</h3>
         <form className="compact-form" onSubmit={submitPair}>
           <label>Codice visualizzato sulla TV<input value={pairCode} onChange={event => setPairCode(getCode(event.target.value))}

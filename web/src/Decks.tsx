@@ -8,13 +8,13 @@ import { PersonalChat } from './Resources';
 import { PortraitArchive } from './PortraitArchive';
 import { PersonBatches } from './PersonBatches';
 import { SketchArchive } from './SketchArchive';
-import { PhotoZoom } from './PhotoZoom';
+import { PhotoZoom, countZoomDrafts } from './PhotoZoom';
 import { PreparationArchive } from './PreparationArchive';
-import { CardLibrary, GameOptions } from './CardLibrary';
+import { CardLibrary } from './CardLibrary';
+import { GameOptions, gameIds } from './GameOptions';
 import { DeckManager, origins } from './DeckManager';
 import './decks.css';
 
-const gameIds=Object.keys(games) as Game[];
 type Summary={
   game:Game; approved:number; draft:number; pending:number; paused?:boolean; peopleDraft?:number;
   decks:{name:string; count:number; origin:keyof typeof origins; shared:boolean}[];
@@ -36,6 +36,8 @@ type Page=typeof sections[number][0];
 type Go=(page:Page,game?:Game,card?:string)=>void;
 const chip='button button-outline button-small';
 const gamePage=(page:Page)=>page==='manage'||page==='generate'||page==='review';
+const available=(count:number)=>count===1?'disponibile':'disponibili';
+const draftLabel=(game:Game,count:number)=>game==='zoom'?(count===1?'bozza locale':'bozze locali'):'da approvare';
 function sources(game:Game) {
   if (game==='music') return 'Lettore, mazzo o AI in partita';
   if (game==='morph') return 'Volti o sequenze PNG';
@@ -88,10 +90,10 @@ function Overview({data,go,activity}:{data:Summary[];go:Go;activity:boolean}) {
             </div>
           </div>
           <div className="deck-counts">
-            <span><b>{approved}</b> disponibili</span>
-            {shared>0 && <span>di cui <b>{shared}</b> condivise</span>}
-            {draft>0 && <span className="deck-highlight"><b>{draft}</b> da approvare</span>}
-            {!!row.peopleDraft && <span>di cui <b>{row.peopleDraft}</b> con foto</span>}
+            <span><b>{approved}</b> {available(approved)}</span>
+            {shared>0 && <span>di cui <b>{shared}</b> {shared===1?'condivisa':'condivise'}</span>}
+            {draft>0 && <span className="deck-highlight"><b>{draft}</b> {draftLabel(game,draft)}</span>}
+            {!!row.peopleDraft && <span>di cui <b>{row.peopleDraft}</b> dai lotti con foto</span>}
             {pending>0 && <span><b>{pending}</b> da preparare</span>}
             {paused && <strong>In pausa</strong>}
           </div>
@@ -110,13 +112,13 @@ function Overview({data,go,activity}:{data:Summary[];go:Go;activity:boolean}) {
   </section>;
 }
 
-function Prepare({game,review,owner,changed,go,initialCard}: {
-  game:Game;review:boolean;owner:string;changed:()=>void;go:Go;initialCard?:string;
+function Prepare({game,review,owner,changed,go,initialCard,onDrafts}: {
+  game:Game;review:boolean;owner:string;changed:()=>void;go:Go;initialCard?:string;onDrafts:(count:number)=>void;
 }) {
   const view=review?'review':'generate';
   if(game==='zoom') return <div className="stack">
     <button className={chip} onClick={()=>go('import','zoom')}>Carica una fotografia locale</button>
-    <PhotoZoom owner={owner} changed={changed}/>
+    <PhotoZoom owner={owner} changed={changed} onDrafts={onDrafts}/>
   </div>;
   if(game==='morph') return <div className="stack">
     <div className="button-row">
@@ -142,6 +144,7 @@ export function Decks({owner,navigate,url}:{owner:string;navigate:(to:string)=>v
   const page=sections.find(([key])=>key===url.searchParams.get('view'))?.[0]??initialPage;
   const initialCard=url.searchParams.get('card')??'';
   const [data,setData]=useState<Summary[]>();
+  const [zoomDrafts,setZoomDrafts]=useState(0);
   const [error,setError]=useState('');
   const [revision,setRevision]=useState(0);
   const refresh=()=>setRevision(n=>n+1);
@@ -150,6 +153,13 @@ export function Decks({owner,navigate,url}:{owner:string;navigate:(to:string)=>v
     navigate('/archivi'+choice+(view==='overview'?'':'?view='+view)+(card?'&card='+encodeURIComponent(card):''));
   };
   const tracks=page==='overview'||page==='activity'||gamePage(page);
+  useEffect(()=>{
+    if(page!=='overview' && page!=='activity' && !(page==='manage' && game==='zoom')) return;
+    let active=true;
+    void countZoomDrafts(owner).then(count=>{if(active)setZoomDrafts(count);})
+      .catch(()=>{if(active)setZoomDrafts(0);});
+    return ()=>{active=false;};
+  },[owner,page,game,revision]);
   useEffect(()=>{
     if(!tracks) return;
     const c=new AbortController();
@@ -165,7 +175,8 @@ export function Decks({owner,navigate,url}:{owner:string;navigate:(to:string)=>v
     void update();
     return ()=>{c.abort();window.clearTimeout(timer);};
   },[page,game,tracks,revision]);
-  const current=data?.find(d=>d.game===game);
+  const summary=data?.map(row=>row.game==='zoom'?{...row,draft:row.draft+zoomDrafts}:row);
+  const current=summary?.find(d=>d.game===game);
   const heading=sections.find(([value])=>value===page)![1];
   return <main className="container deck-page">
     <div className="deck-heading">
@@ -196,11 +207,11 @@ export function Decks({owner,navigate,url}:{owner:string;navigate:(to:string)=>v
           </label>}
         </div>
         {tracks && error && <Notice error>{error}</Notice>}
-        {(page==='overview'||page==='activity') && (data?<Overview data={data} go={go} key={page} activity={page==='activity'}/>:!error && <Loading/>)}
+        {(page==='overview'||page==='activity') && (summary?<Overview data={summary} go={go} key={page} activity={page==='activity'}/>:!error && <Loading/>)}
         {gamePage(page) && <>
           <div className="deck-context">
             <p>{subheading[game]??games[game].description}</p>
-            {current && <small>{current.approved} disponibili · {current.draft} da approvare · {current.pending} da preparare</small>}
+            {current && <small>{current.approved} {available(current.approved)} · {current.draft} {draftLabel(game,current.draft)} · {current.pending} da preparare</small>}
             {current && current.decks.length>0 && <details className="deck-inventory">
               <summary>Mazzi disponibili in partita</summary>
               <ul>{current.decks.map(({name,count,origin,shared})=>
@@ -208,7 +219,7 @@ export function Decks({owner,navigate,url}:{owner:string;navigate:(to:string)=>v
               )}</ul>
             </details>}
             {game==='person' && !!current?.peopleDraft && <small>
-              {current.peopleDraft} bozze appartengono ai lotti dei personaggi con foto.
+              Bozze dei lotti dei personaggi con foto · {current.peopleDraft}
             </small>}
             <div className="button-row">
               {page!=='generate' && <button className={chip} onClick={()=>go('generate')}>Prepara carte</button>}
@@ -219,7 +230,8 @@ export function Decks({owner,navigate,url}:{owner:string;navigate:(to:string)=>v
           </div>
           {page==='manage'?<DeckManager game={game} key={game} changed={refresh} review={(origin,id)=>
             go(origin==='portrait'?'portraits':origin==='people'?'people':'review',game,id)}/>:
-            <Prepare key={game+page+initialCard} owner={owner} game={game} review={page==='review'} changed={refresh} go={go} initialCard={initialCard}/>}
+            <Prepare key={game+page+initialCard} owner={owner} game={game} review={page==='review'} changed={refresh} go={go}
+              initialCard={initialCard} onDrafts={setZoomDrafts}/>}
         </>}
         {page==='import' && <CardLibrary key={game} initial={game} manage={id=>go('manage',id)} photo={game==='zoom'}/>}
         {page==='people' && <PersonBatches key={initialCard} expanded initialCard={initialCard}/>}

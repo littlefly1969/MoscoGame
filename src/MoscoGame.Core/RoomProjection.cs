@@ -299,12 +299,7 @@ public static partial class Engine
         bool Show(string content) => Allows(match, content, phase, actorId, teamId);
         var frameIndex = -1;
         var frame = "";
-        if (match.Game == "zoom" && card.Frames.Count > 0 && Show("frame"))
-        {
-            frameIndex = phase == "closed" ? card.Frames.Count - 1 : PartyGameRules.RevealCount(card.Frames.Count, match.InitialTotalTicks, totalTicks) - 1;
-            frame = card.Frames[frameIndex];
-        }
-        else if (match.Game == "morph" && card.Frames.Count > 0 && Show("frame"))
+        if (match.Game == "morph" && card.Frames.Count > 0 && Show("frame"))
         {
             var elapsedSeconds = Math.Max(0, match.InitialTotalTicks - totalTicks) / TimeSpan.TicksPerSecond;
             var count = FrameCount(match);
@@ -335,7 +330,6 @@ public static partial class Engine
             Variants = answerVisible ? [.. card.Variants] : [],
             Explanation = answerVisible ? card.Explanation : "",
             SongFacts = answerVisible && phase=="closed" ? card.SongFacts?.ToArray() : null,
-            PhotoCredit = answerVisible ? card.PhotoCredit : null,
             Forbidden = phase!="closed" && Show("forbidden") ? [.. card.Forbidden] : [],
             Frame = frame, FrameIndex = frameIndex,
         };

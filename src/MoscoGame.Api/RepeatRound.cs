@@ -11,6 +11,7 @@ public sealed partial class Rooms
         PartyProfile profile, string[] decks) =>
         new("",null,source.Mode=="ai",null,null,null,Provider:request.Provider,Profile:profile,
             PlayerId:game=="music" ? request.PlayerId : null,MusicConsent:game=="music" && request.MusicConsent,
+            LabMusicConsent:game=="music" && request.LabMusicConsent,
             EchoSong:request.EchoSong,SongArchive:request.SongArchive,SongClues:request.SongClues,
             PersonArchive:request.PersonArchive,Portraits:request.Portraits,
             MaskId:request.Portraits ? request.MaskId : "",PortraitScope:request.PortraitScope,
@@ -40,7 +41,7 @@ public sealed partial class Rooms
             {
                 "morph" when !b.MorphImports => (await Shortlist(db,new Actor(m.OwnerId,"","user",""),m,
                     new Move {Game="morph",Seconds=30},PortraitRequest(b),profile,remaining)).Options.Count>=remaining,
-                "zoom" or "morph" => (await ImportedImages(db,m,game)).Count>=remaining,
+                "morph" => (await ImportedMorphs(db,m)).Count>=remaining,
                 "sketch" => await PickSketch(db,m,b.SketchFilter,remaining)!=null,
                 _ => await DrawCard(db,m,game,profile,Names(b,game),remaining)!=null
             };

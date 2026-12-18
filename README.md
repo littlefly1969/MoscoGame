@@ -54,7 +54,9 @@ In **Dispositivi e regole**, registra ogni pulsante una volta e scrivi la creden
 
 Ogni finestra aperta dal pannello conserva il proprio ruolo anche dopo un aggiornamento. Aprire due volte lo stesso riquadro mostra lo stesso giocatore. Per giocatori diversi scegli riquadri diversi. Tutte le finestre richiedono la sessione dell’organizzatore. Tieni il pannello sul tuo PC perché include anche le carte private.
 
-Ogni organizzatore può tenere aperte due simulazioni oltre alle 20 partite reali. Il collaudo usa il motore di gioco. Puoi sospenderlo o terminarlo ed eliminarlo dalla regia. Non prevede codici d’ingresso, dispositivi fisici o prove musicali. Se scegli la generazione con IA, la richiesta è reale e può consumare credito.
+La simulazione comprende **tutte e dodici le prove**, anche **Indovina la canzone**. Per la musica tieni aperta una TV simulata, attiva un [lettore locale](docs/PROVA_MUSICALE.md#musica-in-simulazione) e seleziona **Autorizzo la riproduzione sul lettore locale in simulazione**. L’audio è reale. I comandi Echo sono disabilitati nel collaudo.
+
+Ogni organizzatore può tenere aperte due simulazioni oltre alle 20 partite reali. Puoi sospendere, terminare o eliminare il collaudo dalla regia. I telefoni e le TV del pannello funzionano senza codici d’ingresso o pulsanti fisici. Se scegli la generazione con IA, la richiesta è reale e può consumare credito.
 
 ## Tabellone automatico
 
@@ -80,7 +82,7 @@ Apri MoscoGame via HTTPS e scegli **Installa MoscoGame**. Su iPhone usa Safari, 
 - Chiudere l’app conserva la sessione. Uscire esplicitamente in sala d’attesa libera il posto e annulla il codice. Durante la partita l’ospite che esce può rientrare solo con un codice già conservato. Per un account registrato usa le credenziali personali.
 - L’app richiede una connessione al server. In assenza di rete non conserva copie offline delle carte e non accetta comandi.
 
-## Le tredici prove
+## Le dodici prove
 
 | Prova | Chi gioca | Regola adottata nel prototipo |
 | --- | --- | --- |
@@ -93,7 +95,6 @@ Apri MoscoGame via HTTPS e scegli **Installa MoscoGame**. Su iPhone usa Safari, 
 | Scova la parola | Tutti | Un indizio e una sola frase nascosta. Ogni passo scopre tutte le occorrenze di una lettera. Punteggio come nelle domande |
 | [Indovina la canzone](docs/PROVA_MUSICALE.md) | Tutti | Usa il [controllo remoto Echo](tools/alexa/README.md) sperimentale o i file locali autorizzati. Prenota e scrivi il titolo |
 | Ghigliottina | Tutti | Cinque parole collegate; prenota e proponi la soluzione |
-| Zoom misterioso | Tutti | Ritagli PNG progressivi, congelati alla prenotazione |
 | Mimo | Squadra di turno | Un esecutore diverso dal telefono ufficiale mima un soggetto segreto |
 | Indovina chi sono | Tutti | Cinque indizi progressivi, da 5 a 1 punto alla prenotazione |
 | Metti in ordine | Tutti contemporaneamente | Quattro elementi, una consegna privata per squadra, +3 se l’ordine è esatto |
@@ -104,7 +105,7 @@ Con **Sbagliato** un telefono ufficiale avversario segnala una violazione. Chi d
 
 ### Risposta e ripresa automatica
 
-In **Domande**, **Indovina cosa disegno**, **Scova la parola**, **Morphing**, **Zoom misterioso**, **Ghigliottina**, **Indovina chi sono** e **Indovina la canzone** vale la stessa procedura.
+In **Domande**, **Indovina cosa disegno**, **Scova la parola**, **Morphing**, **Ghigliottina**, **Indovina chi sono** e **Indovina la canzone** vale la stessa procedura.
 
 1. Prenotati dal telefono ufficiale o dal pulsante associato. Si fermano il tempo della prova e la progressione di immagini, indizi o audio. Sul telefono ufficiale parte il tempo per scrivere.
 2. Il server confronta la risposta con la soluzione e le varianti ammesse. In **Scova la parola** valgono anche accenti e punteggiatura. Per la musica contano le [regole del titolo](docs/PROVA_MUSICALE.md).
@@ -135,8 +136,7 @@ Apri **Regia → Carte e archivi** (`/archivi`). Una nuova installazione ha gli 
 | Indovina chi sono | Carte a cinque indizi, schede di personaggi approvate oppure **Canzoni dagli indizi** | Sì, per le carte testuali dei personaggi |
 | Parole vietate | Soggetto e cinque divieti, da lotti approvati o importazione JSON. Prevedi più carte per turno per successi, violazioni e salti | No |
 | [Indovina cosa disegno](docs/DISEGNI.md) | Disegni AI preparati e approvati in archivio | No |
-| [Morphing](docs/MORPHING.md) | Volti attivi con maschera oppure sequenze PNG importate | No |
-| [Zoom misterioso](docs/NUOVE_PROVE.md#zoom-fotografico) | Fotografie trasformate in ritagli progressivi e salvate oppure sequenze PNG importate | No |
+| [Morphing](docs/MORPHING.md) | Volti attivi con maschera personale o neutra, oppure sequenze PNG importate | No |
 | [Indovina la canzone](docs/PROVA_MUSICALE.md) | Schede musicali approvate o brani del lettore | Sì, per scegliere un brano dal lettore o proporre titolo e artista per Echo |
 
 Per **Disegno** si genera il soggetto che il giocatore deve disegnare. Per **Indovina cosa disegno** si preparano i tratti che verranno mostrati durante la prova. Per i [lotti di personaggi](docs/MORPHING.md#preparare-un-lotto-di-personaggi), se le proposte fotografiche non sono adatte scegli **Solo senza foto → Carica una foto**. Verifica volto e diritti prima di approvare.

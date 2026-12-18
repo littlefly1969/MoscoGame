@@ -71,8 +71,7 @@ In regia scegli la fonte per ciascuna prova. Il gioco parte senza mazzi iniziali
 | Indovina chi sono | Carte con cinque indizi, importazione JSON o schede di personaggi | Sì, per la carta testuale |
 | Parole vietate | Lotti di più parole o importazione JSON | Solo mazzo. Se le carte finiscono durante il turno, il turno termina |
 | Indovina cosa disegno | Disegni AI da verificare e approvare prima di giocare | Solo disegni pronti |
-| Morphing | Volti e maschere preparati oppure sequenze PNG importate | Solo immagini pronte |
-| Zoom misterioso | Foto preparate in Zoom fotografico oppure sequenze PNG importate | Solo immagini pronte |
+| Morphing | Volti attivi con maschera personale o neutra, oppure sequenze PNG importate | Solo immagini pronte |
 | Indovina la canzone | Schede in Canzoni o brani disponibili sul lettore | ChatGPT può scegliere fra i brani del lettore o proporre titolo e artista per Echo. Gli indizi usano schede già pronte |
 
 Per guidare le prove dinamiche indica tema, difficoltà e istruzioni per gioco. La regia combina il tema generale e quello della prova fino a 300 caratteri complessivi, e le istruzioni generali e quelle della partita fino a 1.200. Puoi modificare queste indicazioni per le prossime prove anche a tabellone avviato.
@@ -118,7 +117,7 @@ Dopo il nome del file puoi indicare un profilo locale (predefinito `personale`) 
 dotnet run --project tools/plus -- --self-test
 ```
 
-Il test usa una callback su `127.0.0.1`, un servizio OpenAI simulato e una cartella temporanea. Verifica registrazione, PKCE, rifiuto di uno `state` errato, recupero da `invalid_grant`, controllo del consenso, rinnovo, rotazione del token e revoca, completamento dello stream e validità del JSON per l’importazione. Verifica anche la scelta del modello per lotto, la correzione di una bozza malformata, il rifiuto di brani assenti dal lettore, il blocco della generazione di Morphing e Zoom misterioso e la revoca fra le due chiamate. Usa soltanto credenziali simulate e lascia chiuso il browser.
+Il test usa una callback su `127.0.0.1`, un servizio OpenAI simulato e una cartella temporanea. Verifica registrazione, PKCE, rifiuto di uno `state` errato, recupero da `invalid_grant`, controllo del consenso, rinnovo, rotazione del token e revoca, completamento dello stream e validità del JSON per l’importazione. Verifica anche la scelta del modello per lotto, la correzione di una bozza malformata, il rifiuto di brani assenti dal lettore, il blocco della generazione di Morphing e la revoca fra le due chiamate. Usa soltanto credenziali simulate e lascia chiuso il browser.
 
 ### Archivio disegni AI
 

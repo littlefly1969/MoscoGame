@@ -65,7 +65,7 @@ public static partial class Engine
         match.FinalSeconds = module.Key == "morph" ? rule.FinalSeconds : Math.Min(rule.FinalSeconds, seconds);
     }
 
-    private static int FrameCount(Match match) => match.Game == "zoom" ? match.Card?.Frames.Count ?? 0 : match.Game != "morph" ? 0 :
+    private static int FrameCount(Match match) => match.Game != "morph" ? 0 :
         match.FrameCount > 0 ? match.FrameCount : match.Card?.Frames.Count ?? 0;
 
     // Relative to ClockStartedAt, just like TotalTicks. During a pause no deadline is scheduled.

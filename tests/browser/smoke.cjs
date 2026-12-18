@@ -205,50 +205,9 @@ async function smoke() {
       await button(host,'Nascondi invito');
     } else await register(host);
     if (!behindProxy) {
-      // Simulated Wikipedia/Commons lookup and local file workflow, with no external calls.
-      await host.getByLabel('Nome della partita').waitFor();
       await host.getByRole('link',{name:'Carte e archivi',exact:true}).click();
       await button(host,'Importa ed esporta');
-      await button(host,'Foto per Zoom');
-      const photo = await host.evaluate(() => {
-        const c = document.createElement('canvas'); c.width = 320; c.height = 240;
-        const x = c.getContext('2d');
-        x.fillStyle = '#234058'; x.fillRect(0,0,320,240);
-        x.fillStyle = '#fa6957'; x.fillRect(70,50,180,120);
-        x.fillStyle = '#ffc843'; x.beginPath(); x.arc(145,115,40,0,Math.PI*2); x.fill();
-        x.fillStyle = '#2c8456'; x.fillRect(174,157,48,42);
-        return c.toDataURL('image/png').split(',')[1];
-      });
-      const credit = { pageId:42, title:'File:Fiore.jpg', author:'Autore di prova', license:'CC BY 4.0' };
-      await host.route('**/api/zoom/photos/search', route => {
-        assert.deepEqual(route.request().postDataJSON(), {query:'Fiore'});
-        return route.fulfill({ json:[{...credit,wikipedia:'it'}, {...credit,pageId:43,wikipedia:'en'}] });
-      });
-      await host.route('**/api/zoom/photos/select', route => {
-        assert.deepEqual(route.request().postDataJSON(), {pageId:42});
-        return route.fulfill({ json:{credit,mime:'image/png',base64:photo} });
-      });
-      await host.getByLabel(/Soggetto da cercare su Wikipedia/).fill('Fiore');
-      await button(host, 'Cerca fotografie');
-      await host.getByText('Wikipedia EN', {exact:true}).waitFor();
-      const result = host.locator('.photo-candidates li').filter({ hasText: 'Wikipedia IT' });
-      await button(result,'Visualizza fotografia');
-      const attribution = host.locator('.zoom-photo-editor > .photo-credit');
-      await attribution.getByText('CC BY 4.0').waitFor();
-      assert.equal(await attribution.getByText('Fonte Wikimedia Commons').getAttribute('href'),
-        'https://commons.wikimedia.org/?curid=42');
-      await host.getByLabel('Oppure carica una fotografia locale').setInputFiles({
-        name: 'test.png', mimeType:'image/png', buffer:Buffer.from(photo,'base64')
-      });
-      await attribution.waitFor({state:'detached'});
-      await host.getByAltText('Fotografia selezionata').waitFor();
-      await host.getByLabel('Soluzione',{exact:true}).fill('Test fotografico');
-      await button(host,'Prepara anteprima Zoom');
-      await host.getByAltText('Ritaglio 8',{exact:true}).waitFor();
-      await check(host,'zoom-photo-editor');
-      await host.getByRole('checkbox',{name:/Confermo che la soluzione/}).check();
-      await button(host,'Approva e salva fotografia');
-      await host.getByText('Carta aggiunta al mazzo.',{exact:true}).waitFor();
+      await host.getByLabel('Oppure incolla una carta').waitFor();
       await button(host,'Torna alle partite');
     }
     await host.getByLabel('Nome della partita').fill('Sabato tra amici');
@@ -353,18 +312,14 @@ async function smoke() {
       await button(phone,'Prenota');
       await submitCorrect(phone,'Bianco');
       await host.locator('.game-option').filter({hasText:'Indovina chi sono'}).click();
-      await button(host,'Avvia la prova');
-      await button(phone,'Prenota');
-      await submitCorrect(phone,'Curie');
-      await host.locator('.game-option').filter({hasText:'Zoom misterioso'}).click();
       await host.getByLabel('Risposta (s)').fill('2');
       await button(host,'Avvia la prova');
       await button(phone,'Prenota');
       await phone.getByLabel('Soluzione').waitFor();
       await tv.locator('.answer-outcome').getByText('Tempo di risposta scaduto',{exact:true}).waitFor();
-      assert.ok(!(await tv.locator('body').innerText()).includes('Test fotografico'));
+      assert.ok(!(await tv.locator('body').innerText()).includes('Marie Curie'));
       await button(host,'Prenota');
-      await submitCorrect(host,'Test fotografico');
+      await submitCorrect(host,'Curie');
     }
     await host.locator('.game-option').filter({hasText:'Scova la parola'}).click();
     await host.getByLabel('Durata (s)').fill('24');

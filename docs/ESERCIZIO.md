@@ -25,7 +25,7 @@ Il gioco usa il piano personale per generare e verificare una carta. Se la verif
 3. In **Regia → Carte e archivi → Panoramica** verifica quantità e stati. Le importazioni precedenti senza nome di mazzo compaiono in **Carte importate**. Le altre raccolte mantengono i dati e le approvazioni nelle rispettive tabelle, con nomi come **Carte preparate**, **Disegni**, **Canzoni**, **Volti** e **Personaggi approvati**.
 4. Su una nuova installazione gli archivi sono vuoti. Importa una [carta di prova](../README.md#importare-una-carta) o genera e approva un lotto. In una partita già avviata la carta corrente rimane nel salvataggio. Per i turni successivi controlla la disponibilità nei mazzi scelti. Se il tabellone si blocca per mancanza di carte, aggiungile alla fonte indicata e premi **Riprova**.
 
-Per tornare alla versione precedente con il suo vecchio archivio di sistema usa il backup precedente alla migrazione. Limita l'accesso ai backup che contengono soluzioni, immagini e dati degli organizzatori.
+Le carte importate per prove ritirate rimangono in PostgreSQL. Il server le esclude dai conteggi, dagli elenchi e dalle nuove estrazioni. Per tornare alla versione precedente con il suo vecchio archivio di sistema usa il backup precedente alla migrazione. Limita l'accesso ai backup che contengono soluzioni, immagini e dati degli organizzatori.
 
 ### Sequenze PNG
 
@@ -64,6 +64,8 @@ I POST usano JSON. Per le operazioni web che modificano lo stato inviare `X-Mosc
 | `/hub` | SignalR. Dopo `Watch(id)`, il messaggio `Changed(revision)` invita a richiedere la vista aggiornata |
 
 Nei comandi `start` e `board` la mappa `sources` specifica una fonte per gioco. Per esempio, `{"quiz":{"mode":"ai","topic":"Geografia","instructions":"Domande sui fiumi"},"words":{"mode":"deck","decks":["Natura"]}}`. Un elenco `decks` vuoto comprende tutti i mazzi disponibili della fonte. Per la musica occorrono il lettore e, per la selezione AI, il consenso all'invio dei metadati. I campi di guida valgono solo per la partita in questione.
+
+In simulazione il comando `start` per `music` e il comando `board` con musica richiedono un lettore locale e il consenso esplicito `labMusicConsent: true`. La riproduzione è reale. Il consenso copre anche la ripetizione dalla stessa fonte sullo stesso lettore e si aggiunge a `musicConsent` quando richiesto per le schede approvate o la selezione AI. I lettori Echo sono esclusi.
 
 Con un codice 409 ricaricare la stanza. Ritentare una richiesta di esito incerto con lo stesso identificativo e non eseguire automaticamente nella finestra successiva una pressione rimasta in sospeso. I comandi di gioco vengono serializzati per stanza con un blocco di riga PostgreSQL. Stato, registro dei punti e ricevuta sono persistiti prima della notifica. Il browser rilegge periodicamente la vista anche in caso di mancata notifica.
 

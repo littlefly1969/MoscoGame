@@ -9,7 +9,7 @@ public static partial class Engine
     private const int MaxStrokes = 300;
     private const int MaxStrokePoints = 180;
     private static readonly GameModule[] Games =
-        [new QuizModule(), new WordsModule(), new DrawModule(), new SketchModule(), new MorphModule(), new LipsModule(), new DiscoverModule(), new MusicModule(), new GuillotineModule(), new ZoomModule(), new MimeModule(), new PersonModule(), new OrderModule()];
+        [new QuizModule(), new WordsModule(), new DrawModule(), new SketchModule(), new MorphModule(), new LipsModule(), new DiscoverModule(), new MusicModule(), new GuillotineModule(), new MimeModule(), new PersonModule(), new OrderModule()];
 
     public static Match Create(string id, string name, string ownerId)
     {
@@ -279,7 +279,7 @@ public static partial class Engine
             if (move.Seconds == 0 && seconds is < 4 or > 60) seconds = module.Seconds;
             Require(seconds is >= 4 and <= 60, "Il morphing richiede da 4 a 60 secondi.");
         }
-        if (module.Key is "zoom" or "person" or "sketch") Require(seconds is >= 10 and <= 180, "La rivelazione progressiva richiede da 10 a 180 secondi.");
+        if (module.Key is "person" or "sketch") Require(seconds is >= 10 and <= 180, "La rivelazione progressiva richiede da 10 a 180 secondi.");
         var responseSeconds = move.ResponseSeconds == 0 ? previous?.ResponseSeconds ?? module.ResponseSeconds : move.ResponseSeconds;
         Require(seconds is >= 1 and <= 600, "Il tempo della prova deve essere compreso tra 1 e 600 secondi.");
         Require(responseSeconds is >= 1 and <= 180, "Il tempo di risposta deve essere compreso tra 1 e 180 secondi.");
@@ -304,11 +304,7 @@ public static partial class Engine
         Require(card.Forbidden is { Count: <= 20 } && card.Forbidden.All(word => word is { Length: > 0 and <= 100 }), "L'elenco delle parole vietate non è valido.");
         Require(card.Frames is { Count: <= 240 }, "La sequenza di fotogrammi non è valida.");
         if (module.Key=="sketch") Sketch.Validate(card.Ink);
-        if (module.Key == "zoom")
-        {
-            Require(card.Frames.Count is >= 4 and <= 12 && card.Frames.All(f => IsFrame(f) && f.StartsWith("data:image/png;base64,", StringComparison.Ordinal)), "Lo zoom richiede da 4 a 12 fotogrammi PNG.");
-        }
-        else if (module.Key == "morph")
+        if (module.Key == "morph")
         {
             Require(card.Frames.Count > 1 && card.Frames.All(IsFrame), "La carta deve contenere almeno due immagini valide per il morphing.");
         }
@@ -331,7 +327,7 @@ public static partial class Engine
                 "Per la prova musicale occorrono titolo e artista.");
         }
 
-        Require((module.Key is "morph" or "zoom") || card.Frames.Count == 0, "I fotogrammi appartengono solo alle prove visive.");
+        Require(module.Key == "morph" || card.Frames.Count == 0, "I fotogrammi appartengono solo alla prova Trasformazione.");
         PartyGameRules.Validate(card);
         return card;
     }
@@ -353,7 +349,7 @@ public static partial class Engine
             Id = card.Id, Game = card.Game, Prompt = card.Game == "music" ? "Ascolta il brano" : card.Prompt,
             Answer = card.Answer, Explanation = card.Explanation, SongFacts = card.SongFacts?.ToArray(),
             Ink = card.Game=="sketch" ? card.Ink!.Select(line=>line.ToArray()).ToArray() : null,
-            Forbidden = [.. card.Forbidden], Frames = [.. card.Frames], Variants = [.. card.Variants], Items = [.. card.Items], PhotoCredit = card.PhotoCredit,
+            Forbidden = [.. card.Forbidden], Frames = [.. card.Frames], Variants = [.. card.Variants], Items = [.. card.Items],
         };
         match.UsedCardIds.Add(card.Id);
         match.UsedCardKeys.Add(CardKey(card));

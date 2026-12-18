@@ -22,7 +22,7 @@ function choices(game:Game):Choice[] {
     case 'music': return ['player','songArchive','generate'];
     case 'person': return ['deck','songClues','generate'];
     case 'morph': return ['portraits','imports'];
-    case 'sketch': case 'zoom': case 'words': return ['deck'];
+    case 'sketch': case 'words': return ['deck'];
     default: return ['deck','generate'];
   }
 }
@@ -206,7 +206,7 @@ function SourceRow({row,editor,automatic,onMusicChange,children}:{
         }}>
           {options.map(key=><option key={key} value={key}>{labels[key]}</option>)}
         </select>
-      </label>:<span className="source-fixed">{id==='sketch'?'Disegni approvati':id==='zoom'?'Sequenze PNG':'Carte in archivio'}</span>}
+      </label>:<span className="source-fixed">{id==='sketch'?'Disegni approvati':'Carte in archivio'}</span>}
       {choice==='generate' ? <button className="button button-small button-outline" aria-label={'Personalizza · '+title}
         type="button" aria-expanded={open} onClick={()=>setOpen(!open)}><SlidersHorizontal size={16}/>Personalizza</button>
         : usesDeck && !editor.cardId && <button className="button button-small button-outline" type="button"

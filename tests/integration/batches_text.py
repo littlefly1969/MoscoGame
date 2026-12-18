@@ -38,7 +38,7 @@ def exercise(case):
     def post(path, body, *statuses):
         return case.expect(owner.request("POST", root + path, body), *statuses)
 
-    root = "/api/prepared/zoom"
+    root = "/api/prepared/morph"
     post("", opts, 400)
     root = "/api/prepared/quiz"
     post("", {**opts, "deck": "Prova\nmazzo"}, 400)

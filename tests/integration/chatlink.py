@@ -139,8 +139,7 @@ def run(case):
     original = settings(owner)
     for game in ("quiz", "draw", "lips", "discover", "words", "music", "guillotine", "mime", "person", "order"):
         case.assertTrue(original["defaults"][game].strip())
-    for game in ("morph", "zoom"):
-        case.assertNotIn(game, original["defaults"])
+    case.assertNotIn("morph", original["defaults"])
     config = {"instructions": {**original["instructions"], "quiz": GUIDANCE}, "profile": PROFILE}
     for invalid in ({"difficulty": 4}, {"explicitContent": True}, {"topic": "x" * 301}, {"audience": "y" * 101}):
         expect(owner.request("POST", "/api/chat/settings", {**config, "profile": {**PROFILE, **invalid}}), 400)
@@ -250,7 +249,7 @@ def run(case):
             future = pool.submit(generate_party, game=game, profile={**PROFILE, "fallback": True})
             party_connector.result(party_connector.claim(future, game), None, reviewed=False)
             expect(future.result(), 503)
-        for unsupported in ("morph", "zoom", "sketch", "music"):
+        for unsupported in ("morph", "unknown", "sketch", "music"):
             expect(generate_party(game=unsupported), 400)
             case.assertIsNone(party_connector.poll())
         expect(party_owner.request("POST", "/api/chat/revoke", {}))

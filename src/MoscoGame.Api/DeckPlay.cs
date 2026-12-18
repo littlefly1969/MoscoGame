@@ -9,10 +9,11 @@ public sealed partial class Rooms
     private static Source ArchiveSource()=>new("archive","Carta estratta dal mazzo selezionato.","",false);
 
     // One pool for both capacity checks and play. Never silently broaden the selection.
-    // Zoom and Morphing use the separate frame loader so we never scan PNGs to count cards.
+    // Morphing uses a separate frame loader so we never scan PNGs to count cards.
     private static async Task<Card?> DrawCard(NpgsqlConnection db,Match m,string game,PartyProfile profile,
         string[] decks,int needed=1,bool peopleOnly=false)
     {
+        if(!PlanCards.IsTextGame(game)) return null;
         var candidates=await db.Rows("""
             SELECT origin,id,body::text,revision FROM deck_entries
             WHERE (owner_id=$1 OR scope='global') AND game=$2 AND state='approved'

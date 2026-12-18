@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Verify that simulation seats play real turns without changing the owner session."""
 import argparse
+import json
+import time
 
 from client import loopback_origin
 from run import FIXTURE_LIPS, MoscoGameIntegration, fixture_quiz, random_id, team_by_id
+from song import TRACKS
 
 
 def check_labs(case):
@@ -210,6 +213,111 @@ def check_labs(case):
     expect(owner.request("POST", "/api/labs", setup), 429)
 
 
+def check_music(case):
+    """Only explicit consent from the organiser can start the local player in a lab."""
+    expect = case.expect
+    owner, device = case.register(), case.browser()
+    player = expect(owner.request("POST", "/api/players", {"name": "Lettore locale"}))
+    headers = {"Authorization": "Bearer " + player["token"], "X-Mosco-Player": random_id()}
+
+    def audio(action, body):
+        return expect(device.request("POST", "/api/player/" + action, body, headers=headers))
+
+    def poll(expected):
+        command = audio("poll", {})
+        case.assertEqual(command["command"], expected)
+        return command
+
+    def ack(command, state):
+        payload = {key: command[key] for key in ("activity", "window", "trackId", "positionMs")}
+        audio("ack", {**payload, "state": state})
+
+    tracks = dict(zip(audio("catalog", {"tracks": TRACKS})["ids"], TRACKS))
+    echo = expect(owner.request("POST", "/api/echo", {"name": "Echo simulato"}))
+    expect(device.request("POST", "/api/echo/activate", {}, headers={"Authorization": "Bearer " + echo["token"]}))
+    setup = {"name": "Prova musica", "televisions": 1,
+             "teams": [{"name": "Rossi", "players": ["Mario"]}, {"name": "Blu", "players": ["Anna"]}]}
+
+    for action, options in (
+        ("start", {"game": "music", "seconds": 30}),
+        ("board", {"rounds": 1, "board": {"weights": {"music": 1}, "interval": 2, "countdown": 1}}),
+    ):
+        lab = expect(owner.request("POST", "/api/labs", setup))
+        room = case.room_view(owner, lab["id"])
+        seats = "/api/labs/" + lab["id"] + "/seats/"
+        first, second = [seats + s["id"] for s in lab["seats"] if s["official"]]
+        tv = seats + next(s["id"] for s in lab["seats"] if s["role"] == "tv")
+
+        def move(seat, current, kind, status=200, **fields):
+            payload = case.payload(current, kind, **fields)
+            return expect(owner.request("POST", seat + "/moves", payload), status)
+
+        def display(target):
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                view = expect(owner.request("GET", tv))
+                if view["phase"] == target:
+                    return view
+                time.sleep(.1)
+            case.fail(f"Lab music expected {target}, got {view['phase']}")
+
+        poll("idle")
+        allowed = {**options, "playerId": player["id"], "labMusicConsent": True}
+        # A simulated TV has to be opened first, just like a real screen.
+        case.move(owner, room, action, status=400, **allowed)
+        display("lobby")
+        case.move(owner, room, action, status=403, playerId=player["id"], musicConsent=True, **options)
+        case.move(owner, room, action, status=403, **{**allowed, "labMusicConsent": False})
+        for seat in (first, tv):
+            move(seat, room, action, 403, **allowed)
+        expect(owner.request("POST", f"/api/echo/{echo['id']}/assign", {"roomId": room["id"]}), 403)
+        remote = {**allowed, "playerId": echo["id"]}
+        case.move(owner, room, action, status=403, **remote)
+        case.move(owner, room, action, status=403, echoSong=True, generate=True, musicConsent=True, **remote)
+        poll("idle")
+        case.move(owner, room, action, **allowed)
+        played = set()
+        for _ in range(2 if action == "board" else 1):
+            if action == "board":
+                ready = display("boardReady")
+                partial = move(first, ready, "confirmReady")
+                case.assertEqual(partial["phase"], "boardReady")
+                poll("idle")
+                move(second, partial, "confirmReady")
+            display("musicStart")
+            command = poll("play")
+            track = tracks[command["trackId"]]
+            case.assertNotIn(track["title"], played)
+            played.add(track["title"])
+            if action == "start":
+                # Restore can restart only the same authorised track, from the organiser's route.
+                ack(command, "failed")
+                held = display("suspended")
+                ack(poll("stop"), "stopped")
+                move(first, held, "restore", 403, labMusicConsent=True)
+                case.move(owner, held, "restore")
+                replay = poll("play")
+                case.assertEqual(replay["trackId"], command["trackId"])
+                command = replay
+            ack(command, "playing")
+            playing = display("playing")
+            for view in (playing, expect(owner.request("GET", first)), expect(owner.request("GET", second))):
+                for field in ("title", "artist"):
+                    case.assertNotIn(track[field], json.dumps(view, ensure_ascii=False))
+            move(first, playing, "buzz")
+            ack(poll("pause"), "paused")
+            booked = display("answering")
+            closed = move(first, booked, "submit", value=track["title"])
+            case.assertEqual(closed["roundOutcome"], "correct")
+            case.assertEqual(closed["card"]["answer"], track["title"])
+            ack(poll("stop"), "stopped")
+            poll("idle")
+        case.assertEqual(closed["phase"], "finished" if action == "board" else "roundEnd")
+
+    expect(owner.request("POST", f"/api/echo/{echo['id']}/revoke", {}))
+    expect(owner.request("POST", f"/api/players/{player['id']}/revoke", {}))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="MoscoGame local simulation tests")
     parser.add_argument("--base-url", type=loopback_origin, default="https://localhost:8443")
@@ -219,4 +327,6 @@ if __name__ == "__main__":
     fixture.base_url = args.base_url
     fixture.ca_file = args.ca_file
     check_labs(fixture)
+    check_music(fixture)
     print("OK: simulazione, isolamento dei posti, turni, riconnessione ed eliminazione.")
+    print("OK: musica in simulazione, consenso della regia, TV, lettore locale, ripristino e tabellone.")

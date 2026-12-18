@@ -10,8 +10,8 @@ public record RoomName(string Name);
 public record RequestInfo(string RequestId, long? Revision, bool Generate, string? CardId, string? Topic, int? Difficulty, string? Provider = null, string? PlayerId = null,
     PartyProfile? Profile=null, bool MusicConsent=false, bool Portraits=false, string MaskId="",
     string PortraitScope="all", string Category="", bool PortraitConsent=false, bool PersonArchive=false, bool EchoSong=false, bool MorphImports=false,
-    SketchFilter? SketchFilter=null, bool SongClues=false, bool SongArchive=false, bool ZoomPhotos=false,
-    Dictionary<string,GameSource>? Sources=null);
+    SketchFilter? SketchFilter=null, bool SongClues=false, bool SongArchive=false,
+    Dictionary<string,GameSource>? Sources=null,bool LabMusicConsent=false);
 public record DeviceTeam(string TeamId, string? ControllerId = null);
 public record ControllerName(string Name);
 public record Press(string RequestId, string Window);
@@ -111,7 +111,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         await using var db = await pool.OpenConnectionAsync();
         if (labSeat!=null) actor=await ResolveSeat(db,id,labSeat,actor);
         else await Identity.Access(db,actor,id);
-        if (labSeat==null && actor.Role == "tv")
+        if (actor.Role == "tv")
             await db.Exec("UPDATE rooms SET tv_seen=clock_timestamp() WHERE id=$1 AND (tv_seen IS NULL OR tv_seen<now()-interval '1 second')",id);
         var m = await Load(db,id,false);
         if (Engine.Tick(m,DateTimeOffset.UtcNow))
@@ -294,13 +294,22 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 move=new Move {Type=command};
             }
         }
-        // A lab has a fixed roster and must never acquire a physical audio player.
+        // A simulated TV has an authenticated, room-scoped seat. Only the
+        // organiser can opt into a local player for this launch or schedule.
+        // Echo remotes remain restricted to actual rooms.
         if (move.Type is "team" or "join" || move.Type=="start" && move.Game=="music" ||
             move.Type=="board" && move.Board?.Weights?.ContainsKey("music")==true)
         {
             await using var read=await pool.OpenConnectionAsync(ct);
-            if (labSeat!=null || await read.Scalar("SELECT id FROM rooms WHERE id=$1 AND lab",id)!=null)
-                throw Fault.Denied();
+            if(labSeat!=null) throw Fault.Denied();
+            if(await read.Scalar("SELECT id FROM rooms WHERE id=$1 AND lab",id)!=null)
+            {
+                if(move.Type is "team" or "join" || !info.LabMusicConsent || info.EchoSong)
+                    throw Fault.Denied();
+                await Identity.RequireOwner(read,id,actor);
+                if(await read.Scalar("SELECT id FROM echo_remotes WHERE id=$1",info.PlayerId??"")!=null)
+                    throw Fault.Denied();
+            }
         }
         if(info.Portraits || info.MorphImports)
         {
@@ -321,8 +330,6 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             info=info with {Generate=Selection(info,"music").Mode=="ai"};
         if (move.Type=="start" && move.Game=="sketch" && (info.Generate || info.Portraits || !string.IsNullOrEmpty(info.CardId)))
             throw Fault.Invalid("Indovina cosa disegno usa solo l’archivio dei disegni approvati.");
-        if (info.ZoomPhotos && (move.Type!="board" || move.Board?.Weights?.ContainsKey("zoom")!=true))
-            throw Fault.Invalid("Seleziona Zoom misterioso nel tabellone per usare le foto personali.");
         if (info.PersonArchive && (move.Type!="start" || move.Game!="person" || info.Generate || info.Portraits || !string.IsNullOrEmpty(info.CardId)))
             throw Fault.Invalid("Seleziona l’archivio personaggi soltanto per Indovina chi sono.");
         info=ValidateSongSource(info,move);
@@ -441,9 +448,9 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             else if (info.CardId is {Length: > 0})
             {
                 var raw = await db.Scalar("""
-                    SELECT data::text FROM cards WHERE id=$1 AND owner_id=$2 AND active
+                    SELECT data::text FROM cards WHERE id=$1 AND owner_id=$2 AND active AND data->>'game'=$4
                       AND (cardinality($3::text[])=0 OR coalesce(nullif(deck,''),'Carte importate')=ANY($3)) FOR UPDATE
-                    """,info.CardId,actor.Id,names) ?? throw Fault.Denied();
+                    """,info.CardId,actor.Id,names,move.Game) ?? throw Fault.Denied();
                 card = JsonSerializer.Deserialize<Card>(raw,Db.Json);
                 if(names.Length==0 && move.Game!="words")
                 {
@@ -451,9 +458,9 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                     if(origin!=null) names=[origin];
                 }
             }
-            else if(card==null && move.Game is "zoom" or "morph")
+            else if(card==null && move.Game=="morph")
             {
-                var candidates=await ImportedImages(db,m,move.Game,names);
+                var candidates=await ImportedMorphs(db,m,names);
                 if(candidates.Count==0) throw Fault.Invalid("Nessuna sequenza disponibile nel mazzo scelto.");
                 card=await LoadImportedImage(db,m,candidates[Random.Shared.Next(candidates.Count)],names);
             }

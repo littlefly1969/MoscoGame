@@ -191,7 +191,7 @@ Il numero di squadre di riferimento è almeno due. La fine dell'attività non vi
 
 #### Ripetere una prova pubblica
 
-In **fine prova** (`roundEnd`) solo la regia può scegliere **Ripeti prova** (`repeat`) prima del passaggio al turno successivo. Il comando è disponibile per gli otto giochi a prenotazione e per **Metti in ordine**. Una votazione di annullamento in corso lo blocca. La partita conclusa resta chiusa.
+In **fine prova** (`roundEnd`) solo la regia può scegliere **Ripeti prova** (`repeat`) prima del passaggio al turno successivo. Il comando è disponibile per i sette giochi a prenotazione e per **Metti in ordine**. Una votazione di annullamento in corso lo blocca. La partita conclusa resta chiusa.
 
 La ripetizione apre il turno successivo con lo stesso gioco e una nuova carta della fonte scelta. Il numero del turno aumenta e la squadra cambia secondo la rotazione normale. Sul tabellone la scelta della regia sostituisce il gioco previsto per quel solo turno. I punti già assegnati restano validi. Il server azzera le risposte, le prenotazioni e le esclusioni della prova precedente. Sul tabellone ripartono la preparazione, le conferme dei telefoni ufficiali e il conto alla rovescia. La cronologia conserva entrambe le prove.
 
@@ -226,7 +226,7 @@ Le soglie non sono intercambiabili. Una squadra temporaneamente non ammessa a pr
 
 ### 5.2 Verdetto automatico e accordo tra squadre
 
-Il server valuta automaticamente **Domande**, **Indovina cosa disegno**, **Scova la parola**, **Indovina la canzone**, **Ghigliottina**, **Morphing**, **Zoom misterioso** e **Indovina chi sono**. Le regole di confronto sono nella sezione 6.7. Una risposta corretta chiude subito la prova e assegna i punti. Un errore o la scadenza del tempo di risposta producono un avviso di 1,5 secondi (`feedback`). TV e telefoni mostrano la squadra interessata e il tipo di errore. Restano nascosti sia il testo inviato sia la soluzione. Il server riapre da solo le prenotazioni e riprende la prova dal punto interrotto.
+Il server valuta automaticamente **Domande**, **Indovina cosa disegno**, **Scova la parola**, **Indovina la canzone**, **Ghigliottina**, **Morphing** e **Indovina chi sono**. Le regole di confronto sono nella sezione 6.7. Una risposta corretta chiude subito la prova e assegna i punti. Un errore o la scadenza del tempo di risposta producono un avviso di 1,5 secondi (`feedback`). TV e telefoni mostrano la squadra interessata e il tipo di errore. Restano nascosti sia il testo inviato sia la soluzione. Il server riapre da solo le prenotazioni e riprende la prova dal punto interrotto.
 
 In **Parole vietate** il successo è proposto dall'esecutore e confermato da un'avversaria. La violazione segue la procedura della sezione 6.1. In **Disegno**, **Lettura delle labbra** e **Mimo** una squadra avversaria propone l'esito e la squadra di turno accetta o contesta.
 
@@ -328,7 +328,6 @@ Le matrici seguenti descrivono profili iniziali configurabili. “Dopo chiusura�
 | Indovina cosa disegno | Pubblica | Disegno progressivo già approvato | 30 s |
 | Indovina la canzone | Pubblica | Brano da riconoscere | 30 s |
 | Ghigliottina | Pubblica | Cinque parole da collegare | 60 s |
-| Zoom misterioso | Pubblica | Ritagli PNG progressivi | 30 s |
 | Indovina chi sono | Pubblica | Cinque indizi progressivi | 50 s |
 | Mimo | Di squadra | Azione da mimare | 60 s |
 | Metti in ordine | Simultanea | Quattro elementi da ordinare | 45 s |
@@ -400,7 +399,7 @@ Le colonne possono sovrapporsi. Dopo un errore il testo inviato resta nascosto a
 
 Il profilo di visibilità può essere modificato per le prove. La prima impostazione protegge i fotogrammi futuri: non si distribuisce al browser un archivio completo contenente già la soluzione o URL prevedibili del volto finale.
 
-Il server prepara la sequenza prima di avviare il timer. La regia sceglie una maschera e i mazzi di volti attivi oppure le sequenze PNG personali. La scelta avviene fra soggetti inediti della fonte selezionata. Alla ripresa, le viste recuperano il fotogramma e il tempo residuo. I criteri di selezione e i requisiti delle immagini sono descritti nella [guida al Morphing](MORPHING.md).
+Il server prepara la sequenza prima di avviare il timer. La regia sceglie i mazzi di volti attivi oppure le sequenze PNG personali. In assenza di maschere attive il server usa una maschera neutra come immagine di partenza. La scelta avviene fra soggetti inediti della fonte selezionata. Alla ripresa, le viste recuperano il fotogramma e il tempo residuo. I criteri di selezione e i requisiti delle immagini sono descritti nella [guida al Morphing](MORPHING.md).
 
 ### 6.5 Lettura delle labbra
 
@@ -428,7 +427,7 @@ In **Disegno**, **Lettura delle labbra** e **Mimo** il confronto è indicativo e
 
 ### 6.8 Altri moduli
 
-Per [Ghigliottina, Zoom misterioso, Mimo, Indovina chi sono e Metti in ordine](NUOVE_PROVE.md) valgono le modalità descritte nella sezione 5. Per [Indovina la canzone](PROVA_MUSICALE.md) il server attende le conferme del lettore prima di far avanzare gli orologi. Per [Indovina cosa disegno](DISEGNI.md) la matita si ferma alla prenotazione e riparte dal tratto interrotto dopo un errore.
+Per [Ghigliottina, Mimo, Indovina chi sono e Metti in ordine](NUOVE_PROVE.md) valgono le modalità descritte nella sezione 5. Per [Indovina la canzone](PROVA_MUSICALE.md) il server attende le conferme del lettore prima di far avanzare gli orologi. Per [Indovina cosa disegno](DISEGNI.md) la matita si ferma alla prenotazione e riparte dal tratto interrotto dopo un errore.
 
 I riferimenti a Taboo e Pictionary descrivono la meccanica. Nome, grafica e cataloghi del prodotto dovranno essere originali o utilizzabili con autorizzazione. Le sequenze di volti e i relativi media mantengono provenienza e condizioni d'uso.
 
@@ -676,7 +675,7 @@ L'uso remoto/commerciale non viene dedotto dal solo fatto che il repository sia 
 
 ### 13.2 Provider, risorse e separazione delle partite
 
-Il connettore distingue le richieste di testo, le schede specializzate, la verifica visiva dei disegni e la scelta musicale. Morphing e Zoom misterioso usano immagini già preparate.
+Il connettore distingue le richieste di testo, le schede specializzate, la verifica visiva dei disegni e la scelta musicale. Morphing usa immagini già preparate.
 
 Le connessioni AI hanno un titolare. I lavori portano partita, richiedente e connessione autorizzata; un giocatore o un dispositivo non può consumare liberamente la disponibilità personale dell'organizzatore.
 
@@ -1013,7 +1012,7 @@ La [nota di sviluppo](SVILUPPO.md) raccoglie le indicazioni su delega, coordinam
 | C25 | Risorse personali riutilizzabili e revocabili, con telefono e browser TV disponibili |
 | C26 | Soluzioni scritte dal telefono ufficiale nelle prove che lo prevedono, frase unica esatta in Scova la parola, conferma orale per Parole vietate |
 | C27 | Archivi separati per gioco, nessuna carta iniziale, scelta esplicita della fonte e guida della generazione durante la partita |
-| C28 | Verdetto automatico nelle otto prove con prenotazione, avviso di errore di 1,5 secondi e riapertura automatica |
+| C28 | Verdetto automatico nelle sette prove con prenotazione, avviso di errore di 1,5 secondi e riapertura automatica |
 | C29 | Ripetizione di una prova pubblica dalla regia con nuova carta, rotazione al turno successivo e punti conservati |
 
 Lo sviluppo è stato autorizzato dopo la raccolta delle conferme. Le decisioni ancora aperte vanno verificate durante le prove.

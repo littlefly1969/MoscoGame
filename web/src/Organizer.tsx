@@ -32,7 +32,7 @@ function playerStatus(player: AudioPlayer, roomId: string, allowEmptyEcho: boole
   return '';
 }
 
-function usePlayers(enabled: boolean) {
+function usePlayers(enabled: boolean, localOnly: boolean) {
   const [players, setPlayers] = useState<AudioPlayer[]>([]);
   const [status, setStatus] = useState('');
   useEffect(() => {
@@ -43,8 +43,9 @@ function usePlayers(enabled: boolean) {
       try {
         const list = await api<AudioPlayer[]>('/api/players', undefined, scope.signal);
         if (scope.signal.aborted) return;
-        setPlayers(list);
-        setStatus(list.length ? '' : 'Nessun lettore registrato.');
+        const available = localOnly ? list.filter(player => player.echoRoom == null) : list;
+        setPlayers(available);
+        setStatus(available.length ? '' : localOnly ? 'Nessun lettore locale registrato.' : 'Nessun lettore registrato.');
       } catch {
         if (scope.signal.aborted) return;
         setPlayers([]);
@@ -56,13 +57,15 @@ function usePlayers(enabled: boolean) {
     setStatus('Ricerca dei lettori…');
     void refresh();
     return () => { scope.abort(); window.clearTimeout(timer); };
-  }, [enabled]);
+  }, [enabled,localOnly]);
   return { players, status };
 }
 
 export function StartPanel({ room, send, disabled }: Controls) {
   const [profile, setProfile] = useState<GenerationProfile>(() => room.generationProfile ?? family);
   const [musicConsent, setMusicConsent] = useState(false);
+  const [labConsent, setLabConsent] = useState(false);
+  const clearConsent = () => { setMusicConsent(false); setLabConsent(false); };
   const [starting, setStarting] = useState(false);
   const [game, setGame] = useState<Game>('quiz');
   const [executor, setExecutor] = useState('');
@@ -70,7 +73,8 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const [automatic, setAutomatic] = useState(room.phase === 'lobby');
   const [board, setBoard] = useState(defaults);
   const music = automatic ? !!board.weights.music : game === 'music';
-  const { players, status } = usePlayers(music);
+  const { players, status } = usePlayers(automatic || music, !!room.lab);
+  const labMusicConsent = room.lab && music ? labConsent : undefined;
   const [freeChoice,setFreeChoice] = useState(true);
   const [seconds, setSeconds] = useState(games.quiz.seconds);
   const [responseSeconds, setResponseSeconds] = useState(games.quiz.response);
@@ -92,7 +96,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const generate = editor.ai.length>0;
   const musicAI = editor.ai.includes('music');
   const needsConsent = musicAI || songArchive;
-  const echo = needsConsent && players.find(p => p.id === playerId)?.echoRoom === room.id;
+  const echo = !room.lab && needsConsent && players.find(p => p.id === playerId)?.echoRoom === room.id;
   const echoSong = echo && (songArchive || freeChoice);
   const playerReady = players.some(p => p.id === playerId && !playerStatus(p, room.id, echoSong));
   const { settings } = useChatSettings(generate);
@@ -100,7 +104,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const initial = room.phase === 'lobby';
   const publicGame = games[game].public;
   const simultaneous = game === 'order';
-  const progressive = game === 'sketch' || game === 'person' || game === 'zoom';
+  const progressive = game === 'sketch' || game === 'person';
   const currentIndex = room.teams.findIndex(team => team.id === room.currentTeamId);
   const nextTeam = room.teams[(initial ? 0 : currentIndex + 1) % room.teams.length];
   const nextMembers = room.members.filter(member => member.teamId === nextTeam?.id);
@@ -109,7 +113,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const ready = room.teams.length >= 2 && room.teams.every(team => team.officialId);
   const blocked = disabled || starting || !ready || !!guideError || editor.missing.length>0 || (automatic && (!Object.keys(board.weights).length ||
     (!!board.weights.mime && room.teams.some(t=>room.members.filter(p=>p.teamId===t.id).length<2)))) || (!automatic && game === 'mime' && nextMembers.length < 2) || (generate && !profile.audience.trim())
-    || (music && (!playerReady || (needsConsent && !musicConsent))) || (portraits && !archive.ready);
+    || (music && (!playerReady || (needsConsent && !musicConsent) || (room.lab && !labConsent))) || (portraits && !archive.ready);
 
 
   return (
@@ -120,7 +124,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
       </div>
       {initial && <label className="mode-selector">Modalità di gioco
         <select value={automatic ? 'board' : 'manual'} onChange={event=>{
-          setAutomatic(event.target.value==='board'); editor.setCardId(''); setGame('quiz'); setMusicConsent(false);
+          setAutomatic(event.target.value==='board'); editor.setCardId(''); setGame('quiz'); clearConsent();
           setSeconds(games.quiz.seconds); setResponseSeconds(games.quiz.response);
         }}>
           <option value="board">Tabellone automatico</option>
@@ -134,12 +138,12 @@ export function StartPanel({ room, send, disabled }: Controls) {
         const activeProfile = profile.audience.trim() ? profile : { ...profile, audience: (room.generationProfile ?? family).audience };
         void send(automatic ? {
           type:'board',board,rounds,sketchFilter:usesSketch?sketchFilter:undefined,policies,profile:activeProfile,sources:editor.sources,
-          songClues, songArchive, zoomPhotos:uses('zoom'), musicConsent: needsConsent && musicConsent, echoSong, playerId: music ? playerId : undefined,
+          songClues, songArchive, labMusicConsent, musicConsent: needsConsent && musicConsent, echoSong, playerId: music ? playerId : undefined,
           morphImports,...archive.move
         } : {
           playerId: music ? playerId : undefined,
           profile: activeProfile, provider: generate ? 'chatgpt' : undefined,
-          songClues, songArchive, echoSong, musicConsent: needsConsent ? musicConsent : undefined,
+          songClues, songArchive, labMusicConsent, echoSong, musicConsent: needsConsent ? musicConsent : undefined,
           type: 'start', game, sketchFilter:usesSketch?sketchFilter:undefined, memberId: publicGame ? undefined : selectedExecutor || undefined, seconds, passes: game === 'words' ? passes : undefined,
           responseSeconds: publicGame && !simultaneous ? responseSeconds : undefined, rounds: initial ? rounds : undefined,
           policies, generate, sources:editor.sources, morphImports, cardId:editor.cardId||undefined,
@@ -147,8 +151,8 @@ export function StartPanel({ room, send, disabled }: Controls) {
         }).finally(() => setStarting(false));
       }}>
         <fieldset className="stack" disabled={starting}>
-          {automatic ? <BoardEditor board={board} change={next=>{
-            if(next.weights.music!==board.weights.music) setMusicConsent(false);
+          {automatic ? <BoardEditor board={board} musicAvailable={players.some(p=>!playerStatus(p,room.id,needsConsent))} change={next=>{
+            if(next.weights.music!==board.weights.music) clearConsent();
             setBoard(next);
           }} room={room} rounds={rounds} setRounds={setRounds} /> : <>
           {[
@@ -157,7 +161,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
             { title: 'Tutte le squadre in gioco', ids: gameIds.filter(id => id === 'order') },
           ].map(group => <fieldset className="game-select" key={group.title}>
             <legend>{group.title}</legend>
-            {group.ids.filter(id => !room.lab || id !== 'music').map(id => {
+            {group.ids.map(id => {
               const { title, color, Icon } = games[id];
               return <label key={id} className={`game-option tile-${color}`}>
                 <input type="radio" name="game" value={id} checked={id === game}
@@ -165,7 +169,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
                     setGame(id);
                     setSeconds(id === 'morph' ? 30 : games[id].seconds);
                     setResponseSeconds(games[id].response);
-                    setMusicConsent(false);
+                    clearConsent();
                     editor.setCardId('');
                   }} />
                 <Icon size={22} aria-hidden="true" /><span>{title}</span>
@@ -177,7 +181,6 @@ export function StartPanel({ room, send, disabled }: Controls) {
             <p>{songClues ? 'Scopri il titolo con cinque indizi progressivi, senza ascoltare il brano.' : games[game].description}</p>
             {game === 'person' && <p>Il punteggio scende da 5 a 1 e si ferma alla prenotazione.</p>}
             {music && <p>Per giocare senza audio scegli «Indovina chi sono» e poi «Canzoni dagli indizi» come fonte.</p>}
-            {game === 'zoom' && <p>Ritagli PNG progressivi; una sola immagine per volta.</p>}
             {simultaneous && <p>3 punti per ogni ordine esatto; nessun vantaggio di velocità, una risposta per squadra.</p>}
           </div>
           <p className="hint">{game === 'words'
@@ -201,7 +204,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
             </select></label>}
           </div>
           </>}
-          <RoundSourcesPanel editor={editor} automatic={automatic} onMusicChange={()=>setMusicConsent(false)}
+          <RoundSourcesPanel editor={editor} automatic={automatic} onMusicChange={clearConsent}
             portraitPanel={morphRow && <PortraitSource source={archive} profile={profile} change={setProfile}
               quota={morphRow.quota} refresh={editor.refresh}/>}/>
           {usesSketch && <SketchSource value={sketchFilter} change={setSketchFilter} decks={editor.sources.sketch?.decks} />}
@@ -222,7 +225,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
           {portraits && starting && <p className="hint" role="status">Preparazione del Morphing in corso. Il tempo partirà a sequenza pronta.</p>}
           {music && <>
             <label>Lettore audio
-              <select value={playerReady || echo ? playerId : ''} onChange={event => { setPlayerId(event.target.value); setMusicConsent(false); setFreeChoice(true); }} required>
+              <select value={playerReady || echo ? playerId : ''} onChange={event => { setPlayerId(event.target.value); clearConsent(); setFreeChoice(true); }} required>
                 <option value="">Scegli un lettore</option>
                 {players.map(player => {
                   const unavailable = playerStatus(player, room.id, needsConsent);
@@ -246,9 +249,15 @@ export function StartPanel({ room, send, disabled }: Controls) {
               </label>
               {echoSong && <p className="hint">ChatGPT propone titolo e artista secondo tema, pubblico, difficoltà e istruzioni musicali. Alexa cerca il brano. Il tempo parte solo dopo la verifica. La lista rimane invariata.</p>}
             </>}
-            <p className="hint">Tieni la TV collegata. Assegna l’Echo alla partita in Le mie risorse → Telecomando Echo. {songArchive
+            {room.lab ? <>
+              <p className="hint">Il lettore locale riprodurrà audio reale. <a href="/audio" target="_blank" rel="noopener noreferrer">Apri il lettore ↗</a>, carica i file e tieni aperta la TV simulata.</p>
+              <label className="check-label">
+                <input type="checkbox" required disabled={!playerReady} checked={labConsent} onChange={event=>setLabConsent(event.target.checked)} />
+                Autorizzo la riproduzione sul lettore locale in simulazione
+              </label>
+            </> : <p className="hint">Tieni la TV collegata. Assegna l’Echo alla partita in Le mie risorse → Telecomando Echo. {songArchive
               ? 'Echo cerca i brani approvati anche con la lista vuota. La verifica preventiva è facoltativa. Per i file locali, titolo e artista devono corrispondere alla scheda.'
-              : musicAI ? 'Per la scelta libera puoi lasciare vuota la lista.' : 'Salva i brani oppure scegli un’altra fonte musicale.'} Per i file locali apri /audio.</p>
+              : musicAI ? 'Per la scelta libera puoi lasciare vuota la lista.' : 'Salva i brani oppure scegli un’altra fonte musicale.'} Per i file locali apri /audio.</p>}
             {songArchive && <label className="check-label">
               <input type="checkbox" required disabled={!playerReady} checked={musicConsent} onChange={event => setMusicConsent(event.target.checked)} />
               Autorizzo la riproduzione automatica dei brani dell’archivio {echo ? 'su Echo' : 'sul lettore scelto'} durante la partita.

@@ -117,7 +117,7 @@ public sealed partial class Rooms
     {
         "quiz"=>"Domande", "words"=>"Parole vietate", "music"=>"Indovina la canzone",
         "draw"=>"Disegno", "sketch"=>"Indovina cosa disegno", "lips"=>"Lettura delle labbra", "discover"=>"Scova la parola",
-        "morph"=>"Morphing", "guillotine"=>"Ghigliottina", "zoom"=>"Zoom misterioso",
+        "morph"=>"Morphing", "guillotine"=>"Ghigliottina",
         "mime"=>"Mimo", "person"=>"Indovina chi sono", "order"=>"Metti in ordine", _=>game
     };
 
@@ -165,16 +165,9 @@ public sealed partial class Rooms
             await PickSketch(db,m,b.SketchFilter,sketches);
         }
 
-        var zoomTurns=b.Schedule.Count(g=>g=="zoom");
-        if(zoomTurns>0)
-        {
-            var available=(await ImportedImages(db,m,"zoom")).Count;
-            if(available<zoomTurns) throw Fault.Invalid(
-                $"Zoom richiede {zoomTurns} soggetti diversi. Ne hai {available} disponibili. Salva altre foto o riduci i turni.");
-        }
         var morphTurns=b.Schedule.Count(g=>g=="morph");
         if(morphTurns>0) await ConfigureMorph(db,m,info,profile,morphTurns);
-        foreach(var group in b.Schedule.Where(g=>g is not ("music" or "morph" or "sketch" or "zoom")).GroupBy(g=>g))
+        foreach(var group in b.Schedule.Where(g=>g is not ("music" or "morph" or "sketch")).GroupBy(g=>g))
         {
             if(UsesSongSheet(b,group.Key) || Selection(b,group.Key).Mode=="ai") continue;
             if(await DrawCard(db,m,group.Key,profile,Names(b,group.Key),group.Count())==null)
@@ -232,12 +225,6 @@ public sealed partial class Rooms
             }
             else if(game=="sketch")
                 card=await PickSketch(db,m,b.SketchFilter);
-            else if(game=="zoom")
-            {
-                var candidates=await ImportedImages(db,m,"zoom");
-                if(candidates.Count==0) throw Fault.Invalid("Foto Zoom esaurite.");
-                card=await LoadImportedImage(db,m,candidates[Random.Shared.Next(candidates.Count)]);
-            }
             else if(game=="morph")
                 card=await ActivateMorph(db,m,prepared);
             else if(UsesSongSheet(b,game))

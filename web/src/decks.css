@@ -10,8 +10,8 @@
   font-size:.96rem; font-weight:690; text-align:left; color:var(--muted); background:transparent; border:0; border-radius:.72rem; }
 .deck-links button:hover { color:var(--cream); background:var(--surface); }
 .deck-links button[aria-current] { color:var(--ink); background:var(--lemon); }
-.deck-links button:is(:nth-child(6),:nth-child(10)) { margin-top:.92rem; position:relative; }
-.deck-links button:is(:nth-child(6),:nth-child(10))::before { content:''; position:absolute; top:-.6rem; height:1px;
+.deck-links button:is(:nth-child(6),:nth-child(9)) { margin-top:.92rem; position:relative; }
+.deck-links button:is(:nth-child(6),:nth-child(9))::before { content:''; position:absolute; top:-.6rem; height:1px;
   background:var(--line); left:.5rem; right:.5rem; }
 .deck-content { grid-template-columns:minmax(0,1fr); }
 .deck-content :where(.stack, .compact-form, section, article, li, label, .button-row) { min-width:0; }

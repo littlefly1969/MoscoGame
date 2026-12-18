@@ -41,7 +41,7 @@ for _ in {1..100}; do if [[ -S "$MOSCO_PLAN_SOCKET" ]]; then break; fi; sleep .1
 export MOSCO_KNOWN_PROXIES='' MOSCO_MORPH_CPUS='' MOSCO_FACES_SOCKET="$tmp/photos-test.sock"
 start_api
 suite
-for check in echo guests screens chatlink song portraits management labs words_prepare prepared_control song_bulk songbook zoom_board batches_text decks repeat; do
+for check in echo guests screens chatlink song portraits management labs words_prepare prepared_control song_bulk songbook batches_text decks repeat; do
   python3 -B "tests/integration/$check.py" --ca-file "$tmp/localhost.pem"
 done
 python3 -B tests/integration/people.py --ca-file "$tmp/localhost.pem" --mock-photo-socket "$MOSCO_FACES_SOCKET"
@@ -92,7 +92,6 @@ if [[ "${MOSCO_BROWSER_TEST:-0}" == 1 ]]; then
   node tests/browser/labs.cjs
   node tests/browser/wake.cjs
   node tests/browser/preparation.cjs
-  node tests/browser/photozoom.cjs
 fi
 check_proxy trusted
 expected=$MOSCO_MORPH_CPUS

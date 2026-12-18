@@ -11,7 +11,7 @@ Se non hai una maschera attiva, la sequenza parte dal disegno neutro già usato 
 ## Caricare un volto e una maschera personale
 
 1. Apri **Regia → Carte e archivi → Volti e maschere**. Per materiale riservato a una partita apri **Dispositivi e regole** dalla partita.
-2. Seleziona un’immagine di partenza e imposta **Maschera di partenza**. Centra il volto con lo zoom e il trascinamento. Posiziona i cinque punti su occhi, naso, centro della bocca e mento. Gli occhi sono ordinati come appaiono sullo schermo. Controlla il ritaglio, conferma i diritti e salva.
+2. Seleziona un’immagine di partenza e imposta **Maschera di partenza**. Ingrandisci e trascina il ritaglio per centrare il volto. Posiziona i cinque punti su occhi, naso, centro della bocca e mento. Gli occhi sono ordinati come appaiono sullo schermo. Controlla il ritaglio, conferma i diritti e salva.
 3. Ripeti per almeno un **Volto da indovinare**. Inserisci il nome, le risposte alternative e la difficoltà del personaggio. Volti frontali di dimensioni simili danno i risultati migliori. Una maschera può essere riutilizzata per più prove.
 4. In regia manuale scegli **Morphing → Archivio volti e personaggi**, poi maschera, ambito e categoria. Con **Scegli mazzi** limita la scelta ai volti di uno o più mazzi. Il server sceglie fra i soggetti attivi che corrispondono ai filtri.
 5. Con 30 fotogrammi e 10 secondi finali la prova dispone di 40 secondi di gioco effettivo. Il server prepara e registra la sequenza completa prima di avviare il timer. Il fotogramma iniziale occupa il primo secondo e il trentesimo mostra il risultato. Il volto rimane fermo per gli ulteriori 10 secondi.

@@ -13,7 +13,6 @@ public sealed class Card
     public List<string> Items { get; set; } = [];
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string[]? SongFacts { get; set; }
-    public PhotoCredit? PhotoCredit { get; set; }
     public List<string> Variants { get; set; } = [];
     public string Explanation { get; set; } = "";
 }
@@ -231,15 +230,12 @@ public sealed class RoomView
     public List<GameVisibility> VisibilityProfiles { get; set; } = [];
 }
 
-public sealed record PhotoCredit(int PageId, string Title, string Author, string License);
-
 public sealed class CardView
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public SketchView? Sketch { get; set; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string[]? SongFacts { get; set; }
-    public PhotoCredit? PhotoCredit { get; set; }
     public string[] MaskedWords { get; set; } = [];
     public List<string> Items { get; set; } = [];
     public string Prompt { get; set; } = "";

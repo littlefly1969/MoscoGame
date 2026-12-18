@@ -10,7 +10,7 @@ import { PortraitSource } from './PortraitSource';
 import { Screens } from './Screens';
 import { family, GenerationPanel, useChatSettings } from './Generation';
 import { SketchSource, emptyFilter } from './Sketch';
-import { BoardEditor, defaults, GameChoice, WordPasses, type GameAvailability } from './Board';
+import { BoardEditor, defaults, GameChoice, TeamInstructions, WordPasses, type GameAvailability } from './Board';
 
 type Controls = {
   room: RoomView;
@@ -54,6 +54,72 @@ function usePlayers(localOnly: boolean) {
     return () => { scope.abort(); window.clearTimeout(timer); };
   }, [localOnly]);
   return { players, status };
+}
+
+export function AddPlayerForm({ team, send, disabled }: Omit<Controls, 'room'> & {team: Team}) {
+  const [name, setName] = useState('');
+  return <form className="compact-form add-player" onSubmit={async event => {
+    event.preventDefault();
+    if (!disabled && name.trim().length >= 2 && await send({type:'addPlayer', teamId:team.id, value:name.trim()})) setName('');
+  }}>
+    <label>Giocatore senza telefono
+      <input placeholder="Nome" aria-label={`Nome senza telefono · ${team.name}`} required minLength={2} maxLength={32} autoComplete="off"
+        disabled={disabled} value={name} onChange={event => setName(event.target.value)} />
+    </label>
+    <button className="button button-outline button-small" disabled={disabled || name.trim().length < 2}
+      aria-label={`Aggiungi giocatore · ${team.name}`}><Plus size={16} aria-hidden="true"/>Aggiungi giocatore</button>
+  </form>;
+}
+
+const modes = {
+  controlMode: {
+    title: 'Chi gestisce le risposte?',
+    choices: [
+      ['officials','Telefoni ufficiali','Ogni squadra usa il proprio telefono ufficiale per confermare e rispondere.'],
+      ['organizer','Solo regia','La regia conferma e risponde per ogni squadra. Basta un solo telefono per tutti.']
+    ]
+  },
+  turnMode: {
+    title: 'Chi esegue le prove di squadra?',
+    choices: [
+      ['auto','Esecutore a rotazione','Il gioco indica a turno il nome di chi esegue la prova.'],
+      ['team','Solo squadra','Si vede la squadra di turno. Decidete voi chi esegue la prova.']
+    ]
+  }
+} as const;
+
+export function LobbyMode({room, send, disabled, field}: Controls & {field:keyof typeof modes}) {
+  if (!room.isOwner || !room.actions.includes(field)) return null;
+  const {title,choices} = modes[field];
+  return <fieldset className="lobby-mode" disabled={disabled}>
+    <legend>{title}</legend>
+    {choices.map(([value,label,hint])=><label key={value}>
+      <input type="radio" name={field} value={value} aria-label={label}
+        checked={(room[field] || choices[0][0]) === value} onChange={() => void send({type:field,value})}/>
+      <span><strong>{label}</strong>{hint}</span>
+    </label>)}
+  </fieldset>;
+}
+
+function playHint(game: Game, central: boolean) {
+  switch (game) {
+    case 'draw': return central
+      ? 'Si disegna su carta o sul telefono di un altro partecipante. La regia preme «Risposto» entro il tempo e registra il giudizio avversario. Basta la conferma di una sola squadra avversaria.'
+      : 'Si disegna su carta o sul telefono di un partecipante che non sia caposquadra. Il caposquadra preme «Risposto» entro il tempo. Basta un solo caposquadra avversario per confermare o rifiutare.';
+    case 'words': return central
+      ? 'Chi descrive preme Superata o Salta. La regia raccoglie le conferme e le segnalazioni degli avversari.'
+      : 'Chi descrive preme Superata o Salta. Tutti gli avversari vedono la carta e il loro telefono ufficiale conferma o segnala un errore.';
+    case 'order': return central
+      ? 'La regia inserisce un ordine per ogni squadra, senza prenotazione.'
+      : 'Tutte le squadre rispondono in segreto dal telefono ufficiale, senza prenotarsi.';
+    case 'mime':
+    case 'lips': return central
+      ? 'La regia inserisce la risposta data dalla squadra.'
+      : 'La risposta della squadra si scrive sul telefono ufficiale.';
+    default: return central
+      ? 'La regia prenota la squadra più veloce e inserisce la sua risposta. Il gioco verifica la risposta e assegna i punti.'
+      : 'La squadra più veloce risponde dal telefono ufficiale. Il gioco verifica la risposta e assegna i punti. Dopo un errore o a tempo di risposta scaduto, la prova riprende da sola.';
+  }
 }
 
 export function StartPanel({ room, send, disabled }: Controls) {
@@ -101,9 +167,11 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const currentIndex = room.teams.findIndex(team => team.id === room.currentTeamId);
   const nextTeam = room.teams[(initial ? 0 : currentIndex + 1) % room.teams.length];
   const nextMembers = room.members.filter(member => member.teamId === nextTeam?.id);
-  const executors = nextMembers.filter(member => nextMembers.length === 1 || member.id !== nextTeam.officialId);
-  const selectedExecutor = executors.some(member => member.id === executor) ? executor : '';
-  const ready = room.teams.length >= 2 && room.teams.every(team => team.officialId);
+  const central = room.controlMode === 'organizer';
+  const executors = nextMembers.filter(member => central || nextMembers.length === 1 || member.id !== nextTeam.officialId);
+  const selectedExecutor = room.turnMode !== 'team' && executors.some(member => member.id === executor) ? executor : '';
+  const ready = room.teams.length >= 2 && room.teams.every(team => central
+    ? room.members.some(member => member.teamId === team.id) : !!team.officialId);
   const musicAvailable = players.some(p=>!playerStatus(p,room.id,needsConsent));
   const pairAvailable = automatic
     ? room.teams.length>=2 && room.teams.every(t=>room.members.filter(p=>p.teamId===t.id).length>=2)
@@ -150,13 +218,16 @@ export function StartPanel({ room, send, disabled }: Controls) {
           <option value="manual">Regia manuale</option>
         </select>
       </label>}
+      {initial && editor.inventory?.games.every(g=>g.decks.every(d=>!d.count)) &&
+        <p className="hint">Nessuna carta disponibile. Importa un mazzo in «Carte e archivi» oppure collega ChatGPT e scegli «AI dinamica» per una prova compatibile.</p>}
+      {initial && <LobbyMode field="turnMode" room={room} send={send} disabled={disabled || starting}/>}
       <form className="stack" onSubmit={event => {
         event.preventDefault();
         if (blocked) return;
         setStarting(true);
         const activeProfile = profile.audience.trim() ? profile : { ...profile, audience: (room.generationProfile ?? family).audience };
         void send(automatic ? {
-          type:'board',board,rounds,sketchFilter:usesSketch?sketchFilter:undefined,policies,profile:activeProfile,sources:editor.sources,
+          type:'board',board:{...board,rotate:room.turnMode !== 'team'},rounds,sketchFilter:usesSketch?sketchFilter:undefined,policies,profile:activeProfile,sources:editor.sources,
           songClues, songArchive, labMusicConsent, musicConsent: needsConsent && musicConsent, echoSong, playerId: music ? playerId : undefined,
           ...(usesMorph ? archive.move : {})
         } : {
@@ -176,7 +247,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
           }} room={room} rounds={rounds} setRounds={setRounds} /> : <>
           <fieldset className="game-select">
             <legend>Scegli una prova · {gameIds.length} giochi</legend>
-            {gameIds.map(id=><GameChoice key={id} id={id} selected={id===game} availability={availability}
+            {gameIds.map(id=><GameChoice key={id} id={id} central={central} selected={id===game} availability={availability}
               choose={()=>{
                 setGame(id);
                 setSeconds(id === 'morph' ? 30 : games[id].seconds);
@@ -187,32 +258,25 @@ export function StartPanel({ room, send, disabled }: Controls) {
           </fieldset>
           <div className="party-admin-summary">
             <strong>{songClues ? 'Indovina la canzone dagli indizi' : games[game].title}</strong>
-            <p>{songClues ? 'Scopri il titolo con cinque indizi progressivi, senza ascoltare il brano.' : games[game].description}</p>
+            <p>{songClues ? 'Scopri il titolo con cinque indizi progressivi, senza ascoltare il brano.'
+              : central && game === 'quiz' ? 'Risponde la squadra che si prenota per prima.' : games[game].description}</p>
             {game === 'person' && <p>Il punteggio scende da 5 a 1 e si ferma alla prenotazione.</p>}
             {music && <p>Per giocare senza audio scegli «Indovina chi sono» e poi «Canzoni dagli indizi» come fonte.</p>}
             {simultaneous && <p>Ogni ordine esatto vale 3 punti. La velocità non dà punti extra.</p>}
           </div>
-          {!publicGame && <p className="hint">L’esecutore preme «Avvia» sul proprio telefono per scoprire la carta e far partire il tempo.</p>}
-          <p className="hint">{game === 'draw'
-            ? 'Servono almeno due persone nella squadra di turno. Si disegna su carta o sul telefono di un partecipante che non sia caposquadra. Il caposquadra preme «Risposto» entro il tempo. Un caposquadra avversario conferma o rifiuta.'
-            : game === 'words'
-            ? 'Chi descrive preme Superata o Salta. Tutti gli avversari vedono la carta e il loro telefono ufficiale conferma o segnala un errore.'
-            : simultaneous
-            ? 'Tutte le squadre rispondono in segreto dal telefono ufficiale, senza prenotarsi.'
-            : publicGame
-            ? 'La squadra più veloce risponde dal telefono ufficiale. Il gioco verifica la risposta e assegna i punti. Dopo un errore o a tempo di risposta scaduto, la prova riprende da sola.'
-            : nextMembers.length < 2
-              ? game === 'mime' ? 'Il Mimo richiede due componenti nella squadra di turno.' : 'Per una prova di squadra aggiungi un compagno. In solitaria lo stesso telefono vede la soluzione e risponde.'
-              : 'Chi esegue la prova vede la carta. Un compagno scrive la soluzione dal telefono ufficiale.'}</p>
+          {!publicGame && <TeamInstructions room={room}/>}
+          {(game === 'draw' || game === 'mime') && !pairAvailable &&
+            <Notice error>Servono due persone nella squadra di turno. Contano anche i giocatori senza telefono.</Notice>}
+          <p className="hint">{playHint(game, central)}</p>
           <div className="start-settings">
             <label>{morph ? 'Fotogrammi (s)' : 'Durata (s)'}<input type="number" min={morph ? 4 : progressive ? 10 : 1} max={morph ? 60 : progressive ? 180 : 600}
               value={Number.isFinite(seconds) ? seconds : ''} onChange={event => setSeconds(event.target.valueAsNumber)} required /></label>
             {publicGame && !simultaneous && <label>Risposta (s)<input type="number" min={1} max={180} value={responseSeconds} onChange={event => setResponseSeconds(event.target.valueAsNumber)} required /></label>}
             {game === 'words' && <WordPasses value={passes} change={setPasses} />}
             {initial && <label>Giri<input type="number" min={1} max={20} value={rounds} onChange={event => setRounds(event.target.valueAsNumber)} required /></label>}
-            {!publicGame && <label>Esecutore<select value={selectedExecutor} onChange={event => setExecutor(event.target.value)}>
+            {!publicGame && room.turnMode !== 'team' && <label>Esecutore<select value={selectedExecutor} onChange={event => setExecutor(event.target.value)}>
               <option value="">Automatico</option>
-              {executors.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
+              {executors.map(member => <option key={member.id} value={member.id}>{member.name}{member.offline && ' · senza telefono'}</option>)}
             </select></label>}
           </div>
           </>}
@@ -288,7 +352,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
           {guideError && <p className="source-warning" role="alert">{guideError}</p>}
           {editor.missing.length>0 && <p className="source-warning" role="status">Carte insufficienti per {editor.missing.join(', ')}.
             Cambia la selezione o aggiungi carte in <a target="_blank" rel="noopener noreferrer" href="/archivi">Carte e archivi ↗</a>.</p>}
-          {!ready && <p className="hint">Aggiungi almeno due squadre e attendi che in ciascuna entri almeno una persona.</p>}
+          {!ready && <p className="hint">Servono almeno due squadre, ciascuna con {central?'almeno un giocatore, anche senza telefono':'un telefono ufficiale'}.</p>}
         </fieldset>
         <button type="submit" className="button button-primary"
           disabled={blocked}>
@@ -333,9 +397,9 @@ export function InvitePanel({ code, tv = false }: { code: string; tv?: boolean }
 
 export function OfficialPanel({ team, room, send, disabled }: Controls & { team: Team }) {
   const [target, setTarget] = useState('');
-  const members = room.members.filter(member => member.teamId === team.id && member.id !== team.officialId
-    && (room.phase === 'roundEnd' || (member.id !== room.executorId && member.id !== room.drawingMemberId)));
-  if (!members.length) return null;
+  const members = room.members.filter(member => !member.offline && member.teamId === team.id && member.id !== team.officialId
+    && (room.phase === 'roundEnd' || (member.id !== room.controllerId && member.id !== room.drawingMemberId)));
+  if (room.controlMode === 'organizer' || !members.length) return null;
   const selected=members.some(m=>m.id===target)?target:'';
   return (
     <form className="compact-form official-form" onSubmit={async event => {
@@ -405,6 +469,7 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
   const controllers = room.controllers ?? [];
   const selected = controllers.find(item => item.id === controllerId);
   const assigned = controllers.find(item => item.roomId === room.id && item.teamId === teamId);
+  const central = room.controlMode === 'organizer';
   const paired = room.deviceTeams.includes(teamId);
 
   const registerController = (event: FormEvent) => {
@@ -422,7 +487,7 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
     void run(async () => {
       const endpoint = '/api/rooms/' + room.id + '/device' + (paired ? '/revoke' : '');
       await api(endpoint, { teamId, controllerId: paired ? assigned?.id : controllerId });
-      setMessageText(paired ? 'Pulsante scollegato. Puoi usare di nuovo il telefono.' : 'Pulsante assegnato alla squadra.');
+      setMessageText(paired ? 'Pulsante scollegato.' : 'Pulsante assegnato alla squadra.');
       await refresh();
     });
   };
@@ -452,9 +517,11 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
           <button className="button button-outline" disabled={blocked}><Monitor size={17} aria-hidden="true" />Associa TV</button>
         </form>
         <h3>Pulsanti ESP32</h3>
-        <p className="hint">Registra ogni scheda una volta. Dopo 25 secondi senza segnale, il telefono ufficiale diventa il pulsante di riserva. Le associazioni temporanee precedenti richiedono lo scollegamento manuale.</p>
+        {central ? <p className="hint">In «Solo regia» i pulsanti ESP32 sono inattivi. Le associazioni restano valide per la modalità «Telefoni ufficiali».</p>
+          : <p className="hint">Registra ogni scheda una volta. Dopo 25 secondi senza segnale, il telefono ufficiale diventa il pulsante di riserva. Le associazioni temporanee precedenti richiedono lo scollegamento manuale.</p>}
         {room.teams.length > 0 && <ul className="stack">
           {room.teams.map(team => <li key={team.id}><strong>{team.name}</strong> · {
+            central ? (room.deviceTeams.includes(team.id) ? 'ESP32 associato · inattivo' : 'Solo regia') :
             (room.activeDeviceTeams ?? room.deviceTeams).includes(team.id) ? 'ESP32 attivo' :
             room.deviceTeams.includes(team.id) ? 'ESP32 offline — telefono ufficiale attivo' : 'Telefono ufficiale'
           }</li>)}
@@ -488,7 +555,7 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
           <button className="button button-outline" disabled={blocked || !teamId || (!paired && (!selected || !!selected.roomId))}>
             {paired ? 'Scollega pulsante' : 'Associa pulsante'}</button>
         </form>}
-        {paired && <p className="hint">{assigned ? 'Pulsante assegnato · ' + assigned.name + ((room.activeDeviceTeams ?? room.deviceTeams).includes(teamId) ? ' · online' : ' · fallback telefono attivo') : 'Associazione temporanea della versione precedente, valida 12 ore dalla creazione.'}</p>}
+        {paired && <p className="hint">{assigned ? 'Pulsante assegnato · ' + assigned.name + (central ? ' · inattivo' : (room.activeDeviceTeams ?? room.deviceTeams).includes(teamId) ? ' · online' : ' · telefono ufficiale attivo') : 'Associazione temporanea della versione precedente, valida 12 ore dalla creazione.'}</p>}
         {!paired && selected && !selected.roomId && !selected.online && <p className="hint">Nessun segnale recente. Controlla la scheda prima di sostituire il telefono.</p>}
         </>}
         {room.actions.includes('visibility') && <div className="stack">

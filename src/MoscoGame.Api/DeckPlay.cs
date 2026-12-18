@@ -13,18 +13,9 @@ public sealed partial class Rooms
         string[] decks,int needed=1,bool peopleOnly=false)
     {
         if(!PlanCards.IsTextGame(game)) return null;
-        var candidates=await db.Rows("""
-            SELECT origin,id,body::text,revision FROM deck_entries
-            WHERE (owner_id=$1 OR scope='global') AND game=$2 AND state='approved'
-              AND (cardinality($3::text[])=0 OR deck=ANY($3))
-              AND origin IN ('import','people','prepared') AND (NOT $4 OR origin='people')
-            ORDER BY abs(CASE WHEN difficulty=0 THEN $5 WHEN origin='people' THEN (difficulty+1)/2
-                        ELSE difficulty END-$5),random()
-            """,r=>(Origin:r.GetString(0),Id:r.GetString(1),Json:r.GetString(2),Revision:r.GetInt32(3)),
-            m.OwnerId,game,decks,peopleOnly,profile.Difficulty);
         var keys=new HashSet<string>();
         Card? selected=null;
-        foreach(var entry in candidates)
+        await foreach(var entry in Candidates(db,m.OwnerId,game,decks,peopleOnly,profile.Difficulty))
         {
             Card card;
             if(entry.Origin=="people")
@@ -66,6 +57,36 @@ public sealed partial class Rooms
             if(keys.Add(Engine.CardKey(card)) && keys.Count>=needed) return selected;
         }
         return null;
+    }
+
+    // One stable shuffle per draw. Load only a bounded page of bodies at a
+    // time and recheck scope, deck and revision before using each page.
+    private static async IAsyncEnumerable<(string Origin,string Id,string Json,int Revision)> Candidates(
+        NpgsqlConnection db,string owner,string game,string[] decks,bool peopleOnly,int difficulty)
+    {
+        var order=await db.Rows("""
+            SELECT origin,id,revision FROM deck_entries
+            WHERE (owner_id=$1 OR scope='global') AND game=$2 AND state='approved'
+              AND (cardinality($3::text[])=0 OR deck=ANY($3))
+              AND origin IN ('import','people','prepared') AND (NOT $4 OR origin='people')
+            ORDER BY abs(CASE WHEN difficulty=0 THEN $5 WHEN origin='people' THEN (difficulty+1)/2
+                        ELSE difficulty END-$5),random()
+            """,r=>(Origin:r.GetString(0),Id:r.GetString(1),Revision:r.GetInt32(2)),
+            owner,game,decks,peopleOnly,difficulty);
+        foreach(var page in order.Chunk(32))
+        {
+            var entries=await db.Rows("""
+                SELECT d.origin,d.id,d.body::text,d.revision
+                FROM unnest($1::text[],$2::text[],$3::int[]) WITH ORDINALITY AS k(origin,id,revision,pos)
+                JOIN deck_entries d USING(origin,id,revision)
+                WHERE (d.owner_id=$4 OR d.scope='global') AND d.game=$5 AND d.state='approved'
+                  AND (cardinality($6::text[])=0 OR d.deck=ANY($6))
+                ORDER BY k.pos
+                """,r=>(r.GetString(0),r.GetString(1),r.GetString(2),r.GetInt32(3)),
+                page.Select(k=>k.Origin).ToArray(),page.Select(k=>k.Id).ToArray(),
+                page.Select(k=>k.Revision).ToArray(),owner,game,decks);
+            foreach(var entry in entries) yield return entry;
+        }
     }
 
     private static async Task RecordPlay(NpgsqlConnection db,Card card)

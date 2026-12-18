@@ -125,6 +125,12 @@ public sealed partial class Rooms
             """,r=>new {TeamId=r.GetString(0),Binding=r.GetString(1)},digest,room)).SingleOrDefault()
             ?? throw Fault.Unauthorized();
         var team = m.Teams.SingleOrDefault(t=>t.Id==link.TeamId) ?? throw Fault.Denied();
+        // Keep the binding if the owner switches back to team phones in the lobby.
+        if (m.ControlMode=="organizer")
+        {
+            if (press!=null) throw Fault.Stale();
+            return new DeviceStatus("","idle",0,false,false);
+        }
         var binding = link.Binding;
         var now = DateTimeOffset.UtcNow;
         if (press == null)

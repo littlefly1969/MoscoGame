@@ -63,7 +63,10 @@ public static partial class Engine
 
     private static void ApplyCancellation(Match match, string actorId, DateTimeOffset now)
     {
-        var results = match.Moves.Where(move => move.Turn == match.Turn && move.IsResult && move.Reverses.Length == 0).ToArray();
+        var reversed = match.Moves.Where(m=>m.Turn==match.Turn && m.Reverses.Length>0)
+            .Select(m=>m.Reverses).ToHashSet();
+        var results = match.Moves.Where(move => move.Turn == match.Turn && move.IsResult
+            && move.Reverses.Length == 0 && !reversed.Contains(move.Id)).ToArray();
         foreach (var result in results)
         {
             AddScore(match, result.TeamId, -result.Amount, "Compensazione per annullamento", actorId, isResult: false, result.Id);

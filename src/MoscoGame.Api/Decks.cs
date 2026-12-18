@@ -145,8 +145,15 @@ public sealed partial class Rooms
         { throw Fault.Invalid("Carta non valida. Controlla il formato e le regole del gioco."); }
     }
 
-    private static async Task CheckSpace(NpgsqlConnection db,string owner)
+    private async Task CheckSpace(NpgsqlConnection db,string owner)
     {
+        // The account row alone cannot serialize imports by different owners.
+        // Take a fresh READ COMMITTED snapshot after acquiring the global lock.
+        await db.Exec("SELECT pg_advisory_xact_lock(46732496)");
+        long limit=(long)Math.Clamp(config.GetValue("MOSCO_CARDS_TOTAL_MIB",1024),1,16384)*1024*1024;
+        if(await db.Scalar("""
+            SELECT 'full' FROM cards HAVING sum(pg_column_size(data))>$1
+            """,limit)!=null) throw new Fault(429,"Spazio per le carte importate esaurito sul server.");
         if(await db.Scalar("""
             SELECT 'full' FROM cards WHERE owner_id=$1
             HAVING count(*)>5000 OR sum(octet_length(data::text))>134217728

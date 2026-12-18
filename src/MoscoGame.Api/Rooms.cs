@@ -106,6 +106,8 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             """,actor.Id,id,actor.SessionKey) is null) throw Fault.Unauthorized();
     }
 
+    private static bool ChangesRoster(string type) => type is "team" or "join" or "addPlayer" or "removePlayer";
+
     internal async Task<JsonObject> View(string id, Actor actor, string? labSeat=null)
     {
         await using var db = await pool.OpenConnectionAsync();
@@ -128,7 +130,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             WHERE d.room_id=$1 AND d.expires>now()
             """, r=>new { TeamId=r.GetString(0),Active=r.GetBoolean(1) },id);
         var deviceTeams = devices.Select(d=>d.TeamId).ToList();
-        var activeDeviceTeams = devices.Where(d=>d.Active).Select(d=>d.TeamId).ToList();
+        var activeDeviceTeams = devices.Where(d=>d.Active && m.ControlMode!="organizer").Select(d=>d.TeamId).ToList();
         if (activeDeviceTeams.Contains(v.TeamId)) v.Actions.Remove("buzz");
         await ResolveFrame(db,id,v.Card);
         await ResolveFrame(db,id,v.LastCard);
@@ -137,7 +139,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         if (!lab && (actor.Id==m.OwnerId || actor.Role=="tv" && m.Phase=="lobby"))
             (lab,code)=(await db.Rows("SELECT lab,code FROM rooms WHERE id=$1",
                 r=>(r.GetBoolean(0),r.GetString(1)),id)).SingleOrDefault();
-        if (lab) v.Actions.RemoveAll(a=>a is "team" or "join");
+        if (lab) v.Actions.RemoveAll(ChangesRoster);
         var json = JsonSerializer.SerializeToNode(v,Db.Json)!.AsObject();
         json["isOwner"] = m.OwnerId == actor.Id;
         json["code"] = lab ? "" : code;
@@ -297,14 +299,14 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         // A simulated TV has an authenticated, room-scoped seat. Only the
         // organiser can opt into a local player for this launch or schedule.
         // Echo remotes remain restricted to actual rooms.
-        if (move.Type is "team" or "join" || move.Type=="start" && move.Game=="music" ||
+        if (ChangesRoster(move.Type) || move.Type=="start" && move.Game=="music" ||
             move.Type=="board" && move.Board?.Weights?.ContainsKey("music")==true)
         {
             await using var read=await pool.OpenConnectionAsync(ct);
             if(labSeat!=null) throw Fault.Denied();
             if(await read.Scalar("SELECT id FROM rooms WHERE id=$1 AND lab",id)!=null)
             {
-                if(move.Type is "team" or "join" || !info.LabMusicConsent || info.EchoSong)
+                if(ChangesRoster(move.Type) || !info.LabMusicConsent || info.EchoSong)
                     throw Fault.Denied();
                 await Identity.RequireOwner(read,id,actor);
                 if(await read.Scalar("SELECT id FROM echo_remotes WHERE id=$1",info.PlayerId??"")!=null)
@@ -413,8 +415,17 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         if (m.Revision != info.Revision && !simultaneous) throw Fault.Stale();
         if (move.Type=="submit" && Engine.IsSimultaneousGame(m.Game) && !simultaneous) throw Fault.Stale();
         var view = Engine.View(m,actor.Id,now);
-        if (!view.Actions.Contains(command)) throw Fault.Denied();
-        if (move.Type=="buzz" && await db.Scalar("""
+        if (!view.Actions.Contains(command) &&
+            !(view.TeamActions.TryGetValue(move.TeamId,out var delegated) && delegated.Contains(command)))
+            throw Fault.Denied();
+        if (command=="addPlayer")
+        {
+            move.Value=Identity.GuestName(move.Value);
+            await Identity.CheckRoster(db,id,move.Value);
+        }
+        else if (command=="join" && !m.Members.Any(p=>p.Id==actor.Id))
+            await Identity.CheckRoster(db,id,actor.Name,actor.Id);
+        if (move.Type=="buzz" && m.ControlMode!="organizer" && await db.Scalar("""
             SELECT d.team_id FROM devices d LEFT JOIN controllers c ON d.controller_id=c.id
             WHERE d.room_id=$1 AND d.team_id=$2 AND d.expires>now()
               AND (d.controller_id IS NULL OR c.last_seen > clock_timestamp()-interval '25 seconds')

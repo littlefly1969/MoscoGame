@@ -204,7 +204,7 @@ function Review({item, scope, submit, busy}: {item: Summary; scope: Options['sco
 }
 
 type ApprovedPerson = {
-  id:string; personId:string; name:string; scope:Options['scope']; active:boolean; hasPhoto:boolean; revision:number;
+  id:string; personId:string; name:string; scope:Options['scope']; active:boolean; hasPhoto:boolean; ambiguousPhoto:boolean; revision:number;
 };
 function Approved({version,initialCard,changed}: {version:number; initialCard?:string; changed?:()=>void}) {
   const [list, setList] = useState<ApprovedPerson[]>([]);
@@ -265,7 +265,7 @@ function Approved({version,initialCard,changed}: {version:number; initialCard?:s
     try {
       const result=await api<{active:boolean;revision:number}>(
         root+'/approved/'+encodeURIComponent(id)+'/'+action,photo?{...photo,revision}:{active:!selected.active});
-      setList(old=>old.map(row=>row.id===id?{...row,active:result.active,hasPhoto:true,revision:result.revision}:row));
+      setList(old=>old.map(row=>row.id===id?{...row,active:result.active,hasPhoto:true,ambiguousPhoto:false,revision:result.revision}:row));
       setRevision(result.revision);
       setStatus(photo?'Foto salvata e attivata.':result.active?'Foto attivata.':'Foto disattivata.');
       setFile(undefined);
@@ -273,13 +273,15 @@ function Approved({version,initialCard,changed}: {version:number; initialCard?:s
     } catch (e) {setStatus(message(e));}
     finally {setSaving(false);}
   };
+  const ambiguous=list.filter(row=>row.ambiguousPhoto).length;
   return <details open={initialCard?true:undefined}>
-    <summary>Schede approvate · {list.length}</summary>
+    <summary>Schede approvate · {list.length}{ambiguous>0 && ' · Foto da scegliere ('+ambiguous+')'}</summary>
+    {ambiguous>0 && <p role="status">Più foto storiche per lo stesso personaggio. Le schede indicate con «Foto da scegliere» restano escluse dal Morphing finché non carichi la foto desiderata con «Aggiungi foto».</p>}
     {list.some(row=>!row.hasPhoto) && <p className="hint">Scegli una scheda senza foto per aggiungere il ritratto mancante.</p>}
     <fieldset className="stack" disabled={saving}>
       <label>Scheda da rivedere<select value={id} onChange={e => select(e.target.value)}>
         <option value="">Scegli una scheda</option>
-        {list.map(row => <option key={row.id} value={row.id}>{row.name} · {row.scope==='global'?'Globale':'Personale'}{!row.hasPhoto?' · Senza foto':!row.active?' · Foto disattivata':''}</option>)}
+        {list.map(row => <option key={row.id} value={row.id}>{row.name} · {row.scope==='global'?'Globale':'Personale'}{row.ambiguousPhoto?' · Foto da scegliere':!row.hasPhoto?' · Senza foto':!row.active?' · Foto disattivata':''}</option>)}
       </select></label>
       {status && <p role="status">{status}</p>}
       {selected && sheet && <>

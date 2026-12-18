@@ -42,6 +42,15 @@ public sealed partial class Identity
         var room = await db.Scalar("""
             SELECT id FROM rooms WHERE code=$1 AND NOT lab AND state->>'phase'='lobby' FOR UPDATE
             """,Clean(code)) ?? throw new Fault(404,"Codice non valido o partita già iniziata.");
+        await CheckRoster(db,room,name,account,needsSeat:account is null);
+        return room;
+    }
+
+    // Called with the room locked. Guests reserve a seat on entry, accounts
+    // only on joining a team. Both reserve their names even before choosing one.
+    internal static async Task CheckRoster(NpgsqlConnection db,string room,string name,
+        string? existingId=null,bool needsSeat=true)
+    {
         var people = await db.Rows("""
             SELECT a.id, a.name, false FROM participants p JOIN accounts a ON p.user_id=a.id WHERE p.room_id=$1
             UNION ALL
@@ -50,11 +59,10 @@ public sealed partial class Identity
             UNION ALL
             SELECT m->>'id', m->>'name', true FROM rooms, jsonb_array_elements(state->'members') m WHERE id=$1
             """,r=>(Id:r.GetString(0),Name:r.GetString(1),Seat:r.GetBoolean(2)),room);
-        if (people.Any(p=>p.Id!=account && string.Equals(p.Name,name,StringComparison.OrdinalIgnoreCase)))
+        if (people.Any(p=>p.Id!=existingId && string.Equals(p.Name,name,StringComparison.OrdinalIgnoreCase)))
             throw new Fault(409,"Nome già utilizzato in questa partita.");
-        if (account is null && people.Where(p=>p.Seat).Select(p=>p.Id).Distinct().Count() >= Engine.MaxMembers)
+        if (needsSeat && people.Where(p=>p.Seat && p.Id!=existingId).Select(p=>p.Id).Distinct().Count() >= Engine.MaxMembers)
             throw new Fault(409,"La partita è al completo.");
-        return room;
     }
 }
 
@@ -78,7 +86,7 @@ public sealed partial class Rooms
             {
                 var team = match.Teams.Find(t=>t.OfficialId == session.Guest);
                 if (team != null)
-                    team.OfficialId = match.Members.Find(m=>m.TeamId == team.Id)?.Id ?? "";
+                    team.OfficialId = match.Members.Find(m=>m.TeamId == team.Id && !m.Offline)?.Id ?? "";
                 await db.Exec("DELETE FROM seat_codes WHERE guest_id=$1",session.Guest);
                 await db.Exec("DELETE FROM sessions WHERE digest=$1",digest);
                 await Commit(db,tx,match,session.Guest,"leave",Identity.Id());

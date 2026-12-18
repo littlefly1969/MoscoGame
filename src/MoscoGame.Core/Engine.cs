@@ -27,13 +27,36 @@ public static partial class Engine
     public static void Apply(Match match, string actorId, string actorName, Move move, DateTimeOffset now, Card? card = null)
     {
         Tick(match, now);
-        Require(Actions(match, actorId).Contains(move.Type), "Azione non disponibile in questa fase o per questo ruolo.");
-        var member = match.Members.Find(candidate => candidate.Id == actorId);
-        var teamId = member?.TeamId ?? "";
+        var teamId = match.Members.Find(candidate => candidate.Id == actorId)?.TeamId ?? "";
+        if (!Actions(match, actorId).Contains(move.Type))
+        {
+            // The session remains the organizer's. Validate each action against
+            // the selected team, never against a union of several teams' rights.
+            Require(!string.IsNullOrEmpty(move.TeamId) && DelegatedActions(match,actorId).TryGetValue(move.TeamId,out var actions)
+                && actions.Contains(move.Type), "Azione non disponibile in questa fase o per questo ruolo.");
+            teamId=move.TeamId;
+        }
 
         switch (move.Type)
         {
             case "team": AddTeam(match, move.Value); break;
+            case "addPlayer": AddPlayer(match,move); break;
+            case "removePlayer":
+                Require(match.Members.RemoveAll(p=>p.Id==move.MemberId && p.Offline)==1,
+                    "Scegli un giocatore senza telefono.");
+                break;
+            case "controlMode":
+                Require(move.Value is "officials" or "organizer", "Scegli chi comanda le prove.");
+                if (match.ControlMode==move.Value) break;
+                match.ControlMode=move.Value;
+                foreach (var t in match.Teams)
+                    t.OfficialId=move.Value=="organizer" ? "" :
+                        match.Members.Find(p=>p.TeamId==t.Id && !p.Offline)?.Id ?? "";
+                break;
+            case "turnMode":
+                Require(move.Value is "auto" or "team", "Scegli chi gestisce i turni.");
+                match.TurnMode=move.Value;
+                break;
             case "join": Join(match, actorId, actorName, move.TeamId); break;
             case "official": TransferOfficial(match, actorId, move); break;
             case "policies": ConfigurePolicies(match, ValidatePolicies(move.Policies)); break;
@@ -47,6 +70,7 @@ public static partial class Engine
             case "finish": SetPhase(match, "finished", now); break;
             case "beginTeam": BeginTeam(match, move, now); break;
             case "answered": Propose(match, teamId, "correct", "", now); break;
+            case "correctLast": CorrectLast(match,actorId,now); break;
             case "buzz": Buzz(match, teamId, now); break;
             case "submit":
                 if (Module(match.Game) is SimultaneousModule simultaneous)
@@ -177,6 +201,18 @@ public static partial class Engine
         match.Teams.Add(new Team { Id = Guid.NewGuid().ToString(), Name = name });
     }
 
+    private static void AddPlayer(Match match, Move move)
+    {
+        Require(match.Teams.Any(t=>t.Id==move.TeamId), "La squadra non esiste.");
+        Require(match.Members.Count < MaxMembers, "La partita è al completo.");
+        var name = BoundedText(move.Value, 32, "Nome del giocatore").Normalize();
+        Require(!match.Members.Any(m=>string.Equals(m.Name,name,StringComparison.OrdinalIgnoreCase)),
+            "Nome già utilizzato in questa partita.");
+        // Roster entries never identify an account, session or simulated seat.
+        match.Members.Add(new Member { Id="offline-"+Guid.NewGuid().ToString("N"),
+            Name=name, TeamId=move.TeamId, Offline=true });
+    }
+
     private static void Join(Match match, string actorId, string actorName, string teamId)
     {
         var team = match.Teams.Find(candidate => candidate.Id == teamId);
@@ -198,10 +234,10 @@ public static partial class Engine
         member.TeamId = teamId;
         if (previous?.OfficialId == actorId)
         {
-            previous.OfficialId = match.Members.FirstOrDefault(candidate => candidate.TeamId == previous.Id)?.Id ?? "";
+            previous.OfficialId = match.Members.FirstOrDefault(candidate => candidate.TeamId == previous.Id && !candidate.Offline)?.Id ?? "";
         }
 
-        if (team!.OfficialId.Length == 0)
+        if (team!.OfficialId.Length == 0 && match.ControlMode=="officials")
         {
             team.OfficialId = actorId;
         }
@@ -211,6 +247,7 @@ public static partial class Engine
     {
         var recipient = match.Members.Find(member => member.Id == move.MemberId)
             ?? throw new InvalidOperationException("Scegli un componente della squadra.");
+        Require(!recipient.Offline, "Il ruolo ufficiale richiede un telefono.");
         var team = match.Teams.First(candidate => candidate.Id == recipient.TeamId);
         Require(string.IsNullOrEmpty(move.TeamId) || team.Id == move.TeamId, "Il destinatario deve appartenere alla squadra selezionata.");
         Require(actorId == match.OwnerId || team.OfficialId == actorId, "Soltanto l'organizzatore o la console ufficiale possono effettuare questo trasferimento.");
@@ -223,7 +260,7 @@ public static partial class Engine
 
     private static void Start(Match match, Move move, DateTimeOffset now, Card? suppliedCard)
     {
-        Require(match.Teams.Count >= 2 && match.Teams.All(team => team.OfficialId.Length > 0), "Servono almeno due squadre, ciascuna con un componente ufficiale.");
+        Require(TeamsReady(match), "Verifica i partecipanti e i comandi delle squadre.");
         Require(move.Rounds is >= 0 and <= 20, "Scegli da 1 a 20 giri. Con 0 mantieni il valore attuale.");
         Require(move.Passes is null or (>= 0 and <= 10), "Sono consentiti da 0 a 10 salti per turno.");
         var module = Module(move.Game);
@@ -245,9 +282,11 @@ public static partial class Engine
         match.Timings.RemoveAll(candidate => candidate.Game == module.Key);
         match.Timings.Add(timing);
         match.Turn++;
+        match.LastError = null;
         match.Game = module.Key;
         match.CurrentTeamId = team.Id;
         match.ExecutorId = executor;
+        if (match.Board==null && executor.Length>0) match.PerformerHistory.Add(executor);
         if (policies != null) ConfigurePolicies(match, policies);
         BeginPublicRound(match, module, move, timing.Seconds);
         match.RemainingPasses = module.Key == "words" ? timing.Passes : 0;
@@ -278,29 +317,47 @@ public static partial class Engine
         var sheet = move.Value == "sheet";
         if (sheet)
         {
-            Require(!string.IsNullOrEmpty(move.MemberId) && match.Members.Any(m => m.Id == move.MemberId)
-                && match.Teams.All(t => t.OfficialId != move.MemberId),
+            Require(!string.IsNullOrEmpty(move.MemberId) && match.Members.Any(m => m.Id == move.MemberId && !m.Offline)
+                && match.Teams.All(t => t.OfficialId != move.MemberId)
+                && (match.ControlMode!="organizer" || move.MemberId!=match.OwnerId),
                 "Scegli come foglio il telefono di un partecipante che non sia caposquadra.");
         }
         match.DrawingMemberId = sheet ? move.MemberId : "";
         SetPhase(match, "playing", now);
     }
 
+    private static bool TeamsReady(Match m) => m.Teams.Count>=2 && m.Teams.All(team =>
+        m.ControlMode=="organizer" ? m.Members.Any(p=>p.TeamId==team.Id) : team.OfficialId.Length>0);
+
+    // A name in the rotation and a handset for the secret need not coincide.
+    private static string Controller(Match m)
+    {
+        if (m.Game.Length==0 || IsPublic(m)) return "";
+        if (m.ControlMode=="organizer") return m.OwnerId;
+        if (m.ExecutorId.Length>0 && m.Members.Any(p=>p.Id==m.ExecutorId && !p.Offline)) return m.ExecutorId;
+        return m.Teams.Find(t=>t.Id==m.CurrentTeamId)?.OfficialId ?? "";
+    }
+
     private static string ResolveExecutor(Match match, Team team, GameModule module, string memberId)
     {
-        if (module.Public)
+        if (module.Public) return "";
+        if (match.TurnMode=="team")
         {
+            Require(string.IsNullOrEmpty(memberId), "La squadra sceglie chi gioca.");
             return "";
         }
-
-        // A single handset can still run a practice round. When there are
-        // teammates, the handset entering answers cannot also see the secret.
-        var other = match.Members.Find(member => member.TeamId == team.Id && member.Id != team.OfficialId);
-        if (string.IsNullOrEmpty(memberId)) return other?.Id ?? team.OfficialId;
-
-        Require(match.Members.Any(member => member.Id == memberId && member.TeamId == team.Id), "L'esecutore deve appartenere alla squadra di turno.");
-        Require(other is null || memberId != team.OfficialId, "Scegli un esecutore diverso dal telefono ufficiale.");
-        return memberId;
+        var players=match.Members.Where(p=>p.TeamId==team.Id && p.Id!=team.OfficialId).ToArray();
+        if (!string.IsNullOrEmpty(memberId))
+        {
+            Require(players.Any(p=>p.Id==memberId) || players.Length==0 && memberId==team.OfficialId,
+                "Scegli un esecutore della squadra di turno diverso dal telefono ufficiale.");
+            return memberId;
+        }
+        if (players.Length==0) return team.OfficialId;
+        if (match.Board?.Options.Rotate==false) return players[0].Id;
+        var history=match.Board?.History.Select(h=>h.ExecutorId).ToList() ?? match.PerformerHistory;
+        return players.OrderBy(p=>history.Count(id=>id==p.Id))
+            .ThenBy(p=>history.LastIndexOf(p.Id)).First().Id;
     }
 
     private static GameTiming ResolveTiming(Match match, Move move, GameModule module)
@@ -415,8 +472,24 @@ public static partial class Engine
         SetPhase(match, "playing", now);
     }
 
+    private static void CorrectLast(Match match,string actorId,DateTimeOffset now)
+    {
+        var attempt=match.LastError!;
+        match.AnswerTeamId=attempt.TeamId;
+        match.WindowNumber=attempt.WindowNumber;
+        match.AnswerMatches=true;
+        if (attempt.PenaltyId is {} id)
+        {
+            var penalty=match.Moves.Single(m=>m.Id==id && m.Turn==match.Turn && m.TeamId==attempt.TeamId);
+            AddScore(match,attempt.TeamId,-penalty.Amount,"Penalità restituita",actorId,false,id);
+        }
+        AddScore(match,attempt.TeamId,attempt.Points,"Corretta dalla regia",actorId,true);
+        Close(match,"correct",now);
+    }
+
     private static void Buzz(Match match, string teamId, DateTimeOffset now)
     {
+        match.LastError=null;
         match.AnswerTeamId = teamId;
         match.ResponseTicks = TimeSpan.FromSeconds(match.ResponseSeconds).Ticks;
         SetPhase(match, "answering", now);
@@ -494,6 +567,7 @@ public static partial class Engine
 
     internal static void Close(Match match, string outcome, DateTimeOffset now)
     {
+        match.LastError = null;
         match.RoundOutcome = outcome;
         if (match.Board is {} board) board.Due=now.AddSeconds(board.Options.Interval);
         match.ResumeTeamIds.Clear();

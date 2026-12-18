@@ -22,9 +22,9 @@ La prima versione usa una classifica semplice. Il motore dovrà poter ospitare i
 
 - Un organizzatore autenticato può creare e gestire più partite indipendenti, scegliendo giochi, temi, difficoltà e regole.
 - Una partita può essere sospesa, conservata sul server e ripresa dopo la chiusura dell'app o un riavvio controllato.
-- I partecipanti entrano con QR o codice, scelgono una squadra e ricevono una vista coerente con il proprio ruolo.
+- L’organizzatore aggiunge per nome i giocatori senza telefono. Chi usa il proprio telefono entra con QR o codice e sceglie una squadra.
 - Un'app TV installabile come APK sui dispositivi Android TV e Fire OS supportati mostra attività pubblica, timer, prenotazione e classifica.
-- Ogni squadra designa un telefono ufficiale per le prenotazioni. Gli altri telefoni mostrano i contenuti consentiti al partecipante; il gioco definisce le eventuali azioni specifiche dell'esecutore, come il disegno.
+- La regia può controllare tutte le squadre da un solo telefono. In alternativa ogni squadra designa un telefono ufficiale per le prenotazioni. Gli altri telefoni mostrano i contenuti consentiti al partecipante; il gioco definisce le eventuali azioni specifiche dell'esecutore, come il disegno.
 - Ogni gioco ha il proprio archivio, inizialmente vuoto. Dove consentito la regia può scegliere la generazione AI guidata per la prova imminente. La fonte resta quella selezionata.
 - La partita iniziale è online. Dominio e contratti mantengono la possibilità di un successivo server locale per il gioco senza Internet.
 - I futuri pulsanti ESP32 si collegano allo stesso sistema di prenotazione dei telefoni.
@@ -91,13 +91,13 @@ Il server valuta le risposte delle prove pubbliche. L'accordo fra le squadre rig
 
 **Identità confermata:** chi crea o avvia una partita deve avere un account autenticato. Ogni partecipante può entrare con un account oppure da ospite con QR o codice della partita, soprannome e sessione limitata alla stanza per 24 ore. Il rientro è possibile dallo stesso browser finché resta attiva la sessione. Dopo l’avvio non si accettano nuovi ingressi. Uscire esplicitamente fa perdere il posto come ospite. Il profilo persistente di squadra e gli eventuali account squadra restano distinti dall'identità dell'organizzatore.
 
-### 3.2 Telefono ufficiale e autorizzazioni
+### 3.2 Partecipanti, turni e autorizzazioni
 
-**Confermato:** un solo telefono ufficiale per squadra effettua le prenotazioni. La modalità in cui prenotano tutti i membri è futura e non è l'impostazione iniziale.
+La regia configura la partita in sala d’attesa. Un partecipante aggiunto con `addPlayer` ha nome e squadra. Il server lo include nel conteggio e nella rotazione senza creare una sessione. Solo la regia può rimuoverlo con `removePlayer`. Il posto non può diventare telefono ufficiale o foglio digitale. Il laboratorio conserva i suoi posti simulati.
 
-**Proposta operativa:** usare la stessa console per inviare proposte, accettazioni, voti di pausa/annullamento e comandi Riprendi. Le visualizzazioni personali restano disponibili sugli altri telefoni. Le azioni specifiche della prova, come tracciare un disegno, hanno un permesso distinto assegnato all'esecutore.
+Con `controlMode=officials` ogni squadra usa un telefono ufficiale. Con `controlMode=organizer` il server invia esclusivamente al proprietario i comandi consentiti per ciascuna squadra in `teamActions`. Il proprietario dichiara `teamId` per ogni azione delegata. Il server verifica fase e autorizzazioni per quella squadra e registra come autore il proprietario. Anche le conferme avversarie e i voti descritti nel seguito passano dalla regia. I telefoni facoltativi possono seguire la partita e uno può fungere da foglio per Disegno.
 
-La sostituzione del telefono ufficiale richiede un trasferimento esplicito e registrato. Il precedente dispositivo perde il permesso prima che il nuovo possa prenotare; due connessioni o schede dello stesso browser non diventano due console ufficiali.
+Con `turnMode=auto` il server assegna l’esecutore per le prove di squadra, compresi i partecipanti senza telefono. Con `turnMode=team` indica la squadra e lascia vuoto `executorId`, anche nella cronologia. In entrambi i casi `controllerId` indica chi riceve **Avvia** e la carta. In regia unica è l’organizzatore. Altrimenti è l’esecutore con telefono oppure, quando manca un telefono personale o un esecutore nominato, il telefono ufficiale della squadra.
 
 ### 3.3 Una matrice configurabile per ciascun gioco
 
@@ -986,7 +986,7 @@ La [nota di sviluppo](SVILUPPO.md) raccoglie le indicazioni su delega, coordinam
 | C04 | Matrice configurabile e modificabile per ciascun gioco; Taboo deve poter mostrare le vietate a tutte le avversarie |
 | C05 | Accordo tra avversaria ed esecutrice per le prove di squadra, con le regole specifiche di Parole vietate |
 | C06 | Annullamento proposto da un'avversaria e accettato da tutte le squadre, inclusa quella che ha giocato |
-| C07 | Un telefono ufficiale per squadra prenota; prenotazione di tutti i membri futura |
+| C07 | La regia può prenotare per ogni squadra da un solo dispositivo. In alternativa prenota il telefono ufficiale di ogni squadra |
 | C08 | Tempo di risposta configurabile per tipo di gioco |
 | C09 | Esclusione opzionale per le successive finestre nella stessa prova. Almeno una squadra resta ammessa |
 | C10 | Massima precisione possibile sulle pressioni; futuro confronto con ESP32 |

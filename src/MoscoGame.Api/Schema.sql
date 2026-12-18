@@ -279,6 +279,15 @@ ALTER TABLE portraits ADD COLUMN IF NOT EXISTS plays bigint NOT NULL DEFAULT 0;
 ALTER TABLE people ADD COLUMN IF NOT EXISTS deck text NOT NULL DEFAULT '';
 ALTER TABLE people ADD COLUMN IF NOT EXISTS plays bigint NOT NULL DEFAULT 0;
 
+-- A portrait follows its approved person until explicitly filed elsewhere.
+-- Read old and new archives identically, without copying or rewriting photographs.
+CREATE OR REPLACE VIEW portrait_catalog AS
+SELECT f.id,f.person_id,f.owner_id,f.scope,f.room_id,f.mask,f.active,f.metadata,f.plays,
+    coalesce(nullif(f.deck,''),nullif(p.deck,''),'Volti') AS deck,
+    p.person_id IS NOT NULL AS approved_person
+FROM portraits f LEFT JOIN people p ON NOT f.mask AND p.person_id=f.person_id
+    AND p.owner_id=f.owner_id AND p.scope=f.scope;
+
 -- One projection of the source records, never a second copy of the playable pool.
 CREATE OR REPLACE VIEW deck_entries AS
 SELECT 'import'::text AS origin, id, owner_id, data->>'game' AS game,
@@ -296,9 +305,9 @@ UNION ALL
 SELECT 'sketch',id,owner_id,'sketch',coalesce(nullif(deck,''),'Disegni'),scope,state,revision,plays,
     difficulty,category,card,NULL FROM sketches
 UNION ALL
-SELECT 'portrait',id,owner_id,'morph',coalesce(nullif(deck,''),'Volti'),scope,
+SELECT 'portrait',id,owner_id,'morph',deck,scope,
     CASE WHEN active THEN 'approved' ELSE 'withdrawn' END,1,plays,
-    (metadata->>'difficulty')::int,metadata->>'category',metadata,room_id FROM portraits WHERE NOT mask
+    (metadata->>'difficulty')::int,metadata->>'category',metadata,room_id FROM portrait_catalog WHERE NOT mask
 UNION ALL
 SELECT 'people',p.person_id,p.owner_id,'person',coalesce(nullif(p.deck,''),'Personaggi approvati'),p.scope,
     CASE WHEN EXISTS(SELECT 1 FROM portraits f WHERE f.person_id=p.person_id AND f.owner_id=p.owner_id

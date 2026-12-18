@@ -86,6 +86,7 @@ if [[ "${MOSCO_BROWSER_TEST:-0}" == 1 ]]; then
   node tests/browser/words.cjs
   node tests/browser/song.cjs
   node tests/browser/profile.cjs
+  node tests/browser/morph-archive.cjs
   node tests/browser/people.cjs
   node tests/browser/sketches.cjs
   node tests/browser/labs.cjs

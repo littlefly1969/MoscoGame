@@ -10,6 +10,7 @@ import { useState, type FormEvent } from 'react';
 import { useCountdown, useRoom, type Move, type RoomView, type Team, type Vote } from './api';
 import { Drawing } from './Drawing';
 import { GenerationBadge } from './Generation';
+import { LiveGuidance } from './RoundSources';
 import { InvitePanel, OfficialPanel, OrganizerPanel, StartPanel } from './Organizer';
 import { Loading, Notice, phaseLabel } from './ui';
 import { games, TeamMark } from './visuals';
@@ -513,6 +514,7 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
           {!labScreen && lobby && <Install />}
           {!labScreen && guest && team && !ended && <SeatCode />}
           {room.isOwner && <GenerationBadge result={room.generationResult} />}
+          {room.isOwner && room.board && !ended && <LiveGuidance key={room.id} id={room.id} disabled={disabled}/>}
           {lobby && room.code && <InvitePanel code={room.code} />}
           {(!lobby || !room.code) && <Scoreboard room={room} />}
           <History room={room} />

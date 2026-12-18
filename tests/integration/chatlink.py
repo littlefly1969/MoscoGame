@@ -4,13 +4,13 @@ import concurrent.futures
 import json
 import time
 
-from run import MoscoGameIntegration, loopback_origin
+from run import FIXTURE_WORDS, MoscoGameIntegration, fixture_quiz, loopback_origin
 
 
 MODEL = "test-model"
 PROFILE = {
     "topic": "Calcolo", "difficulty": 1, "audience": "Famiglie con ragazzi di dodici anni",
-    "adultsOnly": False, "explicitContent": False, "fallback": False,
+    "adultsOnly": False, "explicitContent": False,
 }
 GUIDANCE = "Usa solo numeri interi.\nProponi un esercizio su due operazioni."
 QUIZ = {"game": "quiz", "prompt": "Quanto fa due più tre?", "answer": "cinque",
@@ -137,8 +137,10 @@ def run(case):
 
     # Per-organizer settings and explicit content opt-in, independent from room overrides.
     original = settings(owner)
-    for game in ("quiz", "draw", "lips", "discover", "morph", "words", "music", "guillotine", "zoom", "mime", "person", "order"):
+    for game in ("quiz", "draw", "lips", "discover", "words", "music", "guillotine", "mime", "person", "order"):
         case.assertTrue(original["defaults"][game].strip())
+    for game in ("morph", "zoom"):
+        case.assertNotIn(game, original["defaults"])
     config = {"instructions": {**original["instructions"], "quiz": GUIDANCE}, "profile": PROFILE}
     for invalid in ({"difficulty": 4}, {"explicitContent": True}, {"topic": "x" * 301}, {"audience": "y" * 101}):
         expect(owner.request("POST", "/api/chat/settings", {**config, "profile": {**PROFILE, **invalid}}), 400)
@@ -203,18 +205,18 @@ def run(case):
             connector.result(connector.claim(future, "quiz"), card, 400, reviewed=reviewed)
             expect(future.result(), 503)
 
-        # A failed review can trigger the approved catalog, never the draft.
+        # Send a legacy flag with a valid local card present. An AI failure must remain a failure.
+        local = case.import_cards(owner, fixture_quiz(17))[0]
         future = pool.submit(generate, profile={**PROFILE, "fallback": True})
         failed_job = connector.claim(future, "quiz")
         connector.call("result", {"id": failed_job["id"], "card": None, "model": MODEL, "report": failed})
-        recovered = expect(future.result())
-        case.assertEqual(recovered["generationResult"]["source"], "fallback")
-        case.assertTrue(recovered["answer"])
-        case.assertEqual(recovered["generationResult"]["report"]["stage"], "review")
-        case.assertIn("unsupported_model", recovered["generationResult"]["message"])
+        rejected = expect(future.result(), 503)
+        case.assertNotIn("answer", rejected)
+        case.assertEqual(rejected["report"]["stage"], "review")
+        case.assertIn("unsupported_model", rejected["error"])
         connector.result(failed_job, QUIZ, 409)
 
-        # Morphing uses only prepared images, even if the global profile allows fallback.
+        # Prepared images cannot be generated through a preview request.
         expect(generate(game="morph", profile={**PROFILE, "fallback": True}), 400)
         case.assertIsNone(connector.poll())
 
@@ -230,11 +232,6 @@ def run(case):
             "order": {"game": "order", "prompt": "Ordina per numero di lati crescente.",
                       "items": ["Triangolo", "Quadrilatero", "Pentagono", "Esagono"],
                       "answer": "Triangolo → Quadrilatero → Pentagono → Esagono", "explanation": "3, 4, 5, 6."},
-            "zoom": {"game": "zoom", "answer": "Fiore", "variants": ["Margherita"],
-                     "shapes": [[1, 4, 160, 181, 9, 98, 0], [0, 4, 184, 182, 55, 18, -30],
-                                [0, 3, 160, 64, 44, 55, 0], [0, 3, 125, 94, 55, 45, 0],
-                                [0, 3, 195, 94, 55, 45, 0], [0, 3, 160, 126, 44, 55, 0],
-                                [0, 1, 160, 95, 40, 40, 0]]}
         }
         # Separate account to exercise all new card types within the production
         # limit of 12 preview requests/minute. Never relax the real rate limiter.
@@ -250,17 +247,14 @@ def run(case):
             case.assertEqual(preview["game"], game)
             case.assertEqual(preview["answer"], card["answer"])
             case.assertEqual(preview["generationResult"]["source"], "chatgpt")
-            if game == "zoom":
-                case.assertGreaterEqual(len(set(preview["frames"])), 3)
             future = pool.submit(generate_party, game=game, profile={**PROFILE, "fallback": True})
             party_connector.result(party_connector.claim(future, game), None, reviewed=False)
-            backup = expect(future.result())
-            case.assertEqual(backup["game"], game)
-            case.assertEqual(backup["generationResult"]["source"], "fallback")
+            expect(future.result(), 503)
+        for unsupported in ("morph", "zoom", "sketch", "music"):
+            expect(generate_party(game=unsupported), 400)
+            case.assertIsNone(party_connector.poll())
         expect(party_owner.request("POST", "/api/chat/revoke", {}))
-        # Ten valid calls plus two invalid requests exhaust the fixed window.
-        expect(generate_party(game="invalid"), 400)
-        expect(generate_party(game="invalid"), 400)
+        # Eight valid calls plus four invalid requests exhaust the fixed window.
         expect(generate_party(game="invalid"), 429)
 
         room, _ = case.teams(owner, [[owner], [other]])
@@ -300,13 +294,15 @@ def run(case):
         closed = case.move(owner, proposed, "accept")
         case.assertEqual(closed["phase"], "roundEnd")
 
-        # A legacy controller's live generation toggle must not contact ChatGPT
-        # for words, even with a linked connector and AI fallback disabled.
+        # An obsolete live generation switch must not substitute a card from the archive.
+        case.import_cards(owner, *FIXTURE_WORDS)
         speaker = case.register()
         words, _ = case.teams(owner, [[owner, speaker], [other]])
-        first = case.start(owner, words, "words", memberId=speaker.identity["id"],
-                           generate=True, provider="chatgpt", profile=PROFILE)
-        case.assertEqual(first["generationResult"]["source"], "catalog")
+        case.move(owner, words, "start", game="words", memberId=speaker.identity["id"], status=400,
+                  generate=True, provider="chatgpt", profile=PROFILE)
+        case.assertIsNone(connector.poll())
+        first = case.start(owner, words, "words", memberId=speaker.identity["id"], profile=PROFILE)
+        case.assertEqual(first["generationResult"]["source"], "archive")
         case.assertFalse(first["generationResult"]["requestedAI"])
         case.assertFalse(first["card"]["answer"])
         answer = case.room_view(speaker, words["id"])["card"]["answer"]
@@ -327,22 +323,21 @@ def run(case):
         foreign.poll(401)
         case.assertIsNone(replacement.poll())
 
-    # A disconnected owner can explicitly fall back. The previous adult profile must not persist.
+    # Disconnection never changes source or commits an unsuccessful start.
     safe = {**PROFILE, "fallback": True}
-    fallback = expect(generate(profile=safe))
-    case.assertEqual(fallback["game"], "quiz")
-    case.assertEqual(fallback["generationResult"]["source"], "fallback")
-    case.assertTrue(fallback["answer"])
-    restarted = case.start(owner, closed, "quiz", generate=True, provider="chatgpt", profile=safe)
-    case.assertEqual(restarted["generationResult"]["source"], "fallback")
-    case.assertEqual(restarted["generationProfile"], safe)
-    case.assertNotEqual(restarted["card"]["prompt"], QUIZ["prompt"])
+    expect(generate(profile=safe), 403)
+    case.move(owner, closed, "start", game="quiz", generate=True, provider="chatgpt", profile=safe, status=403)
+    case.assertEqual(case.room_view(owner, room["id"])["revision"], closed["revision"])
+    restarted = case.start(owner, closed, "quiz", generate=False, profile=PROFILE)
+    case.assertEqual(restarted["generationResult"]["source"], "archive")
+    case.assertEqual(restarted["generationProfile"], PROFILE)
+    case.assertEqual(restarted["card"]["prompt"], local["prompt"])
     case.assertNotIn("generationResult", case.room_view(other, room["id"]))
     case.assertIsNone(replacement.poll())
     reset = {**config, "instructions": {**config["instructions"], "quiz": ""}}
     expect(owner.request("POST", "/api/chat/settings", reset))
     case.assertEqual(settings(owner)["instructions"]["quiz"], original["defaults"]["quiz"])
-    print("OK: personal connector, review, privacy, settings, room overrides, morph, fallback and revocation.")
+    print("OK: personal connector, review, privacy, settings, room overrides, strict sources and revocation.")
 
 
 if __name__ == "__main__":

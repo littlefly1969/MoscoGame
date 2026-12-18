@@ -118,11 +118,12 @@ def exercise(case):
     confidential(cancelled)
     case.assertEqual(poll()["command"], "idle")
 
-    # Clues do not need a device or Amazon confirmation, even when AI is enabled.
+    # Clues are archive-only. A conflicting AI request must never silently pass.
     foreign, _ = case.teams(other, [[other], [owner]])
     case.move(other, foreign, "start", game="person", songClues=True, status=400)
     practice, _ = case.teams(owner, [[owner], [other]])
-    live = case.start(owner, practice, "person", songClues=True, generate=True)
+    case.move(owner, practice, "start", game="person", songClues=True, generate=True, status=400)
+    live = case.start(owner, practice, "person", songClues=True)
     case.assertTrue(live["songClues"])
     case.assertEqual(live["card"]["items"], songs[0]["clues"][:1])
     confidential(live)
@@ -140,8 +141,15 @@ def exercise(case):
     tv = case.pair_tv(owner, room)
     expect(owner.request("POST", echo + "/assign", {"roomId": room["id"]}))
     case.room_view(tv, room["id"])
-    case.move(owner, room, "board", rounds=1, songClues=True, musicConsent=True, generate=True,
-              board=dict(weights={"music": 1, "person": 1}, interval=2, countdown=1), **opts)
+    expect(owner.request("POST", "/api/decks/music/move",
+                         {"ids": ["song:" + first["id"]], "deck": "Ascolto"}))
+    audio = {"mode": "deck", "decks": ["Ascolto"]}
+    clues = {"mode": "deck", "decks": ["Canzoni"]}
+    config = dict(rounds=1, songClues=True, musicConsent=True, generate=True,
+                  board=dict(weights={"music": 1, "person": 1}, interval=2, countdown=1), **opts)
+    # One song cannot cover both slots, even though a second title exists outside the selection.
+    case.move(owner, room, "board", sources={"music": audio, "person": audio}, status=400, **config)
+    case.move(owner, room, "board", sources={"music": audio, "person": clues}, **config)
 
     def phase(target):
         view = case.room_view(tv, room["id"])
@@ -171,6 +179,7 @@ def exercise(case):
         else:
             case.assertEqual(command["command"], "idle")
             song = next(s for s in songs if s["clues"][0] == view["card"]["items"][0])
+        case.assertEqual(song, songs[0] if music else songs[1])
         used_titles.add(song["title"])
         booked = case.move(owner, view, "buzz")
         if music:

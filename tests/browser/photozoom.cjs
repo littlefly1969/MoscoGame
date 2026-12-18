@@ -66,7 +66,8 @@ async function run() {
     const flower = draft('Fiore');
     await flower.locator('summary').click();
     assert.equal(await flower.locator('figure').count(),8);
-    const approve = button('Approva e salva nel catalogo');
+    await page.getByLabel('Nome del mazzo',{exact:true}).fill('Natura');
+    const approve = button('Approva e salva nel mazzo');
     assert.ok(await approve.isDisabled());
     await flower.getByRole('combobox').selectOption('11');
     await flower.locator('.photo-credit').filter({hasText:'Foto 11'}).waitFor();
@@ -80,6 +81,8 @@ async function run() {
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await approve.click();
     await flower.waitFor({state:'detached'});
+    const {games}=await (await page.request.get('/api/decks')).json();
+    assert.ok(games.find(row=>row.game==='zoom').decks.some(d=>d.name==='Natura' && d.count===1));
     const saved=await cards();
     assert.equal(saved.length,1);
     assert.equal(saved[0].answer,'Fiore');

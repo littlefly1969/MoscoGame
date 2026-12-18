@@ -74,17 +74,20 @@ export function SketchCanvas({data,syncedAt,running}:{data:Sketch;syncedAt:numbe
 export const emptyFilter:SketchFilter={scope:'all',category:'',difficulty:0,audience:''};
 export const difficulty=['Tutte','Facile','Media','Difficile'];
 
-export function SketchSource({value,change}:{value:SketchFilter;change:(v:SketchFilter)=>void}) {
-  const [rows,setRows]=useState<(SketchFilter & {count:number})[]>([]);
+export function SketchSource({value,change,decks=[]}:{value:SketchFilter;change:(v:SketchFilter)=>void;decks?:string[]}) {
+  const [inventory,setInventory]=useState<(SketchFilter & {count:number;deck:string})[]>([]);
   const [error,setError]=useState('');
   const [version,setVersion]=useState(0);
   useEffect(()=>{
     const controller=new AbortController();
     setError('');
-    void api<typeof rows>('/api/sketches/filters',undefined,controller.signal).then(setRows)
+    void api<typeof inventory>('/api/sketches/filters',undefined,controller.signal).then(setInventory)
       .catch(e=>{ if(!controller.signal.aborted) setError(message(e)); });
-    return ()=>controller.abort();
+    const refresh=()=>setVersion(v=>v+1);
+    window.addEventListener('focus',refresh);
+    return ()=>{controller.abort();window.removeEventListener('focus',refresh);};
   },[version]);
+  const rows=inventory.filter(r=>!decks.length || decks.includes(r.deck));
   const count=rows.filter(r=>(value.scope==='all'||r.scope===value.scope) && (!value.category||r.category===value.category)
     && (!value.audience||r.audience===value.audience) && (!value.difficulty||r.difficulty===value.difficulty))
     .reduce((n,r)=>n+r.count,0);

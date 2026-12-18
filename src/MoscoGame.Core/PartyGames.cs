@@ -108,21 +108,14 @@ public static class PartyGameRules
     private static InvalidOperationException Invalid() => new("Gli elementi della carta non rispettano le regole della prova.");
 }
 
-internal sealed class GuillotineModule() : ProgressiveModule("guillotine", 60, 15)
-{
-    public override IReadOnlyList<Card> Catalog => PartyCatalog.For(Key);
-}
+internal sealed class GuillotineModule() : ProgressiveModule("guillotine", 60, 15) { }
 internal sealed class ZoomModule() : ProgressiveModule("zoom", 30, 12)
 {
     public override IReadOnlyList<VisibilityRule> Visibility => [.. base.Visibility, Rule("frame", "all")];
 }
-internal sealed class MimeModule() : TeamClueModule("mime", 60, "Mimo indovinato")
-{
-    public override IReadOnlyList<Card> Catalog => PartyCatalog.For(Key);
-}
+internal sealed class MimeModule() : TeamClueModule("mime", 60, "Mimo indovinato") { }
 internal sealed class PersonModule() : ProgressiveModule("person", 50, 12)
 {
-    public override IReadOnlyList<Card> Catalog => PartyCatalog.For(Key);
     public override bool Matches(Card card, string submission) => card.SongFacts==null
         ? base.Matches(card, submission) : MusicModule.MatchesTitle(card, submission);
     public override bool CanCredit(Match match) =>
@@ -146,7 +139,6 @@ internal abstract class SimultaneousModule(string key, int seconds) : GameModule
 }
 internal sealed class OrderModule() : SimultaneousModule("order", 45)
 {
-    public override IReadOnlyList<Card> Catalog => PartyCatalog.For(Key);
     public override void Prepare(Match match)
     {
         var items = match.Card!.Items.ToArray();

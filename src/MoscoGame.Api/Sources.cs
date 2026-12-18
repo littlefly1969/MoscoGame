@@ -1,0 +1,89 @@
+using MoscoGame.Core;
+using Npgsql;
+
+namespace MoscoGame.Api;
+
+public sealed partial class Rooms
+{
+    private static string[] AllGames=>[..Games,"morph","zoom","sketch"];
+    private static bool Dynamic(string game)=>game!="words" && Games.Contains(game);
+
+    private static GameSource ValidateSource(string game,GameSource? source)
+    {
+        if(!AllGames.Contains(game) || source==null || source.Mode is not ("deck" or "ai") ||
+            source.Mode=="ai" && (!Dynamic(game) || source.Decks is {Length:>0}) ||
+            source.Decks is {Length:>200} || source.Decks?.Any(name=>!ValidName(name))==true ||
+            source.Topic is not {Length:<=150} || source.Topic.Any(char.IsControl) ||
+            source.Instructions is not {Length:<=600} || source.Instructions.Any(c=>char.IsControl(c) && c is not ('\n' or '\t' or '\r')) ||
+            source.Difficulty is <0 or >3)
+            throw Fault.Invalid("Controlla la fonte, i mazzi e le istruzioni della prova.");
+        return source with {Decks=source.Decks?.Select(s=>s.Trim()).Distinct().ToArray()??[]};
+    }
+
+    private static GameSource Selection(RequestInfo input,string game)
+    {
+        if(input.Sources!=null)
+            return ValidateSource(game,input.Sources.GetValueOrDefault(game,new GameSource()));
+        return new(input.Generate ? "ai":"deck",[]);
+    }
+
+    private static GameSource Selection(BoardState b,string game) =>
+        b.Sources.GetValueOrDefault(game) ?? new(b.Generate && Dynamic(game) && !UsesSongSheet(b,game) ? "ai":"deck",[]);
+
+    private static string[] Names(BoardState? board,string game) =>
+        board==null ? [] : Selection(board,game).Decks??[];
+
+    private static PartyProfile ApplyGuide(PartyProfile profile,GameSource source)
+    {
+        var topic=string.Join(" · ",new[]{profile.Topic,source.Topic}.Where(v=>!string.IsNullOrWhiteSpace(v)));
+        if(topic.Length>300) throw Fault.Invalid("Riduci il tema generale o quello della prova a 300 caratteri complessivi.");
+        return (profile with {Topic=topic,Difficulty=source.Difficulty==0 ? profile.Difficulty : source.Difficulty}).Checked();
+    }
+
+    private static string Instructions(Settings settings,string game,GameSource source)
+    {
+        var text=string.Join("\n",new[]{settings.For(game),source.Instructions}.Where(v=>!string.IsNullOrWhiteSpace(v)));
+        if(text.Length>1200) throw Fault.Invalid("Riduci le istruzioni generali e della prova a 1200 caratteri complessivi.");
+        return text;
+    }
+
+    private record GuideEdit(PartyProfile? Profile=null,string? Game=null,string Instructions="",string Topic="",int Difficulty=0);
+
+    private async Task<object> Guidance(Actor actor,string id,GuideEdit? edit)
+    {
+        await using var db=await pool.OpenConnectionAsync();
+        await using var tx=await db.BeginTransactionAsync();
+        await Identity.RequireOwner(db,id,actor);
+        var m=await Load(db,id,true);
+        if(m.Board is not {} board) throw Fault.Invalid("Questa partita non usa il tabellone.");
+        var state=await ReadDeck(db,m);
+        var profile=edit?.Profile?.Checked() ?? state.Profile;
+        foreach(var game in board.Options.Weights.Keys)
+            board.Sources.TryAdd(game,Selection(board,game));
+        if(edit!=null)
+        {
+            if(m.Phase=="finished") throw Fault.Invalid("Partita terminata.");
+            if(!string.IsNullOrEmpty(edit.Game))
+            {
+                if(!board.Sources.TryGetValue(edit.Game,out var src) || src.Mode!="ai")
+                    throw Fault.Invalid("La prova non usa la generazione dinamica.");
+                board.Sources[edit.Game]=ValidateSource(edit.Game,src with
+                    { Instructions=edit.Instructions,Topic=edit.Topic,Difficulty=edit.Difficulty });
+            }
+            var settings=await ReadSettings(db,m.OwnerId);
+            foreach(var (game,source) in board.Sources.Where(p=>p.Value.Mode=="ai"))
+            {
+                ApplyGuide(profile,source);
+                Instructions(settings,game,source);
+            }
+            await SaveDeck(db,id,state with {Profile=profile});
+            // Invalidate only an affected future AI job. Its old ticket can no longer publish.
+            if(m.Turn<board.Schedule.Count && board.Schedule[m.Turn] is {} next && Selection(board,next).Mode=="ai" &&
+                (edit.Profile!=null || edit.Game==next))
+                await db.Exec("DELETE FROM board_jobs WHERE room_id=$1",id);
+            await Commit(db,tx,m,actor.Id,"guidance",Identity.Id());
+        }
+        else await tx.CommitAsync();
+        return new {board.Sources,profile};
+    }
+}

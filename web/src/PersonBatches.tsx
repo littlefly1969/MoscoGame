@@ -201,8 +201,8 @@ function Review({item, scope, submit, busy}: {item: Summary; scope: Options['sco
   </fieldset>;
 }
 
-function Approved({version}: {version: number}) {
-  const [list, setList] = useState<{id:string; name:string; scope:string}[]>([]);
+function Approved({version,initialCard}: {version: number; initialCard?:string}) {
+  const [list, setList] = useState<{id:string; personId:string; name:string; scope:string}[]>([]);
   const [id, select] = useState('');
   const [revision, setRevision] = useState(0);
   const [sheet, setSheet] = useState<Sheet>();
@@ -210,10 +210,18 @@ function Approved({version}: {version: number}) {
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     const control=new AbortController();
-    void api<typeof list>(root+'/approved',undefined,control.signal).then(setList)
+    void api<typeof list>(root+'/approved',undefined,control.signal).then(rows=>{
+      if(control.signal.aborted) return;
+      setList(rows);
+      if (initialCard) {
+        const selected=rows.find(row=>row.personId===initialCard);
+        if (selected) select(selected.id);
+        else setStatus('La scheda selezionata non è disponibile.');
+      }
+    })
       .catch(e => { if (!control.signal.aborted) setStatus(message(e)); });
     return () => control.abort();
-  }, [version]);
+  }, [version,initialCard]);
   useEffect(() => {
     setStatus('');
     setSheet(undefined);
@@ -237,7 +245,7 @@ function Approved({version}: {version: number}) {
     } catch (e) { setStatus(message(e)); }
     finally { setSaving(false); }
   };
-  return <details>
+  return <details open={initialCard?true:undefined}>
     <summary>Schede approvate · {list.length}</summary>
     <fieldset className="stack" disabled={saving}>
       <label>Scheda da rivedere<select value={id} onChange={e => select(e.target.value)}>
@@ -254,7 +262,7 @@ function Approved({version}: {version: number}) {
   </details>;
 }
 
-function Panel() {
+function Panel({initialCard,changed}: {initialCard?:string;changed?:()=>void}) {
   const [queue, setQueue] = useState<Queue>();
   const [current, choose] = useState('');
   const [busy, setBusy] = useState(false);
@@ -290,6 +298,7 @@ function Panel() {
     setNotice('');
     try {
       await api(root+path,data);
+      changed?.();
       if ('action' in data && data.action==='approve') {
         window.dispatchEvent(new Event('mosco-portraits-changed'));
         setNotice('Carta approvata e pubblicata.');
@@ -307,7 +316,7 @@ function Panel() {
   return <div className="stack portrait-body">
     {error && <Notice error>{error}</Notice>}
     {notice && <Notice>{notice}</Notice>}
-    {queue && <Approved version={queue.batches[0]?.approved ?? 0} />}
+    {queue && <Approved version={queue.batches[0]?.approved ?? 0} initialCard={initialCard} />}
     {!queue ? <p>Caricamento…</p> : active ? <>
       <div className="portrait-heading">
         <strong>{active.approved} di {active.options.target} approvate</strong>
@@ -352,10 +361,10 @@ function Panel() {
   </div>;
 }
 
-export function PersonBatches() {
-  const [open, setOpen] = useState(false);
-  return <details className="portrait-archive sheet people" onToggle={e => setOpen(e.currentTarget.open)}>
+export function PersonBatches({expanded=false,initialCard,changed}: {expanded?:boolean;initialCard?:string;changed?:()=>void}={}) {
+  const [open, setOpen] = useState(expanded);
+  return <details className="portrait-archive sheet people" open={open} onToggle={e => setOpen(e.currentTarget.open)}>
     <summary><UsersRound size={20} />Gestione personaggi</summary>
-    {open && <Panel />}
+    {open && <Panel initialCard={initialCard} changed={changed}/>}
   </details>;
 }

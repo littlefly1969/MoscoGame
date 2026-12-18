@@ -11,6 +11,7 @@ import { PortraitArchive } from './PortraitArchive';
 import { Players } from './Players';
 import { Screens } from './Screens';
 import { GenerationPreferences, TraceSteps, linkLabel, type LinkStatus } from './Generation';
+import './decks.css';
 
 type Controller = NonNullable<RoomView['controllers']>[number];
 
@@ -45,7 +46,7 @@ function ServerCode({ value, close }: { value: string; close: () => void }) {
 
 type Diagnostic = { ok: boolean; title: string; detail: string; at: string; report?: PlanReport | null };
 
-function PersonalChat() {
+export function PersonalChat() {
   const [status, setStatus] = useState<LinkStatus>();
   const [code, setCode] = useState<Code>();
   const [busy, setBusy] = useState(false);
@@ -196,7 +197,7 @@ function PersonalChat() {
     {status?.online && status.compatible !== false && <div className="gen-test stack">
       <strong>Prova di generazione</strong>
       <p className="hint">Fino a due richieste sul tuo piano per una domanda di calcolo e la sua revisione.
-        Nessun salvataggio della carta, nessuna partita e nessun catalogo di riserva.</p>
+        La prova non salva carte e non avvia partite.</p>
       <div className="button-row">
         <button className="button button-primary button-small" disabled={busy} onClick={() => void checkChat(true)}>
           {probe === 'test' ? 'Test in corso…' : 'Test completo ChatGPT'}</button>
@@ -284,8 +285,11 @@ export function Resources({rooms,owner}: {rooms: RoomSummary[]; owner: string}) 
     <summary><Cable size={21} aria-hidden="true" />Le mie risorse</summary>
     {open && <div className="resource-layout-review">
       <nav className="resource-menu-review" aria-label="Risorse della regia">
-        {resourceSections.map(item => <button type="button" className={'button button-small ' + (selected === item.id ? 'button-primary' : 'button-outline')}
-          key={item.id} aria-pressed={selected === item.id} onClick={() => setSelected(item.id)}>{item.label}</button>)}
+        {resourceSections.map(item => <div key={item.id} className="resource-link">
+          {item.id==='portraits' && <p className="hint">Accesso rapido agli archivi</p>}
+          <button type="button" className={'button button-small ' + (selected === item.id ? 'button-primary' : 'button-outline')}
+            aria-pressed={selected === item.id} onClick={() => setSelected(item.id)}>{item.label}</button>
+        </div>)}
       </nav>
       <section className="resource-panel-review" aria-label={resourceSections.find(item => item.id === selected)?.label}>
         {selected === 'tv' && <Screens />}

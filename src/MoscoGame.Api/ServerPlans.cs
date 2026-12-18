@@ -108,6 +108,7 @@ public sealed partial class ChatLink
     private static ReviewedDeck ValidateResult(Job job,JsonElement value,string model)
     {
         var game=job.Game;
+        if(job.Model!="" && job.Model!=model) throw new InvalidOperationException();
         var people=job.People;
         if (value.ValueKind!=JsonValueKind.Object || value.GetRawText().Length>PlanCards.MaxOutputChars(people) ||
             string.IsNullOrWhiteSpace(model) || model.Length>160 || model.Any(char.IsControl))
@@ -123,8 +124,9 @@ public sealed partial class ChatLink
             if (request.Model.Length>0 && request.Model!=model) throw new InvalidOperationException();
             return new([],model,Song:SongSheet.Read(value,request,job.Profile.Difficulty));
         }
+        if(job.Sketch?.Model is {Length:>0} drawingModel && drawingModel!=model) throw new InvalidOperationException();
         var parsed=PlanCards.ParseDeck(game,value.GetRawText());
-        if (game is "music" or "portrait")
+        if (game=="music")
         {
             if (parsed.Count!=1 || !job.Choices.Any(t=>t.Id==parsed[0].Id)) throw new InvalidOperationException();
         }
@@ -137,7 +139,7 @@ public sealed partial class ChatLink
         var p=job.Profile;
         var result=await server.Call<ServerResult>("generate",new {id=Binding(actor,digest),
             job=new {job.Id,job.Game,p.Topic,p.Difficulty,p.Audience,p.AdultsOnly,p.ExplicitContent,
-                job.Instructions,job.Choices,job.People,job.Sketch,job.Songbook}},ct);
+                job.Instructions,job.Choices,job.People,job.Sketch,job.Songbook,job.Model}},ct);
         if (!result.Reviewed || await Digest(actor)!=digest)
             throw new Fault(503,"Collegamento ChatGPT cambiato o verifica non completata.");
         try { return ValidateResult(job,result.Card,result.Model) with { Report=result.Report }; }
@@ -175,7 +177,7 @@ public sealed partial class ChatLink
         app.MapPost("/api/chat/test",async (HttpContext c,Identity auth,ChatLink link)=>
         {
             var actor=await auth.Authenticate(c);
-            var result=await link.Generate(actor,"quiz",new PartyProfile("Calcolo elementare",1,Fallback:false),
+            var result=await link.Generate(actor,"quiz",new PartyProfile("Calcolo elementare",1),
                 PlanCards.DefaultInstructions("quiz"),[],c.RequestAborted);
             return new { source="chatgpt", result.Model, result.Report,
                 message="Domanda generata, revisionata e convalidata. Carta di prova scartata." };

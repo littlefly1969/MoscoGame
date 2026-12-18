@@ -125,9 +125,7 @@ public static class CardPackages
         if (entry.Difficulty is < 1 or > 3 || entry.Language != "it")
             throw new InvalidOperationException("Il pacchetto richiede lingua italiana e difficoltà da 1 a 3.");
 
-        var trusted = entry.Card.Game == "morph" && CardService.FindStarter(entry.Card.Id) is { } starter &&
-            entry.Card.Frames is { } frames && starter.Frames.SequenceEqual(frames);
-        return new PackageCard(CardValidation.Validate(entry.Card, trusted),
+        return new PackageCard(CardValidation.Validate(entry.Card),
             Required(entry.Theme, 100, "tema"), entry.Difficulty, entry.Language,
             Required(entry.Audience, 40, "pubblico"),
             Required(entry.Origin, 200, "provenienza"), Required(entry.License, 200, "licenza"));
@@ -169,3 +167,8 @@ public sealed class PackagePreview
     public string Name { get; }
     public IReadOnlyList<PackageRow> Rows { get; }
 }
+
+public sealed record CardInfo(string Id, string Game, string Theme, int Difficulty, string Language, string Audience,
+    string Origin, string License, string ReviewState, int Revision, string Fingerprint, string Reviewer);
+
+public sealed record CatalogItem(Card Card, CardInfo Info);

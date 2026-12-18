@@ -1,7 +1,9 @@
-// Exercise both archives using the local connector protocol, without playing audio.
+// Exercise the real archives using the local connector protocol, without playing audio.
 const { chromium } = require('playwright');
 const { randomUUID } = require('node:crypto');
+const { readFile } = require('node:fs/promises');
 const assert = require('node:assert/strict');
+const {localConnector,quiz} = require('./deck-fixtures.cjs');
 
 async function run() {
   const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH || undefined});
@@ -11,19 +13,12 @@ async function run() {
     const errors = [], requests = [];
     page.on('pageerror',error=>errors.push(error.message));
     page.on('request',req=>requests.push([req.method(),new URL(req.url()).pathname]));
-    async function post(url,data,token) {
-      const headers = {'X-Mosco':'1'};
-      if (token) headers.Authorization = 'Bearer '+token;
-      const response = await page.request.post(url,{headers,data});
-      assert.ok(response.ok(),url+' '+response.status());
-      return response.json();
-    }
-    await post('/api/register',{name:'Prova-'+randomUUID().slice(0,8),password:randomUUID()});
-    const {token} = await post('/api/chat/link',{});
-    const model = 'simulato';
-    const poll = ()=>post('/api/chat/poll',{protocol:2,model},token);
-    await poll();
+    const registration = await page.request.post('/api/register',{
+      headers:{'X-Mosco':'1'},data:{name:'Prova-'+randomUUID().slice(0,8),password:randomUUID()}
+    });
+    assert.ok(registration.ok());
     await page.goto('/regia');
+    const connector = await localConnector(page);
     await page.getByText('Le mie risorse',{exact:true}).click();
     const button = name=>page.getByRole('button',{name,exact:true});
     const panel = page.locator('.prep-archive');
@@ -32,17 +27,13 @@ async function run() {
     const fits = async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
 
     async function deliver(expected,card) {
-      let job;
-      for(let i=0;i<120&&!job;i++) {
-        job=(await poll()).job;
-        if(!job) await page.waitForTimeout(100);
-      }
-      assert.equal(job?.game,expected);
-      await post('/api/chat/result',{id:job.id,reviewed:true,model,card},token);
+      const job = await connector.nextJob();
+      assert.equal(job.game,expected);
+      await connector.reply(job,card);
     }
 
     async function generate(expected,card) {
-      await poll();
+      await connector.poll();
       await button('Prepara il lotto').click();
       await deliver(expected,card);
       await button('Aggiorna elenco').click();
@@ -133,8 +124,72 @@ async function run() {
     for (const title of remaining) assert.ok(!(await panel.innerHTML()).includes(title));
     assert.equal(new Set(requests.filter(([method,url])=>method==='GET' && url.startsWith('/api/prepared/song/card/')).map(([,url])=>url)).size,1);
     assert.equal(requests.filter(([,url])=>url.includes('/command')).length,0);
+
+    // Generate, approve and move a quiz card on a narrow phone. The collection
+    // itself must remain blind, even when used for bulk operations.
+    await connector.poll();
+    await page.getByRole('link',{name:'Carte e archivi',exact:true}).click();
+    await button('Prepara · Domande').waitFor();
+    await fits();
+    await button('Prepara · Domande').click();
+    await field('Nome del mazzo').fill('Scienze');
+    await field('Numero di carte').fill('1');
+    await select('Difficoltà').selectOption('2');
+    await field('Tema facoltativo').fill('Astronomia');
+    await generate('quiz',quiz[1]);
+    assert.ok(!(await panel.innerHTML()).includes(quiz[1].answer));
+    await button('Esamina carta').click();
+    assert.equal(await panel.getByRole('textbox',{name:'Domanda',exact:true}).inputValue(),quiz[1].prompt);
+    assert.equal(await panel.getByRole('textbox',{name:'Risposta',exact:true}).inputValue(),quiz[1].answer);
+    await fits();
+    await button('Approva carta').click();
+    await panel.getByText('1 approvata',{exact:true}).waitFor();
+    const quizDecks = async () => {
+      const {games} = await (await page.request.get('/api/decks')).json();
+      return games.find(row=>row.game==='quiz').decks;
+    };
+    assert.ok((await quizDecks()).some(d=>d.name==='Scienze' && d.count===1));
+    const reveals = [];
+    page.on('request',req=>{
+      const url = new URL(req.url());
+      if(url.pathname==='/api/decks/quiz' && url.searchParams.get('reveal')==='true') reveals.push(req.method());
+    });
+    await button('Gestisci mazzi').click();
+    await page.getByRole('checkbox',{name:'Carta 1',exact:true}).check();
+    await page.getByLabel('Mazzo di destinazione').fill('Le stelle');
+    await button('Sposta selezione').click();
+    await page.getByText('Carte spostate · Le stelle',{exact:true}).waitFor();
+    assert.ok((await quizDecks()).some(d=>d.name==='Le stelle' && d.count===1));
+    assert.deepEqual(reveals,[]);
+    assert.ok(!(await page.locator('body').innerHTML()).includes(quiz[1].answer));
+    await fits();
+    await button('Mostra soluzioni').click();
+    await page.getByLabel('Cerca per soggetto').fill(quiz[1].answer);
+    await page.getByText(quiz[1].answer,{exact:true}).waitFor();
+    assert.deepEqual(reveals,['GET']);
+    await page.getByRole('combobox',{name:'Sezione',exact:true}).selectOption('import');
+    await page.getByLabel('Nome del mazzo').fill('Geometria');
+    await page.getByLabel('Oppure incolla una carta').fill(JSON.stringify(quiz[0]));
+    await button('Approva e importa').click();
+    await page.getByText('Carta aggiunta al mazzo.',{exact:true}).waitFor();
+    assert.ok((await quizDecks()).some(d=>d.name==='Geometria' && d.count===1));
+    await button('Vai a Domande').click();
+    await page.getByRole('combobox',{name:'Mazzo',exact:true}).selectOption('Geometria');
+    await button('Ritira').click();
+    await button('Approva').waitFor();
+    assert.ok(!(await quizDecks()).some(d=>d.name==='Geometria' && d.count>0));
+    await button('Approva').click();
+    await button('Ritira').waitFor();
+    assert.ok((await quizDecks()).some(d=>d.name==='Geometria' && d.count===1));
+    await button('Seleziona tutte le filtrate').click();
+    page.once('dialog',dialog=>dialog.accept());
+    const [download] = await Promise.all([page.waitForEvent('download'),button('Esporta JSON').click()]);
+    const exported = JSON.parse(await readFile(await download.path(),'utf8'));
+    assert.deepEqual(exported.map(c=>c.prompt),[quiz[0].prompt]);
+    assert.equal(exported[0].answer,quiz[0].answer);
+    await fits();
     assert.deepEqual(errors,[]);
-    console.log('OK: archivio parole e canzoni, approvazione, indizi, conferma manuale e invalidazione della verifica.');
+    console.log('OK: lotti parole, canzoni e domande, verifica manuale, spostamento coperto, importazione, ritiro, riapprovazione ed export filtrato.');
   } finally { await browser.close(); }
 }
 

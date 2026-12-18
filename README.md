@@ -4,7 +4,7 @@
 
 Una serata di giochi a squadre con regia, telefoni e schermo condiviso. Il tabellone può guidare la partita in autonomia oppure lasciare la scelta di ogni prova alla regia. Il server conserva la partita, assegna le prenotazioni e mostra a ciascun giocatore soltanto i contenuti consentiti.
 
-**Versione di prova per gruppi privati.** Il repository comprende i sorgenti, il profilo di avvio locale, la verifica automatica e i progetti per Android TV, Fire OS ed ESP32. Per giocare sullo stesso computer bastano due sessioni browser separate. Il primo avvio funziona con il catalogo incluso, senza account AI o chiavi a pagamento.
+**Versione di prova per gruppi privati.** Il repository comprende i sorgenti, il profilo di avvio locale, la verifica automatica e i progetti per Android TV, Fire OS ed ESP32. Per giocare sullo stesso computer bastano due sessioni browser separate. Gli archivi partono vuoti. Per una prima prova senza account AI puoi importare la [domanda di esempio](#importare-una-carta).
 
 [Progetto e regole](docs/PROGETTO_MOSCOGAME.md) · [Esiti del collaudo e limiti](docs/COLLAUDO.md) · [API, configurazione e sicurezza](docs/ESERCIZIO.md) · [TV](tv/README.md) · [Pulsanti](firmware/README.md) · [ChatGPT personale](tools/plus/README.md)
 
@@ -29,10 +29,10 @@ La preparazione crea password casuali in `.env` e un certificato locale valido 3
 Per rinnovare il certificato di **localhost** eseguire `bash scripts/prepare-local.sh --renew-cert`, poi `docker compose up -d --force-recreate --no-deps game`. Autorizzare il nuovo `certs/localhost.pem` nel profilo di test e rimuovere il vecchio certificato. Conservare `.env` per mantenere l'accesso al volume PostgreSQL.
 
 1. Aprire [MoscoGame](https://localhost:8443), scegliere **Organizza una partita** e registrarsi con nome e password di almeno 12 caratteri.
-2. Creare una partita, aggiungere due squadre e unirsi alla prima. L'organizzatore può anche restare fuori dalle squadre.
-3. In un altro profilo browser, entrare con il codice, scegliere un soprannome come ospite e unirsi alla seconda squadra. Il primo componente diventa il telefono ufficiale. Un nuovo accesso allo stesso account sostituisce la sessione precedente.
-4. Facoltativamente, in una terza sessione aprire [Modalità TV](https://localhost:8443/tv). Scegliere **Mostra codice TV**, poi nella regia aprire **Dispositivi e regole** e confermare quel codice.
-5. Per provare la modalità manuale, scegliere **Regia manuale** in **Modalità di gioco**. Selezionare **Domande**, impostare i secondi di risposta e premere **Avvia la partita**. Prenotarsi da un telefono ufficiale e confermare la risposta. Una squadra avversaria propone l'esito. La squadra interessata accetta o contesta.
+2. Prima di creare la partita aprire **Carte e archivi → Importa ed esporta → Importa JSON**. Dare un nome al mazzo, incollare la [carta di esempio](#importare-una-carta) e premere **Approva e importa**. Una nuova installazione parte senza carte. Per questo primo turno basta una domanda. Per più turni servono domande diverse.
+3. Tornare in regia, creare una partita, aggiungere due squadre e unirsi alla prima. L'organizzatore può anche restare fuori dalle squadre.
+4. In un altro profilo browser, entrare con il codice, scegliere un soprannome come ospite e unirsi alla seconda squadra. Il primo componente diventa il telefono ufficiale. Un nuovo accesso allo stesso account sostituisce la sessione precedente. Per collegare la TV aprire [Modalità TV](https://localhost:8443/tv) in una terza sessione. Scegliere **Mostra codice TV**, poi nella regia aprire **Dispositivi e regole** e confermare quel codice.
+5. Scegliere **Regia manuale** in **Modalità di gioco**. Selezionare **Domande**, fonte **Mazzo**, impostare i secondi di risposta e premere **Avvia la partita**. Prenotarsi da un telefono ufficiale e confermare la risposta. Una squadra avversaria propone l'esito. La squadra interessata accetta o contesta.
 6. In **Gestisci partita** scegliere **Salva e sospendi**. Dalla regia si può rientrare nella stanza e riprendere la stessa prova.
 
 Per fermare e riavviare i contenitori usare `docker compose stop` e `docker compose start`. I dati risiedono nel volume PostgreSQL. Evitare di cancellare il volume se si vogliono conservare partite e account.
@@ -47,7 +47,7 @@ In **Dispositivi e regole**, registra ogni pulsante una volta e scrivi la creden
 
 ## Simulare più telefoni sullo stesso PC
 
-1. Accedi una volta in **Regia** e scegli **Simula una partita**. Funziona anche in una finestra in incognito.
+1. Accedi in **Regia** e prepara i mazzi per le prove che vuoi simulare in **Carte e archivi**. Poi scegli **Simula una partita**. Funziona anche in una finestra in incognito.
 2. Scegli da 2 a 6 squadre, da 1 a 4 giocatori per squadra e fino a 2 TV. Puoi cambiare i nomi e variare il numero di giocatori di ogni squadra. Il primo di ciascuna parte come telefono ufficiale.
 3. Premi **Avvia simulazione**. Dal riquadro **Regia** scegli il tabellone o la regia manuale. Agisci in ciascun telefono per confermare, prenotarti, rispondere o votare.
 4. Usa le icone del riquadro per ingrandirlo, aprirlo in una finestra separata oppure disconnettere e riconnettere la postazione. Per riprendere la prova vai in **Regia → Mostra → Collaudi**.
@@ -59,13 +59,13 @@ Ogni organizzatore può tenere aperte due simulazioni oltre alle 20 partite real
 ## Tabellone automatico
 
 1. Crea la partita. In sala d’attesa scegli i giri, le prove e i pesi. La quota di ciascun gioco è il suo peso diviso per la somma dei pesi. Il numero di turni è dato dai giri moltiplicati per le squadre. I modelli salvati nel browser includono giri e impostazioni del tabellone. Scegli ogni volta lettore, fonte, consensi e profilo.
-2. Controlla **Salti per turno · Parole vietate** e, se hai attivato il Morphing, scegli la fonte delle immagini. Il tabellone usa i tuoi volti attivi con una maschera oppure le tue sequenze PNG importate. Controlla che ci siano abbastanza soggetti diversi.
+2. In **Carte per ogni prova** scegli la fonte per ciascun gioco. Con **Scegli mazzi** limita la pesca ai mazzi desiderati. Dopo aver aggiunto carte in un'altra scheda, premi **Aggiorna mazzi**. Controlla **Salti per turno · Parole vietate** e, se hai attivato il Morphing, scegli fra volti con maschera e sequenze PNG. Al via il server verifica il numero di soggetti distinti tenendo conto dei filtri.
 3. Premi **Avvia il tabellone**. Prima di ogni prova, inclusa la prima, ciascun telefono ufficiale preme **Sono pronto**. Lo schermo elenca le squadre mancanti. Il conto alla rovescia parte all’ultimo OK. Se un telefono è fuori uso, dopo almeno un OK solo la regia può scegliere **Telefono fuori uso? → Conferma avvio di emergenza**. La cronologia registra chi è intervenuto e le squadre mancanti. Il comando vale per una sola prova e non sostituisce il telefono per le risposte. La regia può chiudere la pagina se non è anche telefono ufficiale. Tieni accesi gli eventuali lettori, la TV per la musica e il connettore locale se lo usi. Se l’organizzatore è anche telefono ufficiale deve restare disponibile come giocatore.
 4. I telefoni continuano a convalidare gli esiti e a risolvere le votazioni. A fine turno la classifica rimane visibile per l’intervallo scelto. La preparazione può richiedere più tempo per le carte generate. Apri **Tabellone** per vedere lo storico e i turni rimanenti.
 
-Il server salva un calendario privato. Arrotonda le quote complessive con il metodo dei maggiori resti e distribuisce i turni residui tra squadre, con scarto massimo di uno per tipo di prova. Cerca di distanziare le ripetizioni rispettando le quote. Ogni prova comune conta per la squadra di turno anche se i punti vanno ad altri. Un annullamento conserva il turno e compensa i punti. Se manca una risorsa, il server può anticipare una prova successiva della stessa squadra. Se non ci sono alternative, ripristina la risorsa e premi **Riprova** da un telefono ufficiale o dalla regia.
+Il server salva un calendario privato. Arrotonda le quote complessive con il metodo dei maggiori resti e distribuisce i turni residui tra squadre, con scarto massimo di uno per tipo di prova. Cerca di distanziare le ripetizioni rispettando le quote. Ogni prova comune conta per la squadra di turno anche se i punti vanno ad altri. Un annullamento conserva il turno e compensa i punti. Se manca una risorsa o la generazione fallisce, il tabellone si ferma sulla prova prevista senza consumare il turno. Ripristina la risorsa e premi **Riprova** da un telefono ufficiale o dalla regia.
 
-La coda di preparazione contiene una sola prova futura per stanza. Le carte restano sul server fino al via. In Parole vietate si gioca fino allo scadere del tempo o all’esaurimento delle carte disponibili. Alla scadenza si mostra al massimo la carta precedente risolta o passata. Il catalogo conserva almeno una carta per ciascun turno successivo previsto di Parole vietate.
+La coda di preparazione contiene una sola prova futura per stanza. Le carte restano sul server fino al via. In Parole vietate si gioca fino allo scadere del tempo o all’esaurimento delle carte disponibili. Alla scadenza si mostra al massimo la carta precedente risolta o passata. Il server lascia nei mazzi selezionati almeno una carta per ciascun turno successivo previsto di Parole vietate.
 
 Se il server si riavvia durante il conto alla rovescia, il conteggio riparte per intero. Una prova in corso viene sospesa per conservare i tempi. Nel tabellone, dopo un fermo tecnico del server, un telefono ufficiale può riprendere la prova. Per la musica e per una sospensione volontaria interviene la regia.
 
@@ -108,28 +108,38 @@ Il gioco alterna le squadre. Un successo fuori turno non sposta la rotazione. Do
 
 [Schermata del telefono](docs/anteprima/quiz-phone.png) · [Schermata della TV](docs/anteprima/quiz-tv.png)
 
-## Carte e AI
+## Carte e archivi
 
-In **Regia → Le mie risorse → Archivio disegni AI** prepara da 1 a 200 disegni. L’elenco parte con le soluzioni coperte. Dopo aver esaminato e approvato almeno una carta di quel lotto, puoi scegliere **Approva le restanti** senza vedere i soggetti. In partita scegli tema, pubblico e difficoltà. Anche con ChatGPT attivo per le altre prove, il disegno proviene unicamente dall’archivio. [Preparazione e regole](docs/DISEGNI.md).
+Apri **Regia → Carte e archivi** (`/archivi`). Una nuova installazione ha gli archivi vuoti. Dopo un aggiornamento trovi le tue carte, i lotti e le approvazioni precedenti. Il server elimina le sole carte iniziali fornite con le vecchie versioni. Consulta la [procedura di aggiornamento](docs/ESERCIZIO.md#aggiornare-gli-archivi).
 
-Nei [lotti personaggi](docs/MORPHING.md) il server cerca fino a cinque proposte per volto su Wikipedia e Wikimedia Commons. Se non trova foto adatte il lotto continua. In regia scegli **Solo senza foto** e poi **Carica una foto** per completare le schede a mano. Verifica ogni volto e i diritti prima di approvarlo.
+1. In **Panoramica** controlla per gioco quante carte puoi usare, quante sono in preparazione e quante attendono la revisione. Il totale disponibile include le carte condivise con te.
+2. In **Generazione** scegli il gioco. Per i lotti AI collega il tuo piano in **Configurazione AI**, imposta tema, difficoltà e pubblico e indica eventuali istruzioni. Puoi seguire il lavoro in **Attività**, mettere in pausa e riprendere un lotto.
+3. In **Revisione** controlla le bozze. In **Gestione mazzi** organizza le carte e verifica quali sono disponibili per il gioco. Per caricare materiale tuo usa **Importa ed esporta** o l'archivio dedicato alle immagini.
+4. In partita scegli la fonte per ogni prova. **Mazzo** usa le carte disponibili nei mazzi scelti. Senza restrizioni sono ammessi tutti i mazzi accessibili per quella fonte. **AI dinamica · ChatGPT** richiede la generazione per la prova imminente. Un errore lascia la prova in attesa, anche se esistono altre carte.
 
-### Carte da preparare prima di giocare
+| Gioco | Da dove vengono le carte | AI in partita |
+| --- | --- | --- |
+| Domande, Disegno, Lettura delle labbra, Scova la parola, Ghigliottina, Mimo, Metti in ordine | Lotti testuali approvati o carte importate | Sì |
+| Indovina chi sono | Carte a cinque indizi, schede di personaggi approvate oppure **Canzoni dagli indizi** | Sì, per le carte testuali dei personaggi |
+| Parole vietate | Soggetto e cinque divieti, da lotti approvati o importazione JSON. Prevedi più carte per turno per successi, violazioni e salti | No |
+| [Indovina cosa disegno](docs/DISEGNI.md) | Disegni AI preparati e approvati in archivio | No |
+| [Morphing](docs/MORPHING.md) | Volti attivi con maschera oppure sequenze PNG importate | No |
+| [Zoom misterioso](docs/NUOVE_PROVE.md#zoom-fotografico) | Fotografie trasformate in ritagli progressivi e salvate oppure sequenze PNG importate | No |
+| [Indovina la canzone](docs/PROVA_MUSICALE.md) | Schede musicali approvate o brani del lettore | Sì, per scegliere un brano dal lettore o proporre titolo e artista per Echo |
 
-In **Regia → Le mie risorse** scegli l’archivio. Per parole e canzoni collega ChatGPT personale aggiornato e avvia un lotto da 1 a 200 carte. Puoi mettere in pausa, riprendere o fermare il lotto conservando le schede già pronte. Il server prepara un lotto di parole o canzoni alla volta per account. L’elenco tiene coperte le risposte. Dopo la prima approvazione individuale puoi confermare le altre bozze disponibili in quel momento. Per le parole conferma a parte le schede arrivate in seguito. Per le canzoni puoi includere nella stessa approvazione anche quelle in preparazione. Le bozze musicali ritirate o modificate restano da esaminare singolarmente. La pubblicazione per tutti è riservata agli amministratori abilitati.
+Per **Disegno** si genera il soggetto che il giocatore deve disegnare. Per **Indovina cosa disegno** si preparano i tratti che verranno mostrati durante la prova. Per i [lotti di personaggi](docs/MORPHING.md#preparare-un-lotto-di-personaggi), se le proposte fotografiche non sono adatte scegli **Solo senza foto → Carica una foto**. Verifica volto e diritti prima di approvare.
 
-- **Archivio parole vietate** genera il soggetto e cinque divieti. In partita si pescano prima le carte approvate, poi quelle del catalogo di base, anche sul tabellone. Durante il turno non parte alcuna generazione. In modalità manuale puoi anche selezionare una carta personale.
-- **Archivio canzoni** prepara titolo, artista, anno, genere, difficoltà, cinque indizi e fino a tre curiosità. Puoi variare decenni e difficoltà. Per provare senza audio, scegli la prova dei personaggi e la fonte **Canzoni dagli indizi**. Le curiosità compaiono solo alla soluzione. Per l’ascolto consulta la [guida alle schede musicali](docs/PROVA_MUSICALE.md).
-- **Zoom fotografico** propone soggetti misti o accetta un elenco. Puoi preparare fino a 12 bozze alla volta, regolare il punto di zoom e controllare otto fotogrammi. Approva e salva ogni foto singolarmente. Le bozze restano nel browser per il tuo account e si perdono chiudendo la sessione privata. Le carte salvate sono disponibili sul server. Scegline una manualmente oppure abilita sul tabellone le sequenze Zoom personali, comprese quelle PNG importate.
+### Guidare le prossime prove
 
-Il catalogo comprende **328 carte originali** (258 preesistenti e 70 per le nuove prove). Le otto sequenze dimostrative sono escluse dalle partite di Morphing. Si possono importare sequenze PNG proprie già preparate. Per la modalità fotografica carica una maschera e un ritratto autorizzati in **Regia → Le mie risorse → Archivio volti e maschere**. Scegli **Morphing → Volti**. Il server prepara tutta la sequenza prima di avviare il tempo. Consulta [Archivio, tempi e penalità](docs/MORPHING.md).
+Segui la [guida al collegamento personale](tools/plus/README.md). Con **Collega sul server** il servizio può lavorare anche a PC spento. Se usi il connettore locale, tienilo aperto. In entrambi i casi la generazione e la verifica consumano la disponibilità del piano personale.
 
-- **Catalogo personale** — In regia aprire **Catalogo carte → Importa JSON**. Esempio di carta giocabile nel formato indicato sotto.
-- **ChatGPT personale** — Segui la [guida al collegamento personale](tools/plus/README.md). In **Regia → Le mie risorse → ChatGPT personale** collega il tuo abbonamento e apri **Preferenze e istruzioni**. Per ogni gioco puoi personalizzare le indicazioni iniziali. Scegli difficoltà, pubblico, generazione, tema e tono. La modalità esplicita richiede una platea di soli maggiorenni.
-- **Durante la partita** — Scegli **ChatGPT personale** come fonte e modifica il profilo prima della prova. Le preferenze di questa partita restano separate dalle altre. Il modello propone il contenuto, poi lo controlla e può riscriverlo. La seconda chiamata deve restituire la carta completa. La regia mostra il modello o l'eventuale ricorso al catalogo.
-- **Riserva** — PostgreSQL contiene le carte iniziali per famiglie. Il Morphing non usa mai carte di riserva. Negli altri giochi, con la riserva attiva il gioco cerca una carta inedita alla difficoltà più vicina se la richiesta fallisce. In musica il catalogo è quello del lettore in uso e la scelta assistita richiede il consenso a inviare titoli e artisti. Le chiavi API a consumo sono escluse dal flusso di gioco.
+Per esempio, imposta «Italia» come tema generale, scegli **Domande** con **AI dinamica · ChatGPT** e aggiungi «Solo cucina regionale, niente date». Nel tabellone apri **Guida le prossime prove AI**, scegli il profilo della partita o un singolo gioco e premi **Applica alle prossime prove**. Salva ogni sezione separatamente. La carta già in gioco resta invariata.
 
-Nel profilo Ubuntu gestito da te scegli **Collega sul server**. Dal PC con il browser scarica il programma dalla regia e avvialo con Python 3. Autorizza il tuo piano idoneo nella pagina di OpenAI. Il servizio `ai` gestisce le richieste successive anche a PC spento. Ogni organizzatore collega il proprio account. Per tenere le credenziali solo in memoria sul PC resta disponibile il connettore locale .NET 10.json
+### Importare una carta
+
+In **Carte e archivi → Importa ed esporta → Importa JSON** indica il nome del mazzo. Carica un file o incolla una carta come questa, poi premi **Approva e importa**. Puoi anche importare un elenco di massimo 100 carte dello stesso gioco entro 900 KiB. I file esportati contengono le soluzioni.
+
+```json
 {"game":"quiz","prompt":"Quante facce ha un cubo?","answer":"Sei","variants":["6"],"explanation":"Un cubo è delimitato da sei quadrati."}
 ```
 

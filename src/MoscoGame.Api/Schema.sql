@@ -112,11 +112,8 @@ ALTER TABLE rooms ADD COLUMN IF NOT EXISTS tv_seen timestamptz;
 -- Private configuration stays out of the public room state, commands and hub.
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS generation_settings jsonb;
 ALTER TABLE rooms ADD COLUMN IF NOT EXISTS generation jsonb;
-CREATE TABLE IF NOT EXISTS starter_cards (
-    id text PRIMARY KEY, game text NOT NULL, theme text NOT NULL,
-    difficulty int NOT NULL CHECK(difficulty BETWEEN 1 AND 3), data jsonb NOT NULL
-);
-CREATE INDEX IF NOT EXISTS starter_cards_game ON starter_cards(game,difficulty);
+-- Only factory cards were stored here. Existing user decks and live turns are independent.
+DROP TABLE IF EXISTS starter_cards;
 
 -- Uploaded photos and the prepared sequence live in the backed-up PostgreSQL
 -- volume. Neither image data nor unplayed frames are embedded in room JSON.
@@ -242,7 +239,7 @@ CREATE INDEX IF NOT EXISTS sketch_redraw ON sketches(created) WHERE state='redra
 -- Pre-generated material. Only approved cards are eligible for play.
 CREATE TABLE IF NOT EXISTS prepared_batches (
     id text PRIMARY KEY, owner_id text NOT NULL REFERENCES accounts ON DELETE CASCADE,
-    kind text NOT NULL CHECK(kind IN ('song','words')), options jsonb NOT NULL,
+    kind text NOT NULL, options jsonb NOT NULL,
     target int NOT NULL CHECK(target BETWEEN 1 AND 200),
     produced int NOT NULL DEFAULT 0 CHECK(produced BETWEEN 0 AND target), attempts int NOT NULL DEFAULT 0,
     state text NOT NULL DEFAULT 'running' CHECK(state IN ('running','paused','cancelled','complete')),
@@ -264,3 +261,46 @@ CREATE TABLE IF NOT EXISTS prepared_cards (
 CREATE UNIQUE INDEX IF NOT EXISTS prepared_public ON prepared_cards(kind,answer_key)
     WHERE state='approved' AND scope='global';
 ALTER TABLE prepared_cards ADD COLUMN IF NOT EXISTS needs_review boolean NOT NULL DEFAULT false;
+
+-- User decks. Rerunning the migration never rewrites personal cards or approvals.
+ALTER TABLE prepared_batches DROP CONSTRAINT IF EXISTS prepared_batches_kind_check;
+ALTER TABLE prepared_batches ADD CONSTRAINT prepared_batches_kind_check
+    CHECK(kind IN ('song','words','draw','lips','quiz','discover','guillotine','mime','person','order'));
+ALTER TABLE cards ADD COLUMN IF NOT EXISTS active boolean NOT NULL DEFAULT true;
+ALTER TABLE cards ADD COLUMN IF NOT EXISTS revision int NOT NULL DEFAULT 1;
+ALTER TABLE cards ADD COLUMN IF NOT EXISTS deck text NOT NULL DEFAULT '';
+ALTER TABLE cards ADD COLUMN IF NOT EXISTS plays bigint NOT NULL DEFAULT 0;
+ALTER TABLE prepared_cards ADD COLUMN IF NOT EXISTS deck text NOT NULL DEFAULT '';
+ALTER TABLE prepared_cards ADD COLUMN IF NOT EXISTS plays bigint NOT NULL DEFAULT 0;
+ALTER TABLE sketches ADD COLUMN IF NOT EXISTS deck text NOT NULL DEFAULT '';
+ALTER TABLE sketches ADD COLUMN IF NOT EXISTS plays bigint NOT NULL DEFAULT 0;
+ALTER TABLE portraits ADD COLUMN IF NOT EXISTS deck text NOT NULL DEFAULT '';
+ALTER TABLE portraits ADD COLUMN IF NOT EXISTS plays bigint NOT NULL DEFAULT 0;
+ALTER TABLE people ADD COLUMN IF NOT EXISTS deck text NOT NULL DEFAULT '';
+ALTER TABLE people ADD COLUMN IF NOT EXISTS plays bigint NOT NULL DEFAULT 0;
+
+-- One projection of the source records, never a second copy of the playable pool.
+CREATE OR REPLACE VIEW deck_entries AS
+SELECT 'import'::text AS origin, id, owner_id, data->>'game' AS game,
+    coalesce(nullif(deck,''),'Carte importate') AS deck, 'private'::text AS scope,
+    CASE WHEN active THEN 'approved' ELSE 'withdrawn' END AS state, revision, plays,
+    0 AS difficulty, ''::text AS category, data AS body, NULL::text AS room_id
+FROM cards
+UNION ALL
+SELECT CASE WHEN p.kind='song' THEN 'song' ELSE 'prepared' END, p.id, p.owner_id,
+    CASE WHEN p.kind='song' THEN 'music' ELSE p.kind END,
+    coalesce(nullif(p.deck,''),CASE WHEN p.kind='song' THEN 'Canzoni' ELSE 'Carte preparate' END),
+    p.scope,p.state,p.revision,p.plays,p.difficulty,coalesce(nullif(p.genre,''),nullif(b.options->>'category',''),b.options->>'topic',''),p.card,NULL
+FROM prepared_cards p JOIN prepared_batches b ON p.batch_id=b.id
+UNION ALL
+SELECT 'sketch',id,owner_id,'sketch',coalesce(nullif(deck,''),'Disegni'),scope,state,revision,plays,
+    difficulty,category,card,NULL FROM sketches
+UNION ALL
+SELECT 'portrait',id,owner_id,'morph',coalesce(nullif(deck,''),'Volti'),scope,
+    CASE WHEN active THEN 'approved' ELSE 'withdrawn' END,1,plays,
+    (metadata->>'difficulty')::int,metadata->>'category',metadata,room_id FROM portraits WHERE NOT mask
+UNION ALL
+SELECT 'people',p.person_id,p.owner_id,'person',coalesce(nullif(p.deck,''),'Personaggi approvati'),p.scope,
+    CASE WHEN EXISTS(SELECT 1 FROM portraits f WHERE f.person_id=p.person_id AND f.owner_id=p.owner_id
+        AND f.scope=p.scope AND f.active AND NOT f.mask) THEN 'approved' ELSE 'withdrawn' END,
+    1,p.plays,(p.sheet->>'difficulty')::int,p.sheet->>'category',p.sheet,NULL FROM people p;

@@ -22,7 +22,7 @@ def exercise(case):
     owner, other = case.register(), case.register()
     room, _ = case.teams(owner, [[owner], [other]])
     config = dict(rounds=1, board={"weights": {"zoom": 1}, "interval": 2, "countdown": 1},
-                  zoomPhotos=True, generate=True, profile={"fallback": False})
+                  generate=True)
     credit = dict(pageId=42, title="File:Flower.jpg", author="Ada", license="CC BY-SA 4.0")
     flower = dict(game="zoom", answer="Fiore", frames=[frame(i) for i in range(4)], photoCredit=credit)
     apple = dict(game="zoom", answer="Mela", frames=[frame(i) for i in range(10, 14)])
@@ -74,13 +74,13 @@ def exercise(case):
     ids = [save(owner, flower), save(owner, {**flower, "answer": "FIORE"})]
     case.move(owner, room, "board", status=400, **config)
     ids.append(save(owner, apple))
-    case.move(owner, room, "board", status=400, rounds=1, board={"weights": {"quiz": 1}}, zoomPhotos=True)
+    case.move(owner, room, "board", status=400, sources={"zoom": {"mode": "deck", "decks": ["Altro"]}}, **config)
     case.move(owner, room, "board", **config)
     ready()
     first = play(delete=ids)
 
     # Removing an active photo preserves that round. Re-adding its subject with
-    # a new ID must not permit repetition or a silent fallback to the starter deck.
+    # a new ID must not permit repetition or a silent replacement.
     save(owner, first)
     ready()
     blocked = wait("boardBlocked")

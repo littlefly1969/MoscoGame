@@ -2,6 +2,7 @@
 const { chromium } = require('playwright');
 const { randomUUID } = require('node:crypto');
 const assert = require('node:assert/strict');
+const {importDeck,words} = require('./deck-fixtures.cjs');
 
 async function run() {
   const browser = await chromium.launch({ executablePath:process.env.CHROMIUM_PATH || undefined });
@@ -22,6 +23,7 @@ async function run() {
     await host.getByLabel('Password').fill(randomUUID());
     await button(host,'Registrati').click();
     await host.getByLabel('Nome della partita').fill('Serata autonoma');
+    await importDeck(host,'Parole del test',words);
     await button(host,'Crea partita').click();
     const code=await host.locator('.invite-code').innerText();
 
@@ -48,6 +50,7 @@ async function run() {
     await host.getByLabel('Modalità di gioco').selectOption('board');
     await button(host,'Deseleziona tutte').click();
     await host.getByRole('checkbox',{name:'Parole vietate',exact:true}).check();
+    await host.getByLabel('Giri per squadra').fill('1');
     await limit.selectOption('1');
     await host.getByLabel('Conto alla rovescia (s)').fill('1');
     await button(host,'Avvia il tabellone').click();
@@ -57,9 +60,9 @@ async function run() {
     await button(judge,'Sono pronto').click();
     const card=p=>p.locator('.word-card > strong');
     const word=await card(speaker).innerText();
-    assert.ok(word);
+    assert.ok(words.some(c=>c.answer===word));
     const forbidden=await speaker.locator('.forbidden li').allInnerTexts();
-    assert.ok(forbidden.length);
+    assert.deepEqual(forbidden,words.find(c=>c.answer===word).forbidden);
     for(const p of [judge,spectator]) {
       assert.equal(await card(p).innerText(),word);
       assert.deepEqual(await p.locator('.forbidden li').allInnerTexts(),forbidden);

@@ -1,7 +1,6 @@
 """Exercise the private portrait archive against a disposable HTTPS server."""
 import argparse
 import base64
-import concurrent.futures
 import json
 import struct
 import time
@@ -149,8 +148,9 @@ def exercise(case):
     generated = {**options, "provider": "chatgpt", "generate": True}
     case.move(owner, room, "start", game="morph", status=400, **generated)
     case.assertIsNone(connector.poll())
-    start = case.payload(room, "start", game="morph", portraitConsent=True, **generated)
-    expect(case.move_request(opponent, room["id"], start), 403)
+    case.move(owner, room, "start", game="morph", portraitConsent=True, status=400, **generated)
+    case.move(opponent, room, "start", game="morph", status=403, **options)
+    case.assertIsNone(connector.poll())
 
     def private(data):
         encoded = json.dumps(data, ensure_ascii=False)
@@ -161,24 +161,20 @@ def exercise(case):
         case.assertNotIn('"rgb"', encoded)
         case.assertNotIn('"points"', encoded)
 
-    # A stable archive ID is not a valid selection. The model may only choose an ephemeral alias.
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-        future = pool.submit(case.move_request, owner, room["id"], start)
-        job = connector.claim(future, "portrait")
-        private(job)
-        case.assertEqual({entry["title"] for entry in job["choices"]}, {personal["name"], scoped["name"]})
-        connector.result(job, {"choiceId": scoped_id}, 400)
-        expect(future.result(), 503)
-        case.assertEqual(case.room_view(owner, room["id"])["phase"], "lobby")
-
-        start = case.payload(room, "start", game="morph", portraitConsent=True, **generated)
-        future = pool.submit(case.move_request, owner, room["id"], start)
-        job = connector.claim(future, "portrait")
-        private(job)
-        selected = next(c for c in job["choices"] if c["title"] == scoped["name"])
-        connector.result(job, {"choiceId": selected["id"]})
-        playing = expect(future.result())
-    case.assertEqual(playing["generationResult"]["source"], "chatgpt")
+    # A named deck must still respect room scoping. The mask is never counted as a target.
+    deck = {"ids": ["portrait:" + scoped_id], "deck": "Compagnia"}
+    expect(owner.request("POST", "/api/decks/morph/move", deck))
+    for candidate, count in ((room, 2), (second, 1)):
+        summary = expect(owner.request("GET", "/api/decks?roomId=" + candidate["id"]))
+        morph = next(row for row in summary["games"] if row["game"] == "morph")
+        case.assertEqual(morph["approved"], count)
+        case.assertEqual("Compagnia" in {d["name"] for d in morph["decks"]}, candidate == room)
+    selected = {"morph": {"mode": "deck", "decks": ["Compagnia"]}}
+    case.move(owner, second, "start", game="morph", status=400, sources=selected, **options)
+    playing = case.start(owner, room, "morph", sources=selected, **options)
+    case.assertEqual(playing["generationResult"]["source"], "archive")
+    case.assertFalse(playing["generationResult"]["requestedAI"])
+    case.assertIsNone(connector.poll())
     case.assertEqual(playing["phase"], "playing")
     case.assertEqual(playing["frameCount"], 4)
     case.assertEqual(playing["finalSeconds"], 5)
@@ -239,13 +235,21 @@ def exercise(case):
     closed = case.move(opponent, proposal, "accept")
     case.assertEqual(closed["phase"], "roundEnd")
     case.assertEqual(case.room_view(tv, room["id"])["card"]["answer"], scoped["name"])
+    for suffix in ("", "?roomId=" + second["id"]):
+        cards = expect(owner.request("GET", "/api/decks/morph" + suffix))["cards"]
+        case.assertNotIn("Compagnia", {card["deck"] for card in cards})
+    scoped_path = "/api/decks/morph?roomId=" + room["id"]
+    case.expect(opponent.request("GET", scoped_path), 403)
+    cards = expect(owner.request("GET", scoped_path))["cards"]
+    case.assertEqual(next(card["uses"] for card in cards if card["deck"] == "Compagnia"), 1)
 
-    # No live connector. An explicit AI choice cannot silently select a replacement.
+    # A legacy request cannot turn AI back on. A new room cannot see the previous room's portrait.
     expect(owner.request("POST", "/api/chat/revoke", {}))
-    backup = {**generated, "portraitConsent": True, "profile": {**PROFILE, "fallback": True},
-              "policies": {"defaults": {**POLICY, "finalSeconds": 0}, "overrides": {}}}
-    case.move(owner, second, "start", game="morph", status=403, **backup)
-    offline = case.start(owner, second, "morph", **{**backup, "generate": False})
+    case.move(owner, second, "start", game="morph", status=400, **{
+        **generated, "portraitConsent": True, "profile": {**PROFILE, "fallback": True}})
+    case.move(owner, second, "start", game="morph", status=400, **{**options, "portraitScope": "room"})
+    offline = case.start(owner, second, "morph", **{
+        **options, "policies": {"defaults": {**POLICY, "finalSeconds": 0}, "overrides": {}}})
     case.assertEqual(offline["generationResult"]["source"], "archive")
     case.assertEqual(offline["frameCount"], 4)
     case.assertEqual(offline["finalSeconds"], 0)

@@ -3,12 +3,13 @@
 import argparse
 
 from client import loopback_origin
-from run import MoscoGameIntegration, random_id, team_by_id
+from run import FIXTURE_LIPS, MoscoGameIntegration, fixture_quiz, random_id, team_by_id
 
 
 def check_labs(case):
     expect = case.expect
     owner, stranger, guest = case.register(), case.register(), case.browser()
+    case.import_cards(owner, FIXTURE_LIPS, fixture_quiz())
     real = case.create_room(owner)
     real_guest = expect(guest.request("POST", "/api/guest", {"code": real["code"], "name": "Mario"}))
     red = {"name": "Rossi", "players": ["Mario", "Luca"]}

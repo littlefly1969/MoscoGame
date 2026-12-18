@@ -11,6 +11,7 @@ public sealed partial class Rooms
 {
     public static void Map(WebApplication app)
     {
+        MapDecks(app);
         MapPortraits(app);
         MapZoomPhotos(app);
         MapLabs(app);
@@ -63,28 +64,11 @@ public sealed partial class Rooms
         {
             var actor = await auth.Authenticate(c);
             await using var db = await pool.OpenConnectionAsync();
-            return await db.Rows("SELECT data::text FROM cards WHERE owner_id=$1 ORDER BY created DESC",
+            return await db.Rows("SELECT data::text FROM cards WHERE owner_id=$1 AND active ORDER BY created DESC",
                 r=>JsonSerializer.Deserialize<Card>(r.GetString(0),Db.Json)!,actor.Id);
         });
-        app.MapPost("/api/cards", async (JsonElement body, HttpContext c, Identity auth, NpgsqlDataSource pool) =>
-        {
-            var actor = await auth.Authenticate(c);
-            Card card;
-            try { card = CardService.ParseImport(body.GetRawText()); }
-            catch (InvalidOperationException ex) { throw Fault.Invalid(ex.Message); }
-            card.Id = Identity.Id();
-            await using var db = await pool.OpenConnectionAsync();
-            await using var tx = await db.BeginTransactionAsync();
-            await db.Exec("SELECT id FROM accounts WHERE id=$1 FOR UPDATE",actor.Id);
-            if (await db.Exec("""
-                INSERT INTO cards(id,owner_id,data) SELECT $1,$2,$3::jsonb
-                WHERE (SELECT count(*) FROM cards WHERE owner_id=$2)<500
-                  AND (SELECT coalesce(sum(octet_length(data::text)),0) FROM cards WHERE owner_id=$2)<8388608
-                """,card.Id,actor.Id,JsonSerializer.Serialize(card,Db.Json)) == 0)
-                throw new Fault(429,"Limite carte raggiunto.");
-            await tx.CommitAsync();
-            return card;
-        });
+        app.MapPost("/api/cards", async (JsonElement body,string? deck,HttpContext c,Identity auth,Rooms rooms)=>
+            (await rooms.ImportCards(await auth.Authenticate(c),null,new(deck??"Carte importate",[body])))[0]);
         app.MapDelete("/api/cards/{id}", async (string id, HttpContext c, Identity auth, NpgsqlDataSource pool) =>
         {
             var actor = await auth.Authenticate(c);

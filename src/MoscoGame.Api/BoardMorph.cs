@@ -8,19 +8,21 @@ public sealed partial class Rooms
 {
     // Both imported morphs and personal Zoom sequences are validated at upload.
     // Count distinct subjects without copying any PNG into the prefetch queue.
-    private static async Task<List<Card>> ImportedImages(NpgsqlConnection db,Match m,string game)
+    private static async Task<List<Card>> ImportedImages(NpgsqlConnection db,Match m,string game,string[]? names=null)
     {
         var rows=await db.Rows("""
-            SELECT id,data->>'answer' FROM cards WHERE owner_id=$1 AND data->>'game'=$2
-            """, r=>new Card { Id=r.GetString(0), Game=game, Answer=r.GetString(1) },m.OwnerId,game);
+            SELECT id,data->>'answer' FROM cards WHERE owner_id=$1 AND data->>'game'=$2 AND active
+              AND (cardinality($3::text[])=0 OR coalesce(nullif(deck,''),'Carte importate')=ANY($3))
+            """, r=>new Card { Id=r.GetString(0), Game=game, Answer=r.GetString(1) },m.OwnerId,game,names??Names(m.Board,game));
         return rows.Where(card=>Engine.CardAvailable(m,card)).DistinctBy(Engine.CardKey).ToList();
     }
 
-    private static async Task<Card> LoadImportedImage(NpgsqlConnection db,Match m,Card selected)
+    private static async Task<Card> LoadImportedImage(NpgsqlConnection db,Match m,Card selected,string[]? names=null)
     {
         var raw=await db.Scalar("""
-            SELECT data::text FROM cards WHERE owner_id=$1 AND id=$2 AND data->>'game'=$3 FOR SHARE
-            """,m.OwnerId,selected.Id,selected.Game) ?? throw Fault.Stale();
+            SELECT data::text FROM cards WHERE owner_id=$1 AND id=$2 AND data->>'game'=$3 AND active
+              AND (cardinality($4::text[])=0 OR coalesce(nullif(deck,''),'Carte importate')=ANY($4)) FOR UPDATE
+            """,m.OwnerId,selected.Id,selected.Game,names??Names(m.Board,selected.Game)) ?? throw Fault.Stale();
         var current=JsonSerializer.Deserialize<Card>(raw,Db.Json)!;
         if(current.Id!=selected.Id || Engine.CardKey(current)!=Engine.CardKey(selected)) throw Fault.Stale();
         return current;
@@ -53,7 +55,6 @@ public sealed partial class Rooms
 
     private async Task PrefetchMorph(NpgsqlConnection db,Match m,PartyProfile profile,string ticket,CancellationToken ct)
     {
-        // Never consult the shared starter deck or the general AI generation setting.
         var board=m.Board!;
         if(board.MorphImports)
         {
@@ -68,7 +69,7 @@ public sealed partial class Rooms
         var owner=new Actor(m.OwnerId,"","user","");
         var request=PortraitRequest(board);
         var cast=await Shortlist(db,owner,m,new Move {Game="morph",Seconds=30},request,profile);
-        var (result,sequence)=await PreparePortrait(owner,cast,request,profile,"",30,ct);
+        var (result,sequence)=await PreparePortrait(cast,profile,30,ct);
         using(sequence)
         {
             var payload=result with {MaskId=sequence.MaskId,PhotoId=sequence.PhotoId};
@@ -86,9 +87,10 @@ public sealed partial class Rooms
         var locked=await db.Rows("""
             SELECT id FROM portraits WHERE active AND (owner_id=$1 OR scope='global')
                 AND (room_id IS NULL OR room_id=$2) AND ((id=$3 AND mask) OR (id=$4 AND NOT mask))
-            ORDER BY id FOR SHARE
+            ORDER BY id FOR UPDATE
             """,r=>r.GetString(0),m.OwnerId,m.Id,prepared.MaskId,prepared.PhotoId);
         if(locked.Count!=2) throw Fault.Stale();
+        await CountPortrait(db,prepared.PhotoId,Names(m.Board,"morph"));
         var count=await db.Exec("""
             INSERT INTO portrait_frames(room_id,frame_key,pixels)
             SELECT room_id,f.key,f.pixels FROM board_jobs

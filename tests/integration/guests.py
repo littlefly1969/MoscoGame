@@ -4,11 +4,12 @@ import argparse
 from functools import partial
 
 from client import SignalR, loopback_origin
-from run import MoscoGameIntegration, team_by_id
+from run import MoscoGameIntegration, fixture_quiz, team_by_id
 
 
 def check_guests(case):
     owner = case.register()
+    case.import_cards(owner, fixture_quiz())
     room = case.create_room(owner)
     foreign = case.create_room(owner)
     code = room["code"]

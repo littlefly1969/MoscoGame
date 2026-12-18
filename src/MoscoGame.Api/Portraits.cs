@@ -15,9 +15,9 @@ public sealed partial class Rooms
     private sealed record PortraitInfo(string Name, string[] Aliases, string Category, string Era,
         string Nationality, int Difficulty, string Source, string License, int[][] Points);
     private sealed record Portrait(string Id, string PersonId, string Scope, string RoomId, bool Mask,
-        bool Active, bool Mine, PortraitInfo Info)
+        bool Active, bool Mine, PortraitInfo Info,string Deck)
     {
-        public object Summary() => new { Id,PersonId,Scope,RoomId,Mask,Active,Mine,Info.Name,Info.Aliases,
+        public object Summary() => new { Id,PersonId,Scope,RoomId,Mask,Active,Mine,Deck,Info.Name,Info.Aliases,
             Info.Category,Info.Era,Info.Nationality,Info.Difficulty,Info.Source,Info.License,Info.Points };
         public Card AsCard() => new() { Id="face-"+PersonId, Game="morph", Prompt="Chi si nasconde dietro la maschera?",
             Answer=Info.Name, Variants=[.. Info.Aliases], Explanation=string.Join(" · ",
@@ -41,13 +41,13 @@ public sealed partial class Rooms
         if (actor.Role!="user") throw Fault.Denied();
         if (room!="") await Identity.RequireOwner(db,room,actor);
         return await db.Rows("""
-            SELECT id,person_id,scope,coalesce(room_id,''),mask,active,owner_id=$1,metadata::text
+            SELECT id,person_id,scope,coalesce(room_id,''),mask,active,owner_id=$1,metadata::text,coalesce(nullif(deck,''),'Volti')
             FROM portraits WHERE (scope='global' AND active)
                 OR (owner_id=$1 AND (room_id IS NULL OR room_id=$2))
             ORDER BY metadata->>'name',id
             """, r=>new Portrait(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),
             r.GetBoolean(4),r.GetBoolean(5),r.GetBoolean(6),
-            JsonSerializer.Deserialize<PortraitInfo>(r.GetString(7),Db.Json)!),actor.Id,room);
+            JsonSerializer.Deserialize<PortraitInfo>(r.GetString(7),Db.Json)!,r.GetString(8)),actor.Id,room);
     }
 
     private int PortraitOwnerMax => Math.Clamp(config.GetValue("MOSCO_PORTRAIT_MAX_OWNER",300),1,3000);

@@ -10,7 +10,8 @@ public record RoomName(string Name);
 public record RequestInfo(string RequestId, long? Revision, bool Generate, string? CardId, string? Topic, int? Difficulty, string? Provider = null, string? PlayerId = null,
     PartyProfile? Profile=null, bool MusicConsent=false, bool Portraits=false, string MaskId="",
     string PortraitScope="all", string Category="", bool PortraitConsent=false, bool PersonArchive=false, bool EchoSong=false, bool MorphImports=false,
-    SketchFilter? SketchFilter=null, bool SongClues=false, bool SongArchive=false, bool ZoomPhotos=false);
+    SketchFilter? SketchFilter=null, bool SongClues=false, bool SongArchive=false, bool ZoomPhotos=false,
+    Dictionary<string,GameSource>? Sources=null);
 public record DeviceTeam(string TeamId, string? ControllerId = null);
 public record ControllerName(string Name);
 public record Press(string RequestId, string Window);
@@ -277,13 +278,23 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             if (labSeat!=null || await read.Scalar("SELECT id FROM rooms WHERE id=$1 AND lab",id)!=null)
                 throw Fault.Denied();
         }
-        if (move.Type=="start" && move.Game=="words")
+        if(info.Portraits || info.MorphImports)
         {
-            // Older controllers still send the shared AI toggle. A live word
-            // round only reads previously prepared or explicitly selected cards.
-            if(info.Portraits) throw Fault.Invalid("I volti non si applicano a Parole vietate.");
-            info=info with { Generate=false };
+            var includesMorph=move.Type=="start" && move.Game=="morph" ||
+                move.Type=="board" && move.Board?.Weights?.ContainsKey("morph")==true;
+            if(!includesMorph || info.Portraits && info.MorphImports)
+                throw Fault.Invalid("Per il Morphing scegli una sola fonte fra volti e sequenze importate.");
         }
+        GameSource source=new();
+        if(move.Type=="start")
+        {
+            source=ValidateSource(move.Game,Selection(info,move.Game));
+            info=info with {Generate=source.Mode=="ai"};
+            if(info.Generate && (info.SongClues || info.SongArchive))
+                throw Fault.Invalid("Seleziona una sola fonte compatibile con la prova.");
+        }
+        else if(move.Type=="board" && info.Sources!=null)
+            info=info with {Generate=Selection(info,"music").Mode=="ai"};
         if (move.Type=="start" && move.Game=="sketch" && (info.Generate || info.Portraits || !string.IsNullOrEmpty(info.CardId)))
             throw Fault.Invalid("Indovina cosa disegno usa solo l’archivio dei disegni approvati.");
         if (info.ZoomPhotos && (move.Type!="board" || move.Board?.Weights?.ContainsKey("zoom")!=true))
@@ -294,7 +305,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         if (info.EchoSong && (!info.Generate && !info.SongArchive || !info.MusicConsent || (info.Portraits && move.Type!="board") ||
             !(move.Type=="start" && move.Game=="music" || move.Type=="board" && move.Board?.Weights?.ContainsKey("music")==true)))
             throw Fault.Invalid("Autorizza la scelta automatica di un brano su Echo per la prova musicale.");
-        if (move.Type=="start" && move.Game=="morph" && !info.Portraits && string.IsNullOrEmpty(info.CardId))
+        if (move.Type=="start" && move.Game=="morph" && !info.Portraits && !info.MorphImports && string.IsNullOrEmpty(info.CardId))
             throw Fault.Invalid("Per il Morphing scegli una maschera e i volti attivi oppure una sequenza PNG importata.");
         if (info.Generate && !string.IsNullOrEmpty(info.CardId))
             throw Fault.Invalid("Seleziona una sola sorgente per la carta.");
@@ -305,7 +316,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         // Never hold the room lock during inference. Recheck revision and permissions at commit.
         if (move.Type=="start" && (info.Generate || info.Portraits))
         {
-            RequireSubscription(move.Game,info.Provider);
+            if(info.Generate) RequireSubscription(move.Game,info.Provider);
             PartyProfile profile;
             Match before;
             string instructions;
@@ -330,11 +341,11 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 await RequireReleased(read,id);
                 var settings = await ReadSettings(read,actor.Id);
                 profile = Resolve(info.Profile,info.Topic,info.Difficulty,(await ReadDeck(read,before)).Profile);
-                instructions = settings.For(move.Game);
+                profile=ApplyGuide(profile,source);
+                instructions=info.Generate ? Instructions(settings,move.Game,source) : "";
                 if (info.Portraits)
                 {
                     cast=await Shortlist(read,actor,before,move,info,profile);
-                    if (!settings.Instructions.ContainsKey("morph")) instructions="";
                 }
                 else if (move.Game=="music")
                 {
@@ -343,7 +354,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 }
             }
             if (cast!=null)
-                (prepared,sequence)=await PreparePortrait(actor,cast,info,profile,instructions,move.Seconds,ct);
+                (prepared,sequence)=await PreparePortrait(cast,profile,move.Seconds,ct);
             else prepared = await Prepare(actor,before,move.Game,profile,instructions,choices,ct,info.EchoSong);
             card = prepared.Card;
         }
@@ -380,17 +391,20 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         if (move.Type=="start")
         {
             await RequireReleased(db,m.Id);
-            var deck = prepared?.Deck ?? new RoundDeck(info.Profile?.Checked() ?? (await ReadDeck(db,m)).Profile,
-                string.IsNullOrEmpty(info.CardId) ? new("catalog","Carta dal catalogo.","",false)
-                    : new("manual","Carta scelta dalla regia.","",false),[]);
+            var names=source.Decks??[];
+            var general=Resolve(info.Profile,info.Topic,info.Difficulty,(await ReadDeck(db,m)).Profile);
+            var deck=new RoundDeck(general,prepared?.Deck.Result ??
+                (string.IsNullOrEmpty(info.CardId) ? ArchiveSource()
+                    : new("manual","Carta scelta dalla regia.","",false)),names);
+            var profile=ApplyGuide(general,source);
             if (move.Game=="sketch")
             {
-                card=await PickSketch(db,m,info.SketchFilter);
+                card=await PickSketch(db,m,info.SketchFilter,1,names);
                 deck=deck with {Result=SketchSource()};
             }
             else if (info.SongClues || info.SongArchive)
             {
-                card=await PickSong(db,m,deck.Profile,move.Game,info.PlayerId ?? "",info.EchoSong,move.Seconds,info.MusicConsent)
+                card=await PickSong(db,m,profile,move.Game,info.PlayerId ?? "",info.EchoSong,move.Seconds,info.MusicConsent,names)
                     ?? throw Fault.Invalid("Nessuna canzone disponibile.");
                 deck=deck with {Result=SongSource()};
             }
@@ -402,38 +416,28 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             }
             else if (info.CardId is {Length: > 0})
             {
-                var raw = await db.Scalar("SELECT data::text FROM cards WHERE id=$1 AND owner_id=$2",
-                    info.CardId,actor.Id) ?? throw Fault.Denied();
+                var raw = await db.Scalar("""
+                    SELECT data::text FROM cards WHERE id=$1 AND owner_id=$2 AND active
+                      AND (cardinality($3::text[])=0 OR coalesce(nullif(deck,''),'Carte importate')=ANY($3)) FOR UPDATE
+                    """,info.CardId,actor.Id,names) ?? throw Fault.Denied();
                 card = JsonSerializer.Deserialize<Card>(raw,Db.Json);
             }
-            if(move.Game=="words" && card==null)
+            else if(card==null && move.Game is "zoom" or "morph")
             {
-                var word=await LocalWord(db,m,deck.Profile) ??
-                    throw Fault.Invalid("Parole esaurite. Approva altre carte in archivio o scegli un altro gioco.");
-                card=word.Card;
-                deck=word.Deck;
+                var candidates=await ImportedImages(db,m,move.Game,names);
+                if(candidates.Count==0) throw Fault.Invalid("Nessuna sequenza disponibile nel mazzo scelto.");
+                card=await LoadImportedImage(db,m,candidates[Random.Shared.Next(candidates.Count)],names);
             }
-            if (info.PersonArchive || (card==null && move.Game=="person" && deck.Result?.SourceName=="fallback"))
-            {
-                card = await ReservePerson(db,m,m.OwnerId,deck.Profile);
-                if (card!=null)
-                    deck=deck with { Result=info.PersonArchive
-                        ? new("archive","Indizi dall’archivio dei personaggi approvati.","",false)
-                        : deck.Result! with { Message=deck.Result.Message+" Indizi dall’archivio dei personaggi approvati." } };
-                else if (info.PersonArchive)
-                {
-                    if (!deck.Profile.Fallback) throw Fault.Invalid("Nessun personaggio approvato e ancora disponibile.");
-                    deck=deck with { Result=new("fallback","Archivio personaggi esaurito. Uso il catalogo di base.","",false) };
-                }
-            }
-            card ??= await Reserve(db,m,move.Game,deck.Profile) ??
-                throw Fault.Invalid("Mazzo esaurito. Scegli un altro gioco o importa una carta.");
-            m.ExternalWordDeck = move.Game=="words";
+            else if(card==null && !info.Generate)
+                card=await DrawCard(db,m,move.Game,profile,names,1,info.PersonArchive);
+            if(card==null) throw Fault.Invalid($"{GameName(move.Game)} · Nessuna carta disponibile nei mazzi scelti. Prepara altre carte.");
+            if(move.Game=="music" && !info.Generate && !info.SongArchive)
+                deck=deck with {Result=new("player","Brano del lettore selezionato.","",false)};
             await SaveDeck(db,m.Id,deck);
             await db.Exec("DELETE FROM portrait_frames WHERE room_id=$1",id);
             if (sequence!=null)
             {
-                await StoreSequence(db,id,sequence,card,ct);
+                await StoreSequence(db,id,sequence,card,names,ct);
                 now=DateTimeOffset.UtcNow;
             }
         }
@@ -443,8 +447,18 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             await Acquire(db,m,m.MusicPlayer,0,true);
         }
         else if (m.Game=="words" && Engine.HasWordTime(m,now) && move.Type is "pass" or "accept") card = await NextWord(db,m);
+        var previous=m.Card?.Id;
         try { Engine.Apply(m,actor.Id,actor.Name,move,now,card); }
         catch (InvalidOperationException ex) { throw Fault.Invalid(ex.Message); }
+        if(card!=null && m.Card?.Id==card.Id && previous!=card.Id)
+        {
+            await RecordPlay(db,card);
+            if(move.Type!="start" && card.Game=="words")
+            {
+                var deck=await ReadDeck(db,m);
+                if(deck.Result?.SourceName!="archive") await SaveDeck(db,m.Id,deck with {Result=ArchiveSource()});
+            }
+        }
         if(move.Type=="board") await BeginBoard(db,m,info);
         await Commit(db,tx,m,actor.Id,move.Type,info.RequestId);
     }

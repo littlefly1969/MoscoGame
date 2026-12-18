@@ -56,7 +56,7 @@ public sealed partial class Rooms
             var prompt=o.Instructions+"\nStile richiesto: "+o.Style+
                 (o.Color?". Usa il colore per evidenziare i dettagli.":". Usa solo inchiostro 0.")+
                 (job.Redraw!=""?" Ridisegna proprio questo soggetto, mantenendo identica la soluzione: "+job.Subject:"");
-            var result=await chat.Generate(job.Owner,"sketch",new PartyProfile(o.Topic,o.Difficulty,o.Audience,Fallback:false),
+            var result=await chat.Generate(job.Owner,"sketch",new PartyProfile(o.Topic,o.Difficulty,o.Audience),
                 prompt,[],ct,sketch:new SketchRequest(o.Model,exclude,o.BlindReview));
             if(o.Model!="" && o.Model!=result.Model) throw Fault.Invalid("Il modello ricevuto è diverso da quello scelto.");
             var card=result.Cards.Single();

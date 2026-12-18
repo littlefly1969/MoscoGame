@@ -121,10 +121,16 @@ def exercise(case, mock_photos=False):
     # The approved sheet is playable without another AI request. Corrections
     # are used on future rounds; names and future clues are absent from TV.
     profile=dict(topic="Teatro",difficulty=2,audience="Famiglie",adultsOnly=False,
-                 explicitContent=False,fallback=False)
+                 explicitContent=False)
     room,_=case.teams(owner,[[owner],[other]])
     tv=case.pair_tv(owner,room)
-    playing=case.start(owner,case.room_view(owner,room["id"]),"person",personArchive=True,profile=profile)
+    inventory = case.expect(owner.request("GET", "/api/decks/person"))["cards"]
+    case.assertEqual(len(inventory), 1)
+    case.assertEqual(inventory[0]["origin"], "people")
+    case.expect(owner.request("POST", "/api/decks/person/move", {"ids": [inventory[0]["id"]], "deck": "Teatro"}))
+    room=case.room_view(owner,room["id"])
+    case.move(owner,room,"start",game="person",sources={"person": {"mode":"deck","decks":["Altro"]}},status=400)
+    playing=case.start(owner,room,"person",sources={"person": {"mode":"deck","decks":["Teatro"]}},profile=profile)
     case.assertEqual(playing["generationResult"]["source"],"archive")
     case.assertEqual(playing["card"]["items"],["Una correzione"])
     hidden=case.room_view(tv,room["id"])
@@ -139,8 +145,11 @@ def exercise(case, mock_photos=False):
     case.assertEqual(len(closed["card"]["items"]),5)
     foreign,_=case.teams(other,[[other],[owner]])
     case.move(other,foreign,"start",game="person",personArchive=True,profile=profile,status=400)
-    backed=case.start(other,foreign,"person",personArchive=True,profile={**profile,"fallback":True})
-    case.assertEqual(backed["generationResult"]["source"],"fallback")
+    # Even old clients requesting a fallback cannot cross the owner's archive boundary.
+    case.move(other,foreign,"start",game="person",personArchive=True,profile={**profile,"fallback":True},status=400)
+    backed=case.room_view(other,foreign["id"])
+    case.assertEqual(backed["phase"],"lobby")
+    case.assertIsNone(backed["card"])
     case.assertNotIn("Stella Verde",str(backed))
     # A large reviewed group must reach the database through the PC connector too.
     link.poll()

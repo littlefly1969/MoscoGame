@@ -26,12 +26,12 @@ public sealed partial class Rooms
         return move.Type=="start" ? info with { Generate=false } : info;
     }
 
-    private sealed record SongCandidate(string Id,string Title,string Artist,int Revision);
+    private sealed record SongCandidate(string Id,string Title,string Artist,int Revision,string Deck);
 
     // Check capacity at setup, then draw under the room lock when the turn actually starts.
     // In a mixed board, reserve enough playable titles for the remaining listening rounds.
     private static async Task<Card?> PickSong(NpgsqlConnection db,Match m,PartyProfile profile,string game,
-        string player,bool echo,int seconds,bool consent)
+        string player,bool echo,int seconds,bool consent,string[]? names=null)
     {
         var board=m.Board;
         var listen=game=="music";
@@ -58,13 +58,16 @@ public sealed partial class Rooms
             }
         }
         var entries=await db.Rows("""
-            SELECT id,card->>'title',card->>'artist',revision
+            SELECT id,card->>'title',card->>'artist',revision,coalesce(nullif(deck,''),'Canzoni')
               FROM prepared_cards
              WHERE kind='song' AND state='approved' AND (owner_id=$1 OR scope='global')
              ORDER BY abs(difficulty-$2), random()
-            """,r=>new SongCandidate(r.GetString(0),r.GetString(1),r.GetString(2),r.GetInt32(3)),
+            """,r=>new SongCandidate(r.GetString(0),r.GetString(1),r.GetString(2),r.GetInt32(3),r.GetString(4)),
             m.OwnerId,profile.Difficulty);
+        var audioDecks=names??Names(board,"music");
+        var clueDecks=names??Names(board,"person");
         var available=new Dictionary<string,SongCandidate>();
+        var cluesPool=new Dictionary<string,SongCandidate>();
         // Echo checks actual playback before the clock starts. Only a local
         // reader needs a matching entry in its uploaded list of tracks.
         var localSongs=new Dictionary<string,(SongCandidate Entry,MusicChoice Track)>();
@@ -73,6 +76,8 @@ public sealed partial class Rooms
             var stub=new Card{Id="song-"+entry.Id,Game="music",Answer=entry.Title,Explanation=entry.Artist};
             if(!Engine.CardAvailable(m,stub)) continue;
             var key=Engine.CardKey(stub);
+            if(clues>0 && (clueDecks.Length==0 || clueDecks.Contains(entry.Deck))) cluesPool.TryAdd(key,entry);
+            if(audio==0 || audioDecks.Length>0 && !audioDecks.Contains(entry.Deck)) continue;
             available.TryAdd(key,entry);
             if(audio==0 || echo) continue;
             var local=tracks.Find(t=>t.Title.Equals(entry.Title,StringComparison.OrdinalIgnoreCase)
@@ -81,15 +86,19 @@ public sealed partial class Rooms
         }
         if(!echo && localSongs.Count<audio && game!="person")
             throw Fault.Invalid($"Servono {audio} brani approvati con titolo e artista corrispondenti sul lettore.");
-        if(available.Count<clues+audio)
-            throw Fault.Invalid($"Servono {clues+audio} canzoni diverse approvate in archivio.");
+        var listening=echo ? available : localSongs.ToDictionary(x=>x.Key,x=>x.Value.Entry);
+        if(listening.Count<audio || cluesPool.Count<clues || listening.Keys.Union(cluesPool.Keys).Count()<audio+clues)
+            throw Fault.Invalid($"Servono {clues+audio} canzoni diverse approvate nei mazzi scelti.");
         if(game=="") return null;
-        var selected=listen && !echo ? localSongs.Values.First().Entry :
-            available.FirstOrDefault(e=>!localSongs.ContainsKey(e.Key)).Value ?? available.Values.First();
+        var pool=listen ? listening : cluesPool;
+        var other=listen ? cluesPool : listening;
+        var chosen=pool.FirstOrDefault(e=>!other.ContainsKey(e.Key));
+        if(chosen.Value==null) chosen=pool.First();
+        var selected=chosen.Value;
         var raw=await db.Scalar("""
             SELECT card::text FROM prepared_cards WHERE id=$1 AND kind='song' AND state='approved'
-              AND (owner_id=$2 OR scope='global') AND revision=$3 FOR SHARE
-            """,selected.Id,m.OwnerId,selected.Revision)
+              AND (owner_id=$2 OR scope='global') AND revision=$3 AND coalesce(nullif(deck,''),'Canzoni')=$4 FOR UPDATE
+            """,selected.Id,m.OwnerId,selected.Revision,selected.Deck)
             ?? throw Fault.Invalid("Archivio canzoni aggiornato. Riprova.");
         SongSheet sheet;
         try
@@ -101,7 +110,8 @@ public sealed partial class Rooms
         {
             throw Fault.Invalid("Scheda canzone non valida. Controlla l’archivio.");
         }
-        var track=listen && !echo ? localSongs.Values.First().Track : null;
+        await db.Exec("UPDATE prepared_cards SET plays=plays+1 WHERE id=$1",selected.Id);
+        var track=listen && !echo ? localSongs[chosen.Key].Track : null;
         var card=new Card
         {
             Id=track?.Id ?? "song-"+selected.Id,Game=game,Answer=track?.Title ?? sheet.Title,

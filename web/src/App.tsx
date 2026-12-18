@@ -1,9 +1,6 @@
-import { ArrowDownRight, ArrowLeft, ArrowRight, Gamepad2, LogOut, Monitor, Plus, Radio, Settings2, Trash2 } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
+import { ArrowDownRight, ArrowLeft, ArrowRight, Gamepad2, Library, LogOut, Monitor, Plus, Radio, Settings2, Trash2 } from 'lucide-react';
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { api, ApiError, message, type Identity, type RoomSummary, type RoomView } from './api';
-import { CardLibrary } from './Organizer';
-import { AudioPlayer } from './AudioPlayer';
-import { Resources } from './Resources';
 import { Install, Recover } from './Phone';
 import { Lab, LabSetup } from './Lab';
 import { labScreen } from './labClient';
@@ -13,6 +10,9 @@ import { Television } from './Television';
 import { getCode, Loading, Notice, phaseLabel } from './ui';
 import { games, HeroArt, Wordmark } from './visuals';
 
+const Decks = lazy(() => import('./Decks').then(m => ({default:m.Decks})));
+const Resources = lazy(() => import('./Resources').then(m => ({default:m.Resources})));
+const AudioPlayer = lazy(() => import('./AudioPlayer').then(m => ({default:m.AudioPlayer})));
 type Navigate = (to: string) => void;
 
 function localLink(event: MouseEvent, to: string, navigate: Navigate) {
@@ -86,7 +86,7 @@ function Landing({ enter, busy, navigate, error, recover }: {
         <HeroArt />
       </section>
       <section className="home-games" aria-labelledby="game-title">
-        <h2 id="game-title">Dodici modi di giocare</h2>
+        <h2 id="game-title">Tredici modi di giocare</h2>
         <div className="game-gallery">
           {Object.values(games).map(({ title, description, color, Icon }) =>
             <article key={title} className={`game-tile tile-${color}`}>
@@ -227,7 +227,6 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError, onDeleted }: 
   const [roomName, setRoomName] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [libraryOpen, setLibraryOpen] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [filter, setFilter] = useState<'all' | 'owned' | 'joined' | 'labs'>('all');
@@ -296,9 +295,9 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError, onDeleted }: 
     <main className="container dashboard">
       <div className="page-heading">
         <div><h1>Le tue partite</h1><p>Ciao {user.name}. Da quale partita cominciamo?</p></div>
-        <button className="button button-outline" aria-expanded={libraryOpen} onClick={() => setLibraryOpen(!libraryOpen)}>
-          <Gamepad2 size={18} aria-hidden="true" />Catalogo carte
-        </button>
+        <Link to="/archivi" navigate={navigate} className="button button-primary">
+          <Library size={19} aria-hidden="true" />Carte e archivi<ArrowRight size={17} aria-hidden="true" />
+        </Link>
       </div>
       <LabSetup ownerName={user.name} onCreated={id => navigate('/collaudo/' + id)} />
       <div className="dashboard-grid">
@@ -345,8 +344,7 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError, onDeleted }: 
           {user.canInvite && <Invitations />}
         </aside>
       </div>
-      <Resources owner={user.id} rooms={(rooms ?? []).filter(r => !r.lab && r.ownerId === user.id && r.phase !== 'finished')} />
-      {libraryOpen && <CardLibrary />}
+      <Suspense fallback={<Loading />}><Resources owner={user.id} rooms={(rooms ?? []).filter(r => !r.lab && r.ownerId === user.id && r.phase !== 'finished')} /></Suspense>
       <details className="sheet">
         <summary>Account e dati personali</summary>
         <p>Per eliminare il tuo account devi prima cancellare le partite che gestisci, chiedere la cancellazione di quelle altrui a cui hai partecipato e revocare ChatGPT ed Echo (anche presso i rispettivi fornitori). I backup seguono la politica di conservazione del server.</p>
@@ -366,7 +364,7 @@ export default function App() {
   if (labScreen) return <LabScreen {...labScreen} />;
   const lab = /^\/collaudo\/([0-9a-f]{32})$/.exec(location.pathname);
   if (lab) return <Lab id={lab[1]} back={() => location.assign('/regia')} />;
-  return location.pathname === '/audio' ? <AudioPlayer /> : <GameApp />;
+  return location.pathname === '/audio' ? <Suspense fallback={<Loading />}><AudioPlayer /></Suspense> : <GameApp />;
 }
 
 function GameApp() {
@@ -385,6 +383,7 @@ function GameApp() {
   const pendingCode = getCode(url.searchParams.get('code') ?? '');
   const match = /^\/stanza\/([a-z0-9-]+)$/i.exec(url.pathname);
   const dashboard = url.pathname === '/regia';
+  const archives = /^\/archivi(?:\/[a-z]+)?\/?$/.test(url.pathname);
   const joining = url.pathname === '/join';
   const authRoute = url.pathname === '/accesso';
   const savedRoom = url.searchParams.get('room');
@@ -472,7 +471,7 @@ function GameApp() {
         navigate(`/join?code=${pendingCode}`);
         await enter(pendingCode, identity);
       } else {
-        navigate(returnRoom ? `/stanza/${returnRoom}` : '/regia');
+        navigate(returnRoom ? `/stanza/${returnRoom}` : archives ? address : '/regia');
       }
     } catch (issue) {
       setAuthError(message(issue));
@@ -502,7 +501,7 @@ function GameApp() {
     setUser(identity); navigate('/stanza/'+identity.roomId);
   }} enter={enter} busy={entryBusy} navigate={navigate} error={entryError} />;
   const guest = user?.role === 'guest';
-  if (dashboard || joining || authRoute || match || guest) {
+  if (dashboard || archives || joining || authRoute || match || guest) {
     if (checking) {
       content = <main className="container"><Loading /></main>;
     } else if (guest && match?.[1] !== user.roomId) {
@@ -526,6 +525,8 @@ function GameApp() {
     } else if (!signedIn && !guest) {
       content = <Auth register={register} setRegister={value => { setRegister(value); setAuthError(''); }}
         submit={authenticate} pendingCode={pendingCode} error={authError} busy={authBusy} />;
+    } else if (archives) {
+      content = <Suspense fallback={<Loading />}><Decks owner={user.id} key={user.id} navigate={navigate} url={url} /></Suspense>;
     } else if (match) {
       content = <Room logout={logout} guest={guest} key={match[1]} id={match[1]} onBack={() => navigate(guest ? '/' : '/regia')}
         onSignIn={() => { setUser(null); navigate(guest ? '/' : `/accesso?room=${match[1]}`); }} />;

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using MoscoGame.Cards;
 using MoscoGame.Plus;
 
 if (args is ["serve"]) return await ServerHost.Run();
@@ -10,12 +11,13 @@ if (args is ["--self-test"])
 if (args.Length == 0 || args.Contains("--help"))
 {
     Console.WriteLine("""
-        MoscoGame · prepara una carta con il tuo piano ChatGPT
-        Uso: MoscoGame.Plus <quiz|words|draw|lips|discover> "<tema>" <uscita.json> [profilo] [modello] [--consent]
+        MoscoGame · prepara carte con il tuo piano ChatGPT
+        Uso: MoscoGame.Plus <quiz|words|draw|lips|discover|guillotine|mime|person|order> "<tema>" <uscita.json> [profilo] [modello] [--consent]
         Collega una regia: MoscoGame.Plus connect https://dominio [profilo] [modello] [--consent]
         Verifica locale: MoscoGame.Plus --self-test
-        Ogni carta richiede generazione e revisione con il piano ChatGPT. Usa la regia per musica, ritratti e trasformazione.
-        Rivedi il file e importalo da Catalogo carte → Importa JSON in MoscoGame.
+        Generazione e revisione usano il piano ChatGPT. Usa la regia per musica, fotografie e disegni AI.
+        Per Parole vietate il file contiene tutte le carte revisionate del lotto.
+        Rivedi il file e importalo da Carte e archivi → Importa ed esporta → Importa JSON in MoscoGame.
         """);
     return args.Length > 0 ? 0 : 2;
 }
@@ -24,7 +26,7 @@ if (args is ["connect", ..])
     return await PlanConnector.RunAsync(args[1..]);
 
 var values = args.Where(arg => arg != "--consent").ToArray();
-if (values.Length is < 3 or > 5 || values[0] is not ("quiz" or "words" or "draw" or "lips" or "discover") ||
+if (values.Length is < 3 or > 5 || !PlanCards.IsTextGame(values[0]) ||
     values[1].Trim().Length is < 1 or > 300 || !values[2].EndsWith(".json", StringComparison.OrdinalIgnoreCase))
 {
     Console.Error.WriteLine("Indica prova, tema di 1–300 caratteri e percorso JSON. Usa --help.");
@@ -70,11 +72,9 @@ try
         var card = await CardDraft.GenerateAsync(openAi, session, model, PlanJob.Local(game, topic), json, cancellation.Token);
         cancellation.Token.ThrowIfCancellationRequested();
 
-        // File import accepts one card. The connector sends the entire reviewed deck to the game.
-        if (game == "words" && card.TryGetProperty("cards", out var deck)) card = deck[0];
         var content = JsonSerializer.Serialize(card, new JsonSerializerOptions(json) { WriteIndented = true });
         ProfileStore.WriteProtected(output, content);
-        Console.WriteLine($"Carta salvata in {output}. Rivedila e usa Catalogo carte → Importa JSON.");
+        Console.WriteLine($"File salvato in {output}. Rivedilo e usa Carte e archivi → Importa ed esporta → Importa JSON.");
         return 0;
     }
     finally

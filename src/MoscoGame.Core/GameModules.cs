@@ -7,7 +7,6 @@ internal abstract class GameModule(string key, int seconds, int responseSeconds)
     public int ResponseSeconds { get; } = responseSeconds;
     public virtual int Passes => 0;
     public virtual bool Public => false;
-    public virtual IReadOnlyList<Card> Catalog => [];
     public abstract IReadOnlyList<VisibilityRule> Visibility { get; }
     public virtual bool Matches(Card card, string submission) =>
         AnswerMatching.Matches(submission, card.Variants.Prepend(card.Answer));
@@ -22,19 +21,10 @@ internal abstract class GameModule(string key, int seconds, int responseSeconds)
 
 internal sealed class WordsModule() : GameModule("words", 60, 10)
 {
-    private static readonly Card[] Cards = CatalogContent.Words.Select((content, index) => new Card
-    {
-        Id = $"parole-{index + 1:D2}",
-        Game = "words",
-        Answer = content.Answer,
-        Forbidden = [.. content.Forbidden],
-    }).ToArray();
-
     public const int DefaultPasses = 3;
     public override int Passes => DefaultPasses;
     // The executor reports an oral answer. Only an opposing official can confirm it.
     public override bool CanCredit(Match match) => !match.TimedOut;
-    public override IReadOnlyList<Card> Catalog => Cards;
     public override IReadOnlyList<VisibilityRule> Visibility { get; } =
     [
         Rule("prompt", "executor"), Rule("prompt", "all", "closed"),
@@ -76,26 +66,10 @@ internal abstract class TeamClueModule(string key, int seconds, string reason) :
 
 internal sealed class DrawModule() : TeamClueModule("draw", 90, "Disegno indovinato")
 {
-    private static readonly Card[] Cards = CatalogContent.Drawings.Select((answer, index) => new Card
-    {
-        Id = $"disegno-{index + 1:D2}",
-        Game = "draw",
-        Answer = answer,
-    }).ToArray();
-
-    public override IReadOnlyList<Card> Catalog => Cards;
     public override IReadOnlyList<VisibilityRule> Visibility => [.. base.Visibility, Rule("drawing", "all")];
 }
 
-internal sealed class LipsModule() : TeamClueModule("lips", 60, "Frase indovinata")
-{
-    public override IReadOnlyList<Card> Catalog { get; } = StarterPuzzles.LipCards.Select((content, index) => new Card
-    {
-        Id = $"labbra-{index + 1:D2}",
-        Game = "lips",
-        Answer = content.Answer,
-    }).ToArray();
-}
+internal sealed class LipsModule() : TeamClueModule("lips", 60, "Frase indovinata") { }
 
 internal abstract class ProgressiveModule(string key, int seconds, int responseSeconds) : GameModule(key, seconds, responseSeconds)
 {
@@ -122,19 +96,7 @@ internal abstract class ProgressiveModule(string key, int seconds, int responseS
     }
 }
 
-internal sealed class QuizModule() : ProgressiveModule("quiz", 30, 12)
-{
-    private static readonly Card[] Cards = CatalogContent.Quiz.Select((content, index) => new Card
-    {
-        Id = $"domanda-{index + 1:D2}",
-        Game = "quiz",
-        Prompt = content.Prompt,
-        Answer = content.Answer,
-        Variants = [.. content.Variants],
-    }).ToArray();
-
-    public override IReadOnlyList<Card> Catalog => Cards;
-}
+internal sealed class QuizModule() : ProgressiveModule("quiz", 30, 12) { }
 
 internal sealed class MorphModule() : ProgressiveModule("morph", 30, 8)
 {
@@ -143,14 +105,6 @@ internal sealed class MorphModule() : ProgressiveModule("morph", 30, 8)
 
 internal sealed class DiscoverModule() : ProgressiveModule("discover", 60, 20)
 {
-    public override IReadOnlyList<Card> Catalog { get; } = StarterPuzzles.DiscoverCards.Select((content, index) => new Card
-    {
-        Id = $"scova-{index + 1:D2}",
-        Game = "discover",
-        Prompt = content.Prompt,
-        Answer = content.Answer,
-    }).ToArray();
-
     public override bool Matches(Card card, string submission) => AnswerMatching.Exact(submission, card.Answer);
     public override bool CanCredit(Match match) => base.CanCredit(match) && match.AnswerMatches == true;
 

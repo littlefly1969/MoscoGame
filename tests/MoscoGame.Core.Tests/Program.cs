@@ -29,7 +29,8 @@ var tests = new (string Name, Action Run)[]
     ("Musica, conferme audio e segretezza dei titoli", MusicPlayback),
     ("Musica, voti e sospensioni senza riavvio automatico", MusicHolds),
     ("Musica, scadenze e annullamento senza dispositivo", MusicDeadlines),
-    ("Contenuto non ripetuto e chiusura prima dell'avvio", CatalogAndEmptyMatch),
+    ("Nessuna carta implicita e nessuna riserva", ExplicitSources),
+    ("Contenuto non ripetuto e chiusura prima dell'avvio", DuplicateAndEmptyMatch),
     ("Nuove prove: indizi, zoom e mimo segreto", PartyRounds),
     ("Ordinamento simultaneo, persistenza e punteggio atomico", SimultaneousOrder),
 };
@@ -129,10 +130,10 @@ static void WrongAndResume(TestRoom room, int index, double at)
     foreach (var member in room.Match.Teams) room.Send(member.OfficialId, "resume", at);
 }
 
-static void MustReject(Action action)
+static void MustReject(Action action, string? reason = null)
 {
     try { action(); }
-    catch (InvalidOperationException) { return; }
+    catch (InvalidOperationException error) when (reason == null || error.Message.Contains(reason)) { return; }
     throw new Exception("Le regole o l'azione dovevano essere rifiutate.");
 }
 
@@ -266,7 +267,7 @@ static void FinalMorphAndMusic()
     var frames = new List<string> { "portrait:" + new string('a', 32), "portrait:" + new string('5', 32) };
     var morph = new Card { Id = "ritratto", Game = "morph", Answer = "Mario", Frames = frames };
     foreach (var invalid in new[] { "portrait:" + new string('a', 31), "portrait:" + new string('a', 33),
-        "portrait:" + new string('G', 32), "portrait:" + new string('F', 32), "portrait:" + new string('/', 32) })
+        "data:image/svg+xml;base64,PHN2Zy8+", "portrait:" + new string('G', 32), "portrait:" + new string('F', 32), "portrait:" + new string('/', 32) })
     {
         var bad = new Card { Id = "altro", Game = "morph", Answer = "Andre", Frames = [frames[0], invalid] };
         MustReject(() => room.Start("morph", 0, seconds: 4, card: bad));
@@ -525,11 +526,16 @@ static void BoardTests()
     delayed.Apply("owner",new Move { Type="board",Rounds=3,
         Board=new(new() {["quiz"]=1,["order"]=1,["draw"]=1}) },0);
     var original=delayed.Match.Board!.Schedule.ToArray();
-    for(int i=0;i<3;i++) Engine.DeferTurn(delayed.Match,delayed.At(i));
+    Engine.DeferTurn(delayed.Match,delayed.At(1));
+    delayed.SaveAndLoad();
     Equal("boardBlocked",delayed.Match.Phase);
-    Equal(3,delayed.Match.Board.Unavailable.Distinct().Count());
-    for(int i=1;i<6;i+=2) Equal(original[i],delayed.Match.Board.Schedule[i]);
+    True(original.SequenceEqual(delayed.Match.Board!.Schedule));
+    Equal(0,delayed.Match.UsedCardIds.Count);
     delayed.Send("p0","retryBoard",5);
+    Engine.PrepareTurn(delayed.Match,delayed.At(5));
+    Equal("boardReady",delayed.Match.Phase);
+    Equal(original[0],delayed.Match.Game);
+    True(original.SequenceEqual(delayed.Match.Board.Schedule));
     Equal(0,delayed.Match.Turn);
 }
 
@@ -1099,7 +1105,41 @@ static void MusicDeadlines()
     True(!Engine.ConfirmMusic(room.Match, pending, room.At(15)));
 }
 
-static void CatalogAndEmptyMatch()
+static void ExplicitSources()
+{
+    var room=new TestRoom();
+    room.Join("mate",0);
+    foreach(var game in new[]{"quiz","words","draw","lips","discover","guillotine","person","mime","order","sketch","morph","music","zoom"})
+    {
+        MustReject(()=>Engine.Apply(room.Match,"owner","owner",new Move { Type="start", Game=game },room.At(0)),
+            "Il mazzo di questo gioco è esaurito");
+        Equal("lobby",room.Match.Phase);
+        Equal(0,room.Match.UsedCardIds.Count);
+    }
+    room.Start("words",0);
+    Engine.Apply(room.Match,"mate","mate",new Move { Type="pass",Window=room.Match.Window },room.At(1));
+    Equal("deckExhausted",room.Match.RoundOutcome);
+    Equal(1,room.Match.UsedCardIds.Count);
+
+    foreach (var correct in new[] { true, false })
+    {
+        var final = new TestRoom();
+        final.Start("words", 0);
+        final.Send(correct ? "p0" : "p1", "propose", 1, correct ? "correct" : "wrong");
+        // A saved game from before the removal must keep the current card, never revive the starter deck.
+        var snapshot = JsonSerializer.SerializeToNode(final.Match)!;
+        snapshot["ExternalWordDeck"] = false;
+        var match = snapshot.Deserialize<Match>()!;
+        var actor = correct ? "p1" : "p0";
+        Engine.Apply(match, actor, actor, new Move { Type="accept", Window=match.Window }, final.At(2));
+        Equal("deckExhausted",match.RoundOutcome);
+        Equal("Soffitta",match.Card!.Answer);
+        Equal(1,match.UsedCardIds.Count);
+        Equal(1,match.Moves.Count);
+    }
+}
+
+static void DuplicateAndEmptyMatch()
 {
     var room = new TestRoom();
     var imported = new Card
@@ -1286,7 +1326,37 @@ sealed class TestRoom
     public void Send(string actor, string operation, double at, string value = "", string member = "") =>
         Apply(actor, new Move { Type = operation, Value = value, MemberId = member, Window = Match.Window }, at);
 
-    public void Apply(string actor, Move move, double at, Card? card = null) => Engine.Apply(Match, actor, actor, move, At(at), card);
+    // Explicit, test-only cards stand in for the deck selected by the organizer.
+    private Card Fixture(string game)
+    {
+        int index=Match.UsedCardIds.Count;
+        var id=$"fixture-{index}";
+        return game switch
+        {
+            "words" => new() { Id=id, Game=game, Answer=index switch { 0=>"Soffitta",1=>"Lanterna",_=>$"Parola {index}" },
+                Forbidden=["Casa","Scala","Luce","Tetto","Polvere"] },
+            "quiz" => new() { Id=id, Game=game, Prompt=$"Verifica {index}. Quanto fa 3 + 3?", Answer="Sei", Variants=["6"] },
+            "draw" => new() { Id=id, Game=game, Answer="Un annaffiatoio che dà acqua a un cactus" },
+            "discover" => new() { Id=id, Game=game, Prompt="Una ricerca su due ruote", Answer="Dov’è la mia bici?" },
+            "lips" => new() { Id=id, Game=game, Answer="Buona mattina" },
+            "guillotine" => new() { Id=id, Game=game, Prompt=PartyGameRules.GuillotinePrompt, Answer="Bianco",
+                Items=["Neve","Vino","Bandiera","Capelli","Foglio"], Explanation="Il colore in comune." },
+            "person" => new() { Id=id, Game=game, Prompt=PartyGameRules.PersonPrompt, Answer="Leonardo",
+                Items=["Nacqui in Toscana","Studiai anatomia","Progettai macchine","Fui pittore","Dipinsi la Gioconda"],
+                Explanation="Un artista e inventore." },
+            "mime" => new() { Id=id, Game=game, Prompt="Aprire un ombrello", Answer="Aprire un ombrello" },
+            "order" => new() { Id=id, Game=game, Prompt="Ordina i numeri in senso crescente.",
+                Items=["Uno","Due","Tre","Quattro"], Answer="Uno → Due → Tre → Quattro", Explanation="Da uno a quattro." },
+            _ => throw new Exception($"Manca la carta di prova per {game}")
+        };
+    }
+
+    public void Apply(string actor, Move move, double at, Card? card = null)
+    {
+        if(move.Type=="start") card??=Fixture(move.Game);
+        if(Match.Game=="words" && move.Type is "pass" or "accept") card??=Fixture("words");
+        Engine.Apply(Match,actor,actor,move,At(at),card);
+    }
 
     public void Illegal(string actor, string operation, double at, string value = "", string member = "")
     {

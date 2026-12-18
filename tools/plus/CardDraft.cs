@@ -8,10 +8,12 @@ internal sealed record PlanChoice(string Id, string Title, string Artist);
 
 internal sealed record PlanJob(string Id, string Game, string Topic, int Difficulty, string Audience,
     bool AdultsOnly, bool ExplicitContent, string Instructions, PlanChoice[] Choices, PeopleRequest? People = null, SketchRequest? Sketch = null,
-    SongRequest? Songbook = null)
+    SongRequest? Songbook = null, string Model = "")
 {
     internal static PlanJob Local(string game, string topic) =>
         new(Guid.NewGuid().ToString("N"), game, topic, 2, "Famiglie", false, false, PlanCards.DefaultInstructions(game), []);
+
+    internal string RequestedModel => People?.Model ?? Sketch?.Model ?? Songbook?.Model ?? Model;
 
     internal void Validate()
     {
@@ -27,15 +29,18 @@ internal sealed record PlanJob(string Id, string Game, string Topic, int Difficu
         if ((Game=="songbook")!=(Songbook!=null)) throw new InvalidOperationException("Richiesta canzone non valida.");
         if ((Game=="sketch")!=(Sketch!=null)) throw new InvalidOperationException("Richiesta disegno non valida.");
         if ((Game=="people")!=(People!=null)) throw new InvalidOperationException("Lotto non valido.");
+        if (Model is not {Length: <=100} || Model.Any(c=>!char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_' and not '.') ||
+            Model.Length>0 && (People!=null || Sketch!=null || Songbook!=null))
+            throw new InvalidOperationException("Modello del lotto non valido.");
         if (!Guid.TryParseExact(Id, "N", out _) ||
-            Game is not ("quiz" or "words" or "draw" or "lips" or "discover" or "morph" or "music" or "echoSong" or "portrait" or "guillotine" or "zoom" or "mime" or "person" or "order" or "people" or "sketch" or "songbook") ||
+            (!PlanCards.IsTextGame(Game) && Game is not ("music" or "echoSong" or "people" or "sketch" or "songbook")) ||
             Topic is not { Length: <= 300 } || Topic.Any(char.IsControl) ||
             Difficulty is < 1 or > 3 || !Text(Audience, 100) || (ExplicitContent && !AdultsOnly) ||
             Instructions is not { Length: <= 1200 } ||
             Instructions.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')) ||
-            Choices is null || (Game is "music" or "portrait" ? Choices.Length is < 1 or > 100 : Game=="echoSong" ? Choices.Length>100 : Choices.Length != 0) ||
+            Choices is null || (Game == "music" ? Choices.Length is < 1 or > 100 : Game=="echoSong" ? Choices.Length>100 : Choices.Length != 0) ||
             Choices.Any(c => c is null || !Text(c.Id, 128) || !Text(c.Title, 100) || !Text(c.Artist, 100)) ||
-            (Game is ("portrait" or "echoSong") && Choices.Any(c => !Metadata(c.Title) || !Metadata(c.Artist) ||
+            (Game == "echoSong" && Choices.Any(c => !Metadata(c.Title) || !Metadata(c.Artist) ||
                 c.Id.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch is not '-' and not '_'))) ||
             Choices.Select(c => c.Id).Distinct(StringComparer.Ordinal).Count() != Choices.Length)
             throw new InvalidOperationException("Parametri della prova non validi.");
@@ -59,6 +64,8 @@ internal static class CardDraft
         PlanJob job, JsonSerializerOptions json, CancellationToken ct, Func<Task>? beforeReview = null, PlanTrace? trace = null)
     {
         job.Validate();
+        if (job.RequestedModel.Length>0 && job.RequestedModel!=model)
+            throw new InvalidOperationException("Il modello richiesto non è attivo sul connettore.");
         // Keep account and job identifiers local. Never splice organiser text into developer instructions.
         object Input(string? draft) => new
         {
@@ -136,7 +143,7 @@ internal static class CardDraft
             return JsonSerializer.SerializeToElement(song, JsonSerializerOptions.Web);
         }
         var parsed = PlanCards.ParseDeck(job.Game, card.GetRawText());
-        if ((job.Game is "music" or "portrait") && !job.Choices.Any(choice => choice.Id == parsed[0].Id))
+        if (job.Game == "music" && !job.Choices.Any(choice => choice.Id == parsed[0].Id))
             throw new InvalidOperationException("La scelta non appartiene all'elenco autorizzato.");
         return card.Clone();
     }

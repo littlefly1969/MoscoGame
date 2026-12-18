@@ -1,7 +1,7 @@
 # MoscoGame — progetto del gioco e architettura della piattaforma
 
-**Versione:** 0.6  
-**Data:** 15 dicembre 2026  
+**Versione:** 0.7\
+**Data:** 18 dicembre 2026\
 **Stato:** SVILUPPO AVVIATO · VERSIONE DI PROVA  
 **Repository:** [littlefly1969/MoscoGame](https://github.com/littlefly1969/MoscoGame)  
 L'utente ha autorizzato lo sviluppo e la pubblicazione nel repository. La prima versione giocabile è nella [PR #2](https://github.com/littlefly1969/MoscoGame/pull/2). Per avviarla consultare il [README](../README.md). Le funzionalità realizzate, le prove eseguite e le verifiche pendenti sono distinte nel [rapporto di collaudo](COLLAUDO.md). L'architettura descritta di seguito comprende anche obiettivi successivi alla versione di prova.
@@ -25,7 +25,7 @@ La prima versione usa una classifica semplice. Il motore dovrà poter ospitare i
 - I partecipanti entrano con QR o codice, scelgono una squadra e ricevono una vista coerente con il proprio ruolo.
 - Un'app TV installabile come APK sui dispositivi Android TV e Fire OS supportati mostra attività pubblica, timer, prenotazione e classifica.
 - Ogni squadra designa un telefono ufficiale per le prenotazioni. Gli altri telefoni mostrano i contenuti consentiti al partecipante; il gioco definisce le eventuali azioni specifiche dell'esecutore, come il disegno.
-- Le carte provengono da un catalogo oppure dall'AI, con controlli e riserva già pronta.
+- Ogni gioco ha il proprio archivio, inizialmente vuoto. Dove consentito la regia può scegliere la generazione AI guidata per la prova imminente. La fonte resta quella selezionata.
 - La partita iniziale è online. Dominio e contratti mantengono la possibilità di un successivo server locale per il gioco senza Internet.
 - I futuri pulsanti ESP32 si collegano allo stesso sistema di prenotazione dei telefoni.
 
@@ -39,9 +39,9 @@ La prima versione usa una classifica semplice. Il motore dovrà poter ospitare i
 | R04 | Squadre, partecipanti, amministratore e visibilità differenziata | Prima partita completa |
 | R05 | Attività di squadra e attività comuni con prenotazione | Prima partita completa |
 | R06 | Guadagno/perdita punti e ricompensa maggiore alla squadra di turno | Prima partita completa |
-| R07 | Catalogo di carte e generazione AI per ciascun gioco | Catalogo prima; AI dopo verifica integrazione |
+| R07 | Archivi per gioco e generazione AI guidata per le prove compatibili | Nessun mazzo iniziale o cambio automatico di fonte |
 | R08 | Generazione con il piano ChatGPT Plus personale attraverso un flusso ufficiale idoneo | Prova di idoneità, consenso e richiesta completata; nessuna password OpenAI gestita dall'app |
-| R09 | Collegamento futuro a modelli tramite API | Contratti dalla fondazione; adattatori progressivi |
+| R09 | Eventuale collegamento futuro ad altri modelli tramite API | Fuori dal flusso di gioco attuale |
 | R10 | Predisposizione del futuro gioco senza Internet su più dispositivi | Confini architetturali ora; implementazione e collaudo offline futuri |
 | R11 | APK TV per Android TV e Fire TV Stick con Fire OS | Prova iniziale, telecomando, associazione sicura e build firmata; Vega OS distinto |
 | R12 | ESP32 generico, un pulsante e buzzer, firmware Espressif ESP-IDF | Progettazione ora; pin, target, batteria e compilazione specifica successivi |
@@ -131,7 +131,7 @@ In **Regia → Le mie risorse** l’organizzatore registra le proprie TV e i pul
 
 Il pulsante fisico sostituisce la prenotazione dal telefono finché è assegnato alla squadra. La regia lo può scollegare in caso di guasto. Il telefono ufficiale resta necessario per le soluzioni scritte.
 
-Il [connettore ChatGPT personale](../tools/plus/README.md) è facoltativo e revocabile. Le credenziali OpenAI restano sul computer dell’organizzatore. Il catalogo è la scelta iniziale. La sorgente AI viene scelta esplicitamente per una singola richiesta, senza passaggio automatico alle API a pagamento.
+Il [connettore ChatGPT personale](../tools/plus/README.md) è facoltativo e revocabile. L'organizzatore può collegare il piano sul proprio server o usare il connettore sul PC. Configura il collegamento in **Carte e archivi → Configurazione AI** e sceglie separatamente la fonte di ciascuna prova.
 
 ## 4. Struttura della partita e flusso generale
 
@@ -332,7 +332,7 @@ Le matrici seguenti descrivono profili iniziali configurabili. “Dopo chiusura�
 | Lettura delle labbra | Di squadra | Una frase da articolare senza voce | 60 s |
 | Scova la parola | Pubblica | Indizio e frase nascosta | 60 s, risposta 20 s |
 | Domande | Pubblica | Domanda, soluzione, varianti, spiegazione e fonti necessarie | 30 s |
-| Morphing | Pubblica | Volto iniziale standard, sequenza di immagini, volto finale e soluzione | Da tarare sul numero di immagini |
+| Morphing | Pubblica | Volti con maschera oppure sequenze PNG già importate | 4–60 secondi più l'eventuale tempo finale |
 
 **Confermato:** tempo di risposta configurabile per tipo di gioco; per il morphing il passo è **1 secondo per immagine**. I tempi totali della tabella sono proposte.
 
@@ -350,7 +350,7 @@ Chi descrive vede subito la soluzione e le parole vietate. Evita anche le parole
 
 **Superata** ferma il tempo e attende la conferma di un telefono ufficiale avversario. La conferma vale +1. **Salta** cambia subito carta a tempo in corso, senza consenso né variazioni di punteggio. Il limite per turno è configurabile da 0 a 10, con 3 come valore iniziale.
 
-**Sbagliato** ferma il tempo anche quando è appena stato proposto un successo. Se chi descrive accetta, la squadra perde un punto. Se rifiuta, la squadra che ha segnalato può riproporre l’errore o ritirarlo per riprendere la stessa carta senza penalità. Il tempo resta fermo fino alla decisione. Dopo ogni accordo la carta cambia e il timer riparte dal valore residuo. Alla scadenza la carta rimasta irrisolta resta segreta.
+**Sbagliato** ferma il tempo anche quando è appena stato proposto un successo. Se chi descrive accetta, la squadra perde un punto. Se rifiuta, la squadra che ha segnalato può riproporre l’errore o ritirarlo per riprendere la stessa carta senza penalità. Il tempo resta fermo fino alla decisione. Dopo l'accordo si pesca un'altra carta dai mazzi selezionati e riparte il tempo residuo. Se le carte utilizzabili finiscono, il turno termina. Il tabellone conserva almeno una carta per ciascun turno di Parole vietate ancora da giocare. Alla scadenza la carta rimasta irrisolta resta segreta.
 
 ### 6.2 Disegno
 
@@ -401,9 +401,7 @@ Le colonne sono relazioni che possono sovrapporsi. Nessuna squadra ottiene la so
 
 Il profilo di visibilità può essere modificato per le prove. La prima impostazione protegge i fotogrammi futuri: non si distribuisce al browser un archivio completo contenente già la soluzione o URL prevedibili del volto finale.
 
-**Proposta di realizzazione:** sequenze preprodotte e manifest con ordine delle immagini, passo di 1 secondo, soluzione e varianti accettate. Il server conserva indice e frazione residua del passo, così una pausa non provoca salti o avanzamenti automatici alla riapertura. Le viste recuperano lo stesso stato autorevole.
-
-Numero di immagini, tempo totale, scelta dei volti e formato degli asset restano da definire. Il precedente prototipo potrà essere riutilizzato quando il relativo materiale sarà disponibile nel progetto. Preparazione della sequenza e generazione AI sono attività separate dalla riproduzione della prova.
+Il server prepara la sequenza prima di avviare il timer. La regia sceglie una maschera e i mazzi di volti attivi oppure le sequenze PNG personali. La scelta avviene fra soggetti inediti della fonte selezionata. Alla ripresa, le viste recuperano il fotogramma e il tempo residuo. I criteri di selezione e i requisiti delle immagini sono descritti nella [guida al Morphing](MORPHING.md).
 
 ### 6.5 Lettura delle labbra
 
@@ -443,7 +441,7 @@ I riferimenti a Taboo e Pictionary descrivono la meccanica. Nome, grafica e cata
 | Telefono ufficiale / console squadra | Prenotazione grande, stato di abilitazione, risposta, proposte e consensi secondo permessi |
 | Regia organizzatore | Avvio, ruoli, telefono ufficiale, profili di visibilità, consultazioni e dispositivi connessi |
 | TV | Attività pubblica, timer, squadra di turno, prenotazione e classifica leggibili da lontano |
-| Catalogo carte | Ricerca, filtri, revisione, provenienza, qualità e importazione |
+| Carte e archivi | Panoramica per gioco, generazione, revisione, gestione mazzi, importazione, esportazione e configurazione AI |
 
 Accessibilità: simboli insieme ai colori, contrasto adeguato, opzione movimento ridotto, testo ridimensionabile, vibrazione/audio opzionali e navigazione senza touch dove necessaria. Interfaccia iniziale italiana; struttura pronta alla localizzazione.
 
@@ -503,7 +501,7 @@ Moduli funzionali:
 - Motore di partita, turni, timer e modificatori.
 - Punteggi, proposte di esito e consensi tra squadre.
 - Profili di visibilità versionati per gioco e fase.
-- Catalogo contenuti, revisioni e pacchetti.
+- Archivi per gioco, mazzi, revisioni e pacchetti.
 - Orchestrazione AI.
 - Registro dei giochi e relativi adattatori.
 - Display e dispositivi.
@@ -521,7 +519,7 @@ flowchart TD
     D --> M["Motore partita e moduli"]
     H --> M
     M --> DB["PostgreSQL"]
-    M --> C["Catalogo e media"]
+    M --> C["Archivi e media"]
     A["Worker AI"] --> C
     A --> L["Provider AI autorizzato"]
 ```
@@ -627,9 +625,17 @@ Un dispositivo che perde il canale online mostra l'attesa e si riallinea alla ri
 
 La futura sincronizzazione dovrà preservare una sola storia della partita, deduplicare importazioni e impedire due autorità contemporanee. Migrazione cloud-locale durante una prova e fusione di partite divergenti non sono capacità iniziali.
 
-## 12. Contenuti e catalogo delle carte
+## 12. Carte e archivi per gioco
 
-Ogni gioco offre tre strategie selezionabili: **catalogo**, **generazione diretta**, **ibrida**. Nella modalità ibrida l'AI prepara contenuti in anticipo e il catalogo offre una riserva valida.
+In **Regia → Carte e archivi** (`/archivi`) l’organizzatore consulta la disponibilità per gioco, prepara lotti e importa materiale proprio. **Revisione** distingue le bozze dalle carte giocabili. **Gestione mazzi** permette di organizzare le carte. **Attività** mostra i lavori in sospeso. I contenuti condivisi devono essere approvati prima che altri organizzatori possano usarli.
+
+Gli archivi di una nuova installazione partono vuoti. La [migrazione](ESERCIZIO.md#aggiornare-gli-archivi) rimuove la vecchia tabella delle carte iniziali e riunisce in una vista i dati già presenti, conservando contenuti personali e approvazioni.
+
+La regia sceglie la fonte in modalità manuale e per ciascun gioco del tabellone. La [tabella delle fonti](../README.md#carte-e-archivi) elenca tutte le prove.
+
+- Con **Mazzo**, il server usa una carta giocabile della selezione. Se non si restringono i mazzi, considera tutte le raccolte accessibili della fonte scelta. Le prove visive richiedono materiale già disponibile. Parole vietate richiede un mazzo pronto per i cambi di carta durante il turno.
+- Con **AI dinamica · ChatGPT**, le prove testuali compatibili ricevono una carta generata e verificata per il turno. Nella prova musicale l'AI può scegliere un brano del lettore o proporre titolo e artista per Echo.
+- Per le schede musicali la regia sceglie esplicitamente tra ascolto e indizi. Il catalogo del lettore contiene i brani resi disponibili dall’organizzatore.
 
 ### 12.1 Modello della carta
 
@@ -643,38 +649,36 @@ Il database mantiene separati i contenuti pubblici dalle viste di risposta. Un p
 
 Stati proposti: bozza, generata, verificata automaticamente, in revisione, approvata, respinta, in quarantena, ritirata. Le carte approvate sono disponibili per partite affidabili; modificare una carta crea una nuova revisione.
 
-Importazione/esportazione iniziale in JSON con validazione, anteprima ed errori per riga/elemento. Formati CSV potranno essere aggiunti per carte semplici. I pacchetti includono manifest, versioni richieste, checksum, licenze e media; l'importatore impone limiti di dimensione e impedisce percorsi file non consentiti.
+Il formato di scambio per le carte testuali e le sequenze PNG è JSON. L'interfaccia consente una carta o un elenco dello stesso gioco. La verifica server precede l'importazione dell'intero gruppo. Il file esportato contiene anche le soluzioni e va custodito dalla regia.
 
-Si registrano le carte già usate nella partita; la memoria d'uso tra serate è opzionale. Se i filtri esauriscono il catalogo, la regia sceglie se cambiare filtri, importare o generare: niente ripetizioni nascoste.
+Il server verifica che i soggetti siano inediti nella partita. Se le carte non bastano per il calendario, la regia può modificare i filtri, ridurre i turni o aggiungere materiale prima di avviare il tabellone.
 
-## 13. AI: accesso personale, API e uso dinamico
+## 13. Accesso personale e generazione dinamica
 
-### 13.1 Piano ChatGPT Plus, API e credenziali
+### 13.1 Piano ChatGPT e credenziali
 
-**Requisito:** generare carte/azioni usando, quando consentito, la disponibilità del proprio abbonamento ChatGPT, con alternativa tramite API di un provider generico. **Dato comunicato dall'utente il 13 dicembre 2026: abbonamento ChatGPT Plus.**
+La generazione usa il piano ChatGPT personale autorizzato dall'organizzatore. Non è previsto un provider a consumo. L'accesso a un piano rimane soggetto alle autorizzazioni e alla disponibilità dell'account.
 
 La password del proprio account non è un'API. MoscoGame propone il pulsante ufficiale di collegamento; l'utente si autentica presso OpenAI e concede separatamente i permessi per usare il piano. L'app custodisce i token autorizzati, non username/password OpenAI [S6][S7].
 
 **Verifica al 13 dicembre 2026:** Plus non include la normale fatturazione API, ma gli utenti idonei possono autorizzare strumenti partecipanti a usare la disponibilità del piano tramite Sign in with ChatGPT [S10]. Idoneità di MoscoGame, modalità locale/remota, account, capacità e quote devono essere provate prima di promettere questa funzione.
 
-| Percorso | Autorizzazione | Impiego previsto |
+| Percorso disponibile | Gestione della sessione | Requisito per la partita |
 | --- | --- | --- |
-| Piano ChatGPT Plus | Flusso ufficiale e consenso all'uso del piano | Prima verifica personale, rispettando la disponibilità documentata per l'integrazione |
-| Normali API OpenAI | Chiave API di progetto protetta sul backend | Percorso distinto con budget e fatturazione API |
-| Crediti API legati ad abbonamento idoneo | Beneficio attivato sull'organizzazione API | Opzione documentata per piani idonei Pro/Business; non assunta per il Plus dichiarato [S11] |
-| Altro provider | Credenziali/endpoint previsti dal servizio | Versione pubblica o scelta futura, con contratto di capacità |
+| Servizio personale sul server | Profilo dell'organizzatore conservato dal servizio AI | Servizio disponibile e autorizzazione valida |
+| Connettore sul PC | Token in memoria sul computer dell'organizzatore | Computer acceso con il connettore attivo |
 
 **Prova iniziale obbligatoria di fattibilità:** login ufficiale, controllo dei permessi, richiesta realmente completata, rinnovo/revoca e gestione delle quote nel tipo di installazione previsto. Un login riuscito non prova da solo il permesso di inferenza.
 
-L'uso remoto/commerciale non viene dedotto dal solo fatto che il repository sia pubblico. Se l'integrazione disponibile richiede un runtime personale locale, si valuta generazione/importazione delle carte senza trasformarlo in un servizio pubblico che redistribuisce l'account. Il collegamento live al cloud richiede un percorso esplicitamente ammesso. In caso di indisponibilità si usa il catalogo o una scelta esplicita dell'organizzatore; nessun passaggio automatico a consumo API a pagamento.
+L'uso remoto/commerciale non viene dedotto dal solo fatto che il repository sia pubblico. Se l'integrazione disponibile richiede un runtime personale locale, si valuta generazione/importazione delle carte senza trasformarlo in un servizio pubblico che redistribuisce l'account. Il collegamento live al cloud richiede un percorso esplicitamente ammesso.
 
 ### 13.2 Provider, risorse e separazione delle partite
 
-I provider sono adattatori con capacità dichiarate: testo strutturato, revisione, immagini, trasformazioni, audio e ricerca con fonti. Endpoint simili non garantiscono capacità o output equivalenti.
+Il connettore distingue le richieste di testo, le schede specializzate, la verifica visiva dei disegni e la scelta musicale. Morphing e Zoom misterioso usano immagini già preparate.
 
 Le connessioni AI hanno un titolare. I lavori portano partita, richiedente e connessione autorizzata; un giocatore o un dispositivo non può consumare liberamente la disponibilità personale dell'organizzatore.
 
-Il budget del piano resta condiviso tra le N partite che lo usano: creare un'altra stanza non crea nuova quota. Sono previsti limiti di concorrenza, coda equa, cancellazione lavori non più necessari, registrazione di token/costi quando disponibili e buffer di carte approvate. Un'attività sospesa non deve continuare a generare senza una necessità dichiarata.
+Il piano è condiviso fra le partite dello stesso organizzatore. Il tabellone può preparare una sola prova futura per stanza. Il lavoro appartiene alla prova prevista e non costituisce un mazzo alternativo.
 
 Le credenziali restano sul backend o nel runtime personale autorizzato, protette a riposo e revocabili; sono escluse da React, TV, ESP32, URL e log. Si applicano timeout e ritentativi limitati. Eventuali nuovi provider o percorsi di addebito richiedono configurazione esplicita.
 
@@ -685,11 +689,13 @@ Il connettore personale locale è distinto dall'offline multiplayer, che resta s
 | Livello | Funzione | Prima collocazione |
 | --- | --- | --- |
 | A — Preparazione | Generare mazzi per tema, lingua, pubblico e difficoltà | Primo uso, con revisione |
-| B — Generazione diretta | Preparare la prossima carta durante la partita | Dopo collaudo; buffer e fallback |
+| B — Generazione diretta | Preparare la prossima carta durante la partita | Scelta per gioco con istruzioni della regia |
 | C — Adattamento | Proporre difficoltà o argomenti in base agli esiti | Sperimentazione misurata |
 | D — Azioni dinamiche | Suggerire varianti/eventi fra azioni consentite | Fase successiva con conferma regia |
 
-Il timer parte soltanto quando contenuto e risorse sono pronti e la prova può essere avviata. La generazione non blocca prenotazioni o assegnazione punti. Timeout, quota esaurita o carta respinta attivano una carta pronta con filtri compatibili; se manca, la regia riceve una richiesta di scelta prima dell'avvio.
+La regia imposta il profilo della partita e può precisare tema, difficoltà e istruzioni per gioco. Con **Guida le prossime prove AI** aggiorna le richieste future della sola partita interessata. Una carta già in gioco rimane invariata.
+
+Il timer parte quando la prova è disponibile. In caso di timeout, quota esaurita o carta respinta, il turno manuale non parte. Il tabellone conserva prova e squadra e consente di riprovare. Nessun errore avvia la pesca da un altro mazzo o anticipa una prova successiva.
 
 **Adattamento equo:** difficoltà inizialmente scelta dall'organizzatore. Successivamente si possono usare frequenza di successo, tempo di risposta e giudizi sulle carte; un suggerimento AI resta entro limiti fissati, viene registrato e si applica preferibilmente fra giri completi. Non si altera in segreto il vantaggio di una squadra.
 
@@ -719,9 +725,9 @@ La qualità è un requisito centrale. Una seconda risposta dello stesso modello 
 | Domande | Falso fattuale, domanda ambigua, risposta non univoca, nozione scaduta, varianti legittime non accettate |
 | Morphing | Media errato/mancante, soluzione riconoscibile solo per errore, risposta nel nome file, trasformazione inutilizzabile, provenienza mancante |
 
-**Modalità affidabile:** catalogo approvato. **Modalità sperimentale:** generazione durante la partita, verificata automaticamente, esplicitamente abilitata e contestabile; non viene presentata come equivalente a una revisione umana.
+La verifica automatica può lasciare errori. In archivio la regia può controllare le bozze prima dell’approvazione. Durante la partita la carta generata resta riservata fino al momento previsto dalle regole di visibilità.
 
-L'organizzatore che gioca non deve ricevere soluzioni anticipate per approvare una carta durante la partita. Può usare un catalogo preparato da altri oppure la modalità sperimentale con verifiche automatiche e valutazione concordata tra squadre. La revisione editoriale di un mazzo e l'accordo sul risultato di una prova sono processi distinti.
+L'organizzatore che partecipa può utilizzare mazzi preparati da altri oppure scegliere la generazione dinamica per le prove compatibili. La revisione editoriale del mazzo e l'accordo sul risultato della prova sono processi distinti.
 
 Obiettivo di valutazione iniziale proposto: campione umano di almeno 50 carte per ciascun modulo testuale, più un insieme di errori intenzionali. Si misurano validità dello schema, errori fattuali/ambiguità, adeguatezza della difficoltà, duplicazioni, costo e tempo di generazione. I casi gravi noti devono essere respinti; non si promette assenza assoluta di errori su contenuti nuovi.
 
@@ -934,7 +940,7 @@ Integrazione con PostgreSQL reale, più browser/dispositivi e riavvio del backen
 | Timer | Congelamento e ripresa coerenti, senza consumare il periodo di voto; accuratezza visiva misurata sul banco dichiarato |
 | Riservatezza | Soluzioni assenti da payload, storage e cache dei ruoli non autorizzati |
 | Predisposizione offline | Contratti portabili e dipendenze cloud isolate; partita senza WAN da collaudare in una fase futura |
-| Indisponibilità AI | Avvio con carta di riserva oppure scelta esplicita prima del timer |
+| Indisponibilità AI | Timer fermo e possibilità di riprovare la stessa prova, senza cambiare fonte |
 | Ripristino server | Punti, tempi, indice morphing e consensi conservati; recupero in fermo tecnico |
 | Autenticazione | Creazione/avvio/sospensione/ripresa anonimi respinti; ospiti e dispositivi limitati ai propri permessi |
 | Più partite | N stanze nel carico concordato senza diffusione di contenuti o comandi tra stanze |
@@ -959,7 +965,7 @@ La misurazione registra server, browser, dispositivi, Wi-Fi e numero di connessi
 | 2 — Partita completa iniziale | Quiz, telefono ufficiale, consensi, punti, timer, sospensione/ripresa e prima vista APK TV | Partita giocabile e recuperabile dopo riavvio |
 | 3 — ESP32 minimo | Firmware ESP-IDF generico, pulsante/buzzer, protocollo e due moduli reali | Associazione sicura e misure comparate di prenotazione |
 | 4 — Multigioco | Taboo, disegno e morphing, con matrici per gioco | Partite miste e timeline congelabile senza diffusione di segreti |
-| 5 — AI e contenuti | Catalogo revisionabile, provider autorizzato, generazione e fallback | Qualità e quote misurate; indisponibilità gestita |
+| 5 — AI e contenuti | Archivi revisionabili, piano autorizzato e generazione guidata | Fonti vincolanti e blocco verificato in caso di indisponibilità |
 | 6 — Consolidamento | DAST autenticato, test negativi, prove di carico/ripristino, verifica TV/IoT e documentazione | Gate di sicurezza/affidabilità soddisfatti e limiti dichiarati |
 | Futuro — Offline | Server locale, pacchetti/media e sincronizzazione | Partita senza WAN collaudata nella fase dedicata |
 | Futuro — Pubblico ed espansioni | Provider API, gestione del servizio, nuovi giochi e tabellone | Riesame prima della distribuzione pubblica |
@@ -1001,7 +1007,8 @@ La [nota di sviluppo](SVILUPPO.md) raccoglie le indicazioni su delega, coordinam
 | C23 | Preferenza per .NET 10 LTS e React, con APK TV per Android TV e Fire OS supportati |
 | C24 | Accesso ospiti con soprannome, senza account per le squadre |
 | C25 | Risorse personali riutilizzabili e revocabili, con telefono e browser TV disponibili |
-| C26 | Soluzioni scritte dal telefono ufficiale, frase unica esatta in Scova la parola |
+| C26 | Soluzioni scritte dal telefono ufficiale nelle prove che lo prevedono, frase unica esatta in Scova la parola, conferma orale per Parole vietate |
+| C27 | Archivi separati per gioco, nessuna carta iniziale, scelta esplicita della fonte e guida della generazione durante la partita |
 
 Lo sviluppo è stato autorizzato dopo la raccolta delle conferme. Le decisioni ancora aperte vanno verificate durante le prove.
 
@@ -1018,7 +1025,7 @@ Lo sviluppo è stato autorizzato dopo la raccolta delle conferme. Le decisioni a
 | D07 | Fine partita e turnazione | Giri completi, senza cambio del prossimo turno in base al vincitore pubblico | Prima partita |
 | D08 | Profili di visibilità | Matrici iniziali della sezione 6, in particolare visibilità dell'obiettivo alle avversarie | Prima dei moduli |
 | D09 | Disegno | Digitale e variante fisica | Prima del modulo |
-| D10 | Qualità AI | Catalogo approvato, live sperimentale e contestabile | Prima della generazione live |
+| D10 | Qualità AI | Mazzi approvati, generazione guidata e contestazione degli esiti | Collaudo dei contenuti |
 | D11 | TV | APK Android TV/Fire OS; prototipo Kotlin/WebView React, telecomando e modello esatto della Fire Stick; Vega OS distinto | Prima del client TV |
 | D12 | Contenuti | Fasce d'età, argomenti, difficoltà e volti del morphing | Prima dei mazzi |
 | D13 | Licenza | Conservare GPL v3 attualmente presente | Distribuzione |
@@ -1068,7 +1075,7 @@ Lo sviluppo è stato autorizzato dopo la raccolta delle conferme. Le decisioni a
 
 | Rischio | Effetto | Risposta prevista |
 | --- | --- | --- |
-| Flusso ChatGPT non idoneo | Generazione con abbonamento indisponibile | Prova preliminare, catalogo/importazione; API se scelta |
+| Flusso ChatGPT non idoneo | Generazione con abbonamento indisponibile | Verificare il collegamento prima della serata o scegliere mazzi già preparati |
 | Quiz AI plausibile ma errato | Esito contestato | Verifiche, accordo, annullamento unanime e quarantena |
 | Soluzione o fotogramma futuro inviato a ruolo errato | Attività compromessa | Matrici server, controllo di URL/payload/cache |
 | Modifica visibilità durante la prova | Segreto già visto e non revocabile | Versioni e applicazione alle attività successive |
@@ -1078,7 +1085,7 @@ Lo sviluppo è stato autorizzato dopo la raccolta delle conferme. Le decisioni a
 | Telefono ufficiale perso/sospeso | Squadra impossibilitata a prenotare | Trasferimento autorizzato, revoca del precedente e riallineamento |
 | Accesso tra partite diverse | Dati o comandi di un'altra stanza esposti | Autorizzazione server per partita e prove negative |
 | Sospensione incompleta o doppia ripresa | Perdita stato o autorità concorrenti | Commit del checkpoint, versioni e proprietà esclusiva |
-| Confusione tra Plus e API | Collegamento o consumo non disponibili | Prova del percorso ufficiale e budget distinti |
+| Confusione tra Plus e API | Collegamento o consumo non disponibili | Verificare il piano personale e le sue quote |
 | Fire Stick con OS incompatibile | APK non installabile | Identificare Fire OS/Vega OS prima della build di riferimento |
 | Delega locale e cloud concorrenti | Due assegnazioni di prenotazione | Finestra con una sola autorità tecnica e capacità revocabile |
 | Fiducia eccessiva negli scanner | Difetti logici non rilevati | ASVS applicabile, DAST autenticato, prove manuali e limiti dichiarati |
@@ -1129,5 +1136,6 @@ Fonti iniziali consultate il **16 novembre 2026**; verifiche aggiuntive per .NET
 | 0.4 | 13 dicembre 2026 | Avvio dello sviluppo autorizzato, collegamenti a sorgenti, istruzioni, collaudo e limiti del prototipo |
 | 0.5 | 14 dicembre 2026 | Registro dei pulsanti riutilizzabili, configurazione TLS e proxy, conservazione e separazione della nota di sviluppo |
 | 0.6 | 15 dicembre 2026 | Ospiti, prove, risposte scritte, tabellone e risorse personali |
+| 0.7 | 18 dicembre 2026 | Carte e archivi per gioco, rimozione dei mazzi iniziali, scelta delle fonti e guida delle prossime prove AI |
 
 Il documento viene aggiornato a seguito della revisione dell'utente. Le decisioni architetturali significative verranno registrate in ADR collegati, mantenendo questa pagina come quadro generale del prodotto. La prossima validazione riguarda la versione corrente e i punti ancora aperti della sezione 20.

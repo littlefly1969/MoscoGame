@@ -253,10 +253,8 @@ public static partial class Engine
 
     private static Card? SelectCard(Match match, GameModule module, Card? card)
     {
-        if (card is null)
-        {
-            return module.Catalog.FirstOrDefault(candidate => CardAvailable(match, candidate));
-        }
+        // The API supplies the selected card. An empty source never switches decks.
+        if (card is null) return null;
 
         Require(card.Game == module.Key && !string.IsNullOrWhiteSpace(card.Id) && card.Id.Length <= 128,
             "La carta selezionata non appartiene a questo gioco.");
@@ -306,7 +304,6 @@ public static partial class Engine
 
     private static bool IsFrame(string? frame) => frame is { Length: > 30 and <= 700_000 }
         && (frame.StartsWith("data:image/png;base64,", StringComparison.Ordinal)
-            || frame.StartsWith("data:image/svg+xml;base64,", StringComparison.Ordinal)
             || (frame.Length == 41 && frame.StartsWith("portrait:", StringComparison.Ordinal)
                 && frame[9..].All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f')));
 
@@ -332,7 +329,7 @@ public static partial class Engine
     }
 
     internal static Card? SelectNextWord(Match match, Card? nextCard) =>
-        match.ExternalWordDeck && nextCard is null ? null : SelectCard(match, Module("words"), nextCard);
+        SelectCard(match, Module("words"), nextCard);
 
     internal static void NextWord(Match match, DateTimeOffset now, Card? selected)
     {

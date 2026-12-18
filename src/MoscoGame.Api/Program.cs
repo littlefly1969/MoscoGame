@@ -55,7 +55,6 @@ builder.Services.AddSingleton(_=>new HttpClient(new SocketsHttpHandler
 {
     AllowAutoRedirect=false, UseCookies=false, PooledConnectionLifetime=TimeSpan.FromMinutes(5)
 }) {Timeout=TimeSpan.FromSeconds(20)});
-builder.Services.AddSingleton<CardService>();
 builder.Services.AddSingleton<CommonsPhotos>();
 builder.Services.AddSingleton<Recovery>();
 builder.Services.AddHostedService(sp=>sp.GetRequiredService<Recovery>());
@@ -100,7 +99,7 @@ builder.Services.AddRateLimiter(options =>
 
 var app = builder.Build();
 // Fail at startup if a built-in card is invalid, before opening the first room.
-await Db.Initialize(app.Services.GetRequiredService<NpgsqlDataSource>(),app.Services.GetRequiredService<CardService>());
+await Db.Initialize(app.Services.GetRequiredService<NpgsqlDataSource>());
 if (externalTls)
 {
     // One hop only. Reject ambiguous/missing values before interpreting any scheme.

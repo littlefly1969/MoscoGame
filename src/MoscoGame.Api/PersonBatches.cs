@@ -226,8 +226,8 @@ public sealed partial class Rooms
     {
         await using var db=await pool.OpenConnectionAsync();
         return await db.Rows("""
-            SELECT origin,sheet->>'name',scope FROM people WHERE owner_id=$1 ORDER BY sheet->>'name'
-            """,r=>new {id=r.GetString(0),name=r.GetString(1),scope=r.GetString(2)},actor.Id);
+            SELECT origin,sheet->>'name',scope,person_id FROM people WHERE owner_id=$1 ORDER BY sheet->>'name'
+            """,r=>new {id=r.GetString(0),name=r.GetString(1),scope=r.GetString(2),personId=r.GetString(3)},actor.Id);
     }
 
     private async Task<object> Correct(Actor actor,Correction input)

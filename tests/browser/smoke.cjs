@@ -2,6 +2,7 @@
 const { chromium } = require('playwright');
 const { randomUUID } = require('node:crypto');
 const assert = require('node:assert/strict');
+const {importDeck,quiz} = require('./deck-fixtures.cjs');
 
 async function smoke() {
   const behindProxy = process.env.MOSCO_PROXY_TEST === '1';
@@ -204,7 +205,9 @@ async function smoke() {
     } else await register(host);
     if (!behindProxy) {
       // Simulated Wikipedia/Commons lookup and local file workflow, with no external calls.
-      await button(host,'Catalogo carte');
+      await host.getByLabel('Nome della partita').waitFor();
+      await host.getByRole('link',{name:'Carte e archivi',exact:true}).click();
+      await button(host,'Importa ed esporta');
       await button(host,'Foto per Zoom');
       const photo = await host.evaluate(() => {
         const c = document.createElement('canvas'); c.width = 320; c.height = 240;
@@ -244,10 +247,18 @@ async function smoke() {
       await check(host,'zoom-photo-editor');
       await host.getByRole('checkbox',{name:/Confermo che la soluzione/}).check();
       await button(host,'Approva e salva fotografia');
-      await host.getByText('Carta aggiunta al catalogo.',{exact:true}).waitFor();
-      await button(host,'Catalogo carte');
+      await host.getByText('Carta aggiunta al mazzo.',{exact:true}).waitFor();
+      await button(host,'Torna alle partite');
     }
     await host.getByLabel('Nome della partita').fill('Sabato tra amici');
+    await importDeck(host,'Sabato',[
+      quiz[0],
+      {game:'order',prompt:'Ordina per distanza crescente dal Sole.',items:['Mercurio','Venere','Terra','Marte'],
+       answer:'Mercurio → Venere → Terra → Marte',explanation:'I quattro pianeti più vicini al Sole.'},
+      {game:'guillotine',items:['Neve','Latte','Foglio','Vino','Colore'],answer:'Bianco',
+       explanation:'Tutti gli indizi si possono collegare al colore bianco.'},
+      {game:'discover',prompt:'Una sera al mare',answer:'Il faro illumina le onde'},
+    ]);
     await button(host,'Crea partita');
     const code = await host.locator('.invite-code').innerText();
     for(const team of ['Volpi','Gufi']) {
@@ -292,6 +303,7 @@ async function smoke() {
     await host.getByLabel('Modalità di gioco').selectOption('manual');
     await button(host,'Avvia la partita');
     await phone.locator('.buzzer').waitFor();
+    await tv.getByText(quiz[0].prompt,{exact:true}).waitFor();
     await tv.getByText(/In gioco/).first().waitFor();
     await check(phone,'quiz-phone');
     await check(tv,'quiz-tv');

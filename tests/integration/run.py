@@ -22,6 +22,18 @@ def team_by_id(view, team_id):
     return next(team for team in view["teams"] if team["id"] == team_id)
 
 
+def fixture_quiz(number=1):
+    return {"game": "quiz", "prompt": f"Quanto fa {number} per undici?", "answer": str(number * 11)}
+
+
+FIXTURE_LIPS = dict(game="lips", answer="Sotto il tavolo")
+FIXTURE_DRAW = dict(game="draw", answer="Una clessidra")
+FIXTURE_WORDS = [
+    dict(game="words", answer="Valigia", forbidden=["viaggio", "bagaglio", "manico", "abiti", "ruote"]),
+    dict(game="words", answer="Lanterna", forbidden=["luce", "buio", "vetro", "fuoco", "torcia"]),
+]
+
+
 class MoscoGameIntegration(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -31,6 +43,9 @@ class MoscoGameIntegration(unittest.TestCase):
         cls.bruno = fixture.register()
         cls.carla = fixture.register()
         cls.guest = fixture.register()
+        # Only the test organisers import cards. A fresh account always starts empty.
+        fixture.import_cards(cls.host, fixture_quiz(), FIXTURE_DRAW, *FIXTURE_WORDS)
+        fixture.import_cards(cls.carla, FIXTURE_DRAW)
 
     def browser(self):
         return Client(self.base_url, self.ca_file)
@@ -58,6 +73,9 @@ class MoscoGameIntegration(unittest.TestCase):
         self.assertEqual(client.identity["role"], "user")
         client.registration_headers = response.headers
         return client
+
+    def import_cards(self, owner, *cards):
+        return [self.expect(owner.request("POST", "/api/cards", card)) for card in cards]
 
     def room_view(self, actor, room_id):
         return self.expect(actor.request("GET", f"/api/rooms/{room_id}"))
@@ -150,6 +168,7 @@ class MoscoGameIntegration(unittest.TestCase):
 
     def test_official_board_and_lips(self):
         owner = self.register()
+        self.import_cards(owner, FIXTURE_LIPS)
         room, (red, blue) = self.teams(owner, [[owner], [self.bruno, self.alba]])
         tv = self.pair_tv(owner, room)
         self.assertEqual(self.room_view(tv, room["id"])["code"], room["code"])
@@ -517,11 +536,21 @@ class MoscoGameIntegration(unittest.TestCase):
 
         owner = self.register()
         room, _ = self.teams(owner, [[owner], [self.bruno]])
-        config = dict(rounds=1, board={"weights": {"morph": 1}, "countdown": 1}, morphImports=True)
+        sources = {"morph": {"mode": "deck", "decks": ["Sequenze"]}}
+        config = dict(rounds=1, board={"weights": {"morph": 1}, "countdown": 1},
+                      morphImports=True, sources=sources)
+        # A third sequence in another deck cannot cover a missing or revoked subject.
+        self.import_cards(owner, {"game": "morph", "answer": "Altro", "frames": [frame(i) for i in range(8, 12)]})
         ids = []
         for name in ("Primo", "Secondo"):
             card = {"game": "morph", "answer": name, "frames": [frame(i) for i in range(4)]}
-            ids.append(self.expect(owner.request("POST", "/api/cards", card))["id"])
+            ids.append(self.expect(owner.request("POST", "/api/cards?deck=Sequenze", card))["id"])
+            if len(ids) == 1:
+                self.move(owner, room, "board", status=400, **config)
+        practice, _ = self.teams(owner, [[owner], [self.bruno]])
+        playing = self.start(owner, practice, "morph", morphImports=True, sources=sources)
+        self.assertEqual(playing["generationResult"]["source"], "archive")
+        self.assertIn(playing["card"]["frame"], card["frames"])
         self.move(owner, room, "board", **config)
 
         def wait(phase):
@@ -665,11 +694,18 @@ class MoscoGameIntegration(unittest.TestCase):
         self.assertEqual([entry["amount"] for entry in closed["moves"]], [-1, 3])
 
     def test_board_without_director(self):
+        self.import_cards(self.host,
+                          dict(game="order", prompt="Ordina per numero di lati crescente.",
+                               items=["Triangolo", "Quadrato", "Pentagono", "Esagono"],
+                               explanation="I poligoni hanno tre, quattro, cinque e sei lati."),
+                          dict(game="order", prompt="Ordina per grandezza crescente.",
+                               items=["Millimetro", "Centimetro", "Metro", "Chilometro"],
+                               explanation="Unità di lunghezza del sistema metrico."))
         room, teams = self.teams(self.host, [[self.host], [self.bruno]])
         tv = self.pair_tv(self.host, room)
         config = dict(weights={"order": 1}, interval=2, countdown=1, confirmation="all")
         room = self.move(self.host, self.room_view(self.host, room["id"]), "board",
-                         board=config, rounds=1, generate=True)
+                         board=config, rounds=1, generate=False)
         def wait(phase):
             end = time.monotonic() + 12
             while time.monotonic() < end:
@@ -862,6 +898,9 @@ class MoscoGameIntegration(unittest.TestCase):
         self.assertEqual(len(closed["simultaneousResults"]), 3)
 
         offline, (team, _) = self.teams(owner, [[owner], [self.bruno]])
+        self.import_cards(owner, dict(game="guillotine", answer="Bianco",
+                                     items=["Neve", "Vino", "Bandiera", "Capelli", "Foglio"],
+                                     explanation="Neve bianca, vino bianco, bandiera bianca, capelli bianchi e foglio bianco."))
         reg = self.expect(owner.request("POST", "/api/controllers", {"name": "Offline-" + secrets.token_hex(4)}))
         self.expect(owner.request("POST", f"/api/rooms/{offline['id']}/device",
                                   {"teamId": team, "controllerId": reg["id"]}))
@@ -1062,6 +1101,7 @@ class MoscoGameIntegration(unittest.TestCase):
     def prepare_checkpoint(self, path, credentials):
         owner = self.browser()
         owner.identity = self.expect(owner.request("POST", "/api/register", credentials))
+        self.import_cards(owner, *(fixture_quiz(i) for i in range(1, 5)))
         opponent = self.register()
         room, (owner_team, _) = self.teams(owner, [[owner], [opponent]])
         room = self.start(owner, room, "morph", **self.portrait_options(owner, room))

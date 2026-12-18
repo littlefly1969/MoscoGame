@@ -21,15 +21,14 @@ public sealed partial class Rooms
             input.PortraitScope is not ("mine" or "all" or "private" or "room" or "global") ||
             input.Category is not {Length: <=80})
             throw Fault.Invalid("Controlla durata, archivio e categoria della prova.");
-        if (input.Generate && !input.PortraitConsent)
-            throw Fault.Invalid("Autorizza l’invio dei nomi e delle informazioni di gioco a ChatGPT.");
+        var names=m.Board!=null ? Names(m.Board,"morph") : Selection(input,"morph").Decks??[];
         var photos=await VisiblePortraits(db,actor,m.Id);
         var masks=photos.Where(p=>p.Active && p.Mask).OrderByDescending(p=>p.Mine);
         var mask=string.IsNullOrEmpty(input.MaskId)
             ? masks.FirstOrDefault() ?? throw Fault.Invalid("Aggiungi una maschera attiva per il Morphing.")
             : masks.SingleOrDefault(p=>p.Id==input.MaskId) ?? throw Fault.Denied();
         var difficulty=2*profile.Difficulty-1;
-        var options=photos.Where(p=>!p.Mask && p.Active &&
+        var options=photos.Where(p=>!p.Mask && p.Active && (names.Length==0 || names.Contains(p.Deck)) &&
                 (input.PortraitScope=="all" || input.PortraitScope=="mine" && p.Mine || p.Scope==input.PortraitScope) &&
                 (input.Category=="" || p.Info.Category==input.Category) &&
                 Engine.CardAvailable(m,p.AsCard()))
@@ -44,28 +43,11 @@ public sealed partial class Rooms
         return new(mask,options);
     }
 
-    private async Task<(Preparation Prepared,Sequence Sequence)> PreparePortrait(Actor actor,Cast cast,
-        RequestInfo input,PartyProfile profile,string instructions,int count,CancellationToken ct)
+    private async Task<(Preparation Prepared,Sequence Sequence)> PreparePortrait(Cast cast,
+        PartyProfile profile,int count,CancellationToken ct)
     {
         var selected=cast.Options[0];
         Source source=new("archive","Volto selezionato dall’archivio.","",false);
-        if (input.Generate)
-        {
-            var choices=cast.Options.Select((p,i)=>{
-                var label=string.Join(" · ", new[] { $"Difficoltà {p.Info.Difficulty}/5",p.Info.Category,
-                    p.Info.Era,p.Info.Nationality }.Where(s=>s.Length>0));
-                if (label.Length>100) label=label[..(char.IsHighSurrogate(label[99]) ? 99 : 100)];
-                return new MusicChoice($"p{i+1}",p.Info.Name,label);
-            }).ToList();
-            const string retry=" Disattiva «Fai scegliere il volto a ChatGPT» per usare direttamente l’archivio.";
-            ReviewedDeck result;
-            try { result=await chat.Generate(actor,"portrait",profile,instructions,choices,ct); }
-            catch(Fault f) { throw new Fault(f.Status,f.Message+retry) {Report=f.Report}; }
-            var index=choices.FindIndex(c=>c.Id==result.Cards[0].Id);
-            if (index<0) throw new Fault(503,"La selezione del volto non è valida."+retry);
-            selected=cast.Options[index];
-            source=new("chatgpt","Personaggio scelto e verificato da ChatGPT.",result.Model,true,result.Report);
-        }
         if (!await RenderSlots.WaitAsync(TimeSpan.FromSeconds(4),ct))
             throw new Fault(429,"Il server sta preparando altre prove. Riprova tra pochi secondi.");
         try
@@ -94,12 +76,21 @@ public sealed partial class Rooms
         }
     }
 
-    private static async Task StoreSequence(NpgsqlConnection db,string room,Sequence sequence,Card card,CancellationToken ct)
+    private static async Task CountPortrait(NpgsqlConnection db,string id,string[] names)
     {
-        // Do not publish a sequence if either image was revoked during AI selection or rendering.
-        var locked=await db.Rows("SELECT id FROM portraits WHERE id IN ($1,$2) AND active ORDER BY id FOR SHARE",
+        if(await db.Exec("""
+            UPDATE portraits SET plays=plays+1 WHERE id=$1 AND active AND NOT mask AND
+                (cardinality($2::text[])=0 OR coalesce(nullif(deck,''),'Volti')=ANY($2))
+            """,id,names)!=1) throw Fault.Stale();
+    }
+
+    private static async Task StoreSequence(NpgsqlConnection db,string room,Sequence sequence,Card card,string[] names,CancellationToken ct)
+    {
+        // Do not publish a sequence if either image was revoked during rendering.
+        var locked=await db.Rows("SELECT id FROM portraits WHERE id IN ($1,$2) AND active ORDER BY id FOR UPDATE",
             r=>r.GetString(0),sequence.MaskId,sequence.PhotoId);
         if (locked.Count!=2) throw Fault.Stale();
+        await CountPortrait(db,sequence.PhotoId,names);
         await using var writer=await db.BeginBinaryImportAsync(
             "COPY portrait_frames(room_id,frame_key,pixels) FROM STDIN (FORMAT BINARY)",ct);
         for (var i=0;i<sequence.Frames.Length;i++)

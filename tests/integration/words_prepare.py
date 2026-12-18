@@ -1,4 +1,4 @@
-"""Approved local word decks, manual play and board reserves. No external connector."""
+"""Approved local word decks, manual play and board capacity. No external connector."""
 import argparse
 import json
 import time
@@ -27,7 +27,7 @@ def wait(read):
 
 
 def exercise(case):
-    owner, speaker, opponent, third = (case.register() for _ in range(4))
+    owner, speaker, opponent = (case.register() for _ in range(3))
     expect = case.expect
     root = "/api/prepared/words"
     link = Connector(case, owner)
@@ -39,7 +39,7 @@ def exercise(case):
     def submit(path, body):
         return expect(owner.request("POST", root + path, body))
 
-    batch = submit("", dict(target=6, topic="Oggetti", audience="Famiglie", scope="private", difficulty=2))["id"]
+    batch = submit("", dict(target=6, topic="Oggetti", audience="Famiglie", scope="private", difficulty=2, deck="Strumenti"))["id"]
     job = wait(link.poll)
     case.assertEqual(job["game"], "words")
     cards = [dict(game="words", prompt=name, answer=name, forbidden=forbidden)
@@ -50,21 +50,19 @@ def exercise(case):
     case.assertTrue(all(c["batch"] == batch and c["state"] == "draft" for c in pending))
     case.assertFalse(archive(opponent)["cards"])
 
-    # No approved stock yet. The obsolete generation switch stays local even
-    # when the AI profile disables its own fallback.
+    # Drafts are not playable. Neither a manual nor a dynamic start may use them.
     room, _ = case.teams(owner, [[owner, speaker], [opponent]])
-    live = case.start(owner, room, "words", generate=True, provider="chatgpt", profile=PROFILE)
-    case.assertEqual(live["generationResult"]["source"], "catalog")
-    case.assertFalse(live["generationResult"]["requestedAI"])
-    case.assertNotIn(case.room_view(speaker, room["id"])["card"]["answer"], SUBJECTS)
+    case.move(owner, room, "start", game="words", status=400)
+    case.move(owner, room, "start", game="words", status=400, generate=True, provider="chatgpt", profile=PROFILE)
     case.assertIsNone(link.poll())
+    case.assertEqual(case.room_view(owner, room["id"])["phase"], "lobby")
 
     first = pending[0]
     submit("/card/" + first["id"] + "/approve", {"revision": first["revision"]})
-    # 3 x 18 turns need more distinct words than the 50 family cards plus
-    # one approved draft. The AI board flag cannot bypass this check.
-    board, _ = case.teams(owner, [[owner, speaker], [opponent], [third]])
-    options = dict(rounds=18, generate=True, profile=PROFILE,
+    # Four scheduled rounds require four distinct words, even with a legacy AI flag.
+    board, _ = case.teams(owner, [[owner, speaker], [opponent]])
+    options = dict(rounds=2, generate=True, profile=PROFILE,
+                   sources={"words": dict(mode="deck", decks=["Strumenti"])},
                    board=dict(weights={"words": 1}, interval=2, countdown=1, wordPasses=3))
     case.move(owner, board, "board", status=400, **options)
     revision = next(b["revision"] for b in archive()["batches"] if b["id"] == batch)
@@ -74,9 +72,8 @@ def exercise(case):
     # A different owner cannot consume private words, even with their author
     # present in the same game.
     foreign, _ = case.teams(opponent, [[opponent], [owner]])
-    elsewhere = case.start(opponent, foreign, "words")
-    case.assertEqual(elsewhere["generationResult"]["source"], "catalog")
-    case.assertNotIn(elsewhere["card"]["answer"], SUBJECTS)
+    case.move(opponent, foreign, "start", game="words", status=400)
+    case.assertIsNone(case.room_view(opponent, foreign["id"])["card"])
 
     # Manual imports still take precedence for the opening word only.
     manual = expect(owner.request("POST", "/api/cards", dict(
@@ -101,11 +98,12 @@ def exercise(case):
         for word in SUBJECTS:
             case.assertNotIn(word, json.dumps(hidden))
         view = case.move(speaker, view, "pass")
-    case.assertNotIn(view["card"]["answer"], SUBJECTS)
-    case.assertEqual(case.room_view(owner, room["id"])["generationResult"]["source"], "catalog")
+    case.assertEqual(view["roundOutcome"], "deckExhausted")
+    case.assertEqual(seen, set(SUBJECTS))
+    case.assertEqual(case.room_view(owner, room["id"])["generationResult"]["source"], "archive")
     case.assertIsNone(link.poll())
 
-    # 56 unique cards for 54 slots allow exactly two extra draws in this turn.
+    # Six selected cards for four slots allow two extra draws. The manual import is outside this deck.
     # No AI prefetch is allowed while teams are deciding or on the next turn.
     case.move(owner, board, "board", **options)
 
@@ -115,7 +113,7 @@ def exercise(case):
         return current if current["phase"] == expected else None
 
     ready = wait(lambda: phase("boardReady"))
-    for user in (owner, opponent, third):
+    for user in (owner, opponent):
         ready = case.move(user, ready, "confirmReady")
     playing = wait(lambda: phase("playing"))
     case.assertEqual(playing["generationResult"]["source"], "archive")
@@ -127,7 +125,7 @@ def exercise(case):
     closed = case.move(speaker, playing, "pass")
     case.assertEqual(closed["roundOutcome"], "deckExhausted")
     wait(lambda: phase("boardReady"))
-    print("OK: offline words, approval, privacy, local fallback, board capacity and reserve.")
+    print("OK: offline words, approval, privacy, strict deck selection and board capacity.")
 
 
 if __name__ == "__main__":

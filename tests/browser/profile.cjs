@@ -1,14 +1,15 @@
-// Real HTTPS, PostgreSQL and Chromium. Do not register an AI connector or use any API key.
+// Real HTTPS, PostgreSQL and Chromium. A local test double speaks the connector
+// protocol and never calls an external model.
 const { chromium } = require('playwright');
 const { randomUUID } = require('node:crypto');
 const assert = require('node:assert/strict');
+const {importDeck,localConnector,quiz} = require('./deck-fixtures.cjs');
 
 const origin = 'https://localhost:8443';
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const selectSource = scope => scope.getByLabel('Fonte della prova');
 const audience = scope => scope.getByLabel('Pubblico e generazione');
-const difficulty = scope => scope.getByLabel('Difficoltà');
-const fallback = scope => scope.getByLabel('Usa il catalogo se ChatGPT non risponde');
+const difficulty = scope => scope.getByRole('combobox', { name:'Difficoltà', exact:true });
 const topic = scope => scope.getByLabel('Tema e indicazioni');
 
 async function profile() {
@@ -24,6 +25,7 @@ async function profile() {
     const host = await page(1280, 800), phone = await page(390, 844), tv = await page(1280, 720);
     const marker = randomUUID().slice(0, 8);
     const guidance = 'Scegli domande su città italiane. Riferimento privato ' + marker;
+    const turnGuidance = 'Scegli un ponte famoso in Toscana ' + marker;
     const family = 'Famiglie con ragazzi ' + marker;
     const customTopic = 'Geografia e viaggi ' + marker;
     await host.goto(origin + '/regia');
@@ -105,13 +107,15 @@ async function profile() {
     assert.ok(!(await explicit.isChecked()));
     await audience(settings).fill(family);
     await difficulty(settings).selectOption('1');
-    await fallback(settings).check();
+    assert.equal(await settings.getByLabel('Usa il catalogo se ChatGPT non risponde').count(), 0);
     await button(settings, 'Salva preferenze').click();
     await settings.getByText(/Preferenze salvate/).waitFor();
 
     // A real reload discards component state. Only the server should supply the new defaults.
     await host.reload();
     await host.getByLabel('Nome della partita').fill('Giro in Italia');
+    // Keep an eligible deck on purpose. A failed AI request must never draw it.
+    await importDeck(host,'Domande locali',quiz);
     await button(host, 'Crea partita').click();
     const code = await host.locator('.invite-code').innerText();
     for (const team of ['Nord', 'Sud']) {
@@ -131,6 +135,7 @@ async function profile() {
     await button(host, 'Associa TV').click();
     await tv.locator('.tv-game .invite-qr').waitFor();
 
+    const connector = await localConnector(host);
     await host.getByLabel('Modalità di gioco').selectOption('manual');
     const start = host.locator('.start-panel');
     const roomId=await host.evaluate(async()=> (await (await fetch('/api/rooms')).json())[0].id);
@@ -149,25 +154,46 @@ async function profile() {
     await selectSource(start).selectOption('generate');
     assert.equal(await audience(start).inputValue(), family);
     assert.equal(await difficulty(start).inputValue(), '1');
-    assert.ok(await fallback(start).isChecked());
+    assert.equal(await start.getByLabel('Usa il catalogo se ChatGPT non risponde').count(), 0);
     await start.getByText('Istruzioni per Domande', { exact: true }).click();
     await start.getByText(guidance, { exact: true }).waitFor();
     await difficulty(start).selectOption('3');
     await topic(start).fill(customTopic);
-    const [response] = await Promise.all([
-      host.waitForResponse(r => r.url().endsWith('/moves') && r.request().postDataJSON().type === 'start'),
-      button(host, 'Avvia la partita').click(),
-    ]);
+    await button(start,'Personalizza · Domande').click();
+    await start.getByLabel('Istruzioni · Domande').fill(turnGuidance);
+    async function attempt(card) {
+      await connector.poll();
+      const result = host.waitForResponse(r => r.url().endsWith('/moves') && r.request().postDataJSON().type === 'start');
+      await button(host, 'Avvia la partita').click();
+      const job = await connector.nextJob();
+      assert.equal(job.game,'quiz');
+      assert.equal(job.topic,customTopic);
+      assert.equal(job.difficulty,3);
+      assert.equal(job.audience,family);
+      assert.ok(job.instructions.includes(guidance));
+      assert.ok(job.instructions.includes(turnGuidance));
+      await connector.reply(job,card);
+      return result;
+    }
+    const rejected = await attempt(null);
+    assert.equal(rejected.status(),503);
+    const waiting = await (await host.request.get(origin+'/api/rooms/'+roomId)).json();
+    assert.equal(waiting.phase,'lobby');
+    assert.equal(await button(phone,'Prenota').count(),0);
+    assert.equal(await selectSource(start).inputValue(),'generate');
+    const generated = {game:'quiz',prompt:'In quale città si trova il Ponte Vecchio sull’Arno?',
+      answer:'Firenze',variants:[],forbidden:[],explanation:'Il Ponte Vecchio attraversa l’Arno a Firenze.'};
+    const response = await attempt(generated);
     assert.ok(response.ok(), 'Start failed with HTTP ' + response.status());
     const owner = await response.json();
-    assert.equal(owner.generationResult.source, 'fallback');
+    assert.equal(owner.generationResult.source, 'chatgpt');
     assert.equal(owner.generationResult.requestedAI, true);
     assert.equal(owner.generationProfile.topic, customTopic);
     assert.equal(owner.generationProfile.difficulty, 3);
     assert.equal(owner.generationProfile.adultsOnly, false);
     assert.equal(owner.generationProfile.explicitContent, false);
-    assert.ok(owner.card.prompt);
-    await host.locator('.gen-result.gen-backup').getByText('Catalogo di riserva').waitFor();
+    assert.equal(owner.card.prompt,generated.prompt);
+    await host.locator('.gen-result').getByText(/ChatGPT/).first().waitFor();
     await button(phone, 'Prenota').waitFor();
     await tv.getByText(/In gioco/).first().waitFor();
     for (const actor of [phone, tv]) {
@@ -217,7 +243,7 @@ async function profile() {
     assert.ok(!(await tv.locator('body').innerText()).includes('Inedito'));
     console.log('OK: browser import, policies and TV morph. Preparation in ms', Math.round(await morph.finished().then(() => morph.request().timing().responseEnd)));
     assert.deepEqual(errors, []);
-    console.log('OK: owner guidance, audience, changed difficulty, offline fallback, guest/TV isolation and next turn.');
+    console.log('OK: owner guidance, audience, changed difficulty, failed generation without substitution, retry, guest/TV isolation and next turn.');
   } finally { await browser.close(); }
 }
 

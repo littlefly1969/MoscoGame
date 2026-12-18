@@ -65,12 +65,6 @@ services:
       MaxActiveRoomsPerOwner: "${MaxActiveRoomsPerOwner:-20}"
       MOSCO_AMAZON_MUSIC_TOKEN_FILE: "${MOSCO_AMAZON_MUSIC_TOKEN_FILE:-}"
       MOSCO_AMAZON_MUSIC_TOKEN: "${MOSCO_AMAZON_MUSIC_TOKEN:-}"
-      MOSCO_AI_DAILY_REQUESTS: "${MOSCO_AI_DAILY_REQUESTS:-40}"
-      MOSCO_AI_ENABLED: "${MOSCO_AI_ENABLED:-false}"
-      MOSCO_AI_ENDPOINT: "${MOSCO_AI_ENDPOINT:-}"
-      MOSCO_AI_API_KEY: "${MOSCO_AI_API_KEY:-}"
-      MOSCO_AI_MODEL: "${MOSCO_AI_MODEL:-}"
-      MOSCO_AI_ALLOWED_IDS: "${MOSCO_AI_ALLOWED_IDS:-}"
     volumes:
       - ./certs/game.pfx:/certs/game.pfx:ro
       - faces-socket:/run/mosco-faces:ro

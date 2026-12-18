@@ -47,17 +47,16 @@ services:
   faces:
     image: ${MOSCO_IMAGE:?Usare bash run.sh}
     entrypoint: ["/opt/faces/bin/python", "-I", "/opt/faces/faces_service.py"]
-    init: true
     read_only: true
     tmpfs:
-      - /tmp:mode=1777,noexec,nosuid,nodev,size=128m
+      - /tmp:mode=1777,noexec,nosuid,nodev,size=16m
     volumes:
       - faces-socket:/run/mosco-faces
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
-    mem_limit: 1024m
-    pids_limit: 192
+    mem_limit: 512m
+    pids_limit: 32
     cpus: 1.0
     healthcheck:
       test: ["CMD-SHELL", "test -S /run/mosco-faces/faces.sock"]
@@ -82,7 +81,6 @@ services:
     environment:
       ASPNETCORE_HTTP_PORTS: ""
       MOSCO_PLAN_SOCKET: /run/mosco-ai/plan.sock
-      MOSCO_GOOGLE_IMAGES_AUTHORIZED: "${MOSCO_GOOGLE_IMAGES_AUTHORIZED:-false}"
       MOSCO_FACES_SOCKET: /run/mosco-faces/faces.sock
       ConnectionStrings__Postgres: "Host=127.0.0.1;Database=mosco;Username=mosco;Password=${DB_PASSWORD};SSL Mode=Disable;GSS Encryption Mode=Disable"
       AllowedHosts: "${GAME_HOST:?Missing host}"

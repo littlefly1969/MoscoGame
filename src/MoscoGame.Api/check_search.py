@@ -10,43 +10,9 @@ from urllib.parse import parse_qs, urlsplit
 spec = importlib.util.spec_from_file_location('photo_search', Path(__file__).with_name('search.py'))
 search = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(search)
-service_spec = importlib.util.spec_from_file_location('photo_service', Path(__file__).with_name('faces_service.py'))
-service = importlib.util.module_from_spec(service_spec)
-service_spec.loader.exec_module(service)
 
 
 class PhotoTests(unittest.TestCase):
-    def test_batch_isolation_and_hold(self):
-        worker=service.Browser()
-        search_request={"name":"Test","page":0}
-        with patch.object(service.subprocess,"Popen") as launch, patch.object(worker,"exchange") as send:
-            launch.return_value.poll.return_value=None
-            send.return_value={"error":"challenge"}
-            self.assertEqual(worker.call("a",search_request),send.return_value)
-            self.assertEqual(worker.call("a",search_request),{"error":"challenge"})
-            self.assertEqual(worker.call("b",search_request),{"error":"hold"})
-            self.assertEqual(worker.call("b",{"action":"open"}),{"state":"expired"})
-            self.assertEqual(worker.call("b",{"action":"close"}),{"state":"expired"})
-            self.assertEqual(send.call_count,1)
-            send.return_value={"state":"waiting"}
-            self.assertEqual(worker.call("a",{"action":"open"}),send.return_value)
-            self.assertGreater(worker.blocked_until,service.time.monotonic())
-            send.return_value={"state":"verified"}
-            self.assertEqual(worker.call("a",{"action":"frame"}),send.return_value)
-            self.assertEqual(worker.call("b",search_request),{"error":"busy"})
-            send.return_value={"rows":[]}
-            self.assertEqual(worker.call("a",search_request),send.return_value)
-            self.assertEqual(launch.call_count,1)
-            self.assertEqual(worker.call("a",{"action":"open"}),{"state":"expired"})
-
-    def test_browser_pipe(self):
-        with service.subprocess.Popen([search.sys.executable,"-c",
-            "import sys; sys.stdin.readline(); print('{\"rows\":[1]}')"],
-            stdin=service.subprocess.PIPE,stdout=service.subprocess.PIPE) as p:
-            worker=service.Browser()
-            worker.process=p
-            self.assertEqual(worker.exchange({"name":"Prova"},3,200),{"rows":[1]})
-
     @staticmethod
     def article(lead, *others, disambiguation=False):
         article = dict(ns=0, title="Mario Rossi", pageimage=lead,
@@ -76,7 +42,7 @@ class PhotoTests(unittest.TestCase):
 
         with patch.object(search.time, "sleep"), patch.object(search, "analyze", side_effect=analyze), \
              patch.object(search, "read", side_effect=[it, en, metadata, b"1", b"2", b"3", b"4", common, b"5"]) as read:
-            result = search.alternative_photos("Mario Rossi", 0, None)
+            result = search.find_photos("Mario Rossi", 0, None)
             calls = read.call_args_list
             self.assertEqual([x.args[1] for x in calls[:3]],
                              ["it.wikipedia.org", "en.wikipedia.org", "commons.wikimedia.org"])
@@ -121,7 +87,7 @@ class PhotoTests(unittest.TestCase):
                 side_effect=[TimeoutError(), b'{"error":{"code":"maxlag"}}',
                              json.dumps({"query": {"pages": [self.photo(1, "Alt.jpg")]}}).encode(), b"data"]), \
              patch.object(search, "analyze", return_value={"info": {"score": 88}}):
-            result = search.alternative_photos("Mario Rossi", 0, None)
+            result = search.find_photos("Mario Rossi", 0, None)
             self.assertEqual(len(result["photos"]), 1)
             self.assertEqual(result["wikipedia"], "lag")
             self.assertIsNone(result["commons"])
@@ -174,54 +140,20 @@ class PhotoTests(unittest.TestCase):
 
     def test_only_wikimedia(self):
         with patch.object(search,"read",side_effect=[b"{}",b"{}",b"{}"]) as read:
-            self.assertEqual(search.alternative_photos("Nome",0,None),dict(photos=[],commons="empty",wikipedia="empty"))
+            self.assertEqual(search.find_photos("Nome",0,None),dict(photos=[],commons="empty",wikipedia="empty"))
             self.assertEqual([x.args[1] for x in read.call_args_list],
                              ["it.wikipedia.org","en.wikipedia.org","commons.wikimedia.org"])
         with patch.object(search,"read",side_effect=[b"{}",b"{}",b'{"error":{"code":"ratelimited","info":"private"}}']):
-            result = search.alternative_photos("Nome",0,None)
+            result = search.find_photos("Nome",0,None)
             self.assertEqual(result,dict(photos=[],commons="limit",wikipedia="empty"))
 
-    def test_source_consent(self):
-        # No implicit lookup, including while Google is throttled or disabled.
-        with patch.object(search, "alternative_photos") as other:
-            self.assertEqual(search.find_photos("Nome", 0, None), dict(photos=[], google="disabled"))
-            self.assertEqual(search.find_photos("Nome", 0, None, google=True, reply={"error":"challenge"})["google"], "challenge")
-            reply = {"error":"limit"}
-            self.assertEqual(search.find_photos("Nome", 0, None, google=True, reply=reply)["photos"], [])
-            other.assert_not_called()
-            other.return_value = dict(photos=[{"jpeg":"a"}])
-            self.assertEqual(search.find_photos("Nome", 0, None, alternatives=True)["photos"], [{"jpeg":"a"}])
-            other.assert_called_once()
-
-    def test_google_order_and_filling(self):
-        def row(index):
-            return dict(image=base64.b64encode(str(index).encode()).decode(),
-                        source=f"https://example.org/{index}")
-        def analyze(data, detector, source, license_text, min_side):
-            self.assertEqual(min_side,112)
-            score = 44 if data==b"0" else 71+int(data)
-            return dict(info=dict(license=license_text,source=source,score=score,warning=""),
-                        jpeg=data.decode())
-        with patch.object(search, "alternative_photos") as other, \
-                patch.object(search, "analyze", side_effect=analyze):
-            reply = dict(rows=[row(i) for i in [0,1,1,2,3,4,5,6]])
-            result=search.find_photos("Nome", 2, None, google=True, reply=reply, alternatives=True)
-            self.assertEqual([x["jpeg"] for x in result["photos"]],list("12345"))
-            self.assertTrue(all(x["info"]["google"] for x in result["photos"]))
-            other.assert_not_called()
-            reply = dict(rows=[row(1), row(2)])
-            self.assertEqual(len(search.find_photos("Nome", 2, None, google=True, reply=reply)["photos"]),2)
-            other.assert_not_called()
-            other.return_value=dict(photos=[dict(jpeg=str(n)) for n in [2,3,4,5,6]])
-            result=search.find_photos("Nome", 2, None, google=True, reply=reply, alternatives=True)
-            self.assertEqual([x["jpeg"] for x in result["photos"]],list("12345"))
-            self.assertFalse(search.add_distinct([{"jpeg":"a","_hash":1}],{"jpeg":"b","_hash":3}))
-            reply = dict(rows=[row(0)])
-            self.assertEqual(search.find_photos("Nome",0,None,google=True, reply=reply),
-                             dict(photos=[],google="filtered",googleChecked=1,googleFaces=1))
-            reply = dict(rows=[],error="noSource")
-            self.assertEqual(search.find_photos("Nome",0,None,google=True, reply=reply),
-                             dict(photos=[],google="noSource"))
+    def test_duplicate_portrait_across_sources(self):
+        article = dict(jpeg="a", _hash=1, info=dict(score=95, wikipedia="it"))
+        copy = dict(jpeg="b", _hash=3, info=dict(score=90))
+        other = dict(jpeg="c", _hash=255, info=dict(score=85))
+        top = search.shortlist([article], [copy, other])
+        self.assertEqual([p["jpeg"] for p in top], ["a", "c"])
+        self.assertTrue(all("_hash" not in p for p in top))
 
     def test_alignment(self):
         try:

@@ -165,8 +165,6 @@ CREATE TABLE IF NOT EXISTS person_batches (
     turn_at timestamptz NOT NULL DEFAULT now(), created timestamptz NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS pending_batch ON person_batches(owner_id) WHERE state IN ('running','paused');
-ALTER TABLE person_batches ADD COLUMN IF NOT EXISTS photo_misses integer NOT NULL DEFAULT 0;
-ALTER TABLE person_batches ADD COLUMN IF NOT EXISTS google_check boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS person_drafts (
     id text PRIMARY KEY, batch_id text NOT NULL REFERENCES person_batches ON DELETE CASCADE,
     sheet jsonb NOT NULL, model text NOT NULL, state text NOT NULL DEFAULT 'search',
@@ -180,6 +178,16 @@ CREATE TABLE IF NOT EXISTS person_photos (
     info jsonb NOT NULL, jpeg bytea NOT NULL CHECK(octet_length(jpeg) BETWEEN 1 AND 500000)
 );
 CREATE INDEX IF NOT EXISTS photos_by_draft ON person_photos(draft_id);
+-- Retire messages from the old search without resuming paused batches or replacing photos.
+UPDATE person_drafts d SET note='Ricerca precedente interrotta. Riprova o carica una foto.'
+FROM person_batches b WHERE b.id=d.batch_id AND b.state IN ('running','paused')
+    AND jsonb_exists(b.options,'alternativeSources') AND d.state='missing'
+    AND (d.note ILIKE '%Google%' OR d.note LIKE 'Browser della ricerca foto%');
+UPDATE person_batches SET options=options-'alternativeSources',
+    reason=CASE WHEN state='paused' AND (reason ILIKE '%Google%' OR reason LIKE 'Tre ricerche consecutive%'
+        OR reason LIKE 'Verifica conclusa%') THEN 'Lotto in pausa. Puoi riprovare le foto mancanti o caricarle a mano.'
+        ELSE reason END
+WHERE jsonb_exists(options,'alternativeSources');
 CREATE TABLE IF NOT EXISTS people (
     person_id text PRIMARY KEY, owner_id text NOT NULL REFERENCES accounts ON DELETE CASCADE,
     scope text NOT NULL CHECK(scope IN ('private','global')), name_key text NOT NULL,

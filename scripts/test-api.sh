@@ -40,10 +40,7 @@ worker=$!
 for _ in {1..100}; do if [[ -S "$MOSCO_PLAN_SOCKET" ]]; then break; fi; sleep .1; done
 [[ -S "$MOSCO_PLAN_SOCKET" ]] || { cat "$tmp/worker.log"; exit 1; }
 export MOSCO_KNOWN_PROXIES='' MOSCO_MORPH_CPUS='' MOSCO_FACES_SOCKET="$tmp/photos-test.sock"
-# This instance only talks to the synthetic Unix socket in people.py.
-export MOSCO_GOOGLE_IMAGES_AUTHORIZED=true
 start_api
-unset MOSCO_GOOGLE_IMAGES_AUTHORIZED
 suite
 for check in echo guests screens chatlink song portraits management labs words_prepare prepared_control song_bulk songbook zoom_board; do
   python3 -B "tests/integration/$check.py" --ca-file "$tmp/localhost.pem"

@@ -31,8 +31,16 @@ async function run() {
     const poll = () => post('/api/chat/poll',{protocol:2,model},token);
     await poll();
     await open();
+    const alternative = page.getByRole('checkbox',{name:'Usa anche fonti alternative'});
+    assert.equal(await alternative.isChecked(),false);
+    await alternative.check();
     await page.getByLabel('Carte da approvare').fill('1');
-    await button('Prepara il lotto').click();
+    const [submission] = await Promise.all([
+      page.waitForRequest(req=>req.url().endsWith('/api/people') && req.method()==='POST'),
+      button('Prepara il lotto').click()
+    ]);
+    assert.equal(submission.postDataJSON().alternativeSources,true);
+    await page.getByText(/Fonti alternative attive/).waitFor();
     let job;
     for (let i=0; i<80 && !job; i++) {
       job=(await poll()).job;
@@ -72,6 +80,7 @@ async function run() {
     await page.getByLabel(/Ho il consenso/).check();
     await button('Approva e continua').click();
     await page.getByText(/Lotto completato/).waitFor();
+    assert.equal(await alternative.isChecked(),false);
     const items = (await (await page.request.get('/api/portraits')).json()).items;
     assert.equal(items.find(item => !item.mask).name,person.name);
     assert.deepEqual(errors,[]);

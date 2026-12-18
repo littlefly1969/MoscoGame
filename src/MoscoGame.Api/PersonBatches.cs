@@ -7,7 +7,7 @@ namespace MoscoGame.Api;
 public sealed partial class Rooms
 {
     internal record BatchOptions(int Target,string Scope,string Topic,string Audience,string Instructions,
-        string Model,string Category,string Nationality,string Era,int Difficulty)
+        string Model,string Category,string Nationality,string Era,int Difficulty,bool AlternativeSources=false)
     {
         public void Validate(Actor actor)
         {
@@ -88,7 +88,7 @@ public sealed partial class Rooms
             JOIN person_batches b ON b.id=d.batch_id WHERE b.owner_id=$1 AND b.state IN ('running','paused')
             AND d.state NOT IN ('approved','rejected') ORDER BY d.position,d.id
             """,r=>new {id=r.GetString(0),name=r.GetString(1),state=r.GetString(2),revision=r.GetInt32(3),note=r.GetString(4)},actor.Id);
-        return new {batches,drafts,canPublish=actor.CanInvite,defaults=PlanCards.DefaultInstructions("people")};
+        return new {batches,drafts,googleEnabled=GoogleImagesEnabled,canPublish=actor.CanInvite,defaults=PlanCards.DefaultInstructions("people")};
     }
 
     private async Task<object> BatchState(Actor actor,string id,string action)
@@ -116,7 +116,8 @@ public sealed partial class Rooms
             """,r=>new {sheet=Decode<PersonSheet>(r.GetString(0)),revision=r.GetInt32(1),
                 model=r.GetString(2),state=r.GetString(3),note=r.GetString(4)},id,actor.Id)).SingleOrDefault()??throw Fault.Denied();
         var photos=await db.Rows("""
-            SELECT id,info::text FROM person_photos WHERE draft_id=$1 ORDER BY (info->>'score')::int DESC
+            SELECT id,info::text FROM person_photos WHERE draft_id=$1
+            ORDER BY (info->>'position')::int NULLS LAST,(info->>'score')::int DESC
             """,r=>new {id=r.GetString(0),info=Decode<JsonElement>(r.GetString(1))},id);
         return new {row,photos};
     }

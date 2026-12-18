@@ -278,12 +278,19 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             if (labSeat!=null || await read.Scalar("SELECT id FROM rooms WHERE id=$1 AND lab",id)!=null)
                 throw Fault.Denied();
         }
+        if(info.Portraits || info.MorphImports)
+        {
+            var includesMorph=move.Type=="start" && move.Game=="morph" ||
+                move.Type=="board" && move.Board?.Weights?.ContainsKey("morph")==true;
+            if(!includesMorph || info.Portraits && info.MorphImports)
+                throw Fault.Invalid("Per il Morphing scegli una sola fonte fra volti e sequenze importate.");
+        }
         GameSource source=new();
         if(move.Type=="start")
         {
             source=ValidateSource(move.Game,Selection(info,move.Game));
             info=info with {Generate=source.Mode=="ai"};
-            if(info.Portraits && move.Game!="morph" || info.Generate && (info.SongClues || info.SongArchive))
+            if(info.Generate && (info.SongClues || info.SongArchive))
                 throw Fault.Invalid("Seleziona una sola fonte compatibile con la prova.");
         }
         else if(move.Type=="board" && info.Sources!=null)
@@ -339,7 +346,6 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 if (info.Portraits)
                 {
                     cast=await Shortlist(read,actor,before,move,info,profile);
-
                 }
                 else if (move.Game=="music")
                 {

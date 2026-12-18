@@ -235,7 +235,12 @@ def exercise(case):
     closed = case.move(opponent, proposal, "accept")
     case.assertEqual(closed["phase"], "roundEnd")
     case.assertEqual(case.room_view(tv, room["id"])["card"]["answer"], scoped["name"])
-    cards = expect(owner.request("GET", "/api/decks/morph"))["cards"]
+    for suffix in ("", "?roomId=" + second["id"]):
+        cards = expect(owner.request("GET", "/api/decks/morph" + suffix))["cards"]
+        case.assertNotIn("Compagnia", {card["deck"] for card in cards})
+    scoped_path = "/api/decks/morph?roomId=" + room["id"]
+    case.expect(opponent.request("GET", scoped_path), 403)
+    cards = expect(owner.request("GET", scoped_path))["cards"]
     case.assertEqual(next(card["uses"] for card in cards if card["deck"] == "Compagnia"), 1)
 
     # A legacy request cannot turn AI back on. A new room cannot see the previous room's portrait.

@@ -23,8 +23,8 @@ public sealed partial class Rooms
         var group=app.MapGroup("/api/decks");
         group.MapGet("",async(string? roomId,HttpContext c,Identity auth,Rooms rooms)=>
             await rooms.DeckSummary(await auth.Authenticate(c),roomId??""));
-        group.MapGet("/{game}",async(string game,bool? reveal,string? cardId,bool? labelsOnly,HttpContext c,Identity auth,Rooms rooms)=>
-            await rooms.DeckList(await auth.Authenticate(c),game,reveal==true,cardId??"",labelsOnly==true));
+        group.MapGet("/{game}",async(string game,bool? reveal,string? cardId,bool? labelsOnly,string? roomId,HttpContext c,Identity auth,Rooms rooms)=>
+            await rooms.DeckList(await auth.Authenticate(c),game,reveal==true,cardId??"",labelsOnly==true,room:roomId??""));
         group.MapPost("/{game}/export",async(string game,ExportSet body,HttpContext c,Identity auth,Rooms rooms)=>
         {
             var actor=await auth.Authenticate(c);
@@ -77,17 +77,18 @@ public sealed partial class Rooms
         })};
     }
 
-    private async Task<object> DeckList(Actor actor,string game,bool reveal,string cardId,bool labelsOnly,string[]? ids=null)
+    private async Task<object> DeckList(Actor actor,string game,bool reveal,string cardId,bool labelsOnly,string[]? ids=null,string room="")
     {
         if(!AllGames.Contains(game)) throw Fault.Invalid("Gioco sconosciuto.");
         await using var db=await pool.OpenConnectionAsync();
+        if(room!="") await Identity.RequireOwner(db,room,actor);
         var cards=await db.Rows("""
             SELECT origin||':'||id,origin,deck,state,revision,plays,scope,difficulty,
                 CASE WHEN $4 THEN coalesce(body->>'answer',body->>'name',body->>'title','') END,
                 CASE WHEN $4 THEN coalesce(category,'') END,
                 CASE WHEN $5 THEN body::text END,
                 CASE WHEN $4 AND game='zoom' THEN (body->'photoCredit'->>'pageId')::int END
-            FROM deck_entries WHERE room_id IS NULL AND owner_id=$1 AND game=$2 AND ($3='' OR origin||':'||id=$3)
+            FROM deck_entries WHERE (room_id IS NULL OR room_id=$7) AND owner_id=$1 AND game=$2 AND ($3='' OR origin||':'||id=$3)
                 AND (cardinality($6::text[])=0 OR origin||':'||id=ANY($6))
             ORDER BY deck,origin,id
             """,r=>{
@@ -102,7 +103,7 @@ public sealed partial class Rooms
                     if(!labelsOnly) item["card"]=JsonNode.Parse(r.GetString(10));
                 }
                 return item;
-            },actor.Id,game,cardId,reveal,reveal && !labelsOnly,ids??Array.Empty<string>());
+            },actor.Id,game,cardId,reveal,reveal && !labelsOnly,ids??Array.Empty<string>(),room);
         return new {cards};
     }
 

@@ -11,6 +11,7 @@ import { PortraitArchive } from './PortraitArchive';
 import { Players } from './Players';
 import { Screens } from './Screens';
 import { GenerationPreferences, TraceSteps, linkLabel, type LinkStatus } from './Generation';
+import './decks.css';
 
 type Controller = NonNullable<RoomView['controllers']>[number];
 

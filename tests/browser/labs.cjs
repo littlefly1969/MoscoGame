@@ -49,6 +49,15 @@ async function run() {
     assert.equal(screens.length, 1);
     const frame = id => page.frameLocator('iframe[src$="/schermo/' + id + '"]');
     const host = frame('regia');
+    const allGames = async role=>{
+      const expected=['Domande','Parole vietate','Disegno','Indovina cosa disegno','Morphing',
+        'Lettura delle labbra','Scova la parola','Ghigliottina','Mimo','Indovina chi sono',
+        'Metti in ordine','Indovina la canzone'];
+      assert.equal(await host.locator('.game-choice').count(),expected.length);
+      for (const name of expected) await host.getByRole(role,{name,exact:true}).waitFor();
+      const order=host.locator('.game-choice').filter({hasText:'Metti in ordine'});
+      await order.getByText('Simultanea · senza pulsante',{exact:true}).waitFor();
+    };
     const tv = frame(screens[0].id);
     const seat = name => players.find(s => s.name === name);
     const phone = name => frame(seat(name).id);
@@ -140,12 +149,12 @@ async function run() {
     await button(host,'Deseleziona tutte').click();
     await host.getByText(/Per Indovina la canzone serve un lettore/).waitFor({state:'hidden'});
     await button(host,'Seleziona tutte').click();
-    const games = host.locator('.weight-row input[type=checkbox]');
-    assert.equal(await games.count(),12);
+    await allGames('checkbox');
     assert.equal(await host.locator('.weight-row input:checked').count(),12);
     assert.ok(await host.getByRole('checkbox',{name:'Indovina la canzone',exact:true}).isChecked());
     await host.getByLabel('Modalità di gioco').selectOption('manual');
-    assert.equal(await host.locator('input[name=game]').count(),12);
+    assert.equal(await host.locator('fieldset.game-select').count(),1);
+    await allGames('radio');
     await host.getByRole('radio',{name:'Indovina la canzone',exact:true}).check();
     await host.getByLabel('Lettore audio').selectOption({label:'Salotto · 1 brano'});
     const start = button(host,'Avvia la partita');

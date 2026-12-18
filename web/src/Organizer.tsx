@@ -1,5 +1,5 @@
 import { ArrowRight, Clipboard, KeyRound, Monitor, Plus, Settings2 } from 'lucide-react';
-import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { api, message, type Game, type GenerationProfile, type Move, type RoomView, type Team, type VisibilityRule } from './api';
 import { getCode, makeQr, Notice } from './ui';
 import { games } from './visuals';
@@ -9,12 +9,8 @@ import { PolicyEditor, initialPolicies } from './GamePolicies';
 import { PortraitSource } from './PortraitSource';
 import { Screens } from './Screens';
 import { family, GenerationPanel, useChatSettings } from './Generation';
-
 import { SketchSource, emptyFilter } from './Sketch';
-import { BoardEditor, defaults, WordPasses } from './Board';
-
-
-const PortraitArchive = lazy(() => import('./PortraitArchive').then(m => ({default:m.PortraitArchive})));
+import { BoardEditor, defaults, GameChoice, WordPasses, type GameAvailability } from './Board';
 
 type Controls = {
   room: RoomView;
@@ -32,11 +28,10 @@ function playerStatus(player: AudioPlayer, roomId: string, allowEmptyEcho: boole
   return '';
 }
 
-function usePlayers(enabled: boolean, localOnly: boolean) {
+function usePlayers(localOnly: boolean) {
   const [players, setPlayers] = useState<AudioPlayer[]>([]);
   const [status, setStatus] = useState('');
   useEffect(() => {
-    if (!enabled) return;
     const scope = new AbortController();
     let timer: number;
     const refresh = async () => {
@@ -57,7 +52,7 @@ function usePlayers(enabled: boolean, localOnly: boolean) {
     setStatus('Ricerca dei lettori…');
     void refresh();
     return () => { scope.abort(); window.clearTimeout(timer); };
-  }, [enabled,localOnly]);
+  }, [localOnly]);
   return { players, status };
 }
 
@@ -73,7 +68,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const [automatic, setAutomatic] = useState(room.phase === 'lobby');
   const [board, setBoard] = useState(defaults);
   const music = automatic ? !!board.weights.music : game === 'music';
-  const { players, status } = usePlayers(automatic || music, !!room.lab);
+  const { players, status } = usePlayers(!!room.lab);
   const labMusicConsent = room.lab && music ? labConsent : undefined;
   const [freeChoice,setFreeChoice] = useState(true);
   const [seconds, setSeconds] = useState(games.quiz.seconds);
@@ -86,13 +81,11 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const [sketchFilter,setSketchFilter]=useState(emptyFilter);
   const morph=game==='morph';
   const usesMorph=uses('morph');
-  const morphImports=usesMorph && editor.choice('morph')==='imports';
-  const portraits=usesMorph && !morphImports;
   const usesSketch=uses('sketch');
   const songClues=uses('person') && editor.choice('person')==='songClues';
   const songArchive=music && editor.choice('music')==='songArchive';
   const archive = editor.archive;
-  const morphRow = editor.rows.find(row=>row.choice==='portraits');
+  const morphRow = editor.rows.find(row=>row.id==='morph');
   const generate = editor.ai.length>0;
   const musicAI = editor.ai.includes('music');
   const needsConsent = musicAI || songArchive;
@@ -111,16 +104,42 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const executors = nextMembers.filter(member => nextMembers.length === 1 || member.id !== nextTeam.officialId);
   const selectedExecutor = executors.some(member => member.id === executor) ? executor : '';
   const ready = room.teams.length >= 2 && room.teams.every(team => team.officialId);
-  const blocked = disabled || starting || !ready || !!guideError || editor.missing.length>0 || (automatic && (!Object.keys(board.weights).length ||
-    (!!board.weights.mime && room.teams.some(t=>room.members.filter(p=>p.teamId===t.id).length<2)))) || (!automatic && game === 'mime' && nextMembers.length < 2) || (generate && !profile.audience.trim())
-    || (music && (!playerReady || (needsConsent && !musicConsent) || (room.lab && !labConsent))) || (portraits && !archive.ready);
+  const musicAvailable = players.some(p=>!playerStatus(p,room.id,needsConsent));
+  const mimeAvailable = automatic
+    ? room.teams.length>=2 && room.teams.every(t=>room.members.filter(p=>p.teamId===t.id).length>=2)
+    : nextMembers.length>=2;
+  const availability:GameAvailability = id=>{
+    if(id==='mime' && !mimeAvailable) return {warning:true,text:automatic?'Servono due persone per squadra':'Servono due persone in turno'};
+    if(id==='music' && !musicAvailable) return {warning:true,text:status || (room.lab?'Serve un lettore locale con brani':'Serve un lettore attivo con brani')};
+    const {count,choice,loaded,quota}=editor.inspect(id);
+    if(choice==='generate') return {text:'AI dinamica'};
+    if(choice==='player') return {text:playerReady?'Lettore selezionato':'Scegli il lettore audio'};
+    if(id==='morph'?archive.error:editor.error) return {warning:true,text:'Verifica archivio non riuscita'};
+    if(!loaded) return {text:'Verifica carte…'};
+    if(!count) {
+      if(id==='morph') return {warning:true,text:archive.items?.length?'Nessuna foto disponibile nei filtri':'Servono personaggi con foto'};
+      if(id==='sketch') return {warning:true,text:'Mancano disegni approvati'};
+      if(id==='words') return {warning:true,text:'Mancano carte nel mazzo'};
+      if(choice==='songClues'||choice==='songArchive') return {warning:true,text:'Nessuna canzone nel mazzo'};
+      return {warning:true,text:'Mazzo vuoto · opzione AI'};
+    }
+    if(id==='morph') return count<quota.min
+      ? {warning:true,text:count+' su '+quota.min+' personaggi richiesti'}
+      : {text:count+(count===1?' personaggio con foto':' personaggi con foto')};
+    const unit=count===1?'carta':'carte';
+    if(count<quota.min) return {warning:true,text:count+' '+unit+' su '+quota.min+' richieste'};
+    return {text:count+' '+unit+' nel mazzo'};
+  };
+  const blocked = disabled || starting || !ready || !!guideError || editor.missing.length>0
+    || (automatic && !Object.keys(board.weights).length) || (uses('mime') && !mimeAvailable) || (generate && !profile.audience.trim())
+    || (music && (!playerReady || (needsConsent && !musicConsent) || (room.lab && !labConsent))) || (usesMorph && !archive.items);
 
 
   return (
     <section className="sheet start-panel" aria-labelledby="start-title">
       <div className="section-heading">
         <h2 id="start-title">{initial ? 'Imposta la partita' : 'Prossima prova'}</h2>
-        {nextTeam && <span className="phase-label">Turno di {nextTeam.name}</span>}
+        {nextTeam && <span className="phase-label">{!automatic && simultaneous ? "Prova simultanea" : "Turno di "+nextTeam.name}</span>}
       </div>
       {initial && <label className="mode-selector">Modalità di gioco
         <select value={automatic ? 'board' : 'manual'} onChange={event=>{
@@ -139,49 +158,39 @@ export function StartPanel({ room, send, disabled }: Controls) {
         void send(automatic ? {
           type:'board',board,rounds,sketchFilter:usesSketch?sketchFilter:undefined,policies,profile:activeProfile,sources:editor.sources,
           songClues, songArchive, labMusicConsent, musicConsent: needsConsent && musicConsent, echoSong, playerId: music ? playerId : undefined,
-          morphImports,...archive.move
+          ...(usesMorph ? archive.move : {})
         } : {
           playerId: music ? playerId : undefined,
           profile: activeProfile, provider: generate ? 'chatgpt' : undefined,
           songClues, songArchive, labMusicConsent, echoSong, musicConsent: needsConsent ? musicConsent : undefined,
           type: 'start', game, sketchFilter:usesSketch?sketchFilter:undefined, memberId: publicGame ? undefined : selectedExecutor || undefined, seconds, passes: game === 'words' ? passes : undefined,
           responseSeconds: publicGame && !simultaneous ? responseSeconds : undefined, rounds: initial ? rounds : undefined,
-          policies, generate, sources:editor.sources, morphImports, cardId:editor.cardId||undefined,
-          ...archive.move,
+          policies, generate, sources:editor.sources, cardId:editor.cardId||undefined,
+          ...(usesMorph ? archive.move : {}),
         }).finally(() => setStarting(false));
       }}>
         <fieldset className="stack" disabled={starting}>
-          {automatic ? <BoardEditor board={board} musicAvailable={players.some(p=>!playerStatus(p,room.id,needsConsent))} change={next=>{
+          {automatic ? <BoardEditor board={board} musicAvailable={musicAvailable} availability={availability} change={next=>{
             if(next.weights.music!==board.weights.music) clearConsent();
             setBoard(next);
           }} room={room} rounds={rounds} setRounds={setRounds} /> : <>
-          {[
-            { title: 'Sfide al pulsante', ids: gameIds.filter(id => games[id].public && id !== 'order') },
-            { title: 'Prove di squadra', ids: gameIds.filter(id => !games[id].public) },
-            { title: 'Tutte le squadre in gioco', ids: gameIds.filter(id => id === 'order') },
-          ].map(group => <fieldset className="game-select" key={group.title}>
-            <legend>{group.title}</legend>
-            {group.ids.map(id => {
-              const { title, color, Icon } = games[id];
-              return <label key={id} className={`game-option tile-${color}`}>
-                <input type="radio" name="game" value={id} checked={id === game}
-                  onChange={() => {
-                    setGame(id);
-                    setSeconds(id === 'morph' ? 30 : games[id].seconds);
-                    setResponseSeconds(games[id].response);
-                    clearConsent();
-                    editor.setCardId('');
-                  }} />
-                <Icon size={22} aria-hidden="true" /><span>{title}</span>
-              </label>;
-            })}
-          </fieldset>)}
+          <fieldset className="game-select">
+            <legend>Scegli una prova · {gameIds.length} giochi</legend>
+            {gameIds.map(id=><GameChoice key={id} id={id} selected={id===game} availability={availability}
+              choose={()=>{
+                setGame(id);
+                setSeconds(id === 'morph' ? 30 : games[id].seconds);
+                setResponseSeconds(games[id].response);
+                clearConsent();
+                editor.setCardId('');
+              }}/>)}
+          </fieldset>
           <div className="party-admin-summary">
             <strong>{songClues ? 'Indovina la canzone dagli indizi' : games[game].title}</strong>
             <p>{songClues ? 'Scopri il titolo con cinque indizi progressivi, senza ascoltare il brano.' : games[game].description}</p>
             {game === 'person' && <p>Il punteggio scende da 5 a 1 e si ferma alla prenotazione.</p>}
             {music && <p>Per giocare senza audio scegli «Indovina chi sono» e poi «Canzoni dagli indizi» come fonte.</p>}
-            {simultaneous && <p>3 punti per ogni ordine esatto; nessun vantaggio di velocità, una risposta per squadra.</p>}
+            {simultaneous && <p>Ogni ordine esatto vale 3 punti. La velocità non dà punti extra.</p>}
           </div>
           <p className="hint">{game === 'words'
             ? 'Chi descrive preme Superata o Salta. Tutti gli avversari vedono la carta e il loro telefono ufficiale conferma o segnala un errore.'
@@ -205,14 +214,14 @@ export function StartPanel({ room, send, disabled }: Controls) {
           </div>
           </>}
           <RoundSourcesPanel editor={editor} automatic={automatic} onMusicChange={clearConsent}
-            portraitPanel={morphRow && <PortraitSource source={archive} profile={profile} change={setProfile}
+            portraitPanel={morphRow && <PortraitSource source={archive}
               quota={morphRow.quota} refresh={editor.refresh}/>}/>
           {usesSketch && <SketchSource value={sketchFilter} change={setSketchFilter} decks={editor.sources.sketch?.decks} />}
           {uses('words') && <p className="hint">Parole vietate pesca solo dai mazzi selezionati. Prevedi più carte per turno, anche per i salti.</p>}
           {uses('person') && editor.choice('person')==='deck' && !editor.cardId &&
             <p className="hint">Indovina chi sono usa le carte con cinque indizi e le schede dei personaggi approvati. Usa Scegli mazzi per limitare la selezione.</p>}
           {(songClues || songArchive) && <>
-            {!generate && !portraits && <label>Difficoltà delle canzoni
+            {!generate && <label>Difficoltà delle canzoni
               <select value={profile.difficulty} onChange={event => setProfile({...profile,
                 difficulty: Number(event.target.value) as GenerationProfile['difficulty']})}>
                 <option value={1}>Facile</option><option value={2}>Media</option><option value={3}>Difficile</option>
@@ -221,8 +230,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
             <p className="hint">Il gioco sceglie una scheda approvata vicina alla difficoltà indicata, senza ripetere i brani.
               {songClues && ' Per gli indizi non serve il lettore audio.'}</p>
           </>}
-          {morphImports && <p className="hint">Il Morphing userà solo le sequenze PNG già importate.</p>}
-          {portraits && starting && <p className="hint" role="status">Preparazione del Morphing in corso. Il tempo partirà a sequenza pronta.</p>}
+          {usesMorph && starting && <p className="hint" role="status">Preparazione del Morphing in corso. Il tempo partirà a sequenza pronta.</p>}
           {music && <>
             <label>Lettore audio
               <select value={playerReady || echo ? playerId : ''} onChange={event => { setPlayerId(event.target.value); clearConsent(); setFreeChoice(true); }} required>
@@ -281,7 +289,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
         </fieldset>
         <button type="submit" className="button button-primary"
           disabled={blocked}>
-          {automatic ? 'Avvia il tabellone' : starting && (generate || portraits) ? 'Preparazione della prova…' : initial ? 'Avvia la partita' : 'Avvia la prova'}
+          {automatic ? 'Avvia il tabellone' : starting && (generate || usesMorph) ? 'Preparazione della prova…' : initial ? 'Avvia la partita' : 'Avvia la prova'}
           <ArrowRight size={20} aria-hidden="true" />
         </button>
       </form>
@@ -428,7 +436,6 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
         {messageText && <Notice>{messageText}</Notice>}
         {!room.lab && <>
         <Screens roomId={room.id} />
-        <Suspense fallback={<p>Caricamento dei volti…</p>}><PortraitArchive roomId={room.id} /></Suspense>
         <h3>Associazione TV temporanea</h3>
         <form className="compact-form" onSubmit={submitPair}>
           <label>Codice visualizzato sulla TV<input value={pairCode} onChange={event => setPairCode(getCode(event.target.value))}

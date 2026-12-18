@@ -5,7 +5,7 @@ import socketserver
 import threading
 import time
 from chatlink import Connector
-from portraits import photo, POINTS, assert_endpoint
+from portraits import photo, POINTS, assert_endpoint, assert_neutral, set_active
 from run import MoscoGameIntegration, loopback_origin
 
 
@@ -34,58 +34,58 @@ def exercise_morph(case, owner, other, preview, portrait, profile):
         return case.expect(owner.request("GET", catalog))["items"]
 
     face, = faces()
-    case.assertTrue(face["approvedPerson"] and face["available"] and face["personKey"])
+    case.assertTrue(face["available"] and face["personKey"])
     case.assertEqual(face["deck"], "Teatro")
     case.assertNotIn("Stella Verde", str(face))
-    case.assertFalse({"aliases", "source", "points", "license"} & face.keys())
+    case.assertFalse({"name", "aliases", "source", "points", "license"} & face.keys())
     case.expect(other.request("GET", catalog), 403)
     case.assertFalse(case.expect(other.request("GET", "/api/portraits?forGame=true"))["items"])
     deck = "/api/decks/morph"
     initial, = case.expect(owner.request("GET", deck))["cards"]
-    case.assertEqual((initial["deck"], initial["uses"]), ("Teatro", 0))
-    options = dict(portraits=True, portraitScope="all", profile=profile,
+    case.assertEqual((initial["deck"], initial["uses"], initial["origin"]), ("Teatro", 0, "people"))
+    case.expect(owner.request("POST", deck + "/export", {"ids": [initial["id"]]}), 400)
+    options = dict(portraitScope="all", profile=profile,
                    sources={"morph": {"mode": "deck", "decks": ["Teatro"]}})
-    # A missing explicit mask and a different deck cannot trigger a substitute.
-    stale = case.move(owner, room, "start", game="morph", seconds=4, maskId="deleted", status=403, **options)
-    case.assertIn("maschera", stale["error"])
     case.move(owner, room, "start", game="morph", seconds=4, status=400,
-              portraits=True, sources={"morph": {"mode": "deck", "decks": ["Altro"]}})
+              sources={"morph": {"mode": "deck", "decks": ["Altro"]}})
     playing = case.start(owner, room, "morph", seconds=4, **options)
     case.assertEqual(playing["generationResult"]["source"], "archive")
-    case.assertEqual(playing["card"]["frame"], "data:image/png;base64," + preview[0])
+    case.assertTrue(playing["card"]["frame"] == "data:image/png;base64," + preview[0])
+    assert_neutral(case, playing["card"]["frame"])
     case.assertFalse(faces()[0]["available"])
-    case.assertNotIn("Stella Verde", str(case.room_view(other, room["id"])))
-    time.sleep(3.2)
-    assert_endpoint(case, case.room_view(other, room["id"])["card"]["frame"], portrait)
+    hidden = str(case.room_view(other, room["id"]))
+    case.assertNotIn("Stella Verde", hidden)
+    case.assertNotIn("Diva del teatro", hidden)
+    # A corrected alias belongs to both games and does not change the canonical name.
+    closed = case.submit_correct(owner, case.move(owner, playing, "buzz"), "Diva del teatro")
+    case.assertEqual(closed["card"]["answer"], "Stella Verde")
+    assert_endpoint(case, closed["card"]["frame"], portrait)
 
-    # A board with two turns needs two distinct faces, even with no mask.
+    # Replacing a photo updates the approved sheet without making the person new to this room.
+    person, = case.expect(owner.request("GET", "/api/people/approved"))
+    url = "/api/people/approved/" + person["id"] + "/photo"
+    replacement = photo(27)
+    update = {**replacement, "revision": person["revision"]}
+    case.expect(other.request("POST", url, update), 403)
+    case.expect(owner.request("POST", url, {**update, "consent": False}), 400)
+    changed = case.expect(owner.request("POST", url, update))
+    case.assertTrue(changed["active"])
+    case.assertEqual(changed["revision"], person["revision"] + 1)
+    case.expect(owner.request("POST", url, update), 409)
+    case.assertFalse(faces()[0]["available"])
+    case.move(owner, closed, "repeat", status=400)
+    # A two-turn board requires two distinct approved subjects, not two versions of a photo.
     board, _ = case.teams(owner, [[owner], [other]])
     config = dict(rounds=1, board={"weights": {"morph": 1}, "countdown": 1}, **options)
     case.move(owner, board, "board", status=400, **config)
-    extra = case.expect(owner.request("POST", "/api/portraits", photo("Secondo volto", 123)))
-    case.expect(owner.request("POST", deck + "/move", {"deck": "Teatro", "ids": ["portrait:" + extra["id"]]}))
-    case.move(owner, board, "board", **config)
-
-    def wait(phase):
-        for _ in range(150):
-            view = case.room_view(owner, board["id"])
-            if view["phase"] == phase:
-                return view
-            case.assertNotEqual(view["phase"], "boardBlocked")
-            time.sleep(.1)
-        case.fail("Morphing did not reach " + phase)
-
-    ready = case.move(owner, wait("boardReady"), "confirmReady")
-    case.move(other, ready, "confirmReady")
-    case.assertEqual(wait("playing")["generationResult"]["source"], "archive")
-    cards = case.expect(owner.request("GET", deck))["cards"]
-    case.assertEqual(next(c for c in cards if c["id"] == initial["id"])["uses"], 2)
-    # An explicit Morphing deck overrides the person deck. Deactivation is immediate.
-    case.expect(owner.request("POST", deck + "/move", {"deck": "Volti scelti", "ids": [initial["id"]]}))
-    case.expect(owner.request("POST", "/api/portraits/" + face["id"] + "/status", {"active": False}))
-    withdrawn = next(f for f in faces() if f["approvedPerson"])
-    case.assertEqual((withdrawn["deck"], withdrawn["active"]), ("Volti scelti", False))
-    case.expect(owner.request("POST", "/api/portraits/" + face["id"] + "/status", {"active": True}))
+    set_active(case, owner, person, False)
+    case.assertFalse(faces())
+    case.move(owner, board, "start", game="morph", status=400, **options)
+    set_active(case, owner, person, True)
+    current = case.start(owner, board, "morph", seconds=4, **options)
+    case.assertTrue(current["card"]["frame"] == playing["card"]["frame"])
+    final = case.submit_correct(owner, case.move(owner, current, "buzz"), "Stella Verde")
+    assert_endpoint(case, final["card"]["frame"], replacement)
 
 
 def exercise(case, mock_photos=False):
@@ -160,8 +160,8 @@ def exercise(case, mock_photos=False):
     path, item = propose("Stella Verde")
     case.assertFalse(case.expect(owner.request("GET","/api/portraits"))["items"])
     case.assertFalse(case.expect(owner.request("GET","/api/portraits?forGame=true"))["items"])
-    portrait = photo("Nome ignorato", 12)
-    frames = post("/preview", dict(maskId="", points=POINTS, rgb=portrait["rgb"]))["frames"]
+    portrait = photo(12)
+    frames = post("/preview", dict(points=POINTS, rgb=portrait["rgb"]))["frames"]
     case.assertEqual(len(frames), 10)
     approve = {**item,"action":"approve","photo":portrait}
     post(path, {**approve,"sheet":{**item["sheet"],"clues":["Uno"]}}, 400)
@@ -170,12 +170,14 @@ def exercise(case, mock_photos=False):
     post(path, approve, 409)
     summary = get()["batches"][0]
     case.assertEqual((summary["state"],summary["approved"],summary["rejected"]), ("complete",1,1))
-    case.assertEqual(case.expect(owner.request("GET","/api/portraits"))["items"][0]["name"],"Stella Verde")
-    case.assertEqual(case.expect(owner.request("GET","/api/portraits?forGame=true"))["items"][0]["deck"],"Volti")
     record = get("/approved")[0]
+    case.assertTrue(record["hasPhoto"] and record["active"])
+    case.assertEqual(record["name"], "Stella Verde")
+    case.assertNotIn("Stella Verde", str(case.expect(owner.request("GET", "/api/portraits"))))
     case.assertFalse(get("/approved",other))
     data = get(path)["row"]
     data["sheet"]["clues"][0] = "Una correzione"
+    data["sheet"]["aliases"] = ["Diva del teatro"]
     change = dict(origin=record["id"],revision=data["revision"],sheet=data["sheet"])
     post("/approved",change,403,other)
     post("/approved",change)

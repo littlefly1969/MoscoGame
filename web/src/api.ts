@@ -20,7 +20,7 @@ export type RoomSummary = { lab?: boolean; id: string; name: string; phase: Phas
 export type Identity = { id: string; name: string; role: 'user' | 'tv' | 'guest'; canInvite?: boolean; persistent?: boolean; roomId?: string };
 export type Team = { id: string; name: string; officialId: string; score: number };
 export type Member = { id: string; name: string; teamId: string };
-export type Card = { id: string; game: Game; prompt: string; answer: string; forbidden: string[]; frames: string[]; items?: string[]; variants?: string[]; explanation?: string };
+export type Card = { id: string; game: Game; prompt: string; answer: string; forbidden: string[]; items?: string[]; variants?: string[]; explanation?: string };
 export type Sketch = { durationMs:number; elapsedMs:number; steps:number; lines:number[][] };
 export type SketchFilter = {scope:string; category:string; difficulty:number; audience:string};
 export type CardView = { songFacts?: string[] | null; sketch?: Sketch; maskedWords: string[]; items?: string[]; prompt: string; answer: string; forbidden: string[]; frame: string; frameIndex: number; explanation?: string };
@@ -67,7 +67,7 @@ export type GamePolicy = {
   penaltyPoints: number; skipWindows: number; finalSeconds: number; readmitFinal: boolean;
 };
 export type GamePolicies = { defaults: GamePolicy; overrides: Partial<Record<Game, GamePolicy>> };
-export type PortraitScope = 'mine' | 'all' | 'global' | 'private' | 'room';
+export type PortraitScope = 'mine' | 'all' | 'global' | 'private';
 
 export type Move = {
   type: Action; board?: BoardOptions; sources?: RoundSources;
@@ -82,7 +82,7 @@ export type Move = {
   policies?: GamePolicies;
   sketchFilter?: SketchFilter;
   songClues?: boolean; songArchive?: boolean; labMusicConsent?: boolean;
-  morphImports?: boolean; portraits?: boolean; portraitScope?: PortraitScope; category?: string; maskId?: string;
+  portraitScope?: PortraitScope; category?: string;
   generate?: boolean; provider?: 'chatgpt'; profile?: GenerationProfile; musicConsent?: boolean; echoSong?: boolean;
   cardId?: string;
   playerId?: string;
@@ -128,7 +128,7 @@ export async function api<T>(path: string, body?: unknown, signal?: AbortSignal,
   signal?.addEventListener('abort', close, { once: true });
   const generating = (path.startsWith('/api/prepared/') && path.endsWith('/regenerate')) ||
     path === '/api/generate' || path === '/api/chat/test' || (typeof body === 'object' && body !== null &&
-    (('type' in body && body.type === 'repeat') || ('generate' in body && body.generate === true) || ('portraits' in body && body.portraits === true)));
+    (('type' in body && body.type === 'repeat') || ('generate' in body && body.generate === true) || ('game' in body && body.game === 'morph')));
   const echoSong = path.startsWith('/api/echo/') && path.endsWith('/command') &&
     typeof body === 'object' && body !== null && 'action' in body &&
     (body.action === 'track' || body.action === 'advance');
@@ -274,7 +274,7 @@ export function useRoom(id: string, television = false) {
       return true;
     } catch (issue) {
       if (signal?.aborted) return false;
-      setError(issue instanceof ApiError && issue.status === 409 && !move.generate && !move.portraits && move.game !== 'music' && view.game !== 'music'
+      setError(issue instanceof ApiError && issue.status === 409 && !move.generate && move.game !== 'morph' && move.game !== 'music' && view.game !== 'music'
         ? 'Lo stato della partita è cambiato. Controlla la schermata aggiornata.'
         : message(issue));
       await refresh(signal);

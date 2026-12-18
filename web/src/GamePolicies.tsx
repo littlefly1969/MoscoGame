@@ -25,6 +25,7 @@ export function PolicyEditor({ game, seconds, value, change, overview }: {
   game: Game; seconds: number; value: GamePolicies; change: (next: GamePolicies) => void;
 }) {
   const [target, setTarget] = useState<Game | ''>('');
+  if (!overview && (!games[game].public || game==='order')) return null;
   const custom = target ? value.overrides[target] : undefined;
   const fields = custom ?? value.defaults;
   const current = value.overrides[game] ?? value.defaults;
@@ -38,6 +39,7 @@ export function PolicyEditor({ game, seconds, value, change, overview }: {
     <details>
       <summary>Regole delle prove pubbliche</summary>
       <div className="stack">
+        <p className="hint">Queste regole valgono solo per le prove al pulsante.</p>
         <label>Modifica regole
           <select value={target} onChange={event => setTarget(event.target.value as Game | '')}>
             <option value="">Predefinite per tutte le prove pubbliche</option>
@@ -71,8 +73,7 @@ export function PolicyEditor({ game, seconds, value, change, overview }: {
         <p className="hint">Il gioco verifica ogni risposta. Dopo un errore o alla scadenza del tempo per rispondere, applica le penalità e riapre le prenotazioni in automatico. Imposta a zero le penalità da disattivare. Le modifiche si salvano all’avvio della prova.</p>
       </div>
     </details>
-    {game === 'order' && <p className="hint policy-status">Metti in ordine: 3 punti per ogni soluzione esatta; nessuna penalità o finestra di prenotazione.</p>}
-    {!overview && games[game].public && game !== 'order' && <p className="hint policy-status">
+    {!overview && <p className="hint policy-status">
       <strong>{games[game].title}</strong> · {current.penaltyPoints ? '−' + current.penaltyPoints + ' pt' : 'Nessuna penalità in punti'} · {current.skipWindows
         ? 'Salta ' + current.skipWindows + (current.skipWindows === 1 ? ' finestra' : ' finestre') : 'Nessun salto'}
       {Number.isFinite(seconds) && <><br />{game === 'morph'

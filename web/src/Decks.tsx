@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Activity, ArrowLeft, ArrowRight, BookOpenCheck, CirclePlus, FolderOpen, Images, LayoutGrid,
+import { Activity, ArrowLeft, ArrowRight, BookOpenCheck, CirclePlus, FolderOpen, LayoutGrid,
   RefreshCw, Settings2, Music2, ArrowLeftRight, UsersRound, Search } from 'lucide-react';
 import { api, message, type Game } from './api';
 import { Loading, Notice } from './ui';
 import { games } from './visuals';
 import { PersonalChat } from './Resources';
-import { PortraitArchive } from './PortraitArchive';
 import { PersonBatches } from './PersonBatches';
 import { SketchArchive } from './SketchArchive';
 import { PreparationArchive } from './PreparationArchive';
@@ -25,7 +24,6 @@ const sections=[
   ['manage','Gestione mazzi',FolderOpen],
   ['import','Importa ed esporta',ArrowLeftRight],
   ['people','Personaggi',UsersRound],
-  ['portraits','Volti e maschere',Images],
   ['songs','Canzoni',Music2],
   ['activity','Attività',Activity],
   ['ai','Configurazione AI',Settings2]
@@ -37,13 +35,13 @@ const gamePage=(page:Page)=>page==='manage'||page==='generate'||page==='review';
 const available=(count:number)=>count===1?'disponibile':'disponibili';
 function sources(game:Game) {
   if (game==='music') return 'Lettore, mazzo o AI in partita';
-  if (game==='morph') return 'Volti o sequenze PNG';
+  if (game==='morph') return 'Personaggi approvati con foto';
   return ['sketch','words'].includes(game)?'Solo mazzo':'Mazzo o AI in partita';
 }
 const subheading:Partial<Record<Game,string>>={
   words:'Prepara le parole e i cinque divieti prima della partita.',
   sketch:'La matita riproduce solo i disegni approvati.',
-  morph:'Usa i volti attivi, inclusi i personaggi approvati con foto. Senza maschere attive la prova parte dalla maschera neutra. Puoi anche importare sequenze PNG.',
+  morph:'Il Morphing parte dalla maschera neutra e rivela solo foto attive di personaggi approvati. Usa gli stessi mazzi delle schede Personaggi.',
   person:'Prepara carte di indizi oppure usa i personaggi approvati con fotografia.',
   music:'L’archivio contiene le schede dei brani. Per ascoltarli serve un lettore o un Echo.'
 };
@@ -56,7 +54,7 @@ function Overview({data,go,activity}:{data:Summary[];go:Go;activity:boolean}) {
     (filter==='all'||filter==='review'&&d.draft||filter==='empty'&&!d.approved||filter==='active'&&d.approved)&&
     [games[d.game].title,d.game==='music'?'canzoni musica brani indizi':'',...d.decks.map(x=>x.name)]
       .some(v=>v.toLocaleLowerCase('it').includes(term)));
-  const totals=(key:'approved'|'draft'|'pending')=>data.reduce((sum,d)=>sum+d[key],0);
+  const totals=(key:'approved'|'draft'|'pending')=>data.reduce((sum,d)=>d.game==='morph'?sum:sum+d[key],0);
   return <section className="stack">
     <div className="deck-metrics">
       <div><strong>{totals('approved')}</strong><span>Disponibili</span></div>
@@ -105,7 +103,7 @@ function Overview({data,go,activity}:{data:Summary[];go:Go;activity:boolean}) {
       })}
     </ul>:<p className="empty-copy">{activity?'Nessun lotto in attesa e nessuna bozza da approvare.':'Nessun gioco con questi filtri.'}</p>}
     <p className="hint">Il totale include le carte condivise con te. I mazzi non includono carte di esempio.
-      I lotti dei personaggi alimentano sia gli indizi sia l’archivio volti.</p>
+      Le schede Personaggi con foto si usano sia con gli indizi sia nel Morphing. Il totale le conta una sola volta.</p>
     {activity && <button className={chip} onClick={()=>go('ai')}>Diagnostica ChatGPT</button>}
   </section>;
 }
@@ -114,13 +112,7 @@ function Prepare({game,review,changed,go,initialCard}: {
   game:Game;review:boolean;changed:()=>void;go:Go;initialCard?:string;
 }) {
   const view=review?'review':'generate';
-  if(game==='morph') return <div className="stack">
-    <div className="button-row">
-      <button className={chip} onClick={()=>go('portraits')}>Carica volti o maschere</button>
-      <button className={chip} onClick={()=>go('import','morph')}>Importa sequenze PNG</button>
-    </div>
-    <PersonBatches expanded changed={changed}/>
-  </div>;
+  if(game==='morph') return <PersonBatches expanded changed={changed}/>;
   if(game==='sketch') return <SketchArchive view={view} initialCard={initialCard} changed={changed}/>;
   return <div className="stack">
     {game==='person' && <div className="button-row">
@@ -210,17 +202,16 @@ export function Decks({navigate,url}:{navigate:(to:string)=>void;url:URL}) {
               {page!=='generate' && <button className={chip} onClick={()=>go('generate')}>Prepara carte</button>}
               {page!=='review' && <button className={chip} onClick={()=>go('review')}>Rivedi carte</button>}
               {page!=='manage' && <button className={chip} onClick={()=>go('manage')}>Gestisci mazzi</button>}
-              {game==='person' && page==='manage' && <button className={chip} onClick={()=>go('people')}>Personaggi con foto</button>}
+              {(game==='person'||game==='morph') && page==='manage' && <button className={chip} onClick={()=>go('people')}>Personaggi con foto</button>}
             </div>
           </div>
           {page==='manage'?<DeckManager game={game} key={game} changed={refresh} review={(origin,id)=>
-            go(origin==='portrait'?'portraits':origin==='people'?'people':'review',game,id)}/>:
+            go(origin==='people'?'people':'review',game,id)}/>:
             <Prepare key={game+page+initialCard} game={game} review={page==='review'} changed={refresh} go={go}
               initialCard={initialCard}/>}
         </>}
         {page==='import' && <CardLibrary key={game} initial={game} manage={id=>go('manage',id)} generate={id=>go('generate',id)}/>}
         {page==='people' && <PersonBatches key={initialCard} expanded initialCard={initialCard}/>}
-        {page==='portraits' && <PortraitArchive key={initialCard} expanded initialCard={initialCard}/>}
         {page==='songs' && <PreparationArchive kind="song"/>}
         {page==='ai' && <PersonalChat/>}
       </div>

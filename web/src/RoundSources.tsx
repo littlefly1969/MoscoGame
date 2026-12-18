@@ -6,7 +6,7 @@ import { ProfileFields } from './Generation';
 import { games } from './visuals';
 import './round-sources.css';
 
-type Choice = 'deck' | 'generate' | 'player' | 'songArchive' | 'songClues' | 'portraits' | 'imports';
+type Choice = 'deck' | 'generate' | 'player' | 'songArchive' | 'songClues';
 type Deck = { name:string; count:number; origin:string };
 type Inventory = { games: { game:Game; decks:Deck[] }[] };
 type GameSettings = Partial<Record<Game, {choice:Choice; source:RoundSource}>>;
@@ -15,14 +15,12 @@ const ids = Object.keys(games) as Game[];
 const labels:Record<Choice,string> = {
   deck:'Mazzo', generate:'AI dinamica · ChatGPT', player:'Catalogo del lettore',
   songArchive:'Archivio canzoni approvate', songClues:'Canzoni dagli indizi · senza audio',
-  portraits:'Archivio volti e personaggi', imports:'Sequenze PNG importate',
 };
 function choices(game:Game):Choice[] {
   switch(game) {
     case 'music': return ['player','songArchive','generate'];
     case 'person': return ['deck','songClues','generate'];
-    case 'morph': return ['portraits','imports'];
-    case 'sketch': case 'words': return ['deck'];
+    case 'morph': case 'sketch': case 'words': return ['deck'];
     default: return ['deck','generate'];
   }
 }
@@ -60,7 +58,6 @@ function decksFor(inventory:Inventory|undefined, game:Game, choice:Choice) {
   const available=inventory?.games.find(row=>row.game===target)?.decks??[];
   const result=new Map<string,number>();
   for (const deck of available) {
-    if(game==='morph' && deck.origin!=='import') continue;
     if(deck.count>0) result.set(deck.name,(result.get(deck.name)??0)+deck.count);
   }
   return result;
@@ -81,11 +78,11 @@ export function useRoundSources(room:RoomView, automatic:boolean, game:Game, boa
       .then(data=>{if(!c.signal.aborted)setInventory(data);})
       .catch(e=>{if(!c.signal.aborted)setError(message(e));});
     window.addEventListener('focus',refresh);
-    window.addEventListener('mosco-portraits-changed',refresh);
+    window.addEventListener('mosco-people-changed',refresh);
     return ()=>{
       c.abort();
       window.removeEventListener('focus',refresh);
-      window.removeEventListener('mosco-portraits-changed',refresh);
+      window.removeEventListener('mosco-people-changed',refresh);
     };
   },[room.id,revision]);
   const active=automatic ? ids.filter(id=>board.weights[id]) : [game];
@@ -97,23 +94,27 @@ export function useRoundSources(room:RoomView, automatic:boolean, game:Game, boa
     setSetup(previous=>({...previous,[id]:{choice,source}}));
   };
   const morph=get('morph');
-  const archive=usePortraitSource(room.id,active.includes('morph') && morph.choice==='portraits',morph.source.decks??[],revision);
+  const archive=usePortraitSource(room.id,morph.source.decks??[],revision);
   const sources:RoundSources={};
   const missing:string[]=[];
-  const rows=active.map(id=>{
+  const inspect=(id:Game)=>{
     const {source,choice}=get(id);
-    const decks=choice==='portraits'?archive.decks:decksFor(inventory,id,choice);
+    const decks=id==='morph'?archive.decks:decksFor(inventory,id,choice);
     const selected=source.decks??[];
     const names=selected.length?selected:[...decks.keys()];
-    const count=choice==='portraits'?archive.count:names.reduce((acc,name)=>acc+(decks.get(name)??0),0);
-    const quota=quotas.get(id)!;
+    const count=id==='morph'?archive.count:names.reduce((acc,name)=>acc+(decks.get(name)??0),0);
+    const quota=quotas.get(id)??{min:1,max:1};
     const usesDeck=choice!=='player' && choice!=='generate';
-    if(usesDeck && (choice==='portraits'?archive.items:inventory) && !cardId && count<quota.min) missing.push(games[id].title);
+    const loaded=!!(id==='morph'?archive.items:inventory);
+    return {id,choice,source,decks,count,quota,usesDeck,loaded};
+  };
+  const rows=active.map(inspect);
+  for(const {id,usesDeck,loaded,count,quota,source} of rows){
+    if(usesDeck && loaded && !cardId && count<quota.min) missing.push(games[id].title);
     sources[id]=source;
-    return {id,choice,source,decks,count,quota,usesDeck};
-  });
+  }
   const ai=rows.filter(row=>row.choice==='generate').map(row=>row.id);
-  return {rows,ai,archive,sources,change,choice:(id:Game)=>get(id).choice,missing,cardId,setCardId,
+  return {rows,ai,archive,sources,change,inspect,choice:(id:Game)=>get(id).choice,missing,cardId,setCardId,
     inventory,error,refresh,hasDeck:rows.some(row=>row.usesDeck)};
 }
 
@@ -150,7 +151,7 @@ function ManualPick({game,id,select,decks}:{game:Game;id:string;select:(id:strin
     if(!open) return;
     const c=new AbortController();
     setError('');
-    // Load only labels for this game, never every PNG sequence in the archive.
+    // Load only labels for this game when the organizer opens the picker.
     void api<{cards:ImportedCard[]}>('/api/decks/'+game+'?reveal=true&labelsOnly=true',undefined,c.signal)
       .then(({cards})=>{if(!c.signal.aborted)setItems(cards.filter(c=>c.origin==='import'&&c.state==='approved'));})
       .catch(e=>{if(!c.signal.aborted)setError(message(e));});
@@ -185,7 +186,7 @@ function SourceRow({row,editor,automatic,onMusicChange,children}:{
   const {title,Icon}=games[id];
   const change=(value:RoundSource)=>editor.change(id,choice,value);
   const customized=!!(source.instructions || source.difficulty || source.topic);
-  const selectable=!automatic && usesDeck && id!=='sketch' && choice!=='songArchive' && choice!=='songClues' && choice!=='portraits';
+  const selectable=!automatic && usesDeck && id!=='sketch' && choice!=='songArchive' && choice!=='songClues' && id!=='morph';
   const missing=editor.missing.includes(title);
   return <section className={'round-source-row'+(missing?' is-short':'')} aria-label={'Carte · '+title}>
     <div className="source-row-head">
@@ -194,7 +195,7 @@ function SourceRow({row,editor,automatic,onMusicChange,children}:{
         <span className="source-caption">{automatic && quotaLabel(quota)+' · '}
           {choice==='generate' ? (customized?'AI personalizzata':'Profilo della partita') :
           choice==='player'?'Dal lettore':editor.cardId?'Carta specifica':
-          choice==='portraits'?'Volti e personaggi approvati':
+          id==='morph'?'Maschera neutra':
           !editor.inventory?'Conteggio in corso…':count+(count===1?' carta':' carte')+(selected.length?' nei mazzi scelti':' in archivio')}</span>
       </div>
       {options.length>1 ? <label>
@@ -206,7 +207,7 @@ function SourceRow({row,editor,automatic,onMusicChange,children}:{
         }}>
           {options.map(key=><option key={key} value={key}>{labels[key]}</option>)}
         </select>
-      </label>:<span className="source-fixed">{id==='sketch'?'Disegni approvati':'Carte in archivio'}</span>}
+      </label>:<span className="source-fixed">{id==='sketch'?'Disegni approvati':id==='morph'?'Personaggi approvati con foto':'Carte in archivio'}</span>}
       {choice==='generate' ? <button className="button button-small button-outline" aria-label={'Personalizza · '+title}
         type="button" aria-expanded={open} onClick={()=>setOpen(!open)}><SlidersHorizontal size={16}/>Personalizza</button>
         : usesDeck && !editor.cardId && <button className="button button-small button-outline" type="button"
@@ -230,9 +231,9 @@ function SourceRow({row,editor,automatic,onMusicChange,children}:{
       </fieldset>)}
     {usesDeck && !editor.cardId && selected.length>0 && !open && <p className="hint">{selected.join(' · ')}</p>}
     {children}
-    {choice!=='portraits' && missing && <p className="source-warning">{quota.min===1?'Serve almeno una carta.':'Servono almeno '+quota.min+' carte.'} <a target="_blank" rel="noopener noreferrer"
+    {id!=='morph' && missing && <p className="source-warning">{quota.min===1?'Serve almeno una carta.':'Servono almeno '+quota.min+' carte.'} <a target="_blank" rel="noopener noreferrer"
       href={'/archivi/'+(choice==='songClues'?'music':id)}>Apri l’archivio ↗</a></p>}
-    {choice!=='portraits' && usesDeck && editor.inventory && !missing && count<quota.max && !editor.cardId &&
+    {id!=='morph' && usesDeck && editor.inventory && !missing && count<quota.max && !editor.cardId &&
       <p className="source-warning">Se il sorteggio assegna un turno in più, manca una carta. <a target="_blank" rel="noopener noreferrer"
         href={'/archivi/'+(choice==='songClues'?'music':id)}>Apri l’archivio ↗</a></p>}
     {selectable && <ManualPick key={choice} game={id} decks={selected} id={editor.cardId} select={editor.setCardId}/>}
@@ -252,7 +253,7 @@ export function RoundSourcesPanel({editor,automatic,onMusicChange,portraitPanel}
     {automatic && <p className="hint">Le quote a pari merito si decidono al sorteggio. Al via il server verifica le carte disponibili dopo filtri e doppioni.</p>}
     {editor.error && editor.hasDeck && <p role="alert">Conteggio non disponibile. {editor.error}</p>}
     {editor.rows.map(row=><SourceRow key={row.id} editor={editor} row={row} automatic={automatic} onMusicChange={onMusicChange}>
-      {row.choice==='portraits' && portraitPanel}
+      {row.id==='morph' && portraitPanel}
     </SourceRow>)}
     {editor.ai.length>0 && <p className="hint">Se la generazione fallisce puoi riprovare. La fonte resta quella selezionata.</p>}
   </section>;

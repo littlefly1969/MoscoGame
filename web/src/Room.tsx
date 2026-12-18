@@ -205,7 +205,7 @@ export function RoundStage({ room, syncedAt, live, disabled = true, send }: {
         {!closed && <Timer room={room} syncedAt={syncedAt} live={live} />}
       </div>
       <div className="turn-byline">
-        {room.simultaneous ? <strong>Tutte le squadre</strong> : mainTeam && <><TeamMark index={teamIndex(room, mainTeam.id)} />Turno di <strong>{mainTeam.name}</strong></>}
+        {room.simultaneous ? <strong>Prova simultanea · senza pulsante</strong> : mainTeam && <><TeamMark index={teamIndex(room, mainTeam.id)} />Turno di <strong>{mainTeam.name}</strong></>}
         {!closed && room.phase!=='feedback' && room.finalPhase && <span className="last-chance" role="status">Ultima possibilità</span>}
       </div>
       <AnswerOutcome room={room}/>

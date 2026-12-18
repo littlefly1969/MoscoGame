@@ -408,23 +408,6 @@ details > summary::marker { color: var(--lilac); }
 .invite-panel :focus-visible { outline-color: var(--ink); }
 .invite-qr { width: clamp(5rem, 10.5vw, 7.25rem); height: auto; border-radius: .68rem; flex-shrink: 0; }
 
-.game-select { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; }
-.game-option {
-  position: relative;
-  min-height: 4.75rem;
-  border-radius: .75rem;
-  align-items: start;
-  justify-items: start;
-  padding: .5rem .65rem;
-  color: var(--ink);
-  font-size: .85rem;
-  line-height: 1.2;
-  font-weight: 850;
-  cursor: pointer;
-}
-.game-option:has(input:checked) { box-shadow: inset 0 0 0 3px var(--ink), 0 0 0 2px var(--cream); }
-.game-option input { position: absolute; top: .55rem; right: .55rem; margin: 0; accent-color: var(--ink); }
-.game-option:focus-within { outline: 3px solid var(--cream); outline-offset: 2px; }
 .start-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: .6rem; }
 .organizer-controls { margin-top: .6rem; }
 .rule-list { display: grid; gap: .35rem; }
@@ -702,8 +685,6 @@ details > summary::marker { color: var(--lilac); }
   .main-nav .button { padding-inline: .5rem; }
   .nav-link { padding-inline: .35rem; }
   .nav-link span { display: none; }
-  .game-option { padding-inline: .38rem; font-size: .76rem; }
-  .game-option input { right: .37rem; }
   .button-small { font-size: .82rem; }
   .room-list a { grid-template-columns: minmax(0, 1fr) max-content max-content; }
   .room-list .room-icon { display: none; }

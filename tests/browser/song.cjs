@@ -59,7 +59,7 @@ async function song() {
     await button(host, 'Associa TV').click();
     await tv.locator('.tv-game .invite-qr').waitFor();
     await host.getByLabel('Modalità di gioco').selectOption('manual');
-    await host.locator('.game-option').filter({ hasText: 'Indovina la canzone' }).click();
+    await host.getByRole('radio',{name:'Indovina la canzone',exact:true}).check();
     await host.getByLabel('Lettore audio').selectOption({ label: 'Salotto · 1 brano' });
     await button(host, 'Avvia la partita').click();
     await audio.getByText('In ascolto', { exact: true }).waitFor();

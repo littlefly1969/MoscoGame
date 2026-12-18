@@ -6,7 +6,6 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Cable, CircuitBoard, Sparkles } from 'lucide-react';
 import { api, ApiError, message, type GenerationResult, type PlanReport, type RoomSummary, type RoomView } from './api';
 import { Notice } from './ui';
-import { PortraitArchive } from './PortraitArchive';
 import { Players } from './Players';
 import { Screens } from './Screens';
 import { GenerationPreferences, TraceSteps, linkLabel, type LinkStatus } from './Generation';
@@ -270,7 +269,7 @@ function Controllers() {
 const resourceSections = [
   { id: 'tv', label: 'TV' }, { id: 'buttons', label: 'Pulsanti ESP32' },
   { id: 'echo', label: 'Telecomando Echo' }, { id: 'audio', label: 'Lettori audio' },
-  { id: 'chat', label: 'ChatGPT personale' }, { id: 'portraits', label: 'Archivio volti e maschere' },
+  { id: 'chat', label: 'ChatGPT personale' },
   { id: 'people', label: 'Lotti personaggi' }, { id: 'sketches', label: 'Archivio disegni AI' },
   { id: 'words', label: 'Archivio parole vietate' }, { id: 'song', label: 'Archivio canzoni' }
 ] as const;
@@ -284,7 +283,7 @@ export function Resources({rooms,owner}: {rooms: RoomSummary[]; owner: string}) 
     {open && <div className="resource-layout-review">
       <nav className="resource-menu-review" aria-label="Risorse della regia">
         {resourceSections.map(item => <div key={item.id} className="resource-link">
-          {item.id==='portraits' && <p className="hint">Accesso rapido agli archivi</p>}
+          {item.id==='people' && <p className="hint">Accesso rapido agli archivi</p>}
           <button type="button" className={'button button-small ' + (selected === item.id ? 'button-primary' : 'button-outline')}
             aria-pressed={selected === item.id} onClick={() => setSelected(item.id)}>{item.label}</button>
         </div>)}
@@ -295,7 +294,6 @@ export function Resources({rooms,owner}: {rooms: RoomSummary[]; owner: string}) 
         {selected === 'echo' && <EchoRemote rooms={rooms} />}
         {selected === 'audio' && <Players />}
         {selected === 'chat' && <PersonalChat />}
-        {selected === 'portraits' && <PortraitArchive />}
         {selected === 'sketches' && <SketchArchive />}
         {selected === 'people' && <PersonBatches />}
         {(selected === 'words' || selected === 'song') && <PreparationArchive key={owner+selected} kind={selected} />}

@@ -30,8 +30,29 @@ export function WordPasses({ value, change }: { value?: number; change: (n: numb
   </label>;
 }
 
-export function BoardEditor({ board, change, rounds, setRounds, room, musicAvailable }: {
-  musicAvailable: boolean;
+export type GameAvailability = (id:Game)=>{text:string;warning?:boolean};
+
+export function GameChoice({id,selected,availability,choose,multiple=false}: {
+  id:Game; selected:boolean; availability:GameAvailability; choose:(checked:boolean)=>void; multiple?:boolean;
+}) {
+  const {title,Icon,color}=games[id];
+  const status=availability(id);
+  const mode=id==='order'?'Simultanea · senza pulsante':games[id].public?'Al pulsante':'Di squadra';
+  return <label className="game-choice">
+    <span className={'choice-icon tile-'+color}><Icon aria-hidden="true" size={20}/></span>
+    <span className="choice-label">
+      <strong>{title}</strong>
+      <span id={'game-mode-'+id}>{mode}</span>
+      <span id={'game-availability-'+id} className={status.warning?'choice-alert':'choice-count'}>{status.text}</span>
+    </span>
+    <input type={multiple?'checkbox':'radio'} name={multiple?undefined:'game'} value={id}
+      checked={selected} aria-label={title} aria-describedby={'game-mode-'+id+' game-availability-'+id}
+      onChange={event=>choose(event.target.checked)}/>
+  </label>;
+}
+
+export function BoardEditor({ board, change, rounds, setRounds, room, musicAvailable, availability }: {
+  musicAvailable: boolean; availability:GameAvailability;
   board: BoardOptions; change: (value: BoardOptions) => void; rounds: number; setRounds: (value: number) => void; room: RoomView;
 }) {
   const [presets, setPresets] = useState(saved);
@@ -70,8 +91,8 @@ export function BoardEditor({ board, change, rounds, setRounds, room, musicAvail
     {!!board.weights.words && <WordPasses value={board.wordPasses}
       change={wordPasses => change({...board, wordPasses})} />}
     <p className="hint">Prima di ogni prova il telefono ufficiale di ogni squadra deve confermare «Sono pronto».</p>
-    <h3>{rounds * room.teams.length} turni · {active.length} prove abilitate su {gameIds.length}</h3>
-    <p className="hint">Sposta i cursori per cambiare le frequenze. Le quote si normalizzano automaticamente. Nei tabelloni brevi alcune prove potrebbero non uscire.</p>
+    <h3>{gameIds.length} giochi · {active.length} selezionati · {rounds * room.teams.length} turni</h3>
+    <p className="hint">Scegli le prove e regola la frequenza con i cursori. Nei tabelloni brevi alcune prove potrebbero non uscire.</p>
     <div className="button-row">
       <button type="button" className="button button-outline button-small" onClick={() =>
         change({...board,weights:{...board.weights,...Object.fromEntries(eligible.map(k=>[k,board.weights[k]??10]))}})}>Seleziona tutte</button>
@@ -85,13 +106,11 @@ export function BoardEditor({ board, change, rounds, setRounds, room, musicAvail
       {!musicAvailable && !board.weights.music && <> Per Indovina la canzone serve un lettore {room.lab?'locale ':''}attivo con brani.
         {' '}<a href="/audio" target="_blank" rel="noopener noreferrer">Apri il lettore ↗</a></>}
     </p>}
-    <div>{gameIds.map(id => {
+    <div className="weight-list">{gameIds.map(id => {
       const n = board.weights[id] || 0;
-      const {title,Icon} = games[id];
       return <div key={id} className="weight-row">
-        <label><input type="checkbox" checked={!!n} onChange={e => weight(id,e.target.checked ? 10 : 0)} />
-          <Icon size={17} aria-hidden="true" />{title}</label>
-        <input type="range" min={1} max={100} disabled={!n} aria-label={'Peso di ' + title}
+        <GameChoice id={id} multiple selected={!!n} availability={availability} choose={checked=>weight(id,checked ? 10 : 0)} />
+        <input type="range" min={1} max={100} disabled={!n} aria-label={'Peso di ' + games[id].title}
           value={n || 1} onChange={e => weight(id,Number(e.target.value))} />
         <output>{n ? +(100*n/total).toFixed(1)+'%' : '—'}</output>
       </div>;

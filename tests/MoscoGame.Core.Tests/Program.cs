@@ -391,32 +391,45 @@ static void FinalWindow()
     True(Engine.Tick(instant.Match, instant.At(3)));
 }
 
+static List<string> PortraitFrames(int count) =>
+    Enumerable.Range(1, count).Select(i => $"portrait:{i:x32}").ToList();
+
 static void FinalMorphAndMusic()
 {
     var room = new TestRoom();
-    var frames = new List<string> { "portrait:" + new string('a', 32), "portrait:" + new string('5', 32) };
+    var frames = PortraitFrames(4);
+    const string importedPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQDC0HAAFYAN5yXxWBAAAAAElFTkSuQmCC";
     var morph = new Card { Id = "ritratto", Game = "morph", Answer = "Mario", Frames = frames };
     foreach (var invalid in new[] { "portrait:" + new string('a', 31), "portrait:" + new string('a', 33),
-        "data:image/svg+xml;base64,PHN2Zy8+", "portrait:" + new string('G', 32), "portrait:" + new string('F', 32), "portrait:" + new string('/', 32) })
+        importedPng, "data:image/svg+xml;base64,PHN2Zy8+", "portrait:" + new string('G', 32), "portrait:" + new string('F', 32), "portrait:" + new string('/', 32) })
     {
-        var bad = new Card { Id = "altro", Game = "morph", Answer = "Andre", Frames = [frames[0], invalid] };
+        var bad = new Card { Id = "altro", Game = "morph", Answer = "Andre", Frames = [frames[0], frames[1], frames[2], invalid] };
         MustReject(() => room.Start("morph", 0, seconds: 4, card: bad));
     }
+    foreach (var count in new[] { 3, 61 })
+        MustReject(() => room.Start("morph", 0, seconds: 4, card: new Card
+            { Id = "ritratto", Game = "morph", Answer = "Mario", Frames = PortraitFrames(count) }));
     foreach (var seconds in new[] { 3, 61 })
         MustReject(() => room.Start("morph", 0, seconds: seconds, card: morph));
     room.Apply("owner", new Move { Type = "start", Game = "morph", Seconds = 4, Policies = Rules(4, 3, 3, true) }, 0, morph);
     Equal(4, room.View("tv", 0).FrameCount);
     Equal(7000, room.View("tv", 0).RemainingMs);
-    Equal(frames[0], room.View("tv", 2.99).Card!.Frame);
+    Equal(frames[0], room.View("tv", 0).Card!.Frame);
+    Equal(frames[2], room.View("tv", 2.99).Card!.Frame);
     WrongAndResume(room, 0, 2.99);
     Equal(-4, room.Score(0));
     Equal(3, room.View("tv", 4.5).Card!.FrameIndex);
-    Equal(frames[1], room.View("tv", 4.5).Card!.Frame);
+    Equal(frames[^1], room.View("tv", 4.5).Card!.Frame);
     room.Send("p0", "buzz", 5.5);
     True(room.Match.FinalPhase);
     Equal(3000, room.View("tv", 6).RemainingMs);
-    Equal(frames[1], room.View("tv", 6).Card!.Frame);
+    Equal(frames[^1], room.View("tv", 6).Card!.Frame);
     Equal("", room.View("tv", 6).Card!.Answer);
+
+    // A persisted legacy image must not pass through the new projection.
+    room.Match.Card!.Frames[^1] = importedPng;
+    room.SaveAndLoad();
+    Equal("", room.View("tv", 6).Card!.Frame);
 
     var music = new TestRoom();
     music.Apply("owner", new Move { Type = "start", Game = "music", Seconds = 5, Policies = Rules(3, 1, 2) }, 0, Track());
@@ -969,10 +982,7 @@ static void SketchRound()
 static void Morphing()
 {
     var room = new TestRoom();
-    const string firstFrame = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQDC0HAAFYAN5yXxWBAAAAAElFTkSuQmCC";
-    const string futureFrame = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPoWPUfAAPvAjIIJqgkAAAAAElFTkSuQmCC";
-    var frames = Enumerable.Repeat(firstFrame, 10).ToList();
-    frames[3] = futureFrame;
+    var frames = PortraitFrames(10);
     room.Start("morph", at: 0, seconds: 10, responseSeconds: 4, card: new Card
     {
         Id = "morph-1", Game = "morph", Prompt = "Chi apparirà?", Answer = "Elia", Frames = frames,
@@ -1001,7 +1011,7 @@ static void Morphing()
     True(Engine.Tick(room.Match, room.At(53.5)));
     Equal(2, room.View("tv", 54.04).Card!.FrameIndex);
     Equal(3, room.View("tv", 54.05).Card!.FrameIndex);
-    Equal(futureFrame, room.View("tv", 54.05).Card!.Frame);
+    Equal(frames[3], room.View("tv", 54.05).Card!.Frame);
     Equal(7_000, room.View("tv", 54.05).RemainingMs);
     True(Engine.Tick(room.Match, room.At(61.05)));
     Equal("Elia", room.View("tv", 61.05).Card!.Answer);

@@ -15,7 +15,7 @@ if (args.Length == 0 || args.Contains("--help"))
         Uso: MoscoGame.Plus <quiz|words|draw|lips|discover|guillotine|mime|person|order> "<tema>" <uscita.json> [profilo] [modello] [--consent]
         Collega una regia: MoscoGame.Plus connect https://dominio [profilo] [modello] [--consent]
         Verifica locale: MoscoGame.Plus --self-test
-        Generazione e revisione usano il piano ChatGPT. Usa la regia per musica, fotografie e disegni AI.
+        Generazione e revisione usano il piano ChatGPT. Usa la regia per musica e disegni AI. Per il Morphing approva le foto in Personaggi.
         Per Parole vietate il file contiene tutte le carte revisionate del lotto.
         Rivedi il file e importalo da Carte e archivi → Importa ed esporta → Importa JSON in MoscoGame.
         """);

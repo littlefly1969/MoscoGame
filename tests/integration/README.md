@@ -26,6 +26,15 @@ python3 -B tests/integration/run.py --ca-file /percorso/certificato-locale.pem \
 | TV e SignalR | Abbinamento e uso singolo del codice segreto, sola lettura, viste filtrate, autorizzazione alla sottoscrizione e notifica della revisione via HTTPS Long Polling |
 | ESP32 | API con token per squadra, esclusività del buzzer, modalità buzz/risposta/timer, finestra obsoleta, deduplicazione e revoca |
 
+## Morphing e Personaggi
+
+```bash
+python3 -B tests/integration/portraits.py --ca-file /percorso/certificato-locale.pem
+python3 -B tests/integration/people.py --ca-file /percorso/certificato-locale.pem
+```
+
+Le prove preparano schede Personaggi tramite un connettore simulato e allegano immagini sintetiche. Confrontano il primo fotogramma con la maschera neutra dell’anteprima e i pixel finali con la foto approvata. Verificano anche il filtro del mazzo, la disattivazione e la sostituzione delle foto e il cambio di personaggio quando si ripete la prova. La suite principale controlla che una foto ritirata prima del conto alla rovescia blocchi il turno.
+
 ## Musica nel simulatore
 
 ```bash

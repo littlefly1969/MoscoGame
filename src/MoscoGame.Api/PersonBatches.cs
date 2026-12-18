@@ -26,7 +26,7 @@ public sealed partial class Rooms
 
     internal record ReviewAction(string Action,int Revision,PersonSheet? Sheet=null,PortraitUpload? Photo=null);
     internal record Correction(string Origin,PersonSheet Sheet,int Revision);
-    internal record Trial(string MaskId,byte[] Rgb,int[][] Points);
+    internal record Trial(byte[] Rgb,int[][] Points);
     private static string Encode<T>(T value)=>JsonSerializer.Serialize(value,Db.Json);
     private static T Decode<T>(string text)=>JsonSerializer.Deserialize<T>(text,Db.Json)!;
     private static Fault Changed()=>new(409,"La proposta è cambiata. Aggiorna il lotto.");
@@ -58,6 +58,10 @@ public sealed partial class Rooms
             await rooms.Approved(await auth.Authenticate(c)));
         group.MapPost("/approved",async (Correction body,Identity auth,HttpContext c,Rooms rooms)=>
             await rooms.Correct(await auth.Authenticate(c),body));
+        group.MapPost("/approved/{id}/status",async (string id,PortraitStatus body,Identity auth,HttpContext c,Rooms rooms)=>
+            await rooms.UpdatePersonPhoto(await auth.Authenticate(c),id,body.Active,null));
+        group.MapPost("/approved/{id}/photo",async (string id,PortraitUpload body,Identity auth,HttpContext c,Rooms rooms)=>
+            await rooms.UpdatePersonPhoto(await auth.Authenticate(c),id,true,body));
         group.MapPost("/preview",async (Trial body,Identity auth,HttpContext c,Rooms rooms)=>
             await rooms.PreviewFace(await auth.Authenticate(c),body,c.RequestAborted));
     }
@@ -160,8 +164,7 @@ public sealed partial class Rooms
     private static async Task<HashSet<string>> Known(NpgsqlConnection db,string owner)
     {
         var names=await db.Rows("""
-            SELECT metadata->>'name' FROM portraits WHERE NOT mask AND (owner_id=$1 OR scope='global')
-            UNION SELECT sheet->>'name' FROM people WHERE owner_id=$1 OR scope='global'
+            SELECT sheet->>'name' FROM people WHERE owner_id=$1 OR scope='global'
             """,r=>PersonSheet.Key(r.GetString(0)),owner);
         return names.ToHashSet();
     }
@@ -195,13 +198,12 @@ public sealed partial class Rooms
             var key=PersonSheet.Key(s.Name);
             if ((await Known(db,actor.Id)).Contains(key))
                 throw new Fault(409,"Personaggio già in archivio. Scarta e sostituisci la proposta.");
-            var saved=await InsertPortrait(db,actor,photo with {
-                Name=s.Name,Aliases=s.Aliases,Category=s.Category,Nationality=s.Nationality,Era=s.Era,
-                Difficulty=s.Difficulty,Scope=row.scope,Mask=false,Active=true,RoomId=""});
+            var person=Identity.Id();
+            var portrait=await SavePersonPhoto(db,actor,person,row.scope,s,photo);
             if (await db.Exec("""
-                INSERT INTO people(person_id,owner_id,scope,name_key,sheet,origin)
-                VALUES($1,$2,$3,$4,$5::jsonb,$6) ON CONFLICT DO NOTHING
-                """,saved.Person,actor.Id,row.scope,key,Encode(s),id)!=1) throw Changed();
+                INSERT INTO people(person_id,owner_id,scope,name_key,sheet,origin,portrait_id)
+                VALUES($1,$2,$3,$4,$5::jsonb,$6,$7) ON CONFLICT DO NOTHING
+                """,person,actor.Id,row.scope,key,Encode(s),id,portrait)!=1) throw Changed();
         }
         if (await db.Exec("""
             UPDATE person_drafts SET revision=revision+1,state=$3,sheet=coalesce(NULLIF($4,'')::jsonb,sheet),
@@ -226,8 +228,40 @@ public sealed partial class Rooms
     {
         await using var db=await pool.OpenConnectionAsync();
         return await db.Rows("""
-            SELECT origin,sheet->>'name',scope,person_id FROM people WHERE owner_id=$1 ORDER BY sheet->>'name'
-            """,r=>new {id=r.GetString(0),name=r.GetString(1),scope=r.GetString(2),personId=r.GetString(3)},actor.Id);
+            SELECT p.origin,p.sheet->>'name',p.scope,p.person_id,f.id IS NOT NULL,coalesce(f.active,false),d.revision
+            FROM people p JOIN person_drafts d ON d.id=p.origin AND d.state='approved'
+            LEFT JOIN portrait_catalog f ON f.id=p.portrait_id
+            WHERE p.owner_id=$1 ORDER BY p.sheet->>'name'
+            """,r=>new {id=r.GetString(0),name=r.GetString(1),scope=r.GetString(2),personId=r.GetString(3),
+                hasPhoto=r.GetBoolean(4),active=r.GetBoolean(5),revision=r.GetInt32(6)},actor.Id);
+    }
+
+    private async Task<object> UpdatePersonPhoto(Actor actor,string origin,bool active,PortraitUpload? photo)
+    {
+        await using var db=await pool.OpenConnectionAsync();
+        await using var tx=await db.BeginTransactionAsync();
+        var person=(await db.Rows("""
+            SELECT p.person_id,p.scope,p.sheet::text,coalesce(p.portrait_id,''),d.revision
+            FROM people p JOIN person_drafts d ON d.id=p.origin AND d.state='approved'
+            WHERE p.owner_id=$1 AND p.origin=$2 FOR UPDATE OF p,d
+            """,r=>new {Id=r.GetString(0),Scope=r.GetString(1),Sheet=Decode<PersonSheet>(r.GetString(2)),
+                Portrait=r.GetString(3),Revision=r.GetInt32(4)},actor.Id,origin)).SingleOrDefault()??throw Fault.Denied();
+        if(active && person.Scope=="global" && !actor.CanInvite) throw Fault.Denied();
+        if(photo!=null)
+        {
+            if(photo.Revision!=person.Revision) throw Changed();
+            var next=await SavePersonPhoto(db,actor,person.Id,person.Scope,person.Sheet,photo,person.Portrait);
+            // Replacements change the photo ID (ON UPDATE CASCADE), invalidating queued frames.
+            if(person.Portrait=="")
+                await db.Exec("UPDATE people SET portrait_id=$2 WHERE person_id=$1",person.Id,next);
+        }
+        else if(await db.Exec("""
+            UPDATE portraits SET active=$1 WHERE id=$2 AND owner_id=$3 AND person_id=$4 AND scope=$5
+                AND NOT mask AND room_id IS NULL AND active<>$1
+            """,active,person.Portrait,actor.Id,person.Id,person.Scope)!=1) throw Changed();
+        await db.Exec("UPDATE person_drafts SET revision=revision+1 WHERE id=$1",origin);
+        await tx.CommitAsync();
+        return new {active,revision=person.Revision+1};
     }
 
     private async Task<object> Correct(Actor actor,Correction input)
@@ -246,7 +280,7 @@ public sealed partial class Rooms
             """,input.Origin,Encode(sheet),input.Revision)!=1) throw Changed();
         await db.Exec("""
             UPDATE portraits SET metadata=metadata || $2::jsonb
-            WHERE person_id=$1 AND owner_id=$3 AND NOT mask
+            WHERE id=(SELECT portrait_id FROM people WHERE person_id=$1) AND owner_id=$3 AND NOT mask
             """,person,Encode(new {sheet.Aliases,sheet.Difficulty,sheet.Nationality,sheet.Category,sheet.Era}),actor.Id);
         await tx.CommitAsync();
         return new {saved=true};
@@ -256,21 +290,7 @@ public sealed partial class Rooms
     {
         if (input.Rgb is not {Length:480*480*3} || !ValidPoints(input.Points))
             throw Fault.Invalid("Controlla ritaglio e punti.");
-        byte[] source;
-        int[][] points;
-        if (input.MaskId=="")
-            (source,points)=NeutralMask.Value;
-        else
-        {
-            await using var db=await pool.OpenConnectionAsync(ct);
-            var mask=(await db.Rows("""
-                SELECT pixels,metadata::text,compressed FROM portraits WHERE id=$1 AND mask AND active
-                AND (scope='global' OR (owner_id=$2 AND scope='private'))
-                """,r=>new {rgb=UnpackPortrait(r.GetFieldValue<byte[]>(0),r.GetBoolean(2)),info=Decode<PortraitInfo>(r.GetString(1))},
-                input.MaskId,actor.Id)).SingleOrDefault()??throw Fault.Denied();
-            source=mask.rgb;
-            points=mask.info.Points;
-        }
+        var (source,points)=NeutralMask.Value;
         if (!await RenderSlots.WaitAsync(0,ct)) throw new Fault(429,"Anteprima occupata. Riprova tra poco.");
         try { return new {frames=await PortraitRenderer.RenderAsync(source,points,input.Rgb,input.Points,10,logger,ct)}; }
         finally { RenderSlots.Release(); }

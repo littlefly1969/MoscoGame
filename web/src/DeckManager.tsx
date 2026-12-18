@@ -5,7 +5,7 @@ import { Loading, Notice } from './ui';
 
 export const origins = {
   import:'Importazione', prepared:'Lotti AI', sketch:'Disegni AI',
-  portrait:'Volti', people:'Personaggi', song:'Canzoni'
+  people:'Personaggi', song:'Canzoni'
 };
 const states = {approved:'In gioco',draft:'Da approvare',withdrawn:'Ritirata',redraw:'In rigenerazione'};
 const small='button button-outline button-small';
@@ -22,7 +22,7 @@ function ImportEditor({card,busy,save,cancel}: {
   card:Card;busy:boolean;save:(value:Card)=>void;cancel:()=>void;
 }) {
   const {game}=card;
-  const hasPrompt=['quiz','order','discover','morph'].includes(game);
+  const hasPrompt=['quiz','order','discover'].includes(game);
   const same=['words','mime','draw'].includes(game);
   const submit=(e:FormEvent<HTMLFormElement>)=>{
     e.preventDefault();
@@ -47,8 +47,6 @@ function ImportEditor({card,busy,save,cancel}: {
         <textarea name="variants" rows={2} defaultValue={card.variants?.join('\n')}/></label>}
       <label>Spiegazione<textarea name="explanation" rows={2} maxLength={1000} defaultValue={card.explanation}
         required={['order','guillotine','person'].includes(game)}/></label>
-      {!!card.frames?.length && <div className="gen-frames">
-        {card.frames.map((frame,i)=><img src={frame} key={i} alt={'Fotogramma '+(i+1)}/>)}</div>}
       <div className="button-row"><button type="submit" className="button button-primary">Salva modifiche</button>
         <button type="button" className={small} onClick={cancel}>Annulla</button></div>
     </fieldset>
@@ -98,7 +96,7 @@ export function DeckManager({game,review,changed}:{
   function reset() {setPage(0);setSelected([]);setEdit(undefined);setError('');setNotice('');}
   function reload() {reset();setReveal(false);setQuery('');setRefresh(n=>n+1);changed();}
   function openArchive(c:Entry) {
-    if(!reveal && (c.origin==='portrait'||c.origin==='people') &&
+    if(!reveal && c.origin==='people' &&
       !confirm('L’archivio dei personaggi mostra i nomi e le soluzioni. Vuoi continuare?')) return;
     review(c.origin,c.id.slice(c.origin.length+1));
   }
@@ -192,11 +190,13 @@ export function DeckManager({game,review,changed}:{
             onChange={e=>setDest(e.target.value)} placeholder="Nome del mazzo"/></label>
           <datalist id="existing-decks">{names.map(n=><option value={n} key={n}/>)}</datalist>
           <button className="button button-primary" disabled={!dest.trim()||selected.length>5000} onClick={move}><FolderInput size={17}/>Sposta selezione</button>
-          <button className={small} disabled={selected.length>100} onClick={download}><Download size={16}/>Esporta JSON</button>
+          {game!=='morph' && <button className={small} disabled={selected.length>100} onClick={download}><Download size={16}/>Esporta JSON</button>}
         </div>
         {selected.length>5000 && <p className="hint">Sposta al massimo 5.000 carte per volta.</p>}
-        <p className="hint">Esporta fino a 100 carte per volta. Il file include le soluzioni. Per i volti si esportano solo i dati della scheda.
-          Le esportazioni specializzate di volti, personaggi, disegni AI e brani sono per consultazione.</p>
+        {game!=='morph' && <p className="hint">Esporta fino a 100 carte per volta. Il file include le soluzioni.
+          Le esportazioni di personaggi, disegni AI e brani sono per consultazione.</p>}
+        {matches.some(c=>checked.has(c.id)&&c.origin==='people') && <p className="hint">Spostando un personaggio cambi il suo mazzo sia per gli indizi sia per il Morphing.
+          Le fotografie restano nell’archivio e non sono esportabili.</p>}
       </div>}
       {!matches.length && <p className="hint">Nessuna carta con questi filtri.</p>}
       <ul className="deck-entries">{visible.map((c,index)=>{

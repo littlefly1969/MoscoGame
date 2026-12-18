@@ -302,11 +302,12 @@ public static partial class Engine
             && card.Variants.All(variant => variant is { Length: > 0 and <= 300 }), "La carta contiene testo mancante o troppo lungo.");
         Require(CardAvailable(match, card), "Questa carta è già stata usata nella partita.");
         Require(card.Forbidden is { Count: <= 20 } && card.Forbidden.All(word => word is { Length: > 0 and <= 100 }), "L'elenco delle parole vietate non è valido.");
-        Require(card.Frames is { Count: <= 240 }, "La sequenza di fotogrammi non è valida.");
+        Require(card.Frames is { Count: <= 60 }, "La sequenza di fotogrammi non è valida.");
         if (module.Key=="sketch") Sketch.Validate(card.Ink);
         if (module.Key == "morph")
         {
-            Require(card.Frames.Count > 1 && card.Frames.All(IsFrame), "La carta deve contenere almeno due immagini valide per il morphing.");
+            Require(card.Frames.Count >= 4 && card.Frames.All(IsPortraitFrame),
+                "Il Morphing richiede una sequenza preparata con la foto di un personaggio approvato.");
         }
         else if (module.Key == "quiz")
         {
@@ -327,7 +328,7 @@ public static partial class Engine
                 "Per la prova musicale occorrono titolo e artista.");
         }
 
-        Require(module.Key == "morph" || card.Frames.Count == 0, "I fotogrammi appartengono solo alla prova Trasformazione.");
+        Require(module.Key == "morph" || card.Frames.Count == 0, "Solo il Morphing usa fotogrammi.");
         PartyGameRules.Validate(card);
         return card;
     }
@@ -337,10 +338,10 @@ public static partial class Engine
         ? $"music:{AnswerMatching.Normalize(card.Answer)}:{AnswerMatching.Normalize(card.Explanation)}"
         : $"{card.Game}:{AnswerMatching.Normalize((card.Game == "quiz" ? card.Prompt : card.Game == "order" ? PartyGameRules.OrderKey(card) : card.Answer) ?? "")}";
 
-    private static bool IsFrame(string? frame) => frame is { Length: > 30 and <= 700_000 }
-        && (frame.StartsWith("data:image/png;base64,", StringComparison.Ordinal)
-            || (frame.Length == 41 && frame.StartsWith("portrait:", StringComparison.Ordinal)
-                && frame[9..].All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f')));
+    // The API resolves the single visible key against this room's rendered sequence.
+    private static bool IsPortraitFrame(string? frame) => frame is { Length: 41 }
+        && frame.StartsWith("portrait:", StringComparison.Ordinal)
+        && frame.AsSpan(9).IndexOfAnyExcept("0123456789abcdef") < 0;
 
     private static void AssignCard(Match match, Card card)
     {

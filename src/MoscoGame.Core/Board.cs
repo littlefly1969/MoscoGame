@@ -21,9 +21,7 @@ public sealed class BoardState
     public Dictionary<string,GameSource> Sources { get; set; } = [];
     // Read-only compatibility with boards saved before per-game sources.
     public bool Generate { get; set; }
-    // Private archive selection. BoardView never exposes the mask or candidate IDs.
-    public bool MorphImports { get; set; }
-    public string MaskId { get; set; } = "";
+    // Only the archive filters are needed to prepare the next portrait.
     public string PortraitScope { get; set; } = "mine";
     public string Category { get; set; } = "";
     public bool MusicConsent { get; set; }

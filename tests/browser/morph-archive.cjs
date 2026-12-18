@@ -3,6 +3,7 @@ const { chromium } = require('playwright');
 const { randomUUID } = require('node:crypto');
 const { localConnector } = require('./deck-fixtures.cjs');
 const assert = require('node:assert/strict');
+const {submitCorrect} = require('./verdict.cjs');
 
 async function run() {
   const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH || undefined});
@@ -22,33 +23,44 @@ async function run() {
       assert.ok(result.ok(),path+' '+result.status());
       return result.json();
     };
-    const photo = (name,category,value,mask=false)=>({
-      name,mask,aliases:[],scope:'private',roomId:'',category,
-      era:'',nationality:'',difficulty:1,source:'',license:'',active:true,consent:true,
+    const get = async path=>{
+      const response=await host.request.get(path);
+      assert.ok(response.ok(),path+' '+response.status());
+      return response.json();
+    };
+    const people = [
+      {name:'Stella Verde',alias:'Verde',category:'Cinema',deck:'Attori',value:42},
+      {name:'Luna Rossa',alias:'Rossa',category:'Musica',deck:'Cantanti',value:146}
+    ];
+    const photo = value=>({
+      source:'Prova sintetica locale',license:'CC0',consent:true,
       points:[[157,177],[323,177],[240,253],[240,317],[240,404]],
-      rgb:Buffer.alloc(480*480*3,value).toString('base64'),
+      rgb:Buffer.alloc(480*480*3,value).toString('base64')
     });
-    const upload = (...args)=>post('/api/portraits',photo(...args));
-    const approvePerson=async ()=>{
-      const connector=await localConnector(host);
+    const preparePerson=async (connector,person)=>{
+      await connector.poll();
       await post('/api/people',{target:1,scope:'private',topic:'',audience:'Famiglie',instructions:'',
         model:'',category:'',nationality:'',era:'',difficulty:0});
       const job=await connector.nextJob();
       assert.equal(job.game,'people');
-      const sheet={name:'Stella Verde',aliases:['Verde'],category:'Cinema',nationality:'Italia',
-        era:'Anni 90',difficulty:2,profession:'Attrice',birthYear:1971,biography:'Prova',works:[],
-        facts:['Curiosità'],clues:['Primo','Secondo','Terzo','Quarto','Quinto']};
+      const sheet={name:person.name,aliases:[person.alias],category:person.category,nationality:'Italia',
+        era:'Anni 90',difficulty:2,profession:person.category==='Cinema'?'Attrice':'Cantante',
+        birthYear:1971,biography:'Prova',works:[],facts:['Curiosità'],clues:['Primo','Secondo','Terzo','Quarto','Quinto']};
       await connector.reply(job,{people:[sheet]});
       let draft;
-      for(let attempt=0;attempt<80 && !draft;attempt++){
-        const queue=await (await host.request.get('/api/people')).json();
-        draft=queue.drafts.find(row=>row.state!=='search');
+      for(let attempt=0;attempt<120 && !draft;attempt++){
+        const queue=await get('/api/people');
+        draft=queue.drafts.find(row=>!['search','approved','rejected'].includes(row.state));
         if(!draft)await host.waitForTimeout(100);
       }
       assert.ok(draft,'Bozza non disponibile');
-      await post('/api/people/draft/'+draft.id,{action:'approve',revision:draft.revision,sheet,photo:photo(sheet.name,sheet.category,42)});
-      const {cards}=await (await host.request.get('/api/decks/person')).json();
-      await post('/api/decks/person/move',{ids:[cards.find(row=>row.origin==='people').id],deck:'Attori'});
+      return async ()=>{
+        await post('/api/people/draft/'+draft.id,{action:'approve',revision:draft.revision,sheet,photo:photo(person.value)});
+        const {cards}=await get('/api/decks/morph?reveal=true&labelsOnly=true');
+        const approved=cards.find(row=>row.answer===person.name);
+        assert.equal(approved.origin,'people');
+        await post('/api/decks/morph/move',{ids:[approved.id],deck:person.deck});
+      };
     };
     await post('/api/register',{name:'Prova-'+randomUUID().slice(0,8),password:randomUUID()});
     const makeRoom = async title=>{
@@ -80,79 +92,106 @@ async function run() {
       ]);
       if(!response.ok())assert.fail((await response.text()).slice(0,150));
       const move=response.request().postDataJSON();
-      assert.equal(move.portraits,true);
-      assert.equal(move.morphImports,false);
-      assert.equal(move.maskId,'');
-      assert.equal(move.portraitScope,'all');
-      assert.deepEqual(move.sources.morph.decks.sort(),type==='board'?['Attori','Volti']:['Attori']);
+      assert.ok(!('morphImports' in move || 'maskId' in move));
+      assert.equal(move.portraitScope,type==='board'?'all':'private');
+      assert.deepEqual(move.sources.morph.decks.sort(),type==='board'?['Attori','Cantanti']:['Attori']);
       return response.json();
     };
-    await makeRoom('Prova singola');
+    const catalog=async id=>(await get('/api/portraits?forGame=true&roomId='+encodeURIComponent(id))).items;
+    const manual=await makeRoom('Prova singola');
+    const roomId=new URL(host.url()).pathname.split('/').pop();
+    const tv=await page();
+    await tv.setViewportSize({width:1280,height:720});
+    await tv.goto('/tv');
+    await button(tv,'Mostra codice TV').click();
+    await post('/api/rooms/'+roomId+'/pair',{code:await tv.locator('.tv-code').innerText()});
+    await tv.locator('.tv-game').waitFor();
     await host.getByLabel('Modalità di gioco').selectOption('manual');
-    await start.locator('label:has(input[name="game"][value="morph"])').click();
-    await panel.getByText(/Non ci sono volti attivi/).waitFor();
+    await start.getByRole('radio',{name:'Morphing',exact:true}).check();
+    await panel.getByText('Approva un personaggio con foto.',{exact:true}).waitFor();
     assert.ok(await button(host,'Avvia la partita').isDisabled());
-    await approvePerson();
-    // Duplicate photos of the same subject must not enable an extra board turn.
-    await upload('Stella Verde','Cinema',43);
+    assert.equal(await start.getByLabel('Fonte della prova').count(),0);
+    assert.equal(await start.getByLabel('Maschera iniziale').count(),0);
+    const connector=await localConnector(host);
+    const approveFirst=await preparePerson(connector,people[0]);
+    assert.deepEqual(await catalog(roomId),[],'Unapproved people cannot enter a match');
+    await approveFirst();
     await button(panel,'Aggiorna elenco').click();
-    await panel.getByText('1 volto disponibile',{exact:true}).waitFor();
-    await panel.getByText('Personaggi approvati con foto · 1',{exact:true}).waitFor();
-    assert.ok(!(await panel.innerHTML()).includes('Stella Verde'));
+    await panel.getByText('1 personaggio disponibile',{exact:true}).waitFor();
+    assert.ok(!(await panel.innerHTML()).includes(people[0].name));
     await button(host,'Scegli mazzi · Morphing').click();
     await start.locator('.source-decks').getByRole('checkbox',{name:/Attori/}).check();
-    assert.equal(await panel.getByLabel('Maschera iniziale').inputValue(),'');
-    await panel.getByLabel('Archivio').selectOption('room');
-    await panel.getByText(/Nessun volto corrisponde/).waitFor();
+    await panel.getByLabel('Ambito').selectOption('global');
+    await panel.getByText('Nessun personaggio con questi filtri.',{exact:true}).waitFor();
     assert.ok(await button(host,'Avvia la partita').isDisabled());
-    await panel.getByLabel('Archivio').selectOption('all');
-    await button(host,'Scegli mazzi · Morphing').click();
-    await start.getByLabel('Fonte della prova').selectOption('imports');
-    await panel.waitFor({state:'detached'});
-    assert.ok(await button(host,'Avvia la partita').isDisabled());
-    await start.getByLabel('Fonte della prova').selectOption('portraits');
-    await panel.getByText('1 volto disponibile',{exact:true}).waitFor();
+    await panel.getByLabel('Ambito').selectOption('private');
+    await panel.getByLabel('Categoria').selectOption('Cinema');
+    await panel.getByText('1 personaggio disponibile',{exact:true}).waitFor();
+    await start.getByText('Regole delle prove pubbliche',{exact:true}).click();
+    await start.getByLabel('Modifica regole').selectOption('morph');
+    await start.getByLabel(/Regole specifiche per/).check();
+    await start.getByLabel('Punti persi').selectOption('0');
+    await start.getByLabel('Finestre da saltare').selectOption('2');
+    await start.getByLabel('Finale (s)').selectOption('8');
+    assert.equal(await start.getByLabel('Fotogrammi (s)').inputValue(),'30');
     assert.ok(await host.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-    await button(host,'Scegli mazzi · Morphing').click();
-    await start.locator('.source-decks').getByRole('checkbox',{name:/Attori/}).check();
+    const {points,rgb}=photo(people[0].value);
+    const preview=await post('/api/people/preview',{points,rgb});
     const round=await launch('start','Avvia la partita');
     assert.equal(round.generationResult.source,'archive');
     assert.equal(round.frameCount,30);
-    const used=await host.request.get('/api/portraits?forGame=true&roomId='+encodeURIComponent(round.id));
-    const {items}=await used.json();
-    assert.equal(items.length,2);
-    assert.ok(items.every(item=>!item.available && !item.name));
+    assert.equal(round.finalSeconds,8);
+    assert.equal(round.policies.overrides.morph.skipWindows,2);
+    assert.equal(round.policies.overrides.morph.penaltyPoints,0);
+    assert.ok(round.card.frame==='data:image/png;base64,'+preview.frames[0],'Same neutral opening as the preview');
+    const used=await catalog(round.id);
+    assert.equal(used.length,1);
+    assert.ok(!used[0].available && !used[0].name);
+    for(const device of [...manual,tv]){
+      await device.locator('.morph-frame img').waitFor();
+      assert.ok(!(await device.locator('body').innerText()).includes(people[0].name));
+    }
+    await button(manual[0],'Prenota').click();
+    await submitCorrect(manual[0],people[0].alias);
+    await tv.locator('.solution').filter({hasText:people[0].name}).waitFor();
 
     const phones=await makeRoom('Tabellone');
     await button(host,'Deseleziona tutte').click();
     await host.getByRole('checkbox',{name:'Morphing',exact:true}).check();
     await host.getByLabel('Giri per squadra').fill('1');
-    await panel.getByText(/servono 2 persone diverse/).waitFor();
+    await panel.getByText(/servono 2 personaggi diversi/).waitFor();
     assert.ok(await button(host,'Avvia il tabellone').isDisabled());
-    await upload('Altro soggetto','Musica',99);
-    const mask=await upload('Maschera personalizzata','',100,true);
+    const approveSecond=await preparePerson(connector,people[1]);
+    await approveSecond();
     await button(host,'Aggiorna mazzi').click();
-    await panel.getByText('2 volti disponibili',{exact:true}).waitFor();
-    assert.equal(await panel.getByLabel('Maschera iniziale').inputValue(),mask.id);
+    await panel.getByText('2 personaggi disponibili',{exact:true}).waitFor();
     await panel.getByLabel('Categoria').selectOption('Cinema');
     assert.ok(await button(host,'Avvia il tabellone').isDisabled());
     await panel.getByLabel('Categoria').selectOption('');
-    await post('/api/portraits/'+mask.id+'/status',{active:false});
-    await button(panel,'Aggiorna elenco').click();
-    await panel.getByText(/Nessuna maschera attiva/).waitFor();
     await button(host,'Scegli mazzi · Morphing').click();
-    await start.locator('.source-decks').getByRole('checkbox',{name:/Volti/}).check();
+    await start.locator('.source-decks').getByRole('checkbox',{name:/Cantanti/}).check();
     assert.ok(await button(host,'Avvia il tabellone').isDisabled());
     await start.locator('.source-decks').getByRole('checkbox',{name:/Attori/}).check();
     assert.ok(await host.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     await host.getByLabel('Conto alla rovescia (s)').fill('1');
-    await launch('board','Avvia il tabellone');
-    await Promise.all(phones.map(p=>button(p,'Sono pronto').click()));
-    await Promise.all(phones.map(p=>button(p,'Prenota').waitFor()));
-    for (const phone of phones) {
-      assert.ok(await phone.locator('img[src^="data:image/png;base64,"]').count()>0);
-      assert.ok(!(await phone.locator('body').innerText()).includes('Stella Verde'));
+    await host.getByLabel('Intervallo (s)').fill('2');
+    const board=await launch('board','Avvia il tabellone');
+    const seen=new Set();
+    for(const acting of phones) {
+      await Promise.all(phones.map(p=>button(p,'Sono pronto').click()));
+      await Promise.all(phones.map(p=>button(p,'Prenota').waitFor()));
+      for (const phone of phones) {
+        await phone.locator('.morph-frame img').waitFor();
+        const text=await phone.locator('body').innerText();
+        for(const person of people)assert.ok(!text.includes(person.name));
+      }
+      const current=(await catalog(board.id)).find(item=>!item.available && !seen.has(item.deck));
+      assert.ok(current,'Each turn must use a different approved person');
+      seen.add(current.deck);
+      await button(acting,'Prenota').click();
+      await submitCorrect(acting,people.find(p=>p.deck===current.deck).name);
     }
+    await phones[1].locator('.winner-stage').waitFor();
     assert.deepEqual(errors,[]);
     console.log('OK: Morphing manuale e automatico, filtri, mazzi, volti distinti, immagini coperte, maschera neutra.');
   } finally {await browser.close();}

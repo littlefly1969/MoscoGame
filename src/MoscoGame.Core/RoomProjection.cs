@@ -305,10 +305,10 @@ public static partial class Engine
             var count = FrameCount(match);
             frameIndex = phase=="closed" && match.RoundOutcome=="correct" ? count-1
                 : (int)Math.Min(count - 1, elapsedSeconds);
-            // Preserve both endpoints of older decks without duplicating private
-            // image data in the room snapshot. The final image stays on screen.
+            // Keep the final portrait visible during extra time. Never forward inline
+            // images from older room snapshots.
             var source = count > 1 ? frameIndex * (card.Frames.Count - 1) / (count - 1) : 0;
-            frame = card.Frames[source];
+            if (IsPortraitFrame(card.Frames[source])) frame = card.Frames[source];
         }
 
         var answerVisible = Show("answer") && !(card.Game == "music" && match.RoundOutcome == "cancelled");

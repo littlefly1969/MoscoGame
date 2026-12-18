@@ -7,7 +7,7 @@
 .portrait-archive > summary svg { color: var(--lilac); }
 .portrait-body, .portrait-body .stack { gap: .8rem; }
 .portrait-body, .portrait-body * { min-width: 0; }
-.portrait-heading, .portrait-list li {
+.portrait-heading {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -66,24 +66,6 @@
   pointer-events: none;
 }
 .portrait-crop svg { position: absolute; inset: 0; }
-.portrait-help { color: var(--muted); font-size: .9rem; }
-.portrait-help > summary { font-size: .97rem; }
-.portrait-help pre {
-  padding: .8rem;
-  border-radius: .65rem;
-  white-space: pre-wrap;
-  background: var(--ink);
-  color: var(--mint);
-}
-.portrait-list { display: grid; gap: .45rem; }
-.portrait-list li {
-  padding: .75rem;
-  background: var(--ink);
-  border-radius: .75rem;
-  font-size: .94rem;
-}
-.portrait-list .hint, .portrait-list small { font-size: .84rem; color: var(--muted); }
-.portrait-active { color: var(--mint); font-weight: 720; }
 @container (min-width: 42rem) {
   .portrait-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }

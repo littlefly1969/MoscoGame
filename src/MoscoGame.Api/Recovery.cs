@@ -57,19 +57,25 @@ public sealed partial class Rooms
     internal async Task ReconcileCatalog(NpgsqlConnection db)
     {
         var ids=await db.Rows("""
-            SELECT id FROM rooms WHERE schema_version=1 AND (
-                (coalesce(state->>'game','')<>'' AND state->>'game'<>ALL($1))
+            WITH catalog AS (
+                SELECT id,state, (state->>'game'='morph' AND state#>>'{card,frames,0}' IS NOT NULL
+                    AND state#>>'{card,frames,0}' NOT LIKE 'portrait:%'
+                    AND state->>'phase' NOT IN ('roundEnd','finished')) IS TRUE AS incompatible
+                FROM rooms WHERE schema_version=1
+            )
+            SELECT id,incompatible FROM catalog WHERE incompatible
+                OR (coalesce(state->>'game','')<>'' AND state->>'game'<>ALL($1))
                 OR EXISTS (SELECT FROM jsonb_array_elements_text(state#>'{board,schedule}')
                     WITH ORDINALITY AS s(game,n) WHERE n>(state->>'turn')::int AND game<>ALL($1))
-                OR EXISTS (SELECT FROM jsonb_object_keys(state#>'{policies,overrides}') k WHERE k<>ALL($1)))
-            """, r=>r.GetString(0), (object)AllGames);
-        foreach (var id in ids)
+                OR EXISTS (SELECT FROM jsonb_object_keys(state#>'{policies,overrides}') k WHERE k<>ALL($1))
+            """, r=>(r.GetString(0),r.GetBoolean(1)), (object)AllGames);
+        foreach (var (id,incompatible) in ids)
         {
             await using var tx=await db.BeginTransactionAsync();
             var m=await Load(db,id,true);
             foreach(var key in m.Policies.Overrides.Keys.Except(AllGames).ToArray())
                 m.Policies.Overrides.Remove(key);
-            var retired=m.Game!="" && !AllGames.Contains(m.Game);
+            var retired=incompatible || m.Game!="" && !AllGames.Contains(m.Game);
             if(retired || m.Board?.Schedule.Skip(m.Turn).Except(AllGames).Any()==true)
             {
                 m.Board=null;

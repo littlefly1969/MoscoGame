@@ -16,10 +16,18 @@ class PhotoService(socketserver.StreamRequestHandler):
 
     def handle(self):
         request = json.loads(self.rfile.readline(2048))
-        result = dict(photos=[], wikipedia="empty", commons="empty", openverse="empty")
+        if "action" in request:
+            response=dict(state="waiting",image="/9j/2Q==",frame=31,seconds=290)
+            if request["action"]=="click" and request["frame"]==31:
+                response=dict(state="verified")
+            self.wfile.write(json.dumps(response).encode())
+            return
+        result = dict(photos=[], wikipedia="empty", commons="empty")
         PhotoService.requests.append(request)
         if request["google"] and not request["alternativeSources"]:
             result = dict(photos=[],google="filtered",googleChecked=23,googleFaces=2)
+            if request["subject"]=="Test Verifica":
+                result=dict(photos=[],google="challenge")
         if request["subject"] == "Luna Rossa" and request["alternativeSources"] is True and not PhotoService.found:
             PhotoService.found = True
             result.update(photos=[dict(jpeg="/9j/2Q==", info=dict(
@@ -190,6 +198,39 @@ def exercise(case, mock_photos=False):
             case.assertFalse(link.poll())
     finally:
         post(large+"cancel", {})
+    if mock_photos:
+        paused="/"+post("",options)["id"]
+        verify=paused+"/verification"
+        try:
+            post(verify,{"action":"open"},403)
+            for _ in range(120):
+                job=link.poll()
+                if job:
+                    break
+                time.sleep(.1)
+            link.result(job,{"people":[{**item["sheet"],"name":"Test Verifica","aliases":[]}]})
+            for _ in range(100):
+                queue=get()
+                if queue["batches"][0]["state"]=="paused":
+                    break
+                time.sleep(.1)
+            case.assertTrue(queue["batches"][0]["googleCheck"])
+            case.assertEqual(queue["batches"][0]["state"],"paused")
+            case.assertEqual(PhotoService.requests[-1]["batch"],paused[1:])
+            post(verify,{"action":"open"},403,other)
+            post(verify,{"action":"navigate"},400)
+            post(verify,{"action":"click","x":480,"y":0,"frame":31},400)
+            view=post(verify,{"action":"open"})
+            case.assertEqual(view["state"],"waiting")
+            click={"action":"click","x":20,"y":30,"frame":view["frame"]}
+            post(verify,click,403,other)
+            case.assertEqual(post(verify,click)["state"],"verified")
+            case.assertFalse(get()["batches"][0]["googleCheck"])
+            case.assertEqual(get()["batches"][0]["state"],"paused")
+            post(verify,click,403)
+            case.assertEqual(post(paused+"/recover",{"alternativeSources":False})["count"],1)
+        finally:
+            post(paused+"/state/cancel",{})
     # A bad sibling cannot discard reviewed sheets or trigger another paid request.
     link.poll()
     partial = "/" + post("", {**options, "target":2})["id"] + "/state/"

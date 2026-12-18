@@ -1,3 +1,4 @@
+import { GoogleVerification } from './GoogleVerification';
 import { useEffect, useRef, useState } from 'react';
 import { UsersRound } from 'lucide-react';
 import { api, message } from './api';
@@ -16,7 +17,7 @@ type Sheet = {
 };
 type Batch = {
   id: string; state: 'running'|'paused'|'complete'|'cancelled'; options: Options;
-  reason: string; approved: number; rejected: number;
+  googleCheck: boolean; reason: string; approved: number; rejected: number;
 };
 const labels = {search: 'Ricerca foto', ready: 'Pronta', manual: 'Da verificare', missing: 'Senza nuove foto'};
 type Summary = {id: string; revision: number; name: string; state: keyof typeof labels; note: string; recoverable: boolean};
@@ -93,7 +94,7 @@ function Setup({queue, submit, busy}: {queue: Queue; submit: Submit; busy: boole
           <input type="checkbox" name="alternativeSources" defaultChecked={false} autoComplete="off" />
           Usa anche fonti alternative
         </label>
-        <p className="hint">Solo per questo lotto. Se mancano foto, completa le proposte con Wikipedia, Wikimedia Commons e Flickr tramite Openverse.</p>
+        <p className="hint">Solo per questo lotto. Se mancano foto, completa le proposte con Wikipedia e Wikimedia Commons.</p>
         {!queue.googleEnabled && <Notice>Google Immagini non è abilitato sul server. Lasciando la casella vuota prepari solo le schede e potrai caricare i ritratti a mano.</Notice>}
       </div>
       <p className="hint">Puoi chiudere il browser. Se usi il connettore locale, lascialo acceso e aggiornato. Ogni scarto richiede un sostituto.</p>
@@ -182,10 +183,10 @@ function Review({item, scope, submit, busy}: {item: Summary; scope: Options['sco
       {detail.photos.map((p,i) => <button key={p.id} type="button" aria-pressed={p.id===selected?.id}
         onClick={() => select(p)}><img alt={'Foto '+(i+1)} src={endpoint(p.id)} />
         <small>{p.info.google ? 'Google Immagini' : p.info.wikipedia ? 'Wikipedia ' + p.info.wikipedia.toUpperCase()
-          : p.info.source.startsWith('https://www.flickr.com/') ? 'Flickr' : 'Commons'}</small>
+          : p.info.source.startsWith('https://commons.wikimedia.org/') ? 'Commons' : 'Archivio'}</small>
         <span>{p.info.score}/100</span></button>)}
     </div>
-    {selected && <p className="hint"><a href={selected.info.source} target="_blank" rel="noreferrer">{selected.info.google?'Pagina originale':selected.info.source.startsWith('https://www.flickr.com/')?'Fonte su Flickr':'Fonte su Commons'} ↗</a>
+    {selected && <p className="hint"><a href={selected.info.source} target="_blank" rel="noreferrer">{selected.info.source.startsWith('https://commons.wikimedia.org/')?'Fonte su Commons':'Pagina originale'} ↗</a>
       {' · '}{selected.info.license} {selected.info.warning}</p>}
     <p className="hint">Il punteggio valuta la qualità della foto. Prima di approvare verifica sulla fonte identità, autore e licenza. Controlla ritaglio, punti e indizi. Ctrl o ⌘ + Invio approva dopo la conferma.</p>
     <div className="button-row">
@@ -323,6 +324,7 @@ function Panel() {
         <span><b>{active.rejected}</b> Scartate</span>
       </div>
       {active.reason && <Notice error>{active.reason}</Notice>}
+      {active.state==='paused' && active.googleCheck && queue.googleEnabled && <GoogleVerification key={active.id} batch={active.id} refresh={load} />}
       {active.state==='paused' && missing>0 && <form className="stack" key={active.id} onSubmit={event => {
         event.preventDefault();
         const alternativeSources = new FormData(event.currentTarget).has('alternativeSources');
@@ -335,7 +337,7 @@ function Panel() {
           <input type="checkbox" name="alternativeSources" defaultChecked={active.options.alternativeSources} autoComplete="off" />
           Usa anche fonti alternative per questo lotto
         </label>
-        <p className="hint">Wikipedia, Commons e Flickr intervengono solo se mancano proposte. La casella vale solo per il pulsante qui sotto.</p>
+        <p className="hint">Wikipedia e Wikimedia Commons intervengono solo se mancano proposte. La casella vale solo per il pulsante qui sotto.</p>
         <button className={btn} disabled={busy}>Riprova le foto mancanti ({missing}) e riprendi</button>
       </form>}
       <div className="button-row">

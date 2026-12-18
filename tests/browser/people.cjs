@@ -54,7 +54,37 @@ async function run() {
     await open();
     await page.getByLabel('Carica una foto').waitFor();
     await button('Riprova dalla prima pagina').waitFor();
+    // Test the phone-sized verification controls with a synthetic frame.
+    const frame=await page.evaluate(()=>{
+      const canvas=document.createElement('canvas');
+      canvas.width=480;
+      canvas.height=740;
+      return canvas.toDataURL('image/jpeg').split(',')[1];
+    });
+    let clicked;
+    await page.route('**/api/people',async route=>{
+      const response=await route.fetch();
+      const data=await response.json();
+      data.googleEnabled=true;
+      data.batches[0].googleCheck=!clicked;
+      await route.fulfill({response,json:data});
+    });
+    await page.route('**/api/people/*/verification',route=>{
+      const body=route.request().postDataJSON();
+      if(body.action==='click') clicked=body;
+      return route.fulfill({json:clicked?{state:'verified'}:{state:'waiting',image:frame,frame:42,seconds:290}});
+    });
     await button('Sospendi').click();
+    await button('Apri verifica Google').click();
+    const remote=button('Pagina di verifica Google');
+    await remote.waitFor();
+    assert.ok((await remote.boundingBox()).width<=390);
+    await remote.click();
+    await remote.waitFor({state:'hidden'});
+    assert.equal(clicked.frame,42);
+    assert.ok(Math.abs(clicked.x-240)<4 && Math.abs(clicked.y-370)<4);
+    await page.unroute('**/api/people');
+    await page.unroute('**/api/people/*/verification');
     const recover=button('Riprova le foto mancanti (1) e riprendi');
     await recover.waitFor();
     assert.ok(await page.getByRole('checkbox',{name:/fonti alternative per questo lotto/}).isChecked());

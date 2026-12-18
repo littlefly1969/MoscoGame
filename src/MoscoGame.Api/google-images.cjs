@@ -1,4 +1,4 @@
-// One temporary, logged-out page. Only Google-hosted previews are decoded.
+// Temporary, logged-out browser for one batch. Only Google-hosted previews are decoded.
 // Links to publishers are shown for attribution and never fetched by the server.
 'use strict';
 const {chromium} = require('playwright');
@@ -68,95 +68,226 @@ function navigationError(url) {
   return 'redirect';
 }
 
-async function lookup(browser, name, pageNumber) {
-  const context = await browser.newContext({locale:'it-IT',serviceWorkers:'block',acceptDownloads:false});
+const viewport={width:480,height:740};
+const checkSelector='#captcha-form,iframe[src*="recaptcha"],form[action*="/sorry/"]';
+const isCheck=u=>u.origin==='https://www.google.com' && !u.username && !u.password &&
+  /^\/sorry\/(index|captcha)?$/.test(u.pathname);
+const isResult=(u,query)=>u.origin==='https://www.google.com' && !u.username && !u.password &&
+  u.pathname==='/search' && u.searchParams.get('q')===query && u.searchParams.get('udm')==='2';
+
+// Only a human at the console can interact with the verification page.
+// No arbitrary address, keyboard, JS, cookies or response tokens cross the socket.
+function manualResource(req) {
+  const u=new URL(req.url());
+  if(u.protocol!=='https:' || u.port || u.username || u.password ||
+     !['GET','POST'].includes(req.method())) return false;
+  return u.pathname.startsWith('/recaptcha/') &&
+    ['www.google.com','www.gstatic.com','www.recaptcha.net','recaptcha.google.com'].includes(u.hostname);
+}
+
+async function routePage(job,route) {
+  const req=route.request(), u=new URL(req.url());
+  const main=req.isNavigationRequest() && req.frame()===job.page.mainFrame();
+  const manual=job.manual;
+  // Park the main frame locally until the operator explicitly opens the
+  // challenge. Aborting a document races Chromium's internal error page.
+  const park=()=>route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><title>MoscoGame</title>'});
+  const allowed=main
+    ? (req.method()==='GET' && isResult(u,job.query)) || (manual && isCheck(u) && ['GET','POST'].includes(req.method()))
+    : (!req.isNavigationRequest() && permitted(req)) || (manual && manualResource(req));
+  function stop(url) {
+    if(main) {
+      job.blocked??=navigationError(url);
+      if(isCheck(url)) {
+        job.target=url.href;
+        return park();
+      }
+    }
+    return route.abort();
+  }
+  if(!allowed) return stop(u);
+  if(main) job.pending++;
   try {
-    // The first HTTP 200 can be an intermediate page. Keep failures from
-    // subsequent main-frame loads even after goto has already resolved.
-    const page=await context.newPage();
-    let blocked, pending=0;
-    const previews=new Map();
-    await context.route('**/*',async route=>{
-      const req=route.request();
-      const main=req.isNavigationRequest() && req.frame()===page.mainFrame();
-      if(!permitted(req)) {
-        if(main) blocked??=navigationError(new URL(req.url()));
+    const response=await route.fetch({maxRedirects:0,timeout:6500});
+    const code=response.status();
+    if(code>=300 && code<400) {
+      const location=response.headers().location;
+      if(!location) {
+        if(main) job.blocked='redirect';
         return route.abort();
       }
-      if(main) pending++;
-      try {
-        const response=await route.fetch({maxRedirects:0,timeout:6500});
-        if(response.status()>=300 && response.status()<400){
-          if(main){
-            const location=response.headers().location;
-            blocked??=location ? navigationError(new URL(location,req.url())) : 'redirect';
-          }
-          return route.abort();
-        }
-        if(main && !response.ok()){
-          blocked??=response.status()===429?'limit':response.status()>=500?'network':'denied';
-          return route.abort();
-        }
-        if(req.resourceType()==='image' && response.ok() && previews.size<100 &&
-            /^https:\/\/encrypted-tbn[0-9]?\.gstatic\.com\//.test(req.url())){
-          const bytes=await response.body();
-          if(bytes.length<=195000) previews.set(req.url(),bytes.toString('base64'));
-        }
-        await route.fulfill({response});
-      } catch(error) {
-        if(main) blocked??=error.name==='TimeoutError'?'timeout':'network';
-        await route.abort().catch(()=>{});
-      } finally {if(main) pending--;}
-    });
-    const q=new URLSearchParams({q:name+' ritratto primo piano',udm:'2',hl:'it',safe:'active',start:String(pageNumber*50)});
-    let response;
-    try {
-      response=await page.goto('https://www.google.com/search?'+q,{timeout:8500,waitUntil:'domcontentloaded'});
-    } catch(error) {
-      return {error:blocked || (error.name==='TimeoutError'?'timeout':'network')};
-    }
-    if(blocked) return {error:blocked};
-    if(!response?.ok()) return {error:'denied'};
-    const candidates=new Map();
-    let visible=0,sized=0,supported=0;
-    for(let i=0;i<7 && candidates.size<50;i++){
-      await page.waitForTimeout(i===0?700:450);
-      if(blocked) return {error:blocked};
-      if(pending) continue;
-      if (await page.locator('#captcha-form,iframe[src*="recaptcha"],form[action*="/sorry/"]').count())
-        return {error:'challenge'};
-      if (await page.locator('form[action*="consent.google"]').count()) return {error:'consent'};
-      const batch=await page.evaluate(collect);
-      visible=Math.max(visible,batch.visible);
-      sized=Math.max(sized,batch.sized);
-      supported=Math.max(supported,batch.supported);
-      for(const row of batch.results)
-        if(candidates.size<50 && !candidates.has(row.src)) candidates.set(row.src,row);
-      if (i<6) await page.evaluate(()=>window.scrollBy(0,innerHeight*.8));
-    }
-    if(blocked) return {error:blocked};
-    if(pending) return {error:'timeout'};
-    const rows=[];
-    for(const {source,src} of candidates.values()) {
-      if(src.startsWith('data:')) {
-        rows.push({source,image:src.slice(src.indexOf(',')+1)});
-      } else {
-        const image=previews.get(src);
-        if(image && image.length<=260000) rows.push({source,image});
+      const dest=new URL(location,u);
+      // A completed form can redirect only to this exact Images search.
+      if(main && manual && isCheck(u) && isResult(dest,job.query) && [301,302,303].includes(code)) {
+        job.returnTo=dest.href;
+        return park();
       }
+      return stop(dest);
     }
-    const error=rows.length?null:!visible?'noImages':!sized?'small':!supported?'unsupported':
-      !candidates.size?'noSource':'download';
-    return {rows,error};
-  } finally {await context.close();}
+    if(main && !response.ok() && !(manual && isCheck(u) && code===429)){
+      job.blocked??=code===429?'limit':code>=500?'network':'denied';
+      return route.abort();
+    }
+    if(req.resourceType()==='image' && response.ok() && job.previews.size<100 &&
+        /^https:\/\/encrypted-tbn[0-9]?\.gstatic\.com\//.test(req.url())){
+      const bytes=await response.body();
+      if(bytes.length<=195000) job.previews.set(req.url(),bytes.toString('base64'));
+    }
+    await route.fulfill({response});
+  } catch(error) {
+    if(main) job.blocked??=error.name==='TimeoutError'?'timeout':'network';
+    await route.abort().catch(()=>{});
+  } finally {if(main) job.pending--;}
+}
+
+async function readResults(job) {
+  const {page,previews}=job;
+  const candidates=new Map();
+  let visible=0,sized=0,supported=0;
+  for(let i=0;i<7 && candidates.size<50;i++){
+    await page.waitForTimeout(i===0?700:450);
+    if(job.blocked) return {error:job.blocked};
+    if(job.pending) continue;
+    if(await page.locator(checkSelector).count()) return {error:'challenge'};
+    if(await page.locator('form[action*="consent.google"]').count()) return {error:'consent'};
+    const batch=await page.evaluate(collect);
+    visible=Math.max(visible,batch.visible);
+    sized=Math.max(sized,batch.sized);
+    supported=Math.max(supported,batch.supported);
+    for(const row of batch.results)
+      if(candidates.size<50 && !candidates.has(row.src)) candidates.set(row.src,row);
+    if(i<6) await page.evaluate(()=>window.scrollBy(0,innerHeight*.8));
+  }
+  if(job.blocked) return {error:job.blocked};
+  if(job.pending) return {error:'timeout'};
+  const rows=[];
+  for(const {source,src} of candidates.values()) {
+    const image=src.startsWith('data:') ? src.slice(src.indexOf(',')+1) : previews.get(src);
+    if(image && image.length<=260000) rows.push({source,image});
+  }
+  const error=rows.length?null:!visible?'noImages':!sized?'small':!supported?'unsupported':
+    !candidates.size?'noSource':'download';
+  return {rows,error};
+}
+
+async function clearPage(session) {
+  const job=session.job;
+  if(!job) return;
+  session.job=null;
+  await job.page.close().catch(()=>{});
+  await session.context.unrouteAll({behavior:'wait'});
+}
+
+async function lookup(browser,name,pageNumber,session) {
+  const context=session?.context || await browser.newContext({locale:'it-IT',serviceWorkers:'block',acceptDownloads:false,viewport});
+  const query=name+' ritratto primo piano';
+  try {
+    if(session) {
+      session.context=context;
+      if(session.job?.verified && session.job.query===query && session.job.pageNumber===pageNumber) {
+        try {return await readResults(session.job);}
+        finally {await clearPage(session);}
+      }
+      await clearPage(session);
+    }
+    const page=await context.newPage();
+    if(session) {
+      page.on('popup',popup=>popup.close().catch(()=>{}));
+      page.on('download',download=>download.cancel().catch(()=>{}));
+    }
+    const job={page,query,pageNumber,previews:new Map(),pending:0,manual:false,frame:0};
+    if(session) session.job=job;
+    await context.route('**/*',route=>routePage(job,route));
+    const q=new URLSearchParams({q:query,udm:'2',hl:'it',safe:'active',start:String(pageNumber*50)});
+    let result;
+    try {
+      await page.goto('https://www.google.com/search?'+q,{timeout:8500,waitUntil:'domcontentloaded'});
+      result=await readResults(job);
+    } catch(error) {
+      result={error:job.blocked || (error.name==='TimeoutError'?'timeout':'network')};
+    }
+    if(session) {
+      if(result.error==='challenge') job.expires=Date.now()+5*60*1000;
+      else await clearPage(session);
+    }
+    return result;
+  } finally {if(!session) await context.close();}
+}
+
+async function verify(session,{action,x,y,frame}) {
+  const job=session.job;
+  if(!job || !job.expires || Date.now()>=job.expires) return {state:'expired'};
+  if(job.verified) return {state:'verified'};
+  const {page}=job;
+  const visit=async url=>{
+    job.blocked=null;
+    try {await page.goto(url,{waitUntil:'domcontentloaded',timeout:7000});}
+    catch {if(!job.blocked && !job.returnTo) job.blocked='network';}
+  };
+  if(action==='open' && !job.manual) {
+    job.manual=true;
+    job.blocked=null;
+    if(job.target) await visit(job.target);
+    else if(isResult(new URL(page.url()),job.query)) await visit(page.url());
+  }
+  if(!job.manual) return {state:'expired'};
+  const displayable=async()=>{
+    const u=new URL(page.url());
+    return isCheck(u) || (isResult(u,job.query) && await page.locator(checkSelector).count()>0);
+  };
+  if(['click','up','down'].includes(action) && frame===job.frame && job.frame>0 &&
+      !job.pending && !job.returnTo && !job.blocked && await displayable()) {
+    if(action==='click' && Number.isInteger(x) && x>=0 && x<viewport.width &&
+        Number.isInteger(y) && y>=0 && y<viewport.height) await page.mouse.click(x,y);
+    else if(action!=='click') await page.mouse.wheel(0,action==='down'?410:-410);
+    await page.waitForTimeout(300);
+  }
+  if(job.returnTo) {
+    const url=job.returnTo;
+    job.returnTo=null;
+    await visit(url);
+  }
+  if(job.blocked) return {state:job.blocked==='consent'?'consent':'unavailable'};
+  if(job.pending) return {state:'loading'};
+  if(!await displayable()) {
+    if(isResult(new URL(page.url()),job.query) &&
+       await page.evaluate(()=>!!document.querySelector('[data-docid],[data-lpage],[data-attrid="images universal"]') ||
+         [...document.images].some(img=>img.naturalWidth>=112 && img.naturalHeight>=112 && img.getClientRects().length))) {
+      job.verified=true;
+      job.manual=false;
+      return {state:'verified'};
+    }
+    return {state:'loading'};
+  }
+  const image=await page.screenshot({type:'jpeg',quality:84,timeout:3500});
+  if(image.length>600000 || !await displayable()) return {state:'loading'};
+  return {state:'waiting',image:image.toString('base64'),frame:(job.frame=require('node:crypto').randomInt(1,2147483647)),
+    seconds:Math.max(0,Math.ceil((job.expires-Date.now())/1000))};
 }
 
 async function main(){
-  const {name,page}=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
-  if(typeof name!=='string'||!name.length||name.length>200||!Number.isInteger(page)||page<0||page>100) throw Error();
+  const session={};
   const browser=await chromium.launch({headless:true,timeout:6000});
-  try { process.stdout.write(JSON.stringify(await lookup(browser,name,page))); }
-  finally {await browser.close();}
+  let timer;
+  try {
+    for await(const line of require('node:readline').createInterface({input:process.stdin})) {
+      clearTimeout(timer);
+      const req=JSON.parse(line);
+      let result;
+      if(req.action) result=await verify(session,req);
+      else {
+        const {name,page}=req;
+        if(typeof name!=='string'||!name.length||name.length>100||!Number.isInteger(page)||page<0||page>100) throw Error();
+        result=await lookup(browser,name,page,session);
+      }
+      process.stdout.write(JSON.stringify(result)+'\n');
+      const ttl=session.job?.expires && !session.job.verified ? session.job.expires-Date.now() : 5*60*1000;
+      timer=setTimeout(()=>{
+        process.stdin.destroy();
+        browser.close().finally(()=>process.exit(0));
+      },Math.max(1,ttl));
+    }
+  } finally {clearTimeout(timer);await browser.close();}
 }
 if(require.main===module) main().catch(()=>{process.exitCode=1;});
-module.exports={lookup,permitted,collect};
+module.exports={lookup,permitted,collect,verify,manualResource};

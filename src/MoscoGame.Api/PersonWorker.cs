@@ -121,7 +121,7 @@ public sealed partial class Rooms
         }
     }
 
-    private sealed record SearchReply(PhotoResult[] Photos,string? Commons=null,string? Openverse=null,string? Error=null,
+    private sealed record SearchReply(PhotoResult[] Photos,string? Commons=null,string? Error=null,
         string? Wikipedia=null,string? Google=null,int GoogleChecked=0,int GoogleFaces=0);
 
     private static string GoogleStatus(SearchReply reply) => reply.Google switch
@@ -141,6 +141,7 @@ public sealed partial class Rooms
         "disabled" => "La ricerca automatica su Google Immagini non è abilitata sul server.",
         "browser" => "Browser della ricerca foto non disponibile. Controlla il servizio faces.",
         "challenge" => "Google Immagini richiede una verifica. Ricerca interrotta.",
+        "hold" => "Le ricerche Google sul server sono temporaneamente sospese.",
         "consent" => "Google Immagini richiede una scelta sulla privacy. Ricerca interrotta.",
         "redirect" => "Il browser ha interrotto un reindirizzamento di Google Immagini verso una pagina non consentita.",
         "busy" => $"La ricerca su {source} è sovraccarica.",
@@ -155,19 +156,16 @@ public sealed partial class Rooms
         _ => $"{source} non disponibile."
     };
 
-    private async Task<SearchReply> Acquire(ImageTask image,CancellationToken ct)
+    private async Task<T> FaceRequest<T>(object command,int seconds,CancellationToken ct) where T:class
     {
-        if (!GoogleImagesEnabled && !image.AlternativeSources) return new SearchReply([],Google:"disabled");
         if (config["MOSCO_FACES_SOCKET"] is not {Length:>0} path)
             throw new InvalidOperationException("Servizio foto non configurato.");
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(75));
+        timeout.CancelAfter(TimeSpan.FromSeconds(seconds));
         using var socket=new Socket(AddressFamily.Unix,SocketType.Stream,ProtocolType.Unspecified);
         await socket.ConnectAsync(new UnixDomainSocketEndPoint(path),timeout.Token);
         using var stream=new NetworkStream(socket,false);
-        // Old helpers expect "name" and would silently contact other sources.
-        var request=Encoding.UTF8.GetBytes(Encode(new {subject=image.Name,image.Page,
-            image.AlternativeSources,google=GoogleImagesEnabled})+"\n");
+        var request=Encoding.UTF8.GetBytes(Encode(command)+"\n");
         await stream.WriteAsync(request,timeout.Token);
         using var output=new MemoryStream();
         var buffer=new byte[16384];
@@ -178,10 +176,7 @@ public sealed partial class Rooms
             if (output.Length+n>4*1024*1024) throw new InvalidDataException("Risposta foto troppo grande.");
             output.Write(buffer,0,n);
         }
-        using var body = JsonDocument.Parse(output.ToArray());
-        var root = body.RootElement;
-        var reply = root.Deserialize<SearchReply>(Db.Json);
-        return reply?.Photos != null ? reply : throw new JsonException();
+        return JsonSerializer.Deserialize<T>(output.ToArray(),Db.Json) ?? throw new JsonException();
     }
 
     private async Task SearchPhotos(string batch,ImageTask image,CancellationToken ct)
@@ -190,11 +185,16 @@ public sealed partial class Rooms
         var message="Nessuna nuova foto idonea. Riprova o carica un ritratto.";
         var googleNotice="";
         var blocked=false;
+        var challenge=false;
 
         try
         {
-            var reply=await Acquire(image,ct);
-            var googleStopped=reply.Google is "challenge" or "limit" or "denied" or "consent" or "redirect";
+            var reply=!GoogleImagesEnabled && !image.AlternativeSources ? new SearchReply([],Google:"disabled") :
+                await FaceRequest<SearchReply>(new {batch,subject=image.Name,image.Page,
+                    image.AlternativeSources,google=GoogleImagesEnabled},75,ct);
+            if(reply.Photos==null) throw new JsonException();
+            challenge=reply.Google=="challenge";
+            var googleStopped=reply.Google is "challenge" or "hold" or "limit" or "denied" or "consent" or "redirect";
             blocked=!image.AlternativeSources && googleStopped;
             if (googleStopped || reply.Google=="browser")
                 googleNotice=SourceStatus("Google Immagini",reply.Google);
@@ -203,12 +203,11 @@ public sealed partial class Rooms
             if (reply.Error!=null)
                 message=reply.Error=="timeout" ? "Tempo scaduto nel servizio foto. Riprova." :
                     "Il servizio foto non ha completato la ricerca. Riprova o carica una foto.";
-            else if (results.Length==0 && (reply.Google!=null || reply.Commons!=null || reply.Wikipedia!=null || reply.Openverse!=null))
+            else if (results.Length==0 && (reply.Google!=null || reply.Commons!=null || reply.Wikipedia!=null))
                 message=string.Join(" ",new[] {
                     GoogleStatus(reply),
                     SourceStatus("Wikipedia",reply.Wikipedia),
-                    SourceStatus("Wikimedia Commons",reply.Commons),
-                    SourceStatus("Flickr tramite Openverse",reply.Openverse)
+                    SourceStatus("Wikimedia Commons",reply.Commons)
                 }.Where(note=>note.Length>0));
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -256,14 +255,15 @@ public sealed partial class Rooms
         if (GoogleImagesEnabled || image.AlternativeSources)
         {
             var reason=blocked
-                ? message+" Le richieste a Google sono sospese per 30 minuti. Puoi attivare le fonti alternative per recuperare le foto mancanti."
+                ? message+(challenge ? " Apri la verifica qui in regia entro 5 minuti, oppure usa Wikipedia e Commons."
+                    : " Puoi attivare Wikipedia e Commons per recuperare le foto mancanti.")
                 : "Tre ricerche consecutive senza foto. "+message;
             await db.Exec("""
-                UPDATE person_batches SET photo_misses=CASE WHEN $2 THEN photo_misses+1 ELSE 0 END,
+                UPDATE person_batches SET google_check=$5,photo_misses=CASE WHEN $2 THEN photo_misses+1 ELSE 0 END,
                   state=CASE WHEN $3 OR ($2 AND photo_misses>=2) THEN 'paused' ELSE state END,
                   reason=CASE WHEN $3 OR ($2 AND photo_misses>=2) THEN $4 ELSE reason END
                 WHERE id=$1
-                """,batch,missing,blocked,reason);
+                """,batch,missing,blocked,reason,challenge);
         }
         await tx.CommitAsync(ct);
     }

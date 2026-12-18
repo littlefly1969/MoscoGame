@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { usePortraitSource } from './PortraitSource';
 import { Layers, RefreshCw, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { api, message, type BoardOptions, type Game, type GenerationProfile, type RoomView, type RoundSource, type RoundSources } from './api';
 import { ProfileFields } from './Generation';
@@ -14,7 +15,7 @@ const ids = Object.keys(games) as Game[];
 const labels:Record<Choice,string> = {
   deck:'Mazzo', generate:'AI dinamica · ChatGPT', player:'Catalogo del lettore',
   songArchive:'Archivio canzoni approvate', songClues:'Canzoni dagli indizi · senza audio',
-  portraits:'Volti e maschera', imports:'Sequenze PNG importate',
+  portraits:'Archivio volti e personaggi', imports:'Sequenze PNG importate',
 };
 function choices(game:Game):Choice[] {
   switch(game) {
@@ -59,7 +60,7 @@ function decksFor(inventory:Inventory|undefined, game:Game, choice:Choice) {
   const available=inventory?.games.find(row=>row.game===target)?.decks??[];
   const result=new Map<string,number>();
   for (const deck of available) {
-    if(game==='morph' && deck.origin!==(choice==='portraits'?'portrait':'import')) continue;
+    if(game==='morph' && deck.origin!=='import') continue;
     if(deck.count>0) result.set(deck.name,(result.get(deck.name)??0)+deck.count);
   }
   return result;
@@ -95,22 +96,24 @@ export function useRoundSources(room:RoomView, automatic:boolean, game:Game, boa
     setCardId('');
     setSetup(previous=>({...previous,[id]:{choice,source}}));
   };
+  const morph=get('morph');
+  const archive=usePortraitSource(room.id,active.includes('morph') && morph.choice==='portraits',morph.source.decks??[],revision);
   const sources:RoundSources={};
   const missing:string[]=[];
   const rows=active.map(id=>{
     const {source,choice}=get(id);
-    const decks=decksFor(inventory,id,choice);
+    const decks=choice==='portraits'?archive.decks:decksFor(inventory,id,choice);
     const selected=source.decks??[];
     const names=selected.length?selected:[...decks.keys()];
-    const count=names.reduce((acc,name)=>acc+(decks.get(name)??0),0);
+    const count=choice==='portraits'?archive.count:names.reduce((acc,name)=>acc+(decks.get(name)??0),0);
     const quota=quotas.get(id)!;
     const usesDeck=choice!=='player' && choice!=='generate';
-    if(usesDeck && inventory && !cardId && count<quota.min) missing.push(games[id].title);
+    if(usesDeck && (choice==='portraits'?archive.items:inventory) && !cardId && count<quota.min) missing.push(games[id].title);
     sources[id]=source;
     return {id,choice,source,decks,count,quota,usesDeck};
   });
   const ai=rows.filter(row=>row.choice==='generate').map(row=>row.id);
-  return {rows,ai,sources,change,choice:(id:Game)=>get(id).choice,missing,cardId,setCardId,
+  return {rows,ai,archive,sources,change,choice:(id:Game)=>get(id).choice,missing,cardId,setCardId,
     inventory,error,refresh,hasDeck:rows.some(row=>row.usesDeck)};
 }
 
@@ -172,7 +175,9 @@ function quotaLabel(quota:Quota) {
   return quota.max!==quota.min ? quota.min+'–'+quota.max+' turni' : quota.min===1?'1 turno':quota.min+' turni';
 }
 
-function SourceRow({row,editor,automatic,onMusicChange}:{row:Sources['rows'][number];editor:Sources;automatic:boolean;onMusicChange:()=>void}) {
+function SourceRow({row,editor,automatic,onMusicChange,children}:{
+  row:Sources['rows'][number];editor:Sources;automatic:boolean;onMusicChange:()=>void;children?:ReactNode;
+}) {
   const {id,choice,source,decks,count,quota,usesDeck}=row;
   const [open,setOpen]=useState(false);
   const selected=source.decks??[];
@@ -189,6 +194,7 @@ function SourceRow({row,editor,automatic,onMusicChange}:{row:Sources['rows'][num
         <span className="source-caption">{automatic && quotaLabel(quota)+' · '}
           {choice==='generate' ? (customized?'AI personalizzata':'Profilo della partita') :
           choice==='player'?'Dal lettore':editor.cardId?'Carta specifica':
+          choice==='portraits'?'Volti e personaggi approvati':
           !editor.inventory?'Conteggio in corso…':count+(count===1?' carta':' carte')+(selected.length?' nei mazzi scelti':' in archivio')}</span>
       </div>
       {options.length>1 ? <label>
@@ -223,16 +229,19 @@ function SourceRow({row,editor,automatic,onMusicChange}:{row:Sources['rows'][num
         <a target="_blank" rel="noopener noreferrer" href={'/archivi/'+(choice==='songClues'?'music':id)+'?view=manage'}>Gestisci mazzi ↗</a>
       </fieldset>)}
     {usesDeck && !editor.cardId && selected.length>0 && !open && <p className="hint">{selected.join(' · ')}</p>}
-    {missing && <p className="source-warning">{quota.min===1?'Serve almeno una carta.':'Servono almeno '+quota.min+' carte.'} <a target="_blank" rel="noopener noreferrer"
+    {children}
+    {choice!=='portraits' && missing && <p className="source-warning">{quota.min===1?'Serve almeno una carta.':'Servono almeno '+quota.min+' carte.'} <a target="_blank" rel="noopener noreferrer"
       href={'/archivi/'+(choice==='songClues'?'music':id)}>Apri l’archivio ↗</a></p>}
-    {usesDeck && editor.inventory && !missing && count<quota.max && !editor.cardId &&
+    {choice!=='portraits' && usesDeck && editor.inventory && !missing && count<quota.max && !editor.cardId &&
       <p className="source-warning">Se il sorteggio assegna un turno in più, manca una carta. <a target="_blank" rel="noopener noreferrer"
         href={'/archivi/'+(choice==='songClues'?'music':id)}>Apri l’archivio ↗</a></p>}
     {selectable && <ManualPick key={choice} game={id} decks={selected} id={editor.cardId} select={editor.setCardId}/>}
   </section>;
 }
 
-export function RoundSourcesPanel({editor,automatic,onMusicChange}:{editor:Sources;automatic:boolean;onMusicChange:()=>void}) {
+export function RoundSourcesPanel({editor,automatic,onMusicChange,portraitPanel}:{
+  editor:Sources;automatic:boolean;onMusicChange:()=>void;portraitPanel?:ReactNode;
+}) {
   if(!editor.rows.length) return null;
   return <section className="round-sources" aria-label="Fonti delle prove">
     <div className="section-heading">
@@ -242,7 +251,9 @@ export function RoundSourcesPanel({editor,automatic,onMusicChange}:{editor:Sourc
     </div>
     {automatic && <p className="hint">Le quote a pari merito si decidono al sorteggio. Al via il server verifica le carte disponibili dopo filtri e doppioni.</p>}
     {editor.error && editor.hasDeck && <p role="alert">Conteggio non disponibile. {editor.error}</p>}
-    {editor.rows.map(row=><SourceRow key={row.id} editor={editor} row={row} automatic={automatic} onMusicChange={onMusicChange}/>)}
+    {editor.rows.map(row=><SourceRow key={row.id} editor={editor} row={row} automatic={automatic} onMusicChange={onMusicChange}>
+      {row.choice==='portraits' && portraitPanel}
+    </SourceRow>)}
     {editor.ai.length>0 && <p className="hint">Se la generazione fallisce puoi riprovare. La fonte resta quella selezionata.</p>}
   </section>;
 }

@@ -259,19 +259,7 @@ public sealed partial class Rooms
         byte[] source;
         int[][] points;
         if (input.MaskId=="")
-        {
-            source=new byte[480*480*3];
-            points=[[157,177],[323,177],[240,253],[240,317],[240,404]];
-            for (int y=0;y<480;y++) for (int x=0;x<480;x++)
-            {
-                var i=3*(y*480+x);
-                var face=Math.Pow((x-240)/163d,2)+Math.Pow((y-230)/180d,2)<1;
-                var feature=points.Take(4).Any(p=>Math.Pow((x-p[0])/(p[1]==317?48d:17d),2)+Math.Pow((y-p[1])/13d,2)<1);
-                source[i]=(byte)(feature?255:face?114:29);
-                source[i+1]=(byte)(feature?230:face?81:20);
-                source[i+2]=(byte)(feature?108:face?199:46);
-            }
-        }
+            (source,points)=NeutralMask.Value;
         else
         {
             await using var db=await pool.OpenConnectionAsync(ct);

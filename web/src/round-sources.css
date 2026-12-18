@@ -56,3 +56,10 @@
 @media (max-width: 440px) {
   .source-row-head {grid-template-columns:minmax(0,1fr);}
 }
+.round-source-row .portrait-source {margin-top:.75rem; padding:clamp(.65rem,2vw,1rem);}
+.portrait-source .section-heading {margin-bottom:0;}
+.portrait-source a {color:var(--lilac); font-weight:700; font-size:.9rem; text-decoration:underline;}
+.portrait-source :is(label, select, .start-settings) {min-width:0; max-width:100%;}
+.portrait-source .start-settings {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:.7rem;}
+.morph-counts {display:flex; flex-wrap:wrap; gap:.3rem 1rem; font-size:.9rem; color:var(--muted);}
+.morph-counts strong {display:block; width:100%; font-size:1.08rem; color:var(--mint);}

@@ -1,16 +1,24 @@
 # Morphing e regole delle prove pubbliche
 
-## Prima prova con due immagini
+## Avviare il Morphing con i personaggi approvati
+
+Scegli **Morphing → Archivio volti e personaggi**. Il gioco legge le foto attive già approvate in **Carte e archivi → Personaggi** e i ritratti caricati direttamente. Le schede di soli indizi e le bozze non forniscono un volto. Vedi il conteggio dei soggetti ancora disponibili dopo i filtri. Puoi restringere la scelta per ambito, categoria e mazzo.
+
+Il volto eredita il nome del mazzo del personaggio se presente. Se non è stato assegnato un nome, lo trovi in **Volti**. Un mazzo assegnato direttamente al ritratto in **Gestione mazzi → Morphing** ha la precedenza. Le immagini riservate a una partita restano visibili soltanto in quella stanza.
+
+Se non hai una maschera attiva, la sequenza parte dal disegno neutro già usato nelle anteprime. La soluzione è sempre una fotografia del tuo archivio o di un archivio condiviso a cui hai accesso. Se la maschera scelta viene disattivata devi aggiornare la selezione.
+
+## Caricare un volto e una maschera personale
 
 1. Apri **Regia → Carte e archivi → Volti e maschere**. Per materiale riservato a una partita apri **Dispositivi e regole** dalla partita.
 2. Seleziona un’immagine di partenza e imposta **Maschera di partenza**. Centra il volto con lo zoom e il trascinamento. Posiziona i cinque punti su occhi, naso, centro della bocca e mento. Gli occhi sono ordinati come appaiono sullo schermo. Controlla il ritaglio, conferma i diritti e salva.
 3. Ripeti per almeno un **Volto da indovinare**. Inserisci il nome, le risposte alternative e la difficoltà del personaggio. Volti frontali di dimensioni simili danno i risultati migliori. Una maschera può essere riutilizzata per più prove.
-4. In regia manuale scegli **Morphing → Volti e maschera**, poi maschera, ambito e categoria. Con **Scegli mazzi** limita la scelta ai volti di uno o più mazzi. Il server sceglie fra i soggetti attivi che corrispondono ai filtri.
+4. In regia manuale scegli **Morphing → Archivio volti e personaggi**, poi maschera, ambito e categoria. Con **Scegli mazzi** limita la scelta ai volti di uno o più mazzi. Il server sceglie fra i soggetti attivi che corrispondono ai filtri.
 5. Con 30 fotogrammi e 10 secondi finali la prova dispone di 40 secondi di gioco effettivo. Il server prepara e registra la sequenza completa prima di avviare il timer. Il fotogramma iniziale occupa il primo secondo e il trentesimo mostra il risultato. Il volto rimane fermo per gli ulteriori 10 secondi.
 
 ## Scelta nel tabellone automatico
 
-In **Carte per ogni prova** scegli **Volti e maschera** oppure **Sequenze PNG importate**. La prima fonte richiede una maschera e volti attivi. Puoi usare anche le immagini preparate per la stanza e restringere l’ambito, la categoria e i mazzi. La seconda estrae a caso una sequenza inedita dai mazzi selezionati. Per caricare sequenze usa **Carte e archivi → Importa ed esporta → Importa JSON** e segui le [specifiche delle immagini](ESERCIZIO.md#sequenze-png).
+In **Carte per ogni prova** scegli **Archivio volti e personaggi** oppure **Sequenze PNG importate**. La prima fonte richiede volti attivi. Puoi usare anche le immagini preparate per la stanza e restringere l’ambito, la categoria e i mazzi. La seconda estrae a caso una sequenza inedita dai mazzi selezionati. Per caricare sequenze usa **Carte e archivi → Importa ed esporta → Importa JSON** e segui le [specifiche delle immagini](ESERCIZIO.md#sequenze-png).
 
 Il server conta i soggetti diversi richiesti dal calendario e avvisa se mancano carte. Prima del via prepara la sequenza successiva e al momento di mostrarla ricontrolla la disponibilità del materiale. Se una risorsa viene ritirata e non è più possibile avviare la prova, il tabellone resta sullo stesso turno. Ripristina la risorsa o aggiungi materiale compatibile alla fonte scelta e premi **Riprova**.
 
@@ -25,7 +33,7 @@ Ogni telefono ufficiale preme **Sono pronto** prima del conto alla rovescia. TV 
 5. **Salva dati in bozza** mantiene le correzioni testuali. Se cambi nome riparte la ricerca. Salva prima di rimandare una proposta o cambiare scheda. Foto locali e ritocchi al ritaglio vengono inviati solo per l’anteprima e l’approvazione. La conferma dei diritti si applica al singolo ritratto. **Approva e continua** o Ctrl/⌘ + Invio pubblica la carta in una transazione. **Rimanda** sposta la proposta in fondo e **Scarta e sostituisci** ne richiede una nuova. L’obiettivo conta solo le approvazioni.
 6. In **Schede approvate** puoi rivedere e correggere descrizione e indizi. Il nome identifica il gruppo di fotografie. Aggiungi eventuali altre foto dall’archivio con quel nome e quella visibilità. Il Morphing estrae una fotografia per nome. I cinque indizi, dal più difficile al più facile, restano riservati al futuro gioco degli indizi. Non vengono distribuiti ai giocatori.
 
-L’anteprima del lotto usa 10 fotogrammi, uno al secondo. Rimane sul volto finale finché non scegli **Rivedi anteprima**. La maschera scelta resta preferita nella pagina corrente se ancora attiva e accessibile. All’apertura viene preferita una maschera personale. Senza maschere disponibili puoi usare l’esempio solo per l’anteprima. In partita scegli sempre una maschera dell’archivio.
+L’anteprima del lotto usa 10 fotogrammi, uno al secondo. Rimane sul volto finale finché non scegli **Rivedi anteprima**. La maschera scelta resta preferita nella pagina corrente se ancora attiva e accessibile. All’apertura viene preferita una maschera personale. Se non hai maschere attive, anteprima e partita utilizzano lo stesso disegno neutro iniziale.
 
 ### Come funziona la coda
 

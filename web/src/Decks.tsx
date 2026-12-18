@@ -47,7 +47,7 @@ const subheading:Partial<Record<Game,string>>={
   words:'Prepara le parole e i cinque divieti prima della partita.',
   sketch:'La matita riproduce solo i disegni approvati.',
   zoom:'Prepara ritagli progressivi da una foto oppure importa una sequenza PNG.',
-  morph:'Abbina i volti a una maschera attiva o importa una sequenza PNG.',
+  morph:'Usa i volti attivi, inclusi i personaggi approvati con foto. Senza maschere attive la prova parte dalla maschera neutra. Puoi anche importare sequenze PNG.',
   person:'Prepara carte di indizi oppure usa i personaggi approvati con fotografia.',
   music:'L’archivio contiene le schede dei brani. Per ascoltarli serve un lettore o un Echo.'
 };

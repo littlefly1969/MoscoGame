@@ -16,7 +16,7 @@ type Info = {
 };
 type Entry = Info & {
   aliases: string[]; active: boolean; scope: Scope; roomId: string; points: number[][];
-  id: string; personId: string; mine: boolean;
+  id: string; personId: string; mine: boolean; approvedPerson:boolean; deck:string;
 };
 type Listing = { canPublish: boolean; items: Entry[]; usage?: { count: number; bytes: number; maxCount: number; maxBytes: number } };
 export type Draft = Info & { file: File; points: number[][]; aliases: string };
@@ -423,11 +423,11 @@ export function Editor({ review, draft, count, roomId, canPublish, onSave, skip,
             setMask(e.target.value);
             rememberMask(e.target.value);
           }}>
-            <option value="">{masks ? 'Maschera di esempio' : maskError ? 'Archivio non disponibile' : 'Caricamento…'}</option>
+            <option value="">{masks ? 'Maschera neutra' : maskError ? 'Archivio non disponibile' : 'Caricamento…'}</option>
             {masks?.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select></label>
           {maskError && <p role="alert">Non riesco a leggere le maschere. Riapri la scheda per riprovare.</p>}
-          {masks && !mask && <p className="hint">L’esempio vale solo per l’anteprima. Per giocare carica una maschera nell’archivio volti.</p>}
+          {masks && !mask && <p className="hint">Se non ci sono maschere attive, anche la partita parte dalla maschera neutra.</p>}
           <button type="button" className="button button-outline" disabled={!image || !masks || rendering || !!pointError(points)}
             onClick={() => frames.length && frame === frames.length - 1 ? setFrame(0) : frames.length ? setFrames([]) : void preview()}>
             {rendering ? 'Preparazione…' : frames.length ? frame === frames.length - 1 ? 'Rivedi anteprima' : 'Ferma anteprima' : 'Prova il Morphing'}</button>
@@ -518,6 +518,8 @@ function Archive({ roomId, initialCard }: { roomId?: string; initialCard?:string
     if (event.key === 'Enter' && event.target instanceof HTMLInputElement && event.target.type === 'text')
       event.preventDefault();
   }}>
+    <p className="hint">I personaggi approvati con foto sono già disponibili per il Morphing. Puoi usare la maschera neutra
+      oppure caricare una maschera di partenza. Solo i volti attivi possono essere estratti.</p>
     <p className="hint">Scegli una foto frontale con gli occhi visibili. Il browser invia solo il ritaglio di 480 × 480 pixel, i punti e i dati della scheda.</p>
     {!queue.length && <>
       <label>Foto e maschere
@@ -565,6 +567,7 @@ function Archive({ roomId, initialCard }: { roomId?: string; initialCard?:string
         <div>
           <strong>{entry.name}</strong> <small>#{entry.id.slice(-6)}</small> · {entry.mask ? 'Maschera' : 'Volto'} · <span className={entry.active ? 'portrait-active' : 'hint'}>
             {entry.active ? 'Attiva' : 'Disattivata'}</span>
+          {!entry.mask && <p>{entry.approvedPerson?'Personaggio approvato':'Volto caricato'} · Mazzo {entry.deck}</p>}
           <p className="hint">{[scopeName[entry.scope], entry.category, entry.era, entry.nationality,
             'Difficoltà ' + entry.difficulty + '/5'].filter(Boolean).join(' · ')}</p>
           <small>{[entry.source, entry.license].filter(Boolean).join(' · ')}</small>

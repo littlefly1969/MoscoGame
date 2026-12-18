@@ -6,7 +6,7 @@ import { api, ApiError, message, useRoom, type Identity } from './api';
 import { ConsultationPanel, RoundStage, Scoreboard, Winners } from './Room';
 import { InvitePanel } from './Organizer';
 import { Loading, Notice, phaseLabel } from './ui';
-import { HeroArt, Wordmark } from './visuals';
+import { games, HeroArt, Wordmark } from './visuals';
 
 const direction: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
@@ -241,8 +241,8 @@ function TvRoom({ roomId, unlink, persistent }: { roomId: string; unlink: () => 
               </section>
               : <>
                 <RoundStage room={room} syncedAt={syncedAt} live={link === 'connected'} />
-                {room.phase === 'verdict' && room.submission && <div className="tv-status"><p>Risposta di squadra <strong>«{room.submission}»</strong></p></div>}
-                {room.proposal && <div className="tv-status"><Zap aria-hidden="true" size={22} />
+                {room.game && !games[room.game].public && room.phase === 'verdict' && room.submission && <div className="tv-status"><p>Risposta di squadra <strong>«{room.submission}»</strong></p></div>}
+                {room.game && !games[room.game].public && room.proposal && <div className="tv-status"><Zap aria-hidden="true" size={22} />
                   {room.proposal.contested ? 'Esito contestato' : room.proposal.value === 'correct' ? 'Successo proposto' : 'Errore proposto'}</div>}
               </>}
         </div>

@@ -289,9 +289,7 @@ def run(case):
                 case.assertNotIn(secret, serialized)
 
         booked = case.move(owner, playing, "buzz")
-        verdict = case.move(owner, booked, "submit", value=QUIZ["answer"])
-        proposed = case.move(other, verdict, "propose", value="correct")
-        closed = case.move(owner, proposed, "accept")
+        closed = case.submit_correct(owner, booked, QUIZ["answer"])
         case.assertEqual(closed["phase"], "roundEnd")
 
         # An obsolete live generation switch must not substitute a card from the archive.

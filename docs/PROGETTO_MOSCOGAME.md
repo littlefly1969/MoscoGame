@@ -1,6 +1,6 @@
 # MoscoGame — progetto del gioco e architettura della piattaforma
 
-**Versione:** 0.7\
+**Versione:** 0.8\
 **Data:** 18 dicembre 2026\
 **Stato:** SVILUPPO AVVIATO · VERSIONE DI PROVA  
 **Repository:** [littlefly1969/MoscoGame](https://github.com/littlefly1969/MoscoGame)  
@@ -48,8 +48,8 @@ La prima versione usa una classifica semplice. Il motore dovrà poter ospitare i
 | R13 | Qualità industriale: sicurezza, test, ripristino, osservabilità | Progressiva, con criteri di accettazione |
 | R14 | Difficoltà, argomenti e AI dinamica | Configurazione iniziale; adattamento sperimentale |
 | R15 | Matrice di visibilità configurabile e versionata per ciascun gioco | Fondazione e moduli |
-| R16 | Esito concordato tra avversaria proponente e squadra interessata | Prima partita completa |
-| R17 | Telefono ufficiale, tempi per gioco e penalità limitata alla successiva riapertura | Prima partita completa |
+| R16 | Verdetto automatico per le prove pubbliche, accordo fra squadre per le prove di squadra | Prima partita completa |
+| R17 | Telefono ufficiale, tempi per gioco ed esclusione temporanea configurabile | Prima partita completa |
 | R18 | Pausa immediata con maggioranza stretta; annullamento unanime | Prima partita completa |
 | R19 | N partite concorrenti, ognuna con proprietario e dati isolati | Fondazione; capacità finita configurabile e misurata |
 | R20 | Creazione/avvio da utente identificato e autenticazione di tutte le azioni | Fondazione, inclusi hub, TV e dispositivi |
@@ -80,14 +80,14 @@ Identità permanente, squadra, ruolo nella prova e dispositivo sono distinti. Un
 | Componenti della squadra | Vedono i contenuti previsti dal ruolo e dal gioco |
 | Esecutore della prova | Svolge l'azione assegnata e riceve l'eventuale contenuto riservato |
 | Destinatario individuale, se previsto | Riceve la prova uno contro uno; estensione non prioritaria |
-| Squadre avversarie e componenti | Vedono i contenuti previsti, osservano e possono proporre l'esito |
-| Squadra interessata dall'esito | Accetta o contesta la proposta: squadra esecutrice oppure vincitrice nelle prove pubbliche |
+| Squadre avversarie e componenti | Vedono i contenuti autorizzati. Nelle prove di squadra possono partecipare alla verifica dell'esito |
+| Squadra interessata dall'esito | Accetta o contesta la proposta nelle prove che richiedono un accordo |
 | Telefono ufficiale di squadra | Unico telefono autorizzato a prenotare per quella squadra |
 | Altri telefoni | Consultazione secondo matrice; prenotazione disabilitata |
 | Display TV | Riceve la vista pubblica della partita |
 | Pulsante ESP32, futuro | Dispositivo associato alla squadra con capacità di prenotazione da collaudare |
 
-**Valutazione confermata:** il gioco ordinario usa un accordo tra squadre, descritto nella sezione 5. Non richiede un arbitro individuale dedicato. I poteri amministrativi non sostituiscono il consenso richiesto dalle regole.
+Il server valuta le risposte delle prove pubbliche. L'accordo fra le squadre riguarda Parole vietate, Disegno, Lettura delle labbra e Mimo. Le votazioni di pausa e di annullamento hanno regole proprie, descritte nella sezione 5.
 
 **Identità confermata:** chi crea o avvia una partita deve avere un account autenticato. Ogni partecipante può entrare con un account oppure da ospite con QR o codice della partita, soprannome e sessione limitata alla stanza per 24 ore. Il rientro è possibile dallo stesso browser finché resta attiva la sessione. Dopo l’avvio non si accettano nuovi ingressi. Uscire esplicitamente fa perdere il posto come ospite. Il profilo persistente di squadra e gli eventuali account squadra restano distinti dall'identità dell'organizzatore.
 
@@ -113,7 +113,7 @@ Il backend costruisce la vista autorizzata per destinatario e fase. URL, nomi fi
 
 ### 3.4 Organizzatore che gioca
 
-L'organizzatore può essere un partecipante: la sua vista di gioco segue il medesimo profilo e la valutazione avviene tramite accordo tra le squadre. Non è necessario riservargli tutte le soluzioni. Chi ha accesso al database o prepara i mazzi resta un soggetto fidato e può conoscere contenuti prima della partita.
+L'organizzatore può essere un partecipante. La sua vista di gioco segue le autorizzazioni del ruolo. Chi ha accesso al database o prepara i mazzi può conoscere i contenuti prima della partita.
 
 ### 3.5 Login al gioco e autenticazione delle superfici
 
@@ -143,7 +143,7 @@ Il [connettore ChatGPT personale](../tools/plus/README.md) è facoltativo e revo
 - **Carta:** contenuto versionato scelto per l'attività.
 - **Finestra di prenotazione:** singola apertura alle squadre ammesse, numerata all'interno dell'attività.
 - **Tentativo:** prenotazione e risposta di una squadra.
-- **Proposta di esito:** dichiarazione di un'avversaria, con risultato e squadra interessata.
+- **Proposta di esito:** dichiarazione di successo o errore nelle prove di squadra, con proponente e squadra interessata.
 - **Accordo:** accettazione della proposta corrente da parte della squadra interessata.
 - **Consultazione:** votazione di pausa, annullamento o raccolta dei Riprendi, con regola propria.
 - **Movimento punti:** variazione motivata, confermata una sola volta.
@@ -152,18 +152,11 @@ Il [connettore ChatGPT personale](../tools/plus/README.md) è facoltativo e revo
 
 ### 4.2 Flusso della partita
 
-La rotazione e la selezione dei giochi restano proposte da validare. Una volta scelta la prova:
-
-1. Il server prepara modulo, carta, ruoli, profilo di visibilità e tempi.
-2. Ogni dispositivo riceve i contenuti consentiti; si avvia il conto alla rovescia.
-3. In una prova di squadra agiscono i partecipanti designati della squadra corrente.
-4. In una prova pubblica prenotano i telefoni ufficiali delle squadre ammesse.
-5. Il tentativo conduce a una proposta di esito da un'avversaria e all'accettazione della squadra interessata.
-6. Se l'esito è contestato, viene riformulato finché le due squadre concordano; i punti del tentativo restano da confermare.
-7. Se il tentativo non conclude una prova pubblica progressiva, si raccolgono i Riprendi di tutte le squadre.
-8. Alla chiusura si registrano i movimenti definitivi e si passa al successivo turno di squadra.
-
-**Proposta:** vincere una prova pubblica non cambia automaticamente la rotazione. Annullamento e pausa seguono i protocolli distinti della sezione 5.
+1. Il server prepara gioco, carta, ruoli, visibilità e tempi. Sul tabellone automatico ogni telefono ufficiale conferma **Sono pronto** prima del conto alla rovescia, anche alla prima prova e in caso di ripetizione. La modalità manuale parte su comando della regia.
+2. Nelle prove di squadra agiscono i partecipanti designati. La conferma dell'esito segue le regole del gioco.
+3. Nelle prove pubbliche a prenotazione il telefono ufficiale della squadra che ha prenotato scrive la risposta. Il server la valuta subito. Se è corretta assegna i punti e chiude la prova. Dopo un errore o lo scadere del tempo di risposta applica la penalità e riapre le prenotazioni dopo 1,5 secondi.
+4. In **Metti in ordine** ogni telefono ufficiale può consegnare una sequenza. Il server assegna i punti alla chiusura, quando tutte le squadre hanno risposto o il tempo è scaduto.
+5. A fine prova la rotazione prosegue indipendentemente da chi ha segnato. La regia può ripetere una prova pubblica alle condizioni della sezione 4.4.
 
 ### 4.3 Stati della prova pubblica progressiva
 
@@ -172,16 +165,14 @@ stateDiagram-v2
     [*] --> Preparazione
     Preparazione --> InCorso: avvio
     InCorso --> Risposta: prenotazione assegnata
-    Risposta --> Accordo: risposta o scadenza risposta
-    Accordo --> Accordo: contestazione e nuova proposta
-    Accordo --> AttesaRiprendi: errore concordato
-    AttesaRiprendi --> InCorso: riprendi di tutte le squadre
-    Accordo --> Chiusa: successo concordato
+    Risposta --> Chiusa: risposta corretta
+    Risposta --> Avviso: errore o risposta scaduta
+    Avviso --> InCorso: ripresa automatica dopo 1,5 s
     InCorso --> Chiusa: tempo totale esaurito
     Chiusa --> [*]
 ```
 
-Alla prenotazione si congela il tempo totale della prova e la progressione dei media; parte il tempo di risposta. Nel morphing questa regola è esplicitamente confermata. Accordo, pausa ed eventuale annullamento sono stati persistenti, non semplici finestre grafiche.
+Alla prenotazione si fermano il tempo totale e la progressione dei contenuti. Parte il tempo di risposta. Dopo un errore, durante l'avviso, i tempi di gioco restano fermi e la soluzione rimane nascosta. Nella prova musicale il tempo di risposta parte alla conferma della pausa audio e il tempo di gioco riparte solo quando il lettore conferma la riproduzione.
 
 Il diagramma mostra il percorso normale. Un annullamento approvato da tutte le squadre conduce a uno stato terminale dedicato. Una richiesta di pausa sospende lo stato corrente e conserva i tempi, senza introdurre una nuova finestra di prenotazione.
 
@@ -198,6 +189,12 @@ Il diagramma mostra il percorso normale. Un annullamento approvato da tutte le s
 
 Il numero di squadre di riferimento è almeno due. La fine dell'attività non viene mai provocata dall'esclusione cumulativa di tutte le squadre. Le attività possono comunque chiudersi per successo, scadenza del tempo totale o annullamento unanime.
 
+#### Ripetere una prova pubblica
+
+In **fine prova** (`roundEnd`) solo la regia può scegliere **Ripeti prova** (`repeat`) prima del passaggio al turno successivo. Il comando è disponibile per gli otto giochi a prenotazione e per **Metti in ordine**. Una votazione di annullamento in corso lo blocca. La partita conclusa resta chiusa.
+
+La ripetizione apre il turno successivo con lo stesso gioco e una nuova carta della fonte scelta. Il numero del turno aumenta e la squadra cambia secondo la rotazione normale. Sul tabellone la scelta della regia sostituisce il gioco previsto per quel solo turno. I punti già assegnati restano validi. Il server azzera le risposte, le prenotazioni e le esclusioni della prova precedente. Sul tabellone ripartono la preparazione, le conferme dei telefoni ufficiali e il conto alla rovescia. La cronologia conserva entrambe le prove.
+
 ### 4.5 Più partite, sospensione e ripresa
 
 **Confermato:** il sistema gestisce **N partite**, contemporanee o sospese, con organizzatore identificato e dati indipendenti. N è un limite di capacità configurato e misurato, non una promessa di risorse infinite. Un utente può possedere più partite; un comando opera sempre su una partita esplicita e autorizzata.
@@ -212,30 +209,30 @@ Il server conferma la sospensione solo dopo il commit del checkpoint e impedisce
 
 Orologi e media ripartono dai valori salvati. Una proposta in attesa resta in attesa; i consensi non sono inventati dal ripristino. Le prove progressive rispettano i Riprendi di tutte le squadre. Non possono esistere due riprese attive della stessa partita o duplicazioni dei punti dopo un arresto.
 
-## 5. Esiti concordati, prenotazioni, punti e controllo dei tempi
+## 5. Valutazione, prenotazioni, punti e controllo dei tempi
 
-### 5.1 Tre regole di consenso distinte
+### 5.1 Chi decide
 
-| Operazione | Chi la propone | Consenso richiesto | Stato |
-| --- | --- | --- | --- |
-| Conferma dell'esito | Una squadra avversaria | Squadra proponente e squadra interessata | Confermato |
-| Annullamento dell'attività | Una squadra avversaria alla squadra interessata | Tutte le squadre, inclusa quella che ha giocato | Confermato |
-| Pausa richiesta da una squadra | Qualsiasi squadra | Maggioranza stretta delle squadre | Confermato |
-| Ripresa di una prova pubblica progressiva | Ogni squadra invia Riprendi | Riprendi di tutte le squadre | Confermato |
+| Operazione | Chi la avvia | Chi decide |
+| --- | --- | --- |
+| Risposta a una prova pubblica con prenotazione | Telefono ufficiale della squadra prenotata | Il server al momento dell'invio o allo scadere del tempo di risposta |
+| Metti in ordine | Ogni telefono ufficiale consegna la propria sequenza | Il server alla chiusura |
+| Esito di una prova di squadra | Esecutore o avversaria, secondo il gioco | Le due squadre coinvolte |
+| Annullamento | Un'avversaria della squadra interessata | Tutte le squadre, inclusa quella interessata |
+| Pausa | Qualsiasi squadra | Maggioranza stretta delle squadre |
+| Ripresa dopo una pausa approvata | Telefoni ufficiali | Tutti confermano **Riprendi** |
 
 Le soglie non sono intercambiabili. Una squadra temporaneamente non ammessa a prenotare continua a partecipare ai consensi richiesti.
 
-### 5.2 Proposta e accettazione dell'esito
+### 5.2 Verdetto automatico e accordo tra squadre
 
-In Parole vietate il successo è proposto dall’esecutore e confermato da un’avversaria. Negli altri giochi con accordo una delle avversarie propone l’esito del tentativo. La squadra che ha eseguito la prova, oppure quella che ha risposto/vinto nella prova pubblica, accetta o contesta. Per confermare bastano queste due squadre; le altre non hanno un voto obbligatorio sull'esito ordinario.
+Il server valuta automaticamente **Domande**, **Indovina cosa disegno**, **Scova la parola**, **Indovina la canzone**, **Ghigliottina**, **Morphing**, **Zoom misterioso** e **Indovina chi sono**. Le regole di confronto sono nella sezione 6.7. Una risposta corretta chiude subito la prova e assegna i punti. Un errore o la scadenza del tempo di risposta producono un avviso di 1,5 secondi (`feedback`). TV e telefoni mostrano la squadra interessata e il tipo di errore. Restano nascosti sia il testo inviato sia la soluzione. Il server riapre da solo le prenotazioni e riprende la prova dal punto interrotto.
+
+In **Parole vietate** il successo è proposto dall'esecutore e confermato da un'avversaria. La violazione segue la procedura della sezione 6.1. In **Disegno**, **Lettura delle labbra** e **Mimo** una squadra avversaria propone l'esito e la squadra di turno accetta o contesta.
 
 In caso di contestazione non si assegnano definitivamente i punti proposti. Le due squadre discutono e viene presentata una nuova versione della proposta fino all'accordo. Una modifica invalida l'accettazione della versione precedente. Il server verifica che una squadra non proponga e accetti da sola il proprio esito.
 
-**Proposta tecnica:** una proposta corrente per tentativo, con proponente, squadra interessata, versione, risultato, motivazione e accettazione. Il protocollo non attribuisce a una persona il potere di arbitrare unilateralmente.
-
-Per giudicare una risposta pubblica senza compromettere i tentativi successivi, non si rivela la soluzione canonica a tutte le squadre prima della chiusura. Il modulo può fornire un riscontro sulla risposta già dichiarata; il confronto con le varianti accettate resta sul server. Un suggerimento automatico o AI non sostituisce l'accordo.
-
-Se la valutazione necessita di rivelare la soluzione, il modulo deve collocare la rivelazione in una fase che impedisca ulteriori tentativi su quel segreto. Come gestire un disaccordo protratto è una decisione ancora aperta; non si presume un arbitro di riserva.
+Ogni proposta conserva proponente, squadra interessata, versione, risultato, motivazione ed eventuale accettazione. La regia può gestire la partita senza attribuire arbitrariamente il risultato di una prova.
 
 ### 5.3 Prenotazione e tempo di risposta
 
@@ -252,17 +249,15 @@ Il server apre una finestra identificata e assegna la prima prenotazione valida 
 
 **Limite da verificare:** l'ordine fisico delle pressioni può differire dall'ordine di ricezione per la latenza. La misura iniziale usa l'ordine autorevole di ricezione; i timestamp client sono diagnostici e non decidono da soli il vincitore. Gli ESP32 saranno valutati per migliorare precisione e uniformità, senza presumere un miglioramento già misurato.
 
-La risposta ricevuta o la scadenza della sua finestra porta alla valutazione. L'ammontare dell'eventuale penalità per errore o timeout resta parte del profilo del gioco; il sistema non trasforma automaticamente una contestazione in una nuova penalità.
+La scadenza del tempo di risposta vale come un errore. La scadenza del tempo totale chiude invece la prova senza penalità aggiuntive.
 
-### 5.4 Esclusione temporanea e Riprendi
+### 5.4 Esclusione temporanea e riapertura delle prenotazioni
 
-**Confermato:** è possibile configurare che una squadra che sbaglia salti **soltanto la successiva riapertura delle prenotazioni nella stessa attività**. Dopo quella finestra torna ammessa. Non è un'esclusione per tutta l'attività né una penalità sul prossimo turno della partita.
+La regia può configurare da 0 a 10 finestre di esclusione per un errore nella stessa prova. Con il valore 1 la squadra che sbaglia nella finestra k salta la k+1 e può tornare nella k+2. Una sospensione o un voto di pausa non consumano finestre.
 
-Le finestre sono numerate. La squadra che sbaglia nella finestra k può essere esclusa dalla k+1; dalla k+2 torna disponibile se l'attività prosegue. Una sospensione o un rifiuto di pausa non incrementano il numero della finestra.
+Il server garantisce che almeno una squadra possa prenotare. Se tutte risulterebbero escluse, riammette quella esclusa da più tempo. Se la regia ha abilitato la riammissione nella fase finale, all'ingresso in quella fase vengono azzerate le esclusioni già maturate.
 
-**Confermato:** non si possono escludere contemporaneamente tutte le squadre. Il motore e i profili devono preservare almeno una squadra ammessa a ogni nuova apertura. Nessuna chiusura per “tutte escluse”: se non arriva una risposta corretta, il limite è il tempo totale.
-
-Per una prova pubblica progressiva, prima di una nuova apertura **tutte le squadre devono inviare Riprendi**, compresa quella temporaneamente non ammessa a prenotare. I consensi valgono soltanto per la specifica ripresa e vengono azzerati alla successiva richiesta. Non si applica qui la maggioranza della pausa.
+L'avviso di errore termina automaticamente. Il pulsante **Riprendi** serve dopo una pausa approvata. Il pulsante **Sono pronto** riguarda l'avvio di una prova sul tabellone automatico.
 
 ### 5.5 Pausa: arresto immediato e maggioranza stretta
 
@@ -285,7 +280,7 @@ Ogni squadra esprime un voto. Serve più della metà del totale delle squadre:
 - Dopo il rifiuto, il timer riparte **dal valore congelato**, senza sottrarre il tempo della votazione.
 - Il rifiuto conclude quella richiesta e produce al massimo un movimento di penalità, anche se il messaggio viene ripetuto.
 
-Resta da definire quando dichiarare respinta una richiesta con voti mancanti e come autorizzare la ripresa di una pausa approvata nei giochi non progressivi. Nelle prove pubbliche progressive resta valido il Riprendi di tutte le squadre.
+Dopo una pausa approvata ogni squadra deve premere **Riprendi**, comprese quelle temporaneamente escluse dalla prenotazione. Il gioco riparte quando tutte hanno confermato.
 
 ### 5.6 Annullamento dell'attività
 
@@ -293,33 +288,30 @@ Resta da definire quando dichiarare respinta una richiesta con voti mancanti e c
 
 La richiesta identifica attività e motivo. Senza tutte le accettazioni non esiste un annullamento confermato; la richiesta è distinta dalla pausa e non ne eredita automaticamente né l'arresto dei timer né la penalità di 1 punto.
 
-Un annullamento confermato chiude l'attività e compensa gli effetti di punteggio legati al suo risultato. Le carte contestate possono essere segnalate e messe in quarantena. La sorte di eventuali penalità procedurali già maturate, come una pausa respinta, va fissata nel profilo prima dello sviluppo.
+Un annullamento unanime chiude la prova e compensa i punti e le penalità di risultato di quella prova. Rimangono le penalità per le pause respinte. Se la regia aveva scelto **Ripeti prova**, l'annullamento riguarda soltanto la ripetizione corrente. I punti del turno precedente restano validi.
 
-### 5.7 Profilo punti da bilanciare
+### 5.7 Punteggi
 
-| Evento | Valore o effetto | Stato |
-| --- | --- | --- |
-| Carta Taboo indovinata | +1 alla squadra corrente per carta | Proposta |
-| Uso confermato di parola vietata | -1 e cambio carta | Proposta |
-| Passaggio carta Taboo | 0; limite configurabile | Proposta |
-| Pictionary riuscito | +3 alla squadra corrente | Proposta |
-| Pictionary scaduto | 0 | Proposta |
-| Prova pubblica: corretta della squadra di turno | +3 | Proposta |
-| Prova pubblica: corretta di altra squadra | +2 | Proposta |
-| Risposta pubblica errata / timeout | -1; possibile salto della sola prossima finestra | Importo proposto; ambito del salto confermato |
-| Pausa respinta | -1 alla squadra proponente | Confermato |
-| Tempo totale esaurito senza soluzione | 0 ulteriori punti | Proposta |
-| Annullamento unanime | Compensazione dei punti di risultato dell'attività | Confermato; penalità procedurali da definire |
+| Evento | Effetto |
+| --- | --- |
+| Parole vietate | +1 per una carta indovinata, −1 per una violazione confermata, 0 per un salto |
+| Disegno, Lettura delle labbra e Mimo | +3 alla squadra di turno in caso di successo |
+| Risposta corretta a una prova a prenotazione, escluso Indovina chi sono | +3 alla squadra di turno, +2 a un’altra squadra |
+| Indovina chi sono, incluse le canzoni dagli indizi | Da +5 con un solo indizio visibile a +1 con cinque indizi, in base al momento della prenotazione |
+| Metti in ordine | +3 a ogni squadra con l’ordine esatto, 0 per risposta errata o mancante |
+| Risposta errata o scaduta dopo una prenotazione | −1 di base, penalità configurabile da 0 a 10 punti e possibile esclusione temporanea |
+| Pausa respinta | −1 alla squadra proponente |
+| Tempo totale esaurito senza soluzione | Nessun punto aggiuntivo |
 
-Punteggi negativi consentiti è ancora una proposta. I valori dei diversi giochi vanno bilanciati per difficoltà, durata e numero di carte.
+Sono ammessi punteggi negativi.
 
 Il motore conserva un registro dei movimenti con motivo, squadra, attività, tentativo/procedura e autore. Le rettifiche aggiungono compensazioni collegate agli originali. Nessun accordo, rifiuto o annullamento ripetuto in rete può produrre due volte lo stesso effetto.
 
 ### 5.8 Esempio con due squadre
 
-A è di turno. B prenota e sbaglia; A propone l'esito e B lo accetta. Se la penalità temporanea è attiva, B salta la prossima finestra. Dopo i Riprendi di entrambe, A può prenotare. Se anche A sbaglia, B propone l'esito e A lo accetta; alla riapertura seguente A salta e B è nuovamente ammessa. Se nessuna risolve, il limite resta il tempo totale della prova.
+In **Domande** A è di turno. La regia ha impostato un punto di penalità e una finestra di esclusione. B prenota e sbaglia. Il server toglie subito un punto a B, mostra l'avviso per 1,5 secondi e riapre le prenotazioni alla sola A. Se A risponde correttamente guadagna tre punti. Se A sbaglia, perde un punto e alla riapertura successiva potrà prenotare B.
 
-Con il profilo punti proposto, una soluzione di A vale +3, una soluzione di B +2. Dopo la chiusura il turno passa a B, secondo la rotazione generale ancora da validare.
+Dopo la chiusura, se la regia sceglie **Ripeti prova**, tocca a B con una nuova domanda. B può quindi guadagnare tre punti e A due.
 
 ## 6. Moduli iniziali e matrici di visibilità
 
@@ -333,6 +325,13 @@ Le matrici seguenti descrivono profili iniziali configurabili. “Dopo chiusura�
 | Scova la parola | Pubblica | Indizio e frase nascosta | 60 s, risposta 20 s |
 | Domande | Pubblica | Domanda, soluzione, varianti, spiegazione e fonti necessarie | 30 s |
 | Morphing | Pubblica | Volti con maschera oppure sequenze PNG già importate | 4–60 secondi più l'eventuale tempo finale |
+| Indovina cosa disegno | Pubblica | Disegno progressivo già approvato | 30 s |
+| Indovina la canzone | Pubblica | Brano da riconoscere | 30 s |
+| Ghigliottina | Pubblica | Cinque parole da collegare | 60 s |
+| Zoom misterioso | Pubblica | Ritagli PNG progressivi | 30 s |
+| Indovina chi sono | Pubblica | Cinque indizi progressivi | 50 s |
+| Mimo | Di squadra | Azione da mimare | 60 s |
+| Metti in ordine | Simultanea | Quattro elementi da ordinare | 45 s |
 
 **Confermato:** tempo di risposta configurabile per tipo di gioco; per il morphing il passo è **1 secondo per immagine**. I tempi totali della tabella sono proposte.
 
@@ -367,37 +366,37 @@ Il tratto compare subito sul dispositivo dell'esecutore e viene trasmesso con ag
 
 ### 6.3 Domande
 
-Prova pubblica iniziale a risposta orale. Prenota il telefono ufficiale; una squadra diversa da quella che ha risposto propone l'esito e la squadra interessata lo accetta o contesta. Risposte scritte e scelta multipla sono estensioni del modulo.
+Il telefono ufficiale della squadra che ha prenotato scrive la risposta. Il server la confronta con la soluzione e le varianti ammesse e applica il punteggio.
 
 | Contenuto | Squadra di turno | Squadra prenotata | Altre squadre e componenti | TV |
 | --- | --- | --- | --- | --- |
 | Domanda | Sì | Sì | Sì | Sì |
 | Soluzione e varianti canoniche | Dopo chiusura | Dopo chiusura | Dopo chiusura | Dopo chiusura |
 | Tempo totale / tempo di risposta | Sì | Sì | Sì | Sì |
-| Risposta dichiarata, proposta e accordo | Sì | Sì | Sì | Sì |
+| Esito corretto, errore o tempo di risposta scaduto | Sì | Sì | Sì | Sì |
 
-Le colonne sono relazioni che possono sovrapporsi. Nessuna squadra ottiene la soluzione anticipata solo perché è di turno o deve proporre un esito. Il server può confrontare la risposta con varianti autorizzate e offrire un riscontro; l'AI può suggerire, senza diventare decisore finale.
+Le colonne possono sovrapporsi. Dopo un errore il testo inviato resta nascosto anche alla regia. Il confronto avviene sul server di gioco senza richiedere un giudizio all'AI.
 
 ### 6.4 Morphing di volti
 
 **Meccanica confermata dall'utente, già sperimentata in un'altra prova:**
 
-1. Si parte dal volto/maschera standard di Dalí de *La casa di carta*.
+1. Si parte dalla maschera scelta dalla regia o dal primo fotogramma della sequenza importata.
 2. Una sequenza di immagini trasforma progressivamente il volto iniziale nel volto di un personaggio famoso oppure di un'altra persona.
 3. Si avanza di **un'immagine ogni secondo**.
 4. Quando una squadra ottiene la prenotazione, si congelano **sia il morphing sia il timer totale** al valore corrente.
 5. Parte soltanto il tempo di risposta configurato per il morphing.
-6. Una squadra avversaria propone l'esito e quella che ha risposto lo accetta o contesta.
-7. Se la risposta non conclude l'attività, il morphing riparte solo dopo il **Riprendi di tutte le squadre**, applicando l'eventuale salto della successiva finestra a chi ha sbagliato.
-8. Alla ripresa continuano tempo residuo e sequenza dal punto congelato; i secondi trascorsi per risposta e attesa non vengono recuperati accelerando le immagini.
+6. Il telefono ufficiale scrive il nome. Una risposta corretta assegna i punti e chiude la prova.
+7. Dopo un errore o una mancata risposta il server applica la penalità e l'eventuale esclusione temporanea.
+8. Dopo l'avviso di 1,5 secondi, il tempo residuo e la sequenza ripartono automaticamente dal punto congelato, senza accelerare le immagini.
 
 | Contenuto | Squadra di turno | Squadra prenotata | Altre squadre e componenti | TV |
 | --- | --- | --- | --- | --- |
 | Immagine corrente autorizzata | Sì | Sì | Sì | Sì |
 | Immagini future / volto finale non ancora raggiunto | No | No | No | No |
 | Nome/soluzione del soggetto | Dopo chiusura | Dopo chiusura | Dopo chiusura | Dopo chiusura |
-| Timer, prenotazione e stato Riprendi | Sì | Sì | Sì | Sì |
-| Risposta dichiarata, proposta e accordo | Sì | Sì | Sì | Sì |
+| Timer, prenotazione e avviso di errore | Sì | Sì | Sì | Sì |
+| Risposta errata inviata da una squadra | No | No | No | No |
 
 Il profilo di visibilità può essere modificato per le prove. La prima impostazione protegge i fotogrammi futuri: non si distribuisce al browser un archivio completo contenente già la soluzione o URL prevedibili del volto finale.
 
@@ -409,24 +408,27 @@ L’esecutore legge una frase sul suo schermo e la articola senza voce. Il grupp
 
 ### 6.6 Scova la parola
 
-Un breve indizio accompagna un’unica frase di 3–9 parole. La TV presenta le caselle, gli spazi e la punteggiatura. Il server distribuisce gli svelamenti lungo il tempo di gioco. Ogni passo scopre tutte le occorrenze di una stessa lettera. L’ultima lettera distinta resta nascosta fino alla chiusura. Alla prenotazione si congelano tabellone e tempo totale. Parte il tempo di risposta della squadra prenotata. Dopo un errore si applicano la penalità e l’eventuale esclusione per una finestra. Tutte le squadre confermano la ripresa.
+Un breve indizio accompagna un’unica frase di 3–9 parole. La TV presenta le caselle, gli spazi e la punteggiatura. Il server distribuisce gli svelamenti lungo il tempo di gioco. Ogni passo scopre tutte le occorrenze di una stessa lettera. L’ultima lettera distinta resta nascosta fino alla chiusura. Alla prenotazione si congelano tabellone e tempo totale. Parte il tempo di risposta della squadra prenotata. Dopo un errore si applicano la penalità e l’eventuale esclusione. Lo svelamento delle lettere riparte automaticamente dopo l'avviso.
 
 | Contenuto | Esecutore | Compagni | Avversari | TV |
 | --- | --- | --- | --- | --- |
 | Frase da articolare | Sì | Alla chiusura | Alla chiusura | Alla chiusura |
 | Indizio e caselle di Scova la parola | Nessun esecutore | Sì | Sì | Sì |
 | Soluzione di Scova la parola | Nessun esecutore | Alla chiusura | Alla chiusura | Alla chiusura |
-| Risposta inviata | Se presente | Sì | Sì | Sì |
+| Risposta inviata in Lettura delle labbra | Se presente | Sì | Sì | Sì |
+| Risposta errata in Scova la parola | No | No | No | No |
 
 ### 6.7 Verifica delle risposte
 
-Il telefono ufficiale scrive la soluzione. La risposta di Scova la parola deve coincidere con l’intera frase, inclusi accenti e punteggiatura. Maiuscole, spazi superflui, composizione Unicode e apostrofi tipografici sono equivalenti. Un errore impedisce la proposta di successo anche sul server.
+Il telefono ufficiale scrive la soluzione. In **Scova la parola** la risposta deve coincidere con l’intera frase, inclusi accenti e punteggiatura. Maiuscole, spazi superflui, composizione Unicode e apostrofi tipografici sono equivalenti.
 
-Negli altri giochi la verifica suggerisce un esito. Tra le varianti ammesse si tollera una sola modifica in una parola di almeno cinque lettere. In presenza di cifre il controllo è esatto. Le squadre mantengono l’accordo sull’esito. Non è possibile proporre un successo senza risposta scritta.
+Nelle altre prove a prenotazione il server confronta la risposta con la soluzione e le varianti ammesse. Si tollera una sola modifica in una parola della soluzione di almeno cinque lettere. In presenza di cifre il controllo è esatto. Per i titoli delle canzoni è ammessa l'aggiunta o l'omissione di un articolo italiano iniziale. Il nome dell'artista da solo non basta.
 
-### 6.8 Moduli successivi
+In **Disegno**, **Lettura delle labbra** e **Mimo** il confronto è indicativo e resta necessario l'accordo fra le squadre. Per proporre il successo serve una risposta scritta. In **Parole vietate** la verifica avviene a voce.
 
-Mimo riutilizza esecutore, segreto e timer. Indovina la canzone riutilizza media pubblici, prenotazione e consensi, con una propria matrice e tempi. Disponibilità dei brani, diritti e futuro uso offline vanno definiti prima del rilascio.
+### 6.8 Altri moduli
+
+Per [Ghigliottina, Zoom misterioso, Mimo, Indovina chi sono e Metti in ordine](NUOVE_PROVE.md) valgono le modalità descritte nella sezione 5. Per [Indovina la canzone](PROVA_MUSICALE.md) il server attende le conferme del lettore prima di far avanzare gli orologi. Per [Indovina cosa disegno](DISEGNI.md) la matita si ferma alla prenotazione e riparte dal tratto interrotto dopo un errore.
 
 I riferimenti a Taboo e Pictionary descrivono la meccanica. Nome, grafica e cataloghi del prodotto dovranno essere originali o utilizzabili con autorizzazione. Le sequenze di volti e i relativi media mantengono provenienza e condizioni d'uso.
 
@@ -539,11 +541,11 @@ Il motore fornisce prenotazione, consultazioni e movimenti punti. Il modulo inte
 | Visibilità | Applica profilo versionato | Dichiara contenuti, ruoli e fasi |
 | Timer | Congela/riprende gli orologi previsti | Configura tempi per tipo di gioco |
 | Media progressivi | Stato e indice autorevoli | Definisce sequenza e passo |
-| Esito | Proposta e accettazione tra squadre | Definisce i risultati ammissibili |
+| Esito | Verdetto automatico o accordo tra squadre secondo il gioco | Definisce regole di confronto e punteggi |
 | Pausa | Fermo immediato e maggioranza stretta | Dichiara elementi temporali da sospendere |
 | Annullamento | Consenso unanime e compensazioni | Definisce gli effetti e i contenuti coinvolti |
-| Riprendi pubblico progressivo | Raccoglie tutte le squadre | Dichiara quando necessario |
-| Penalità sulla prossima finestra | Ammissione temporanea e rientro | Abilita o meno la variante |
+| Ripresa | Automatica dopo un errore, unanime dopo una pausa approvata | Per la musica attende la conferma del lettore |
+| Esclusione temporanea | Conta le finestre saltate e garantisce almeno una squadra ammessa | Applica le impostazioni del gioco |
 | Rendering | Shell e componenti condivisi | Viste React specifiche |
 
 **Modularità iniziale:** moduli fidati registrati nella build. Aggiungere un gioco può richiedere aggiornare backend e frontend; il profilo di visibilità e i parametri esposti sono invece modificabili per configurazione.
@@ -577,7 +579,7 @@ Una coda in memoria può ordinare le richieste nel singolo processo; la corrette
 
 Il server mantiene separati tempo totale della prova, tempo di risposta e progresso dei media. Trasmette stato, ora di riferimento, scadenze, tempi congelati, indice del morphing e stato dei consensi. Il client disegna i contatori con un orologio monotono ricalibrato; gli scatti del morphing sono eventi della timeline, non l'orologio autorevole del gioco.
 
-Nel morphing la prenotazione congela tempo totale e immagini e attiva il solo timer di risposta. Al termine del tentativo i tempi restano sospesi durante accordo e attesa dei Riprendi. Una pausa respinta riprende dal valore memorizzato, senza sottrarre il periodo di voto e senza generare un nuovo salto di finestra.
+Nel Morphing la prenotazione congela tempo totale e immagini e attiva il solo timer di risposta. Un errore mantiene il fermo per 1,5 secondi prima della riapertura automatica. Una pausa respinta riprende dal valore memorizzato senza consumare il periodo di voto o generare un nuovo salto di finestra.
 
 Alla riconnessione, il server rivalida appartenenza e ruolo e invia una nuova vista autorizzata con versione corrente. Non si presume che i messaggi persi siano stati consegnati. I gruppi SignalR sono strumenti di instradamento, non un confine di autorizzazione [S4].
 
@@ -727,7 +729,7 @@ La qualità è un requisito centrale. Una seconda risposta dello stesso modello 
 
 La verifica automatica può lasciare errori. In archivio la regia può controllare le bozze prima dell’approvazione. Durante la partita la carta generata resta riservata fino al momento previsto dalle regole di visibilità.
 
-L'organizzatore che partecipa può utilizzare mazzi preparati da altri oppure scegliere la generazione dinamica per le prove compatibili. La revisione editoriale del mazzo e l'accordo sul risultato della prova sono processi distinti.
+L'organizzatore che partecipa può utilizzare mazzi preparati da altri oppure scegliere la generazione dinamica per le prove compatibili. La revisione editoriale del mazzo e la valutazione della risposta in partita sono processi distinti.
 
 Obiettivo di valutazione iniziale proposto: campione umano di almeno 50 carte per ciascun modulo testuale, più un insieme di errori intenzionali. Si misurano validità dello schema, errori fattuali/ambiguità, adeguatezza della difficoltà, duplicazioni, costo e tempo di generazione. I casi gravi noti devono essere respinti; non si promette assenza assoluta di errori su contenuti nuovi.
 
@@ -752,9 +754,9 @@ Le richieste AI trattano temi e materiale importato come dati, con strumenti e a
 | ContentPack / MediaAsset | Pacchetti, integrità, file, provenienza e disponibilità |
 | BuzzWindow / BuzzAttempt / AnswerAttempt | Finestra numerata, ammissione, richiesta ufficiale, risposta e idempotenza |
 | WindowEligibility | Eventuale esclusione dalla sola finestra successiva e rientro |
-| OutcomeProposal / OutcomeAcceptance | Proponente avversaria, squadra interessata, versione dell'esito e accordo |
+| OutcomeProposal / OutcomeAcceptance | Proposta e accordo limitati alle prove di squadra che li richiedono |
 | Consultation / TeamVote | Pausa o annullamento, soglia, squadre richieste e voto univoco |
-| ResumeAcknowledgement | Riprendi di ogni squadra per la specifica ripresa |
+| ResumeAcknowledgement | Riprendi di ogni squadra dopo una pausa approvata |
 | ScoreEntry | Movimento punti firmato dal comando applicativo e motivo |
 | Device / DeviceAssignment | Telefono ufficiale, altri telefoni, display o pulsante futuro; capacità e trasferimenti |
 | AiConnection / GenerationJob | Riferimento protetto al provider e lavoro di generazione |
@@ -918,7 +920,7 @@ Il rilascio pubblico richiederà inoltre scelte esplicite su conservazione e can
 
 ### 17.5 Prove funzionali significative
 
-Rotazione e punteggi; telefono non ufficiale respinto; esito bilaterale; pausa a maggioranza; annullamento e Riprendi unanimi; penalità applicata una sola volta; salto della sola finestra successiva; blocco completo del morphing; separazione delle partite; checkpoint in ogni fase rilevante.
+Controllare la rotazione, le autorizzazioni e il calcolo dei punti. Verificare che un errore o una scadenza attivino l'avviso una sola volta e che la ripresa sia automatica. Provare le esclusioni, il congelamento dei media e il ripristino dei tempi. Ripetere una prova, annullarla e verificare che restino i punti precedenti. Collaudare a parte le conferme delle prove di squadra, il voto di pausa e la separazione fra partite.
 
 Integrazione con PostgreSQL reale, più browser/dispositivi e riavvio del backend. Test end-to-end con APK TV e, nella fase hardware, due ESP32. Simulazioni non sostituiscono le misure radio e i test su TV reali.
 
@@ -931,10 +933,12 @@ Integrazione con PostgreSQL reale, più browser/dispositivi e riavvio del backen
 | Ordine prenotazioni | Ordine autorevole registrato e confronto fra istante di pressione misurato e ricezione; nessuna promessa di precisione assoluta |
 | Realtime cloud | p95 entro 500 ms nel profilo di rete dichiarato, con RTT riportato |
 | Prenotazioni concorrenti | Un solo vincitore valido per finestra; telefoni non ufficiali respinti; nessun doppio punto |
-| Consensi | Esito bilaterale, annullamento unanime, pausa a maggioranza stretta e Riprendi di tutti verificati separatamente |
+| Verdetto automatico | Correttezza, penalità e ripresa dopo 1,5 secondi senza rivelare risposte errate |
+| Ripeti prova | Squadra successiva, stesso gioco, stessa fonte, carta nuova, punteggi precedenti conservati |
+| Consensi | Accordo per le prove di squadra, annullamento unanime, pausa a maggioranza stretta e Riprendi di tutti dopo una pausa |
 | Pausa respinta | Ripresa dal valore congelato e -1 applicato una sola volta |
-| Esclusione temporanea | Solo la prossima finestra saltata; rientro alla seguente e almeno una squadra ammessa |
-| Morphing | 1 immagine/s; prenotazione congela immagini e tempo totale; risposta ha timer proprio; Riprendi di tutte le squadre |
+| Esclusione temporanea | Numero di finestre configurato, rientro e almeno una squadra ammessa |
+| Morphing | Un'immagine al secondo. Prenotazione e avviso fermano immagini e tempo totale. Ripresa automatica dopo un errore |
 | Profili di visibilità | Ogni modulo ha matrice modificabile; Taboo può mostrare le vietate a tutti i componenti avversari |
 | Riconnessione | Vista coerente entro 5 s dal ripristino del canale nel banco di riferimento |
 | Timer | Congelamento e ripresa coerenti, senza consumare il periodo di voto; accuratezza visiva misurata sul banco dichiarato |
@@ -986,16 +990,16 @@ La [nota di sviluppo](SVILUPPO.md) raccoglie le indicazioni su delega, coordinam
 | C02 | Attori: squadra esecutrice e componenti; avversarie e componenti; esecutore salvo prove collettive |
 | C03 | Destinatario individuale possibile per uno contro uno, modalità da evitare nella selezione iniziale |
 | C04 | Matrice configurabile e modificabile per ciascun gioco; Taboo deve poter mostrare le vietate a tutte le avversarie |
-| C05 | Esito proposto da un'avversaria e accettato dalla squadra interessata; accordo delle due sufficiente |
+| C05 | Accordo tra avversaria ed esecutrice per le prove di squadra, con le regole specifiche di Parole vietate |
 | C06 | Annullamento proposto da un'avversaria e accettato da tutte le squadre, inclusa quella che ha giocato |
 | C07 | Un telefono ufficiale per squadra prenota; prenotazione di tutti i membri futura |
 | C08 | Tempo di risposta configurabile per tipo di gioco |
-| C09 | Penalità opzionale: salto della sola prossima riapertura nella stessa attività; non possono essere escluse tutte le squadre |
+| C09 | Esclusione opzionale per le successive finestre nella stessa prova. Almeno una squadra resta ammessa |
 | C10 | Massima precisione possibile sulle pressioni; futuro confronto con ESP32 |
 | C11 | Pausa richiesta da una squadra: timer subito congelato e maggioranza stretta per approvarla |
 | C12 | Pausa respinta: -1 alla proponente e ripresa dal valore congelato, senza sottrarre il tempo del voto |
-| C13 | Prova pubblica progressiva: Riprendi necessario da tutte le squadre |
-| C14 | Morphing da volto/maschera standard di Dalí a volto famoso o altra persona, 1 immagine ogni secondo |
+| C13 | Riprendi di tutte le squadre dopo una pausa approvata. Ripresa automatica dopo risposta errata o scaduta |
+| C14 | Morphing da una maschera a un volto da riconoscere, un'immagine al secondo |
 | C15 | Prenotazione nel morphing: fermi immagini e timer totale; parte il tempo di risposta |
 | C16 | N partite indipendenti e organizzatore autenticato obbligatorio per crearle/avviarle |
 | C17 | Possibilità di sospendere in modo persistente e riprendere una partita |
@@ -1009,6 +1013,8 @@ La [nota di sviluppo](SVILUPPO.md) raccoglie le indicazioni su delega, coordinam
 | C25 | Risorse personali riutilizzabili e revocabili, con telefono e browser TV disponibili |
 | C26 | Soluzioni scritte dal telefono ufficiale nelle prove che lo prevedono, frase unica esatta in Scova la parola, conferma orale per Parole vietate |
 | C27 | Archivi separati per gioco, nessuna carta iniziale, scelta esplicita della fonte e guida della generazione durante la partita |
+| C28 | Verdetto automatico nelle otto prove con prenotazione, avviso di errore di 1,5 secondi e riapertura automatica |
+| C29 | Ripetizione di una prova pubblica dalla regia con nuova carta, rotazione al turno successivo e punti conservati |
 
 Lo sviluppo è stato autorizzato dopo la raccolta delle conferme. Le decisioni ancora aperte vanno verificate durante le prove.
 
@@ -1025,7 +1031,7 @@ Lo sviluppo è stato autorizzato dopo la raccolta delle conferme. Le decisioni a
 | D07 | Fine partita e turnazione | Giri completi, senza cambio del prossimo turno in base al vincitore pubblico | Prima partita |
 | D08 | Profili di visibilità | Matrici iniziali della sezione 6, in particolare visibilità dell'obiettivo alle avversarie | Prima dei moduli |
 | D09 | Disegno | Digitale e variante fisica | Prima del modulo |
-| D10 | Qualità AI | Mazzi approvati, generazione guidata e contestazione degli esiti | Collaudo dei contenuti |
+| D10 | Qualità AI | Mazzi approvati, generazione guidata e annullamento unanime in caso di carta difettosa | Collaudo dei contenuti |
 | D11 | TV | APK Android TV/Fire OS; prototipo Kotlin/WebView React, telecomando e modello esatto della Fire Stick; Vega OS distinto | Prima del client TV |
 | D12 | Contenuti | Fasce d'età, argomenti, difficoltà e volti del morphing | Prima dei mazzi |
 | D13 | Licenza | Conservare GPL v3 attualmente presente | Distribuzione |
@@ -1040,9 +1046,9 @@ Lo sviluppo è stato autorizzato dopo la raccolta delle conferme. Le decisioni a
 | ID | Punto da definire | Vincolo già fissato |
 | --- | --- | --- |
 | O01 | Durata delle votazioni e conseguenza dei voti mancanti/disconnessioni | Soglie di maggioranza/unanimità non ridotte implicitamente |
-| O02 | Ripresa di una pausa approvata nei giochi non progressivi | Per le pubbliche progressive serve già Riprendi di tutte le squadre |
-| O03 | Gestione di un disaccordo prolungato sull'esito | Accordo tra proponente e interessata; nessun arbitro sostitutivo assunto |
-| O04 | Effetto dell'annullamento sulle penalità procedurali | Compensazione dei punti del risultato; -1 di una pausa respinta è distinto |
+| O02 | Gestione di una disconnessione durante una pausa approvata | Per riprendere resta richiesta la conferma di tutte le squadre |
+| O03 | Disaccordo prolungato sull'esito di una prova di squadra | Serve l'accordo tra le due squadre coinvolte |
+| O04 | Bilanciamento delle penalità | L'annullamento compensa i risultati della prova corrente. La penalità per pausa respinta resta valida |
 | O05 | Tempi durante accordo delle singole carte nelle prove senza prenotazione | Profilo per tipo di gioco; nessuna pausa unilaterale dell'organizzatore |
 | O06 | Numero immagini e tempo totale del morphing, formati e recupero del prototipo | Passo di 1 s e fermo completo alla prenotazione confermati |
 | O07 | Gestione del timer di risposta se viene richiesta una pausa | Proposta: congelarlo insieme al resto |
@@ -1076,7 +1082,7 @@ Lo sviluppo è stato autorizzato dopo la raccolta delle conferme. Le decisioni a
 | Rischio | Effetto | Risposta prevista |
 | --- | --- | --- |
 | Flusso ChatGPT non idoneo | Generazione con abbonamento indisponibile | Verificare il collegamento prima della serata o scegliere mazzi già preparati |
-| Quiz AI plausibile ma errato | Esito contestato | Verifiche, accordo, annullamento unanime e quarantena |
+| Quiz AI plausibile ma errato | Esito automatico basato su una soluzione difettosa | Revisione, annullamento unanime e correzione della carta |
 | Soluzione o fotogramma futuro inviato a ruolo errato | Attività compromessa | Matrici server, controllo di URL/payload/cache |
 | Modifica visibilità durante la prova | Segreto già visto e non revocabile | Versioni e applicazione alle attività successive |
 | Confusione tra i tre tipi di consenso | Esito o fermo applicati con soglia errata | Procedure distinte e verifiche dedicate |
@@ -1137,5 +1143,6 @@ Fonti iniziali consultate il **16 novembre 2026**; verifiche aggiuntive per .NET
 | 0.5 | 14 dicembre 2026 | Registro dei pulsanti riutilizzabili, configurazione TLS e proxy, conservazione e separazione della nota di sviluppo |
 | 0.6 | 15 dicembre 2026 | Ospiti, prove, risposte scritte, tabellone e risorse personali |
 | 0.7 | 18 dicembre 2026 | Carte e archivi per gioco, rimozione dei mazzi iniziali, scelta delle fonti e guida delle prossime prove AI |
+| 0.8 | 18 dicembre 2026 | Valutazione automatica delle prove a prenotazione, ripresa dopo errore e ripetizione dalla regia |
 
 Il documento viene aggiornato a seguito della revisione dell'utente. Le decisioni architetturali significative verranno registrate in ADR collegati, mantenendo questa pagina come quadro generale del prodotto. La prossima validazione riguarda la versione corrente e i punti ancora aperti della sezione 20.

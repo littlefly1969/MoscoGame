@@ -15,7 +15,7 @@ Queste evidenze si riferiscono alle build indicate sopra. Per verificare la vers
 | Release .NET 10 | Soluzione compilata con SDK 10.0.405, zero errori e zero avvisi. Test deterministici del motore superati in 11 scenari | I punteggi e i valori iniziali restano da valutare giocando |
 | Carte | Verifiche di validazione, contenuti duplicati, pacchetti e risposte AI simulate | La validazione automatica non certifica la correttezza editoriale |
 | API HTTPS e PostgreSQL 18.7 | 11 scenari di integrazione superati, inclusi accessi negati, cambio del telefono ufficiale, segreti delle carte, isolamento TV e pulsanti, notifiche SignalR e timer | Ambiente locale con database temporaneo. [Dettagli delle prove](../tests/integration/README.md) |
-| Recupero | Arresto e riavvio di Kestrel sullo stesso database. Ripristinate una proposta in sospeso e una seconda partita interrotta durante il conto alla rovescia | Non sono stati simulati guasti del disco, corruzioni del database o ripristini da backup remoto |
+| Recupero | Arresto e riavvio di Kestrel sullo stesso database. Ripristinate una risposta in corso e una seconda partita interrotta durante il conto alla rovescia | Non sono stati simulati guasti del disco, corruzioni del database o ripristini da backup remoto |
 | Browser | Chromium con tre sessioni isolate. Registrazione, creazione squadre, codice di ingresso, associazione TV, quiz, prenotazione fuori turno, accordo e +2 visibili sulla TV | I profili desktop, telefono e TV usano dimensioni diverse dello stesso browser. Restano da provare installazione PWA, sospensione del telefono e Wi-Fi reale |
 | TV | JDK 17, Gradle 8.9, Android SDK 35. Compilazioni debug e release, tre test JVM superati. Lint senza errori, due avvisi sulla struttura della schermata che ospita la WebView dinamica | La release va firmata con una chiave del gestore. Scegliere l'origine reale e collaudare telecomando, WebView e ripresa su Android TV e Fire OS. Vega OS escluso |
 | ESP32 | Build ESP-IDF 5.5.3 per il target generico esp32. Immagine da 986.288 byte, 37% della partizione applicativa libero. Verificati checksum, hash, logica C e tre modalità API | Nessun firmware caricato su schede. Restano da validare GPIO, buzzer, batteria, contenitore e ordine di pressione con due moduli fisici |
@@ -30,6 +30,13 @@ Esegui questi controlli su una base dati di prova. Per la migrazione usa una cop
 3. Sul tabellone programma più prove e ritira una carta necessaria prima che inizi il relativo turno. Verifica che prova, squadra e ordine non cambino. Ripristina la carta e premi **Riprova**.
 4. Per **Parole vietate** prova sia il salto sia la conferma di un esito sull'ultima carta disponibile per il turno. Verifica che il turno termini, che il punteggio sia registrato una sola volta e che resti almeno una parola per ciascun turno successivo.
 5. Confronta gli archivi prima e dopo l'[aggiornamento](ESERCIZIO.md#aggiornare-gli-archivi). Verifica importazioni, lotti, approvazioni e bozze. Ripeti l'avvio sullo stesso database e controlla che nessun mazzo si ripopoli automaticamente.
+
+## Verdetto automatico e ripetizione
+
+1. Prenota una domanda e invia una risposta errata. Controlla che l’avviso su TV e telefoni nasconda sia la risposta inviata sia la soluzione e che il tempo di gioco resti fermo. Dopo 1,5 secondi la prova riparte. Ripeti lasciando scadere il tempo di risposta.
+2. Invia la soluzione da una squadra ammessa. Controlla la chiusura immediata, il punteggio e l’assenza di richieste di conferma.
+3. In regia scegli **Ripeti prova**. Controlla la nuova carta, la rotazione della squadra di turno e il punteggio precedente. Annulla il secondo tentativo con una votazione e verifica che il primo mantenga i suoi punti.
+4. Sul tabellone ripeti una prova al posto di quella prevista per il turno successivo. Verifica le nuove conferme di partenza e la disponibilità delle carte per le squadre successive. Questi casi sono coperti da `tests/integration/repeat.py`.
 
 ## Collaudo multigiocatore e schermo acceso
 

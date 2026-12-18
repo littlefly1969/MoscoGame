@@ -32,7 +32,7 @@ Alexa cerca il brano su Amazon Music. Disponibilità, versione e contenuto effet
 
 Il connettore Echo verifica titolo e artista e attende fino a 15 secondi dopo la richiesta accettata. Il tempo di gioco parte solo dopo la conferma, con audio attivo, posizione entro i primi due secondi e durata residua sufficiente. Negli ascolti manuali la regia mostra al proprietario le eventuali differenze tra richiesta e riproduzione, senza cambiare la lista.
 
-Per la risposta dei giocatori vale il titolo. Si può aggiungere o omettere un articolo italiano iniziale (il, lo, la, i, gli, le, un, uno, una, l’, un’). Resta ammesso un solo refuso in una parola di almeno cinque lettere, anche insieme alla differenza di articolo. Per «La notte serena» valgono «Notte serena» e «Notte serna». «La notte» è incompleto. I numeri richiedono un confronto esatto. Le squadre possono confermare il punto solo se il sistema riconosce il titolo.
+Per la risposta dei giocatori vale il titolo. Si può aggiungere o omettere un articolo italiano iniziale (il, lo, la, i, gli, le, un, uno, una, l’, un’). Resta ammesso un solo refuso in una parola di almeno cinque lettere, anche insieme alla differenza di articolo. Per «La notte serena» valgono «Notte serena» e «Notte serna». «La notte» è incompleto. I numeri richiedono un confronto esatto. Il server assegna i punti appena riconosce il titolo.
 
 ## Alternativa con file locali
 
@@ -44,8 +44,8 @@ Il tabellone resta sulla TV. Un computer separato riproduce i file locali su una
 2. Prepara da 1 a 100 file MP3, OGG o WAV nel formato `Titolo - Artista.wav`, lunghi da 30 secondi a un'ora. Il browser deve supportare il formato. Scegli brani più lunghi del tempo totale per lasciare margine alle pause.
 3. Sul computer collegato alle casse apri `/audio` sullo stesso dominio HTTPS, inserisci il codice e seleziona i file. Premi **Attiva lettore** e verifica il suono di prova. Tieni la finestra in primo piano e lo schermo fuori dalla vista dei giocatori. Disattiva la sospensione automatica.
 4. Associa la TV e verifica che mostri la partita. Seleziona **Indovina la canzone**, il lettore e le durate. I valori iniziali sono 30 secondi di ascolto e 12 per la risposta. Il server estrae un brano abbastanza lungo, evitando di ripetere una coppia titolo e artista nella partita.
-5. Prenota dal telefono ufficiale o dal pulsante della squadra. Il tempo totale si congela alla prima prenotazione accettata. Il tempo per scrivere il titolo parte quando il browser conferma la pausa. Il nome dell'artista da solo non vale. Il confronto tollera un piccolo refuso e le squadre concordano l'esito.
-6. Verifica una risposta errata, il consenso di tutti alla ripresa e una risposta corretta. La squadra di turno guadagna 3 punti, le altre 2. Un errore costa 1 punto. Alla chiusura controlla titolo e artista sulla TV. Dopo un annullamento la soluzione resta nascosta.
+5. Prenota dal telefono ufficiale o dal pulsante della squadra. Il tempo totale si congela alla prima prenotazione accettata. Il tempo per scrivere il titolo parte quando il browser conferma la pausa. Il nome dell'artista da solo non vale. Il confronto automatico tollera un piccolo refuso.
+6. Invia una risposta errata. Dopo 1,5 secondi il server chiede al lettore di ripartire e attende la conferma audio prima di riaprire le prenotazioni. Prova poi con una risposta corretta. La squadra di turno guadagna 3 punti, le altre 2. Per impostazione iniziale un errore costa 1 punto. Alla chiusura controlla titolo e artista sulla TV. Dopo un annullamento la soluzione resta nascosta.
 
 ## Interruzione e ripresa
 

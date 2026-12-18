@@ -15,7 +15,7 @@ public sealed class Recovery(NpgsqlDataSource pool, Rooms rooms, ILogger<Recover
             throw new InvalidOperationException("Esiste già un server MoscoGame attivo su questo database.");
         var ids = await lease.Rows("""
             SELECT id FROM rooms WHERE state->>'phase'
-            IN ('musicStart','musicPause','musicResume','playing','answering','verdict','ready','paused','pauseVote','countdown')
+            IN ('musicStart','musicPause','musicResume','playing','answering','feedback','verdict','ready','paused','pauseVote','countdown')
             """, r=>r.GetString(0));
         foreach (var id in ids) await rooms.Recover(id);
         await Heartbeat();
@@ -68,7 +68,7 @@ public sealed partial class Rooms
         }
         else if (m.Game == "music")
             Engine.HoldMusic(m,m.Window,stopped);
-        else if (!Engine.Tick(m,stopped) || m.Phase=="playing")
+        else if (!Engine.Tick(m,stopped) || m.Phase is "playing" or "feedback")
             Engine.Apply(m,m.OwnerId,"Sistema",new Move { Type="suspend" },stopped);
         if(m.Board!=null && m.Phase=="suspended") m.Board.TechnicalStop=true;
         await Commit(db,tx,m,"system","technical-stop",Identity.Id());

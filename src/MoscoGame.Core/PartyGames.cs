@@ -118,8 +118,6 @@ internal sealed class PersonModule() : ProgressiveModule("person", 50, 12)
 {
     public override bool Matches(Card card, string submission) => card.SongFacts==null
         ? base.Matches(card, submission) : MusicModule.MatchesTitle(card, submission);
-    public override bool CanCredit(Match match) =>
-        base.CanCredit(match) && (match.Card?.SongFacts==null || match.AnswerMatches==true);
     protected override int Points(Match match, string teamId) =>
         6 - PartyGameRules.RevealCount(5, match.InitialTotalTicks, match.TotalTicks);
 }

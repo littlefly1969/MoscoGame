@@ -33,7 +33,6 @@ internal sealed class MusicModule() : ProgressiveModule("music", 30, 12)
         return prefix.Success ? value[prefix.Length..] : null;
     }
 
-    public override bool CanCredit(Match match) => base.CanCredit(match) && match.AnswerMatches == true;
 
     // Audio state changes are asynchronous. All transitions into a running
     // clock, including restore and the end of a voted pause, go through here.

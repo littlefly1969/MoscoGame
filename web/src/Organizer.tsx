@@ -185,7 +185,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
             : simultaneous
             ? 'Tutte le squadre rispondono in segreto dal telefono ufficiale, senza prenotarsi.'
             : publicGame
-            ? 'Tutte le squadre possono prenotarsi. La più veloce risponde dal telefono ufficiale.'
+            ? 'La squadra più veloce risponde dal telefono ufficiale. Il gioco verifica la risposta e assegna i punti. Dopo un errore o a tempo di risposta scaduto, la prova riprende da sola.'
             : nextMembers.length < 2
               ? game === 'mime' ? 'Il Mimo richiede due componenti nella squadra di turno.' : 'Per una prova di squadra aggiungi un compagno. In solitaria lo stesso telefono vede la soluzione e risponde.'
               : 'Chi esegue la prova vede la carta. Un compagno scrive la soluzione dal telefono ufficiale.'}</p>

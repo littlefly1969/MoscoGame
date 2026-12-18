@@ -2,6 +2,7 @@
 const {chromium}=require('playwright');
 const {randomUUID}=require('node:crypto');
 const assert=require('node:assert/strict');
+const {submitCorrect}=require('./verdict.cjs');
 
 async function run(){
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
@@ -111,9 +112,7 @@ async function run(){
     const paused=await image(tv);
     await tv.waitForTimeout(500);
     assert.ok(paused===await image(tv),'Drawing should stay still while answering');
-    await button(a,'Conferma risposta').click();
-    await button(b,'Proponi successo').click();
-    await button(a,'Accetta').click();
+    await submitCorrect(a);
     await tv.locator('.solution').filter({hasText:'Mela'}).waitFor();
     await tv.locator('.score-num').filter({hasText:/^3$/}).waitFor();
     assert.ok(await visibleOnTv('.solution'));

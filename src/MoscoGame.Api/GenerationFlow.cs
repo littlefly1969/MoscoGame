@@ -35,7 +35,7 @@ public sealed partial class Rooms
     {
         public object Public() => new { source=SourceName,Message,Model,RequestedAI,Report };
     }
-    private sealed record RoundDeck(PartyProfile Profile,Source? Result,string[]? Selected=null);
+    private sealed record RoundDeck(PartyProfile Profile,Source? Result,string[]? Selected=null,RequestInfo? Repeat=null);
     private sealed record Preparation(RoundDeck Deck,Card? Card,string MaskId="",string PhotoId="");
 
     private static async Task<Settings> ReadSettings(NpgsqlConnection db,string owner,bool locked=false)

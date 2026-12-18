@@ -68,6 +68,7 @@ public sealed class Match
     public long ResponseTicks { get; set; }
     public int ResponseSeconds { get; set; }
     public DateTimeOffset? ClockStartedAt { get; set; }
+    public DateTimeOffset? FeedbackUntil { get; set; }
     // Private transport checkpoint, never part of RoomView.
     public string MusicPlayer { get; set; } = "";
     public string MusicActivity { get; set; } = "";

@@ -1,4 +1,27 @@
 .tile-rose { background: #ffa9d7; }
+.answer-outcome {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  padding: .8rem 1rem;
+  margin: 0 1.1rem .5rem;
+  border-radius: .75rem;
+  background: var(--coral);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.answer-outcome svg { flex: 0 0 auto; }
+.answer-outcome.is-correct { background: var(--mint); }
+.answer-outcome div { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .9rem; min-width: 0; }
+.answer-outcome strong { font: 820 clamp(1.15rem, 2.4vw, 2.1rem)/1.1 var(--display); }
+.answer-outcome span { font-size: clamp(.95rem, 1.6vw, 1.4rem); font-weight: 680; }
+.answer-outcome .outcome-points { width: 100%; }
+.answer-outcome .outcome-points:empty { display: none; }
+.outcome-points span { font-size: 1rem; }
+.phone-game .answer-outcome { margin-inline: .7rem; padding: .65rem; }
+.winner-stage .answer-outcome { background: var(--ink); color: var(--cream); margin: .5rem 0 0; text-align: left; }
+.repeat-round { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; }
+.repeat-round p { flex: 1 1 18rem; font-size: .9rem; }
 .tile-sky { background: #92dbff; }
 .tile-apricot { background: #ffc274; }
 .stage-rose { --stage-accent: #ffa9d7; }

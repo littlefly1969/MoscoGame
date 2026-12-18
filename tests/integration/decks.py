@@ -15,12 +15,9 @@ def mode(*names):
     return {"mode": "deck", "decks": list(names)}
 
 
-def quiz_result(case, owner, other, view, answer):
+def quiz_result(case, owner, view, answer):
     booked = case.move(owner, view, "buzz")
-    submitted = case.move(owner, booked, "submit", value=answer)
-    case.assertTrue(submitted["answerMatches"])
-    proposed = case.move(other, submitted, "propose", value="correct")
-    return case.move(owner, proposed, "accept")
+    return case.submit_correct(owner, booked, answer)
 
 
 def archive(case):
@@ -112,7 +109,7 @@ def archive(case):
         hidden = case.room_view(viewer, room["id"])
         case.assertNotIn("Serata", json.dumps(hidden))
         case.assertNotIn("generationResult", hidden)
-    closed = quiz_result(case, owner, other, playing, quiz["answer"])
+    closed = quiz_result(case, owner, playing, quiz["answer"])
     # The unselected deck still has a playable card, but it requires a new explicit source.
     case.move(owner, closed, "start", game="quiz", sources=source, status=400)
     selected = case.start(owner, closed, "quiz", sources={"quiz": mode("Serata", "Calcolo")})
@@ -209,7 +206,7 @@ def board(case):
         if game == "quiz":
             case.assertEqual(current["generationResult"]["source"], "chatgpt")
             case.assertEqual(current["card"]["prompt"], QUIZ["prompt"])
-            quiz_result(case, owner, other, current, QUIZ["answer"])
+            quiz_result(case, owner, current, QUIZ["answer"])
         else:
             case.assertEqual(game, "words")
             case.assertEqual(current["generationResult"]["source"], "archive")

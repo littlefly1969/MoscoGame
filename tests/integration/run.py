@@ -44,7 +44,7 @@ class MoscoGameIntegration(unittest.TestCase):
         cls.carla = fixture.register()
         cls.guest = fixture.register()
         # Only the test organisers import cards. A fresh account always starts empty.
-        fixture.import_cards(cls.host, fixture_quiz(), FIXTURE_DRAW, *FIXTURE_WORDS)
+        cls.quiz = fixture.import_cards(cls.host, fixture_quiz(), FIXTURE_DRAW, *FIXTURE_WORDS)[0]
         fixture.import_cards(cls.carla, FIXTURE_DRAW)
 
     def browser(self):
@@ -138,6 +138,39 @@ class MoscoGameIntegration(unittest.TestCase):
         self.assertEqual(result["game"], game)
         return result
 
+    def submit_correct(self, actor, room, answer):
+        closed = self.move(actor, room, "submit", value=answer)
+        self.assertIn(closed["phase"], ("roundEnd", "finished"))
+        self.assertEqual(closed["roundOutcome"], "correct")
+        self.assertIsNone(closed["proposal"])
+        self.assertEqual(closed["answerTeamId"], room["answerTeamId"])
+        self.assertEqual(closed["moves"][-1]["teamId"], room["answerTeamId"])
+        self.assertEqual(closed["moves"][-1]["actorId"], "system")
+        self.assertIsNone(closed["moves"][-1]["proposalVersion"])
+        self.assertTrue({"propose", "accept", "reject", "resume"}.isdisjoint(closed["actions"]))
+        return closed
+
+    def after_feedback(self, actor, feedback, target="playing"):
+        self.assertEqual(feedback["phase"], "feedback")
+        self.assertIsNone(feedback["proposal"])
+        self.assertIsNone(feedback["answerMatches"])
+        self.assertEqual(feedback["moves"][-1]["actorId"], "system")
+        self.assertEqual(feedback["moves"][-1]["teamId"], feedback["answerTeamId"])
+        self.assertFalse(feedback["submission"])
+        self.assertFalse(feedback["card"].get("answer"))
+        self.assertTrue({"submit", "buzz", "propose", "accept", "reject", "resume"}.isdisjoint(feedback["actions"]))
+        deadline = time.monotonic() + 5
+        current = feedback
+        while current["phase"] == "feedback" and time.monotonic() < deadline:
+            time.sleep(.075)
+            current = self.room_view(actor, feedback["id"])
+        self.assertEqual(current["phase"], target)
+        self.assertFalse(current["timedOut"])
+        self.assertFalse(current["answerTeamId"])
+        self.assertEqual(current["windowNumber"], feedback["windowNumber"] + 1)
+        self.assertEqual(current["moves"], feedback["moves"])
+        return current
+
     def parallel(self, *operations):
         ready = threading.Barrier(len(operations))
 
@@ -190,18 +223,18 @@ class MoscoGameIntegration(unittest.TestCase):
         self.assertEqual(frozen["remainingMs"], booked["remainingMs"])
         self.move(self.alba, booked, "submit", value=word, status=403)
         self.move(self.bruno, booked, "submit", value="  ", status=400)
-        verdict = self.move(self.bruno, booked, "submit", value="Il pane e in forno")
-        self.assertFalse(verdict["answerMatches"])
-        self.move(owner, verdict, "propose", value="correct", status=400)
-        proposed = self.move(owner, verdict, "propose", value="wrong")
-        ready = self.move(self.bruno, proposed, "accept")
-        ready = self.move(owner, ready, "resume")
-        resumed = self.move(self.bruno, ready, "resume")
+        wrong = self.move(self.bruno, booked, "submit", value="Il pane e in forno")
+        self.assertEqual(team_by_id(wrong, blue)["score"], -1)
+        self.assertEqual(wrong["remainingMs"], booked["remainingMs"])
+        self.move(owner, wrong, "propose", value="correct", status=403)
+        self.move(self.bruno, wrong, "accept", status=403)
+        self.move(owner, wrong, "resume", status=403)
+        public = self.room_view(tv, room["id"])
+        self.assertNotIn("Il pane e in forno", json.dumps(public))
+        self.assertFalse(public["card"]["answer"])
+        resumed = self.after_feedback(self.bruno, wrong)
         retry = self.move(owner, resumed, "buzz")
-        verdict = self.move(owner, retry, "submit", value=word.upper())
-        self.assertTrue(verdict["answerMatches"])
-        proposed = self.move(self.bruno, verdict, "propose", value="correct")
-        closed = self.move(owner, proposed, "accept")
+        closed = self.submit_correct(owner, retry, word.upper())
         self.assertEqual(team_by_id(closed, red)["score"], 3)
         self.assertEqual(self.room_view(tv, room["id"])["card"]["answer"], word)
         room = self.start(owner, closed, "lips")
@@ -348,7 +381,7 @@ class MoscoGameIntegration(unittest.TestCase):
         self.assertEqual(replay["answerTeamId"], expected_team)
         self.move(actors[loser_index], refreshed, "buzz", status=403)
 
-    def test_quiz_agreement_score_and_rotation(self):
+    def test_quiz_automatic_score_and_rotation(self):
         card = self.expect(
             self.host.request(
                 "POST", "/api/cards", {
@@ -392,26 +425,17 @@ class MoscoGameIntegration(unittest.TestCase):
             self.assertNotIn(card["answer"], json.dumps(view))
 
         room = self.move(self.bruno, room, "buzz")
-        room = self.move(self.bruno, room, "submit", value=card["answer"])
-        self.assertEqual(room["phase"], "verdict")
-        self.assertIs(room["answerMatches"], True)
-        self.move(self.bruno, room, "propose", status=403, value="correct")
-        proposed = self.move(self.host, room, "propose", value="wrong")
-        self.move(self.host, proposed, "accept", status=403)
-        old_consent = self.payload(proposed, "accept")
-        contested = self.move(self.bruno, proposed, "reject")
-        self.assertTrue(contested["proposal"]["contested"])
-        self.assertEqual(contested["moves"], [])
-        newer = self.move(self.host, contested, "propose", value="correct")
-        self.assertGreater(newer["proposal"]["version"], proposed["proposal"]["version"])
-        self.expect(self.move_request(self.bruno, room["id"], old_consent), 409)
-        approval = self.payload(newer, "accept")
+        submission = self.payload(room, "submit", value=card["answer"])
         confirmations = self.parallel(
-            lambda: self.move_request(self.bruno, room["id"], approval),
-            lambda: self.move_request(self.bruno, room["id"], approval),
+            lambda: self.move_request(self.bruno, room["id"], submission),
+            lambda: self.move_request(self.bruno, room["id"], submission),
         )
         closed, duplicate = [self.expect(response) for response in confirmations]
         self.assertEqual(closed["phase"], "roundEnd")
+        self.assertEqual(closed["roundOutcome"], "correct")
+        self.assertIsNone(closed["proposal"])
+        self.move(self.host, closed, "propose", value="wrong", status=403)
+        self.move(self.bruno, closed, "accept", status=403)
         self.assertEqual(team_by_id(closed, team_a)["score"], 0)
         self.assertEqual(team_by_id(closed, team_b)["score"], 2)
         self.assertEqual([entry["amount"] for entry in closed["moves"]], [2])
@@ -423,9 +447,7 @@ class MoscoGameIntegration(unittest.TestCase):
         room = self.start(self.host, closed, "quiz")
         self.assertEqual(room["currentTeamId"], team_b)
         room = self.move(self.bruno, room, "buzz")
-        room = self.move(self.bruno, room, "submit", value="Tentativo")
-        room = self.move(self.host, room, "propose", value="correct")
-        finished = self.move(self.bruno, room, "accept")
+        finished = self.submit_correct(self.bruno, room, self.quiz["answer"])
         self.assertEqual(finished["phase"], "finished")
         self.assertEqual(team_by_id(finished, team_b)["score"], 5)
         self.assertEqual(finished["winners"], [team_b])
@@ -433,27 +455,30 @@ class MoscoGameIntegration(unittest.TestCase):
     def test_expired_response_and_total_clock(self):
         room, (team_a, _) = self.teams(self.host, [[self.host], [self.bruno]])
         room = self.start(self.host, room, "quiz", seconds=3, responseSeconds=1)
+        # A GET can also advance a room. Wait for the worker's notifications before reading it.
+        hub = SignalR(self.bruno, self.expect)
+        self.addCleanup(hub.close)
+        self.assertNotIn("error", hub.watch(room["id"]))
+
+        def wait_for_revision(revision):
+            hub.receive(lambda event: event.get("type") == 1
+                        and event.get("target", "").lower() == "changed"
+                        and event.get("arguments") == [revision])
+
         booked = self.move(self.host, room, "buzz")
-        deadline = time.monotonic() + 4
-        timed_out = booked
-        while timed_out["phase"] == "answering" and time.monotonic() < deadline:
-            time.sleep(0.10)
-            timed_out = self.room_view(self.host, room["id"])
-        self.assertEqual(timed_out["phase"], "verdict")
+        wait_for_revision(booked["revision"] + 1)
+        timed_out = self.room_view(self.host, room["id"])
+        self.assertEqual(timed_out["phase"], "feedback")
         self.assertTrue(timed_out["timedOut"])
         self.assertEqual(timed_out["remainingMs"], booked["remainingMs"])
         self.assertEqual(timed_out["responseRemainingMs"], 0)
-        self.assertEqual(timed_out["moves"], [])
+        self.assertEqual([entry["amount"] for entry in timed_out["moves"]], [-1])
         self.move(self.host, timed_out, "submit", status=403)
-        proposed = self.move(self.bruno, timed_out, "propose", value="wrong")
-        ready = self.move(self.host, proposed, "accept")
-        partial = self.move(self.host, ready, "resume")
-        active = self.move(self.bruno, partial, "resume")
-        self.assertEqual(active["phase"], "playing")
-        deadline = time.monotonic() + 5
-        while active["phase"] == "playing" and time.monotonic() < deadline:
-            time.sleep(0.15)
-            active = self.room_view(self.host, room["id"])
+        wait_for_revision(timed_out["revision"] + 1)
+        active = self.after_feedback(self.bruno, timed_out)
+        self.move(self.host, booked, "submit", status=409, value=self.quiz["answer"])
+        wait_for_revision(active["revision"] + 1)
+        active = self.room_view(self.host, room["id"])
         self.assertEqual(active["phase"], "roundEnd")
         self.assertEqual(active["remainingMs"], 0)
         self.assertEqual(team_by_id(active, team_a)["score"], -1)
@@ -513,10 +538,7 @@ class MoscoGameIntegration(unittest.TestCase):
                 self.assertTrue(observed["card"]["frame"].startswith("data:image/png;base64,"))
                 self.assertFalse(observed["card"]["answer"])
                 self.assertNotIn("submit", observed["actions"])
-            verdict = self.move(self.host, view, "submit", value=guess)
-            self.assertTrue(verdict["answerMatches"])
-            proposal = self.move(self.bruno, verdict, "propose", value="correct")
-            closed = self.move(self.host, proposal, "accept")
+            closed = self.submit_correct(self.host, view, guess)
             self.assertEqual(closed["card"]["answer"], guess)
         self.assertEqual(closed["phase"], "finished")
 
@@ -606,29 +628,18 @@ class MoscoGameIntegration(unittest.TestCase):
         self.assertEqual(television["card"]["frame"], booked["card"]["frame"])
         self.assertFalse(television["card"].get("answer"))
 
-        room = self.move(self.bruno, television, "submit", value="Tentativo")
-        room = self.move(self.host, room, "propose", value="wrong")
-        room = self.move(self.bruno, room, "accept")
-        self.assertEqual(room["phase"], "ready")
-        self.assertFalse(room["card"].get("answer"))
-        self.assertEqual(team_by_id(room, team_b)["score"], -1)
-        room = self.move(self.host, room, "resume")
-        self.assertEqual(room["phase"], "ready")
-        self.assertIn(team_a, room["resumeTeamIds"])
-        room = self.move(self.bruno, room, "resume")
-        self.assertEqual(room["phase"], "playing")
+        wrong = self.move(self.bruno, television, "submit", value="Tentativo")
+        self.assertEqual(team_by_id(wrong, team_b)["score"], -1)
+        self.assertEqual(wrong["card"]["frame"], booked["card"]["frame"])
+        room = self.after_feedback(self.bruno, wrong)
         self.assertEqual(room["windowNumber"], first_window + 1)
         self.assertEqual(room["eligibleTeamIds"], [team_a])
         self.assertEqual(room["card"]["frameIndex"], booked["card"]["frameIndex"])
         self.move(self.bruno, room, "buzz", status=403)
 
         room = self.move(self.host, room, "buzz")
-        room = self.move(self.host, room, "submit", value="Tentativo")
-        room = self.move(self.bruno, room, "propose", value="wrong")
-        room = self.move(self.host, room, "accept")
-        room = self.move(self.bruno, room, "resume")
-        self.assertEqual(room["phase"], "ready")
-        room = self.move(self.host, room, "resume")
+        wrong = self.move(self.host, room, "submit", value="Tentativo")
+        room = self.after_feedback(self.host, wrong)
         self.assertEqual(room["windowNumber"], first_window + 2)
         self.assertEqual(room["eligibleTeamIds"], [team_b])
         self.assertEqual(self.move(self.bruno, room, "buzz")["answerTeamId"], team_b)
@@ -637,7 +648,7 @@ class MoscoGameIntegration(unittest.TestCase):
         room, (team_a, _, _) = self.teams(
             self.host, [[self.host], [self.bruno], [self.carla]]
         )
-        room = self.start(self.host, room, "quiz")
+        room = self.start(self.host, room, "quiz", cardId=self.quiz["id"])
         frozen = self.move(self.host, room, "pause")
         self.assertEqual(frozen["phase"], "pauseVote")
         self.assertEqual(frozen["pauseVote"]["yesTeamIds"], [team_a])
@@ -668,12 +679,10 @@ class MoscoGameIntegration(unittest.TestCase):
         self.assertEqual(playing["windowNumber"], room["windowNumber"])
 
         booked = self.move(self.host, playing, "buzz")
-        verdict = self.move(self.host, booked, "submit", value="Tentativo")
-        pending = self.move(self.bruno, verdict, "propose", value="correct")
-        self.move(self.bruno, pending, "suspend", status=403)
-        suspended = self.move(self.host, pending, "suspend")
+        self.move(self.bruno, booked, "suspend", status=403)
+        suspended = self.move(self.host, booked, "suspend")
         self.assertEqual(suspended["phase"], "suspended")
-        self.move(self.host, suspended, "accept", status=403)
+        self.move(self.host, suspended, "submit", status=403, value=self.quiz["answer"])
 
         reconnected = self.browser()
         self.expect(reconnected.request("POST", "/api/login", self.host.credentials))
@@ -685,11 +694,11 @@ class MoscoGameIntegration(unittest.TestCase):
         self.assertEqual(restored_from["phase"], "suspended")
         self.assertEqual(restored_from["moves"], suspended["moves"])
         self.assertEqual(restored_from["remainingMs"], suspended["remainingMs"])
-        self.assertEqual(restored_from["proposal"], suspended["proposal"])
+        self.assertEqual(restored_from["responseRemainingMs"], suspended["responseRemainingMs"])
         restored = self.move(reconnected, restored_from, "restore")
-        self.assertEqual(restored["phase"], "verdict")
-        self.assertEqual(restored["proposal"], pending["proposal"])
-        closed = self.move(reconnected, restored, "accept")
+        self.assertEqual(restored["phase"], "answering")
+        self.assertEqual(restored["answerTeamId"], team_a)
+        closed = self.submit_correct(reconnected, restored, self.quiz["answer"])
         self.assertEqual(closed["phase"], "roundEnd")
         self.assertEqual([entry["amount"] for entry in closed["moves"]], [-1, 3])
 
@@ -832,8 +841,26 @@ class MoscoGameIntegration(unittest.TestCase):
         self.assertEqual(self.room_view(tv, cleared["id"])["strokes"], [])
         self.move(self.alba, cleared, "submit", status=403)
         verdict = self.move(self.host, cleared, "submit", value=executor["card"]["answer"])
-        proposed = self.move(self.bruno, verdict, "propose", value="correct")
-        closed = self.move(self.host, proposed, "accept")
+        # Secret drawing still requires a negotiated verdict, unlike public quizzes.
+        self.assertEqual(verdict["phase"], "verdict")
+        self.move(self.host, verdict, "propose", status=403, value="correct")
+        proposed = self.move(self.bruno, verdict, "propose", value="wrong")
+        self.move(self.bruno, proposed, "accept", status=403)
+        old_consent = self.payload(proposed, "accept")
+        contested = self.move(self.host, proposed, "reject")
+        self.assertTrue(contested["proposal"]["contested"])
+        self.assertEqual(contested["moves"], [])
+        newer = self.move(self.bruno, contested, "propose", value="correct")
+        self.assertGreater(newer["proposal"]["version"], proposed["proposal"]["version"])
+        self.expect(self.move_request(self.host, room["id"], old_consent), 409)
+        approval = self.payload(newer, "accept")
+        confirmations = self.parallel(
+            lambda: self.move_request(self.host, room["id"], approval),
+            lambda: self.move_request(self.host, room["id"], approval),
+        )
+        closed, duplicate = [self.expect(response) for response in confirmations]
+        self.assertEqual(duplicate["revision"], closed["revision"])
+        self.assertEqual(duplicate["moves"], closed["moves"])
         self.assertEqual(team_by_id(closed, team_a)["score"], 3)
 
     def test_independent_session_limits_behind_one_ip(self):
@@ -918,6 +945,8 @@ class MoscoGameIntegration(unittest.TestCase):
         self.assertFalse(state["armed"])
         self.expect(device.request("POST", "/api/device", {"window": state["window"], "requestId": random_id()},
                                    headers=auth, mosco=False), 409)
+        closed = self.submit_correct(owner, booked, "Bianco")
+        self.assertEqual(team_by_id(closed, team)["score"], 3)
         self.expect(owner.request("POST", f"/api/controllers/{reg['id']}/revoke", {}))
 
     def test_controller_inventory_transfer_and_delayed_press(self):
@@ -1002,7 +1031,7 @@ class MoscoGameIntegration(unittest.TestCase):
         self.expect(device.request("GET", f"/api/rooms/{room_id}", headers=first_token), 401)
         room = self.room_view(self.host, room_id)
         self.assertIn(team_a, room["deviceTeams"])
-        room = self.start(self.host, room, "quiz")
+        room = self.start(self.host, room, "quiz", cardId=self.quiz["id"])
         self.assertNotIn("buzz", room["actions"])
         self.move(self.host, room, "buzz", status=403)
         status = self.expect(device.request("GET", "/api/device", headers=first_token))
@@ -1034,11 +1063,8 @@ class MoscoGameIntegration(unittest.TestCase):
         self.assertFalse(pressed["armed"])
         self.assertGreater(pressed["remainingMs"], 0)
         self.expect(press(first_token, pressed["window"]), 409)
-        self.move(self.host, booked, "submit", value="Tentativo")
-        verdict = self.room_view(self.host, room_id)
-        self.assertEqual(verdict["phase"], "verdict")
-        proposed = self.move(self.bruno, verdict, "propose", value="correct")
-        closed = self.move(self.host, proposed, "accept")
+        closed = self.submit_correct(self.host, booked, self.quiz["answer"])
+        self.assertEqual(closed["phase"], "roundEnd")
         self.assertEqual(team_by_id(closed, team_a)["score"], 3)
         self.expect(self.bruno.request("POST", revoke, {"teamId": team_a}), 403)
         self.expect(self.host.request("POST", revoke, {"teamId": team_a}), json_body=False)
@@ -1106,8 +1132,6 @@ class MoscoGameIntegration(unittest.TestCase):
         room, (owner_team, _) = self.teams(owner, [[owner], [opponent]])
         room = self.start(owner, room, "morph", **self.portrait_options(owner, room))
         room = self.move(owner, room, "buzz")
-        room = self.move(owner, room, "submit", value="Tentativo")
-        room = self.move(opponent, room, "propose", value="correct")
         suspended = self.move(owner, room, "suspend")
         self.assertEqual(suspended["phase"], "suspended")
         running, _ = self.teams(owner, [[owner], [opponent]])
@@ -1156,10 +1180,10 @@ class MoscoGameIntegration(unittest.TestCase):
         suspended = self.room_view(owner, snapshot["id"])
         self.assertEqual(self.checkpoint_fields(suspended), snapshot)
         restored = self.move(owner, suspended, "restore")
-        self.assertEqual(restored["phase"], "verdict")
-        self.assertEqual(restored["proposal"], snapshot["proposal"])
+        self.assertEqual(restored["phase"], "answering")
+        self.assertEqual(restored["answerTeamId"], checkpoint["ownerTeam"])
         self.assertEqual(restored["remainingMs"], snapshot["remainingMs"])
-        final = self.move(owner, restored, "accept")
+        final = self.submit_correct(owner, restored, "Pietra Verde")
         self.assertEqual(final["phase"], "roundEnd")
         self.assertEqual(team_by_id(final, checkpoint["ownerTeam"])["score"], 3)
 

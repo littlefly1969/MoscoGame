@@ -125,7 +125,7 @@ export function PhoneBar({room,children,logout,back,connected,wakeWarning}: {
           <p>{games[room.game].direction}. {games[room.game].description}</p>
           <p>{room.game === 'words' ? 'Rispondete a voce. Chi descrive preme Superata o Salta. Tutti gli avversari vedono la carta. Il loro telefono ufficiale conferma o segnala un errore.' :
             games[room.game].public ? room.simultaneous ? 'Ogni squadra conferma un solo ordine.' :
-            'Prenota e invia la risposta dal telefono ufficiale.' : 'L’esecutore tiene nascosto lo schermo. La squadra invia la soluzione dal telefono ufficiale.'}</p>
+            'Prenota e invia la risposta dal telefono ufficiale. Il gioco verifica la risposta. Se sbagli o finisce il tempo per scrivere, la prova riprende automaticamente.' : 'L’esecutore tiene nascosto lo schermo. La squadra invia la soluzione dal telefono ufficiale.'}</p>
         </details>}
         <label className="check-label"><input type="checkbox" checked={large} onChange={e=>setLarge(e.target.checked)} />Testo più grande</label>
         {children}

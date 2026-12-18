@@ -22,7 +22,7 @@ In **Carte per ogni prova** scegli **Archivio volti e personaggi** oppure **Sequ
 
 Il server conta i soggetti diversi richiesti dal calendario e avvisa se mancano carte. Prima del via prepara la sequenza successiva e al momento di mostrarla ricontrolla la disponibilità del materiale. Se una risorsa viene ritirata e non è più possibile avviare la prova, il tabellone resta sullo stesso turno. Ripristina la risorsa o aggiungi materiale compatibile alla fonte scelta e premi **Riprova**.
 
-Ogni telefono ufficiale preme **Sono pronto** prima del conto alla rovescia. TV e telefoni mostrano lo stesso fotogramma. Tra i telefoni può prenotarsi solo quello ufficiale di una squadra ammessa. Il telefono vincitore scrive la risposta. Il sistema la confronta con il nome e le varianti e mostra l’esito del confronto. Le squadre confermano il risultato con la procedura delle prove pubbliche.
+Ogni telefono ufficiale preme **Sono pronto** prima del conto alla rovescia. TV e telefoni mostrano lo stesso fotogramma. Tra i telefoni può prenotarsi solo quello ufficiale di una squadra ammessa. Il telefono vincitore scrive la risposta. Il server confronta la risposta con il nome e le varianti. Se la riconosce, assegna i punti e chiude la prova.
 
 ## Preparare un lotto di personaggi
 
@@ -89,12 +89,12 @@ Da **Regole delle prove pubbliche** imposta i valori predefiniti e, se serve, un
 
 | Impostazione | Intervallo | Nuova partita in regia |
 | --- | --- | --- |
-| Punti da sottrarre per errore confermato | 0–10 | 1 |
+| Punti da sottrarre per errore | 0–10 | 1 |
 | Riaperture da saltare | 0–10 | 1 |
 | Fase finale | 0–60 secondi | 10 |
 | Riammissione nel finale | Sì / No | Sì |
 
-Lo zero disattiva ciascuna penalità separatamente. La mancata risposta entro il tempo della squadra segue la procedura di verifica di un errore. Ogni prenotazione blocca l’avanzamento e il tempo della prova, anche nel finale. Dopo un errore concordato ogni squadra conferma **Riprendi**. Le pause e le riconnessioni non consumano riaperture. Se tutte le squadre risulterebbero escluse rientra quella esclusa da più tempo.
+Lo zero disattiva ciascuna penalità separatamente. La mancata risposta entro il tempo della squadra segue la procedura di verifica di un errore. Ogni prenotazione blocca l’avanzamento e il tempo della prova, anche nel finale. Dopo un errore o una mancata risposta il server mostra l’esito per 1,5 secondi e riprende automaticamente dal fotogramma salvato. Le pause e le riconnessioni non consumano riaperture. Se tutte le squadre risulterebbero escluse rientra quella esclusa da più tempo.
 
 Nel morphing i secondi finali si aggiungono ai 4–60 fotogrammi. Negli altri giochi pubblici occupano gli ultimi secondi della durata ordinaria, al massimo l’intera prova. L'ingresso in **Ultima possibilità** può riammettere tutte le squadre una volta sola. I punti persi restano tali. Un nuovo errore nel finale applica di nuovo le penalità. Il suono sulla TV è facoltativo. A tempo esaurito si passa alla fine della prova senza assegnare punti aggiuntivi.
 

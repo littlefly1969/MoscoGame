@@ -108,6 +108,14 @@ export function isPreparing(room: RoomView) {
   return ['preparing','boardReady','countdown','boardBlocked'].includes(room.phase);
 }
 
+export function TurnScores({room}: {room:RoomView}) {
+  const points = room.moves.filter(m=>m.turn===room.turn);
+  return <>{room.teams.map(t=>{
+    const delta=points.filter(m=>m.teamId===t.id).reduce((sum,m)=>sum+m.amount,0);
+    return delta ? <span key={t.id}>{t.name} {delta>0?'+':''}{delta} pt</span> : null;
+  })}</>;
+}
+
 export function BoardStage({ room, syncedAt, live, send, disabled }: {
   room: RoomView; syncedAt: number; live: boolean; send?: (move: Move)=>Promise<boolean>; disabled?: boolean;
 }) {
@@ -118,13 +126,9 @@ export function BoardStage({ room, syncedAt, live, send, disabled }: {
   const waiting = room.teams.filter(t => !board.readyTeamIds.includes(t.id));
   const person = room.members.find(p=>p.id===(room.executorId || team?.officialId));
   const game = room.game && games[room.game];
-  const points = room.moves.filter(m=>m.turn===room.turn);
   if (room.phase==='roundEnd') return <div className="board-recap" role="status">
     <strong>{room.roundOutcome==='cancelled' ? 'Prova annullata' : 'Prova conclusa'}</strong>
-    {room.teams.map(t=>{
-      const delta=points.filter(m=>m.teamId===t.id).reduce((sum,m)=>sum+m.amount,0);
-      return delta ? <span key={t.id}>{t.name} {delta>0?'+':''}{delta} pt</span> : null;
-    })}
+    <TurnScores room={room}/>
     <p>{board.notice || (room.cancelVote ? 'Votazione in corso' : left ? 'Conferma delle squadre tra '+left+' s' : 'Preparazione in corso…')}</p>
   </div>;
   if (!isPreparing(room)) return null;

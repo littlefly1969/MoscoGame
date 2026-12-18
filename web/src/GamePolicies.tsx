@@ -68,7 +68,7 @@ export function PolicyEditor({ game, seconds, value, change, overview }: {
             Riammetti tutte le squadre nel finale
           </label>
         </fieldset>
-        <p className="hint">Dopo un errore la squadra perde punti e salta le prossime riaperture delle prenotazioni. Imposta un valore a zero per disattivarlo. Le modifiche si salvano all’avvio della prova.</p>
+        <p className="hint">Il gioco verifica ogni risposta. Dopo un errore o alla scadenza del tempo per rispondere, applica le penalità e riapre le prenotazioni in automatico. Imposta a zero le penalità da disattivare. Le modifiche si salvano all’avvio della prova.</p>
       </div>
     </details>
     {game === 'order' && <p className="hint policy-status">Metti in ordine: 3 punti per ogni soluzione esatta; nessuna penalità o finestra di prenotazione.</p>}

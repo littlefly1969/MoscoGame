@@ -43,6 +43,7 @@ public static partial class Engine
             case "confirmReady": ConfirmReady(match,teamId,now); break;
             case "retryBoard": Retry(match,now); break;
             case "start": Start(match, move, now, card); break;
+            case "repeat": Repeat(match, now, card); break;
             case "finish": SetPhase(match, "finished", now); break;
             case "buzz": Buzz(match, teamId, now); break;
             case "submit":
@@ -75,8 +76,30 @@ public static partial class Engine
         }
     }
 
+    public static DateTimeOffset? FeedbackDue(Match match) =>
+        match.Phase == "feedback" ? match.FeedbackUntil : null;
+
     public static bool Tick(Match match, DateTimeOffset now)
     {
+        if (ResolveLegacyAttempt(match, now)) return true;
+
+        var advanced = false;
+        if (match.Phase == "answering" && CurrentResponse(match, now) == 0)
+        {
+            match.TimedOut = true;
+            var deadline = match.ClockStartedAt?.AddTicks(match.ResponseTicks) ?? now;
+            ((ProgressiveModule)Module(match.Game)).Resolve(match, deadline);
+            advanced = true;
+        }
+
+        if (FeedbackDue(match) is { } due && now >= due)
+        {
+            // A late scheduler wake-up must not grant free playing time. Music
+            // stays paused until the player acknowledges the new resume command.
+            ContinueRound(match, match.Game == "music" ? now : due);
+            advanced = true;
+        }
+
         if (match.Phase == "playing" && CurrentTotal(match, now) == 0)
         {
             if (Module(match.Game) is SimultaneousModule simultaneous) FinishSimultaneous(match, simultaneous, now);
@@ -93,14 +116,30 @@ public static partial class Engine
             return true;
         }
 
-        if (match.Phase == "answering" && CurrentResponse(match, now) == 0)
-        {
-            match.TimedOut = true;
-            SetPhase(match, "verdict", now);
-            return true;
-        }
+        return advanced;
+    }
 
-        return false;
+    private static void ContinueRound(Match match, DateTimeOffset now)
+    {
+        match.ResumeTeamIds.Clear();
+        match.WindowNumber++;
+        ResetAttempt(match);
+        SetPhase(match, "playing", now);
+    }
+
+    // Before automatic scoring, an answer could be waiting for a verdict or
+    // already scored and waiting for everyone to resume. Never score it twice.
+    private static bool ResolveLegacyAttempt(Match match, DateTimeOffset now)
+    {
+        if (match.Phase is not ("verdict" or "ready") || Module(match.Game) is not ProgressiveModule module)
+            return false;
+        if (match.Phase == "ready") ContinueRound(match, now);
+        else
+        {
+            match.AnswerMatches = !match.TimedOut && module.Matches(match.Card!, match.Submission);
+            module.Resolve(match, now);
+        }
+        return true;
     }
 
     public static bool CardAvailable(Match match, Card card) =>
@@ -357,8 +396,10 @@ public static partial class Engine
         var submission = BoundedText(value, 300, "Risposta", allowEmpty: true);
         Require(submission.Any(char.IsLetterOrDigit), "Scrivi una risposta contenente almeno una lettera o una cifra.");
         match.Submission = submission;
-        match.AnswerMatches = Module(match.Game).Matches(match.Card!, submission);
-        SetPhase(match, "verdict", now);
+        var module = Module(match.Game);
+        match.AnswerMatches = module.Matches(match.Card!, submission);
+        if (module is ProgressiveModule progressive) progressive.Resolve(match, now);
+        else SetPhase(match, "verdict", now);
     }
 
     private static void Propose(Match match, string teamId, string value, string reason, DateTimeOffset now)
@@ -370,13 +411,8 @@ public static partial class Engine
                 "Solo l’esecutore può dichiarare il successo e solo un’avversaria può segnalare un errore.");
             reason = "";
         }
-        Require(value != "correct" || Module(match.Game).CanCredit(match), match.Game switch
-        {
-            "discover" => "La frase deve corrispondere esattamente.",
-            "person" when match.Card?.SongFacts!=null => "Serve il titolo del brano.",
-            "music" => "Serve il titolo del brano.",
-            _ => "Serve una risposta scritta dal telefono ufficiale.",
-        });
+        Require(value != "correct" || Module(match.Game).CanCredit(match),
+            "Serve una risposta scritta dal telefono ufficiale.");
         var text = BoundedText(reason, 300, "Motivo dell'esito", allowEmpty: true);
         match.Proposal = new Proposal
         {
@@ -466,6 +502,7 @@ public static partial class Engine
         if (match.Game == "music") phase = MusicModule.Barrier(match.Phase, phase);
         match.MusicPendingSince = phase is "musicStart" or "musicResume" or "musicPause" ? now : null;
         match.ClockStartedAt = phase is "playing" or "answering" ? now : null;
+        match.FeedbackUntil = phase == "feedback" ? now.AddMilliseconds(1500) : null;
         match.Phase = phase;
         if (UntilFinalTicks(match) == 0) EnterFinal(match);
         if (match.Turn > 0) RotateWindow(match);

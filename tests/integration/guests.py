@@ -94,9 +94,9 @@ def check_guests(case):
     room = case.move(second, room, "buzz")
     case.assertEqual(room["answerTeamId"], red)
     case.move(teammate, room, "submit", status=403, value="Risposta")
-    room = case.move(second, room, "submit", value="Risposta")
-    case.assertEqual(room["submission"], "Risposta")
-    case.assertEqual(room["phase"], "verdict")
+    room = case.submit_correct(second, room, fixture_quiz()["answer"])
+    case.assertEqual(room["phase"], "roundEnd")
+    case.assertEqual(team_by_id(room, red)["score"], 3)
 
 
 def main():

@@ -34,7 +34,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             return m.Board.Due;
         var ticks = m.Phase == "answering" ? m.ResponseTicks : m.TotalTicks;
         if (Engine.UntilFinalTicks(m) is long untilFinal) ticks=Math.Min(ticks,untilFinal);
-        var due = m.ClockStartedAt?.AddTicks(ticks);
+        var due = Engine.FeedbackDue(m) ?? m.ClockStartedAt?.AddTicks(ticks);
         if (!Monitoring(m)) return due;
         var now = DateTimeOffset.UtcNow;
         var check = now.AddSeconds(1);
@@ -147,6 +147,8 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         if (actor.Id == m.OwnerId)
         {
             var deck = await ReadDeck(db,m);
+            if(m.Board==null && deck.Repeat==null && v.Actions.Contains("repeat"))
+                json["actions"]=JsonSerializer.SerializeToNode(v.Actions.Where(a=>a!="repeat"),Db.Json);
             json["generationProfile"]=JsonSerializer.SerializeToNode(deck.Profile,Db.Json);
             if (deck.Result!=null)
                 json["generationResult"]=JsonSerializer.SerializeToNode(deck.Result.Public(),Db.Json);
@@ -270,6 +272,28 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             move.Value is null || move.MemberId is null || move.Rules is null ||
             move.Rules.Any(r=>r?.Content == null || r.Phase == null || r.Audience == null))
             throw Fault.Invalid("Comando incompleto.");
+        var command=move.Type;
+        if(command=="repeat")
+        {
+            await using var read=await pool.OpenConnectionAsync(ct);
+            await Identity.RequireOwner(read,id,actor);
+            if(await IsDuplicate(read,id,actor.Id,info.RequestId)) return;
+            var prior=await Load(read,id,false);
+            if(prior.Revision!=info.Revision) throw Fault.Stale();
+            if(!Engine.View(prior,actor.Id,DateTimeOffset.UtcNow).Actions.Contains(command)) throw Fault.Denied();
+            if(prior.Board==null)
+            {
+                var settings=(await ReadDeck(read,prior)).Repeat ??
+                    throw Fault.Invalid("Questa prova è precedente all’aggiornamento. Avviane una nuova dalla regia.");
+                info=settings with {RequestId=info.RequestId,Revision=info.Revision};
+                move=new Move {Type="start",Game=prior.Game};
+            }
+            else
+            {
+                info=new(info.RequestId,info.Revision,false,null,null,null);
+                move=new Move {Type=command};
+            }
+        }
         // A lab has a fixed roster and must never acquire a physical audio player.
         if (move.Type is "team" or "join" || move.Type=="start" && move.Game=="music" ||
             move.Type=="board" && move.Board?.Weights?.ContainsKey("music")==true)
@@ -330,7 +354,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                     if (await IsDuplicate(read,id,actor.Id,info.RequestId)) return;
                     throw Fault.Stale();
                 }
-                if (!Engine.View(before,actor.Id,DateTimeOffset.UtcNow).Actions.Contains("start"))
+                if (!Engine.View(before,actor.Id,DateTimeOffset.UtcNow).Actions.Contains(command))
                     throw Fault.Denied();
                 if (await IsDuplicate(read,id,actor.Id,info.RequestId)) return;
                 if (move.Policies!=null)
@@ -381,7 +405,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         if (m.Revision != info.Revision && !simultaneous) throw Fault.Stale();
         if (move.Type=="submit" && Engine.IsSimultaneousGame(m.Game) && !simultaneous) throw Fault.Stale();
         var view = Engine.View(m,actor.Id,now);
-        if (!view.Actions.Contains(move.Type)) throw Fault.Denied();
+        if (!view.Actions.Contains(command)) throw Fault.Denied();
         if (move.Type=="buzz" && await db.Scalar("""
             SELECT d.team_id FROM devices d LEFT JOIN controllers c ON d.controller_id=c.id
             WHERE d.room_id=$1 AND d.team_id=$2 AND d.expires>now()
@@ -421,6 +445,11 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                       AND (cardinality($3::text[])=0 OR coalesce(nullif(deck,''),'Carte importate')=ANY($3)) FOR UPDATE
                     """,info.CardId,actor.Id,names) ?? throw Fault.Denied();
                 card = JsonSerializer.Deserialize<Card>(raw,Db.Json);
+                if(names.Length==0 && move.Game!="words")
+                {
+                    var origin=await db.Scalar("SELECT coalesce(nullif(deck,''),'Carte importate') FROM cards WHERE id=$1",info.CardId);
+                    if(origin!=null) names=[origin];
+                }
             }
             else if(card==null && move.Game is "zoom" or "morph")
             {
@@ -433,6 +462,8 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             if(card==null) throw Fault.Invalid($"{GameName(move.Game)} · Nessuna carta disponibile nei mazzi scelti. Prepara altre carte.");
             if(move.Game=="music" && !info.Generate && !info.SongArchive)
                 deck=deck with {Result=new("player","Brano del lettore selezionato.","",false)};
+            if(Engine.IsPublicGame(move.Game))
+                deck=deck with {Repeat=RepeatSettings(info,move.Game,source,general,names)};
             await SaveDeck(db,m.Id,deck);
             await db.Exec("DELETE FROM portrait_frames WHERE room_id=$1",id);
             if (sequence!=null)
@@ -447,6 +478,8 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             await Acquire(db,m,m.MusicPlayer,0,true);
         }
         else if (m.Game=="words" && Engine.HasWordTime(m,now) && move.Type is "pass" or "accept") card = await NextWord(db,m);
+        if(command=="repeat" && m.Board!=null) await RequireReleased(db,m.Id);
+        move.Type=command;
         var previous=m.Card?.Id;
         try { Engine.Apply(m,actor.Id,actor.Name,move,now,card); }
         catch (InvalidOperationException ex) { throw Fault.Invalid(ex.Message); }
@@ -459,6 +492,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 if(deck.Result?.SourceName!="archive") await SaveDeck(db,m.Id,deck with {Result=ArchiveSource()});
             }
         }
+        if(command=="repeat" && m.Board!=null) await CheckRepeatCapacity(db,m);
         if(move.Type=="board") await BeginBoard(db,m,info);
         await Commit(db,tx,m,actor.Id,move.Type,info.RequestId);
     }

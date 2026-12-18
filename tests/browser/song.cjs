@@ -2,6 +2,7 @@
 const { chromium } = require('playwright');
 const { randomUUID } = require('node:crypto');
 const assert = require('node:assert/strict');
+const {submitCorrect,submitWrong} = require('./verdict.cjs');
 
 const origin = 'https://localhost:8443';
 const title = 'Girasoli notturni';
@@ -135,6 +136,18 @@ async function song() {
     await audio.waitForFunction(() => window.lastMedia.currentTime > 0.1 && !window.lastMedia.paused);
     await privateTrack('playing');
 
+    // The failed team's window closes and the music restarts automatically.
+    await button(host,'Prenota').click();
+    await host.getByLabel('Soluzione').waitFor();
+    const position = await audio.evaluate(()=>window.lastMedia.currentTime);
+    const [playing] = await Promise.all([
+      audio.waitForRequest(req=>req.url().endsWith('/api/player/ack') && req.postDataJSON().state==='playing'),
+      submitWrong(host,'Fiori di carta')
+    ]);
+    assert.ok(Math.abs(playing.postDataJSON().positionMs/1000-position)<2);
+    await button(phone,'Prenota').waitFor();
+    await privateTrack('playing');
+
     // Hold the real pause acknowledgement briefly, leaving enough time for the
     // browser's 2.2 s request deadline. No response is fabricated by the test.
     let release;
@@ -160,10 +173,7 @@ async function song() {
     await phone.getByLabel('Soluzione').waitFor();
     await privateTrack('answering');
     assert.equal(await audio.evaluate(() => window.lastMedia.paused), true);
-    await phone.getByLabel('Soluzione').fill(title);
-    await button(phone, 'Conferma risposta').click();
-    await button(host, 'Proponi successo').click();
-    await button(phone, 'Accetta').click();
+    await submitCorrect(phone,title);
     await tv.locator('.score-num').filter({ hasText: /^2$/ }).waitFor();
     await tv.locator('.solution').filter({ hasText: title }).waitFor();
     await audio.getByText('Pronto a suonare', { exact: true }).waitFor();

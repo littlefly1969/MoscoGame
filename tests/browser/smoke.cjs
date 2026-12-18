@@ -3,6 +3,7 @@ const { chromium } = require('playwright');
 const { randomUUID } = require('node:crypto');
 const assert = require('node:assert/strict');
 const {importDeck,quiz} = require('./deck-fixtures.cjs');
+const {submitCorrect,submitWrong} = require('./verdict.cjs');
 
 async function smoke() {
   const behindProxy = process.env.MOSCO_PROXY_TEST === '1';
@@ -252,7 +253,10 @@ async function smoke() {
     }
     await host.getByLabel('Nome della partita').fill('Sabato tra amici');
     await importDeck(host,'Sabato',[
-      quiz[0],
+      ...quiz,
+      {game:'person',answer:'Marie Curie',variants:['Curie'],items:[
+        'Nacqui a Varsavia','Studiai a Parigi','Studiai la radioattività',
+        'Contribuii a isolare il radio','Ricevetti due Nobel'],explanation:'Nobel nel 1903 e nel 1911.'},
       {game:'order',prompt:'Ordina per distanza crescente dal Sole.',items:['Mercurio','Venere','Terra','Marte'],
        answer:'Mercurio → Venere → Terra → Marte',explanation:'I quattro pianeti più vicini al Sole.'},
       {game:'guillotine',items:['Neve','Latte','Foglio','Vino','Colore'],answer:'Bianco',
@@ -303,21 +307,31 @@ async function smoke() {
     await host.getByLabel('Modalità di gioco').selectOption('manual');
     await button(host,'Avvia la partita');
     await phone.locator('.buzzer').waitFor();
-    await tv.getByText(quiz[0].prompt,{exact:true}).waitFor();
+    const prompt = await tv.locator('.quiz-question').innerText();
+    const initial = quiz.find(c=>c.prompt===prompt);
+    assert.ok(initial);
     await tv.getByText(/In gioco/).first().waitFor();
     await check(phone,'quiz-phone');
     await check(tv,'quiz-tv');
     await button(phone,'Prenota');
-    await phone.getByLabel('Soluzione').fill('Tentativo');
-    await button(phone,'Conferma risposta');
-    await button(host,'Proponi successo');
-    await button(phone,'Accetta');
+    const first = await submitCorrect(phone,initial.answer);
     await tv.locator('.score-num').filter({hasText:'2'}).waitFor();
     if (behindProxy) {
       assert.equal(live.size,3,'Expected SignalR over WSS for all three clients');
       console.log('OK: Three SignalR WebSockets across the configured proxy chain.');
     }
     if (!behindProxy) {
+      // Only the organizer can repeat. The same turn and team score again
+      // with another card from the selected deck.
+      assert.equal(await phone.getByRole('button',{name:'Ripeti prova',exact:true}).count(),0);
+      await button(host,'Ripeti prova');
+      const next = quiz.find(c=>c.prompt!==prompt);
+      await tv.getByText(next.prompt,{exact:true}).waitFor();
+      await button(phone,'Prenota');
+      const repeated = await submitCorrect(phone,next.answer);
+      assert.equal(repeated.turn,first.turn);
+      assert.equal(repeated.currentTeamId,first.currentTeamId);
+      await tv.locator('.score-num').filter({hasText:/^4$/}).waitFor();
       await host.locator('.game-option').filter({hasText:'Metti in ordine'}).click();
       await button(host,'Avvia la prova');
       await phone.getByRole('heading',{name:'Il tuo ordine'}).waitFor();
@@ -334,10 +348,20 @@ async function smoke() {
       await tv.getByRole('list',{name:'Indizi visibili'}).waitFor();
       await check(tv,'ghigliottina-tv');
       await button(phone,'Prenota');
-      await phone.getByLabel('Soluzione').fill('Tentativo');
-      await button(phone,'Conferma risposta');
-      await button(host,'Proponi successo');
-      await button(phone,'Accetta');
+      await submitCorrect(phone,'Bianco');
+      await host.locator('.game-option').filter({hasText:'Indovina chi sono'}).click();
+      await button(host,'Avvia la prova');
+      await button(phone,'Prenota');
+      await submitCorrect(phone,'Curie');
+      await host.locator('.game-option').filter({hasText:'Zoom misterioso'}).click();
+      await host.getByLabel('Risposta (s)').fill('2');
+      await button(host,'Avvia la prova');
+      await button(phone,'Prenota');
+      await phone.getByLabel('Soluzione').waitFor();
+      await tv.locator('.answer-outcome').getByText('Tempo di risposta scaduto',{exact:true}).waitFor();
+      assert.ok(!(await tv.locator('body').innerText()).includes('Test fotografico'));
+      await button(host,'Prenota');
+      await submitCorrect(host,'Test fotografico');
     }
     await host.locator('.game-option').filter({hasText:'Scova la parola'}).click();
     await host.getByLabel('Durata (s)').fill('24');
@@ -346,12 +370,15 @@ async function smoke() {
     await check(tv,'discover-tv');
     await check(phone,'discover-phone');
     await button(phone,'Prenota');
-    await phone.getByLabel('Soluzione').fill('Tentativo sbagliato');
-    await button(phone,'Conferma risposta');
-    await host.getByRole('button',{name:'Proponi errore',exact:true}).waitFor();
-    assert.equal(await host.getByRole('button',{name:'Proponi successo',exact:true}).count(),0);
+    const wrong = await submitWrong(phone,'Tentativo sbagliato');
+    await tv.locator('.answer-outcome').getByText('Risposta errata',{exact:true}).waitFor();
+    assert.ok(!(await tv.locator('body').innerText()).includes('Tentativo sbagliato'));
+    await button(host,'Prenota');
+    const solved = await submitCorrect(host,'Il faro illumina le onde');
+    assert.equal(solved.turn,wrong.turn);
+    assert.ok(solved.windowNumber>wrong.windowNumber);
     assert.deepEqual(errors,[]);
-    console.log('OK: browser registration, mobile team, TV pairing, public quiz, buzz, consent and +2.');
+    console.log('OK: registration, phone and TV, automatic verdicts, hidden wrong answer and resumed play.');
   } catch(e) {
     for(const p of [host,phone,tv]) console.error(p.url().split('?')[0], (await p.locator('body').innerText()).slice(0,450));
     console.error(errors);

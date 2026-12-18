@@ -63,7 +63,7 @@ public static partial class Engine
 
     private static void ApplyCancellation(Match match, string actorId, DateTimeOffset now)
     {
-        var results = match.Moves.Where(move => move.Turn == match.Turn && move.IsResult && move.Reverses.Length == 0).ToArray();
+        var results = match.Moves.Skip(match.AttemptStart).Where(move => move.Turn == match.Turn && move.IsResult && move.Reverses.Length == 0).ToArray();
         foreach (var result in results)
         {
             AddScore(match, result.TeamId, -result.Amount, "Compensazione per annullamento", actorId, isResult: false, result.Id);
@@ -75,25 +75,9 @@ public static partial class Engine
 
     private static void Resume(Match match, string teamId, DateTimeOffset now)
     {
-        if (match.Phase == "paused")
-        {
-            match.PauseResumeTeamIds.Add(teamId);
-            if (match.PauseResumeTeamIds.Count == match.Teams.Count)
-            {
-                EndPause(match, now);
-            }
-
-            return;
-        }
-
-        match.ResumeTeamIds.Add(teamId);
-        if (match.ResumeTeamIds.Count == match.Teams.Count)
-        {
-            match.ResumeTeamIds.Clear();
-            match.WindowNumber++;
-            ResetAttempt(match);
-            SetPhase(match, "playing", now);
-        }
+        match.PauseResumeTeamIds.Add(teamId);
+        if (match.PauseResumeTeamIds.Count == match.Teams.Count)
+            EndPause(match, now);
     }
 
     private static void EndPause(Match match, DateTimeOffset now)
@@ -102,6 +86,7 @@ public static partial class Engine
         match.PausedPhase = "";
         match.PauseResumeTeamIds.Clear();
         SetPhase(match, phase, now);
+        ResolveLegacyAttempt(match, now);
     }
 
     private static void Suspend(Match match, DateTimeOffset now)
@@ -118,5 +103,6 @@ public static partial class Engine
         if(match.Board is {} board && board.Due!=null)
             board.Due=now.AddSeconds(phase=="countdown" ? board.Options.Countdown : board.Options.Interval);
         SetPhase(match, phase, now);
+        ResolveLegacyAttempt(match, now);
     }
 }

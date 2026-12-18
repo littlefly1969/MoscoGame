@@ -35,8 +35,8 @@ Il valore della revisione è indicativo. La verifica visiva del modello e l’ap
 ## Regole e tempi
 
 - Durata da 10 a 180 secondi. La matita completa il disegno nel primo 90% del tempo e lascia la figura intera sullo schermo nel tempo restante.
-- Quando una squadra si prenota dal telefono ufficiale o dal pulsante associato, il disegno si ferma. Il telefono ufficiale invia la risposta scritta. Il suggerimento di correttezza tiene conto dei sinonimi. Restano le conferme fra squadre.
-- Risposta corretta concordata, 3 punti alla squadra di turno o 2 a un’altra squadra. Dopo un errore valgono le penalità e le regole di riammissione scelte in regia. Alla ripresa la matita riparte dal punto salvato.
+- Quando una squadra si prenota dal telefono ufficiale o dal pulsante associato, il disegno si ferma. Il telefono ufficiale invia la risposta scritta. Il server confronta la risposta con la soluzione e i sinonimi ammessi.
+- Una risposta corretta assegna subito 3 punti alla squadra di turno o 2 a un’altra squadra. Dopo un errore valgono le penalità e le regole di riammissione scelte in regia. In caso di errore o tempo di risposta scaduto, dopo 1,5 secondi la matita riparte automaticamente dal punto salvato.
 - Nel tabellone serve l’OK di tutti i telefoni ufficiali prima del conto alla rovescia. Se un telefono è fuori uso, dopo almeno un OK la regia può confermare un avvio di emergenza che viene registrato in cronologia. Se le carte disponibili sono insufficienti, amplia i filtri o approva altre carte. Se una carta viene ritirata durante l’attesa, il server verifica di nuovo l’archivio al via. Se la prova si blocca, aggiungi carte compatibili e usa il comando per riprovare.
 
 ## Dati e riproduzione

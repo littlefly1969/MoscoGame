@@ -7,15 +7,15 @@ export type BoardOptions = {
   weights: Partial<Record<Game, number>>; interval: number; countdown: number;
   confirmation: 'auto' | 'executor' | 'all'; rotate: boolean; variety: boolean; wordPasses?: number; sketchSeconds?: number;
 };
-export type Board = { readyTeamIds: string[]; options: BoardOptions; history: { turn: number; teamId: string; game: Game; executorId: string; forcedBy?: string|null; missingTeams?: string[]|null }[];
+export type Board = { readyTeamIds: string[]; options: BoardOptions; history: { turn: number; attemptStart?: number; teamId: string; game: Game; executorId: string; forcedBy?: string|null; missingTeams?: string[]|null }[];
   delayMs: number | null; notice: string };
-export type Phase = 'preparing' | 'boardReady' | 'countdown' | 'boardBlocked' | 'lobby' | 'playing' | 'answering' | 'verdict' | 'ready' | 'paused'
+export type Phase = 'preparing' | 'boardReady' | 'countdown' | 'boardBlocked' | 'lobby' | 'playing' | 'answering' | 'feedback' | 'verdict' | 'ready' | 'paused'
   | 'pauseVote' | 'finished' | 'suspended' | 'roundEnd' | 'musicStart' | 'musicResume' | 'musicPause';
 export type Point = number[];
 export type Stroke = Point[];
 export type Action = 'board' | 'changeExecutor' | 'confirmReady' | 'forceReady' | 'retryBoard' | 'team' | 'join' | 'official' | 'start' | 'buzz' | 'submit' | 'propose'
   | 'accept' | 'reject' | 'cancel' | 'yes' | 'no' | 'pause' | 'resume' | 'suspend' | 'restore'
-  | 'finish' | 'stroke' | 'clear' | 'undo' | 'pass' | 'withdraw' | 'visibility';
+  | 'finish' | 'stroke' | 'clear' | 'undo' | 'pass' | 'withdraw' | 'visibility' | 'repeat';
 export type RoomSummary = { lab?: boolean; id: string; name: string; phase: Phase; revision: number; ownerId: string };
 export type Identity = { id: string; name: string; role: 'user' | 'tv' | 'guest'; canInvite?: boolean; persistent?: boolean; roomId?: string };
 export type Team = { id: string; name: string; officialId: string; score: number };
@@ -102,7 +102,7 @@ export type RoomView = RoomSummary & {
   windowNumber: number; eligibleTeamIds: string[];
   simultaneous?: boolean; hasSubmitted?: boolean; submittedCount?: number;
   simultaneousResults?: { teamId: string; submitted: boolean; correct: boolean }[]; remainingMs: number; responseRemainingMs: number;
-  wordPasses: number; remainingPasses: number; turn: number; round: number; rounds: number; moves: ScoreMove[];
+  wordPasses: number; remainingPasses: number; turn: number; attemptStart?: number; round: number; rounds: number; moves: ScoreMove[];
   roundOutcome?: 'correct' | 'wrong' | 'timeout' | 'cancelled' | ''; winners: string[]; actions: Action[]; card: CardView | null; lastCard: CardView | null;
   strokes: Stroke[]; submission: string; timedOut: boolean; answerMatches: boolean | null;
   canProposeCorrect: boolean; proposal: Verdict | null; pauseVote: Vote | null; cancelVote: Vote | null; resumeTeamIds: string[];
@@ -129,7 +129,7 @@ export async function api<T>(path: string, body?: unknown, signal?: AbortSignal,
   signal?.addEventListener('abort', close, { once: true });
   const generating = (path.startsWith('/api/prepared/') && path.endsWith('/regenerate')) ||
     path === '/api/generate' || path === '/api/chat/test' || (typeof body === 'object' && body !== null &&
-    (('generate' in body && body.generate === true) || ('portraits' in body && body.portraits === true)));
+    (('type' in body && body.type === 'repeat') || ('generate' in body && body.generate === true) || ('portraits' in body && body.portraits === true)));
   const echoSong = path.startsWith('/api/echo/') && path.endsWith('/command') &&
     typeof body === 'object' && body !== null && 'action' in body &&
     (body.action === 'track' || body.action === 'advance');
@@ -224,13 +224,15 @@ export function useRoom(id: string, television = false) {
       if (scope.signal.aborted) return;
       const view = current.current;
       const progressive = !!view && ['morph', 'discover', 'zoom', 'person', 'sketch'].includes(view.game) && view.phase === 'playing';
-      const interval = view?.board?.delayMs != null ? Math.min(1000, Math.max(300, view.board.delayMs + 40))
+      const interval = view?.phase==='feedback' ? 350
+        : view?.board?.delayMs != null ? Math.min(1000, Math.max(300, view.board.delayMs + 40))
         : progressive && view.game === 'sketch' ? 300 : progressive ? Math.max(100, (view.remainingMs % 1000 || 1000) + 35)
         : view?.phase.startsWith('music') ? 1000 : television || (simulated && !view) ? 2000 : 5000;
       // Reread eligibility and the booking token at the server's final phase boundary.
       const untilFinal = view?.phase === 'playing' && !view.finalPhase && view.finalSeconds
         ? view.remainingMs - view.finalSeconds * 1000 : 0;
-      const delay = untilFinal > 0 ? Math.min(interval, untilFinal + 35) : interval;
+      const delay = view?.phase==='answering' ? Math.min(interval,Math.max(150,view.responseRemainingMs+35))
+        : untilFinal > 0 ? Math.min(interval, untilFinal + 35) : interval;
       timer = window.setTimeout(poll, refreshRequested ? 0 : delay);
       refreshRequested = false;
     };

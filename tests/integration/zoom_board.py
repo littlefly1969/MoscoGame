@@ -60,10 +60,7 @@ def exercise(case):
         original = next(c for c in (flower, apple) if public["frame"] in c["frames"])
         for card_id in delete:
             case.expect(owner.request("DELETE", "/api/cards/" + card_id), 204, json_body=False)
-        verdict = case.move(owner, frozen, "submit", value=original["answer"])
-        case.assertTrue(verdict["answerMatches"])
-        proposal = case.move(other, verdict, "propose", value="correct")
-        closed = case.move(owner, proposal, "accept")
+        closed = case.submit_correct(owner, frozen, original["answer"])
         case.assertEqual(closed["card"]["answer"].casefold(), original["answer"].casefold())
         case.assertEqual(closed["card"]["frame"], original["frames"][-1])
         case.assertEqual(closed["card"].get("photoCredit"), original.get("photoCredit"))

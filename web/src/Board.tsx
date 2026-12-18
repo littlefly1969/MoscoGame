@@ -108,6 +108,14 @@ export function isPreparing(room: RoomView) {
   return ['preparing','boardReady','countdown','boardBlocked'].includes(room.phase);
 }
 
+export function AttemptScores({room}: {room:RoomView}) {
+  const points = room.moves.slice(room.attemptStart??0).filter(m=>m.turn===room.turn);
+  return <>{room.teams.map(t=>{
+    const delta=points.filter(m=>m.teamId===t.id).reduce((sum,m)=>sum+m.amount,0);
+    return delta ? <span key={t.id}>{t.name} {delta>0?'+':''}{delta} pt</span> : null;
+  })}</>;
+}
+
 export function BoardStage({ room, syncedAt, live, send, disabled }: {
   room: RoomView; syncedAt: number; live: boolean; send?: (move: Move)=>Promise<boolean>; disabled?: boolean;
 }) {
@@ -118,13 +126,9 @@ export function BoardStage({ room, syncedAt, live, send, disabled }: {
   const waiting = room.teams.filter(t => !board.readyTeamIds.includes(t.id));
   const person = room.members.find(p=>p.id===(room.executorId || team?.officialId));
   const game = room.game && games[room.game];
-  const points = room.moves.filter(m=>m.turn===room.turn);
   if (room.phase==='roundEnd') return <div className="board-recap" role="status">
     <strong>{room.roundOutcome==='cancelled' ? 'Prova annullata' : 'Prova conclusa'}</strong>
-    {room.teams.map(t=>{
-      const delta=points.filter(m=>m.teamId===t.id).reduce((sum,m)=>sum+m.amount,0);
-      return delta ? <span key={t.id}>{t.name} {delta>0?'+':''}{delta} pt</span> : null;
-    })}
+    <AttemptScores room={room}/>
     <p>{board.notice || (room.cancelVote ? 'Votazione in corso' : left ? 'Conferma delle squadre tra '+left+' s' : 'Preparazione in corso…')}</p>
   </div>;
   if (!isPreparing(room)) return null;
@@ -164,25 +168,33 @@ export function BoardStage({ room, syncedAt, live, send, disabled }: {
 export function History({room}: {room: RoomView}) {
   const history=room.board?.history;
   if (!history) return null;
-  const scores = new Map<number,Map<string,number>>();
-  for (const move of room.moves) {
-    const turn=scores.get(move.turn) ?? new Map<string,number>();
-    turn.set(move.teamId,(turn.get(move.teamId) ?? 0)+move.amount);
-    scores.set(move.turn,turn);
-  }
-  return <details className="sheet"><summary>Tabellone · {history.length}/{room.rounds*room.teams.length}</summary>
+  const turns = new Map<number,number>();
+  const attempts = history.map((h,index)=>{
+    const repetition = turns.get(h.turn)??0;
+    turns.set(h.turn, repetition+1);
+    const next = history[index+1];
+    const scores = new Map<string,number>();
+    // Older board records have no start offset. The turn is still authoritative.
+    const end = next?.turn===h.turn || next?.attemptStart ? next.attemptStart : undefined;
+    for (const move of room.moves.slice(h.attemptStart??0,end)) {
+      if (move.turn===h.turn) scores.set(move.teamId,(scores.get(move.teamId)??0)+move.amount);
+    }
+    return {...h, repetition, scores};
+  });
+  return <details className="sheet"><summary>Tabellone · {turns.size}/{room.rounds*room.teams.length}</summary>
     {room.teams.map(t=><div key={t.id} className="board-track">
       <h3>{t.name}</h3>
-      <ol>{history.filter(h=>h.teamId===t.id).map(h=><li key={h.turn}>
+      <ol>{attempts.filter(h=>h.teamId===t.id).map(h=><li key={h.turn+'-'+h.repetition}>
         {games[h.game].title}
+        {h.repetition>0 && <> · Ripetizione {h.repetition}</>}
         {h.forcedBy && <div>Avvio di emergenza · {room.members.find(p=>p.id===h.forcedBy)?.name || 'Regia'}
           {' '}· senza OK di {room.teams.filter(t=>h.missingTeams?.includes(t.id)).map(t=>t.name).join(', ')}</div>}
         {h.executorId && <> · {room.members.find(p=>p.id===h.executorId)?.name}</>}
         {room.teams.map(team=>{
-          const score=scores.get(h.turn)?.get(team.id);
+          const score=h.scores.get(team.id);
           return score ? <div key={team.id}>{team.name} {score>0?'+':''}{score} pt</div> : null;
         })}
-      </li>)}{Array.from({length:room.rounds-history.filter(h=>h.teamId===t.id).length},(_,i)=>
+      </li>)}{Array.from({length:room.rounds-attempts.filter(h=>h.teamId===t.id && !h.repetition).length},(_,i)=>
         <li key={'next'+i} aria-label="Prova da estrarre">?</li>)}</ol>
     </div>)}
   </details>;

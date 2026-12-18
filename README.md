@@ -32,7 +32,7 @@ Per rinnovare il certificato di **localhost** eseguire `bash scripts/prepare-loc
 2. Prima di creare la partita aprire **Carte e archivi → Importa ed esporta → Importa JSON**. Dare un nome al mazzo, incollare la [carta di esempio](#importare-una-carta) e premere **Approva e importa**. Una nuova installazione parte senza carte. Per questo primo turno basta una domanda. Per più turni servono domande diverse.
 3. Tornare in regia, creare una partita, aggiungere due squadre e unirsi alla prima. L'organizzatore può anche restare fuori dalle squadre.
 4. In un altro profilo browser, entrare con il codice, scegliere un soprannome come ospite e unirsi alla seconda squadra. Il primo componente diventa il telefono ufficiale. Un nuovo accesso allo stesso account sostituisce la sessione precedente. Per collegare la TV aprire [Modalità TV](https://localhost:8443/tv) in una terza sessione. Scegliere **Mostra codice TV**, poi nella regia aprire **Dispositivi e regole** e confermare quel codice.
-5. Scegliere **Regia manuale** in **Modalità di gioco**. Selezionare **Domande**, fonte **Mazzo**, impostare i secondi di risposta e premere **Avvia la partita**. Prenotarsi da un telefono ufficiale e confermare la risposta. Una squadra avversaria propone l'esito. La squadra interessata accetta o contesta.
+5. Scegliere **Regia manuale** in **Modalità di gioco**. Selezionare **Domande**, fonte **Mazzo**, impostare i secondi di risposta e premere **Avvia la partita**. Prenotarsi e inviare la risposta dal telefono ufficiale. Il server assegna i punti o riapre la prova dopo l’errore.
 6. In **Gestisci partita** scegliere **Salva e sospendi**. Dalla regia si può rientrare nella stanza e riprendere la stessa prova.
 
 Per fermare e riavviare i contenitori usare `docker compose stop` e `docker compose start`. I dati risiedono nel volume PostgreSQL. Evitare di cancellare il volume se si vogliono conservare partite e account.
@@ -61,7 +61,7 @@ Ogni organizzatore può tenere aperte due simulazioni oltre alle 20 partite real
 1. Crea la partita. In sala d’attesa scegli i giri, le prove e i pesi. La quota di ciascun gioco è il suo peso diviso per la somma dei pesi. Il numero di turni è dato dai giri moltiplicati per le squadre. I modelli salvati nel browser includono giri e impostazioni del tabellone. Scegli ogni volta lettore, fonte, consensi e profilo.
 2. In **Carte per ogni prova** scegli la fonte per ciascun gioco. Con **Scegli mazzi** limita la pesca ai mazzi desiderati. Dopo aver aggiunto carte in un'altra scheda, premi **Aggiorna mazzi**. Controlla **Salti per turno · Parole vietate** e, se hai attivato il Morphing, scegli fra volti con maschera e sequenze PNG. Al via il server verifica il numero di soggetti distinti tenendo conto dei filtri.
 3. Premi **Avvia il tabellone**. Prima di ogni prova, inclusa la prima, ciascun telefono ufficiale preme **Sono pronto**. Lo schermo elenca le squadre mancanti. Il conto alla rovescia parte all’ultimo OK. Se un telefono è fuori uso, dopo almeno un OK solo la regia può scegliere **Telefono fuori uso? → Conferma avvio di emergenza**. La cronologia registra chi è intervenuto e le squadre mancanti. Il comando vale per una sola prova e non sostituisce il telefono per le risposte. La regia può chiudere la pagina se non è anche telefono ufficiale. Tieni accesi gli eventuali lettori, la TV per la musica e il connettore locale se lo usi. Se l’organizzatore è anche telefono ufficiale deve restare disponibile come giocatore.
-4. I telefoni continuano a convalidare gli esiti e a risolvere le votazioni. A fine turno la classifica rimane visibile per l’intervallo scelto. La preparazione può richiedere più tempo per le carte generate. Apri **Tabellone** per vedere lo storico e i turni rimanenti.
+4. I telefoni gestiscono le votazioni e gli esiti delle sole prove che richiedono un giudizio umano. A fine turno la classifica rimane visibile per l’intervallo scelto. La preparazione può richiedere più tempo per le carte generate. Apri **Tabellone** per vedere lo storico e i turni rimanenti.
 
 Il server salva un calendario privato. Arrotonda le quote complessive con il metodo dei maggiori resti e distribuisce i turni residui tra squadre, con scarto massimo di uno per tipo di prova. Cerca di distanziare le ripetizioni rispettando le quote. Ogni prova comune conta per la squadra di turno anche se i punti vanno ad altri. Un annullamento conserva il turno e compensa i punti. Se manca una risorsa o la generazione fallisce, il tabellone si ferma sulla prova prevista senza consumare il turno. Ripristina la risorsa e premi **Riprova** da un telefono ufficiale o dalla regia.
 
@@ -102,9 +102,21 @@ Apri MoscoGame via HTTPS e scegli **Installa MoscoGame**. Su iPhone usa Safari, 
 
 Con **Sbagliato** un telefono ufficiale avversario segnala una violazione. Chi descrive sceglie **Accetta errore** o **Rifiuta**. In caso di rifiuto la squadra che ha segnalato può riproporre l’errore o ritirarlo e riprendere la stessa carta. Durante la verifica il tempo resta fermo. Ogni esito concordato cambia carta.
 
-Per le prove con risposta scritta, il telefono ufficiale invia la soluzione. In Scova la parola servono anche accenti e punteggiatura. Nella prova musicale serve un titolo riconosciuto dal sistema e confermato dalle squadre. Negli altri giochi il confronto suggerisce un esito e tollera un piccolo refuso. [Regole e visibilità](docs/PROGETTO_MOSCOGAME.md#6-moduli-iniziali-e-matrici-di-visibilità).
+### Risposta e ripresa automatica
 
-Il gioco alterna le squadre. Un successo fuori turno non sposta la rotazione. Dopo un errore pubblico tutte le squadre confermano **Riprendi**. In **Regole delle prove pubbliche** puoi configurare punti da perdere, riaperture da saltare e fase finale. Le regole della partita si possono personalizzare per ciascuna prova. Una richiesta di pausa congela subito i tempi, richiede più della metà delle squadre e costa un punto alla proponente se respinta. L'annullamento richiede il consenso di tutti. La regia può modificare i profili di visibilità per la prova successiva.
+In **Domande**, **Indovina cosa disegno**, **Scova la parola**, **Morphing**, **Zoom misterioso**, **Ghigliottina**, **Indovina chi sono** e **Indovina la canzone** vale la stessa procedura.
+
+1. Prenotati dal telefono ufficiale o dal pulsante associato. Si fermano il tempo della prova e la progressione di immagini, indizi o audio. Sul telefono ufficiale parte il tempo per scrivere.
+2. Il server confronta la risposta con la soluzione e le varianti ammesse. In **Scova la parola** valgono anche accenti e punteggiatura. Per la musica contano le [regole del titolo](docs/PROVA_MUSICALE.md).
+3. Se la risposta è giusta, il server assegna subito i punti e chiude la prova. Se è sbagliata o scade il tempo di risposta, applica la penalità e mostra l’esito per 1,5 secondi, senza rivelare il tentativo o la soluzione. La prova riprende da sola dal punto in cui si era fermata. Per la musica il timer attende il segnale di ripresa del lettore.
+
+**Metti in ordine** mantiene gli invii simultanei e la correzione automatica alla chiusura. **Disegno** eseguito da un giocatore, **Mimo**, **Lettura delle labbra** e **Parole vietate** mantengono le conferme tra squadre.
+
+### Ripeti prova
+
+Nel riepilogo di una prova valutata dal server, prima del turno successivo, la regia può premere **Ripeti prova**. Si gioca con una nuova carta dalla stessa fonte, con la stessa squadra di turno e gli stessi tempi. I punti precedenti restano acquisiti. Sul tabellone i telefoni ufficiali confermano di nuovo la partenza. Per i mazzi servono carte sufficienti anche per i turni già programmati. Il comando resta disponibile finché il riepilogo è aperto e la partita è in corso.
+
+Il gioco alterna le squadre. Un successo fuori turno non sposta la rotazione. In **Regole delle prove pubbliche** puoi configurare punti da perdere, riaperture da saltare e fase finale. Le regole della partita si possono personalizzare per ciascuna prova. Una richiesta di pausa congela subito i tempi, richiede più della metà delle squadre e costa un punto alla proponente se respinta. L'annullamento richiede il consenso di tutti. La regia può modificare i profili di visibilità per la prova successiva.
 
 [Schermata del telefono](docs/anteprima/quiz-phone.png) · [Schermata della TV](docs/anteprima/quiz-tv.png)
 

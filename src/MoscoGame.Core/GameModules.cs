@@ -79,20 +79,30 @@ internal abstract class ProgressiveModule(string key, int seconds, int responseS
 
     protected virtual int Points(Match match, string teamId) => teamId == match.CurrentTeamId ? 3 : 2;
 
-    public override void Accept(Match match, Proposal proposal, string actorId, DateTimeOffset now, Card? nextCard)
+    public sealed override bool CanCredit(Match match) => false;
+
+    public sealed override void Accept(Match match, Proposal proposal, string actorId, DateTimeOffset now, Card? nextCard) =>
+        throw new InvalidOperationException("La risposta è valutata automaticamente.");
+
+    internal void Resolve(Match match, DateTimeOffset now)
     {
-        if (proposal.Value == "correct")
+        var teamId = match.AnswerTeamId;
+        match.Proposal = null;
+        match.ResumeTeamIds.Clear();
+        if (!match.TimedOut && match.AnswerMatches == true)
         {
-            var points = Points(match, proposal.SubjectTeamId);
-            Engine.AddScore(match, proposal.SubjectTeamId, points, "Risposta corretta concordata", actorId, isResult: true);
+            Engine.AddScore(match, teamId, Points(match, teamId), "Risposta corretta", "system", isResult: true);
             Engine.Close(match, "correct", now);
             return;
         }
 
-        var reason = match.TimedOut ? "Tempo di risposta esaurito" : "Risposta errata concordata";
-        Engine.Penalize(match, proposal.SubjectTeamId, reason, actorId);
-        match.ResumeTeamIds.Clear();
-        Engine.SetPhase(match, "ready", now);
+        // Even a close miss can reveal the solution to the next team.
+        match.Submission = "";
+        match.AnswerMatches = null;
+        match.ResponseTicks = 0;
+        var reason = match.TimedOut ? "Tempo di risposta esaurito" : "Risposta errata";
+        Engine.Penalize(match, teamId, reason, "system");
+        Engine.SetPhase(match, "feedback", now);
     }
 }
 
@@ -106,7 +116,6 @@ internal sealed class MorphModule() : ProgressiveModule("morph", 30, 8)
 internal sealed class DiscoverModule() : ProgressiveModule("discover", 60, 20)
 {
     public override bool Matches(Card card, string submission) => AnswerMatching.Exact(submission, card.Answer);
-    public override bool CanCredit(Match match) => base.CanCredit(match) && match.AnswerMatches == true;
 
     public static string[] Board(string solution, int turn, long duration, long remaining, bool solved)
     {

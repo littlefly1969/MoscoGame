@@ -82,11 +82,8 @@ def exercise(case):
         case.assertNotIn("songFacts", view["card"] or {})
 
     def answer(view, song):
-        verdict = case.move(owner, view, "submit", value=song["title"])
-        case.assertTrue(verdict["answerMatches"])
-        case.assertNotIn("songFacts", verdict["card"])
-        proposed = case.move(other, verdict, "propose", value="correct")
-        closed = case.move(owner, proposed, "accept")
+        case.assertNotIn("songFacts", view["card"])
+        closed = case.submit_correct(owner, view, song["title"])
         case.assertEqual(closed["card"]["songFacts"], song["facts"])
         case.assertEqual(closed["card"]["explanation"], song["artist"])
         return closed

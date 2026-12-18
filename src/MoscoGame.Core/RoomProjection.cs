@@ -11,9 +11,9 @@ public static partial class Engine
         var guessing = match.Game == "words" && phase != "closed" && teamId == match.CurrentTeamId
             && teamId.Length > 0 && actorId != match.ExecutorId;
         var showSubmission = !concealed && match.Game != "words" && Allows(match, "submission", phase, actorId, teamId)
-            && (match.Game != "music" || (phase is "verdict" or "ready" or "closed" && match.RoundOutcome != "cancelled"));
+            && (!IsPublic(match) || (phase == "closed" && match.RoundOutcome == "correct"));
         var actions = Actions(match, actorId);
-        var resumeVotes = phase == "ready" ? match.ResumeTeamIds : new List<string>();
+        var resumeVotes = new List<string>();
         if (UnderlyingPhase(match) == "paused")
         {
             resumeVotes = match.PauseResumeTeamIds;
@@ -49,7 +49,7 @@ public static partial class Engine
                 ?? WordsModule.DefaultPasses,
             RemainingPasses = match.RemainingPasses, Turn = match.Turn, Rounds = match.Rounds,
             Round = match.Turn > 0 ? (match.Turn - 1) / match.Teams.Count + 1 : 0,
-            Moves = match.Moves.Select(CopyScoreMove).ToList(),
+            AttemptStart = match.AttemptStart, Moves = match.Moves.Select(CopyScoreMove).ToList(),
             Winners = Winners(match), RoundOutcome = match.RoundOutcome, Actions = actions,
             CanProposeCorrect = actions.Contains("propose") && Module(match.Game).CanCredit(match)
                 && (match.Game != "words" || actorId == match.ExecutorId),
@@ -177,6 +177,7 @@ public static partial class Engine
 
     private static void AddOwnerActions(Match match, List<string> actions)
     {
+        if (CanRepeat(match)) actions.Add("repeat");
         if (!IsClosed(match.Phase) || match.Phase == "roundEnd")
         {
             actions.AddRange(["suspend", "visibility"]);
@@ -220,7 +221,7 @@ public static partial class Engine
             actions.Add("submit");
         }
 
-        if (match.Game != "words" && (match.Phase == "verdict" || (match.Phase == "playing" && !IsPublic(match))))
+        if (match.Game != "words" && !IsPublic(match) && match.Phase is "verdict" or "playing")
         {
             AddVerdictActions(match.Proposal, subject, teamId, actions);
         }
@@ -243,8 +244,7 @@ public static partial class Engine
             }
         }
 
-        if ((match.Phase == "ready" && !match.ResumeTeamIds.Contains(teamId))
-            || (match.Phase == "paused" && !match.PauseResumeTeamIds.Contains(teamId)))
+        if (match.Phase == "paused" && !match.PauseResumeTeamIds.Contains(teamId))
         {
             actions.Add("resume");
         }

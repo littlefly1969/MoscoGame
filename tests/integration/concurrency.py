@@ -77,10 +77,8 @@ def verify_and_score(case, match, playing, samples, foreign_room):
         case.assertEqual([room["id"] for room in listed], [playing["id"]])
         case.expect(player.request("GET", f"/api/rooms/{foreign_room}"), 403)
 
-    answer = case.move(match.players[winner], booked, "submit", value=match.card["answer"])
-    case.assertIs(answer["answerMatches"], True)
-    proposal = case.move(match.players[loser], answer, "propose", value="correct")
-    finished = case.move(match.players[winner], proposal, "accept")
+    finished = case.submit_correct(match.players[winner], booked, match.card["answer"])
+    case.assertIs(finished["answerMatches"], True)
     case.assertEqual(finished["phase"], "roundEnd")
     case.assertEqual(finished["card"]["answer"], match.card["answer"])
     case.assertEqual(len(finished["moves"]), 1)

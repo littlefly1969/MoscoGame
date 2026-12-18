@@ -3,6 +3,7 @@ const { chromium } = require('playwright');
 const { randomUUID } = require('node:crypto');
 const assert = require('node:assert/strict');
 const {importDeck,localConnector,quiz} = require('./deck-fixtures.cjs');
+const {submitCorrect} = require('./verdict.cjs');
 
 async function run(dynamic) {
   const browser = await chromium.launch({ executablePath:process.env.CHROMIUM_PATH || undefined });
@@ -101,15 +102,13 @@ async function run(dynamic) {
       await team.locator('.count-in').waitFor();
       assert.equal(await other.locator('.quiz-question').count(),0);
       await button(team,'Prenota').waitFor();
-      assert.ok(prompts.delete(await team.locator('.quiz-question').innerText()),
+      const prompt = await team.locator('.quiz-question').innerText();
+      assert.ok(prompts.delete(prompt),
         'Each turn must reveal a different card from the selected deck');
       const bounds=await button(team,'Prenota').boundingBox();
       assert.ok(bounds && bounds.y+bounds.height<=team.viewportSize().height,'Buzzer outside viewport');
       await button(team,'Prenota').click();
-      await team.getByLabel('Soluzione').fill('Tentativo');
-      await button(team,'Conferma risposta').click();
-      await button(other,'Proponi successo').click();
-      await button(team,'Accetta').click();
+      await submitCorrect(team,quiz.find(c=>c.prompt===prompt).answer);
     }
     await b.locator('.winner-stage').waitFor();
     assert.equal(prompts.size,0);

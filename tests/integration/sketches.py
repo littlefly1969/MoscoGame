@@ -94,8 +94,19 @@ def exercise(case, checkpoint=None):
     sources = {"sketch": {"mode": "deck", "decks": ["Cielo"]}}
     case.move(owner,room,"board",status=400,sources=sources,**args)
     view = case.start(owner,room,"sketch",seconds=30,sources=sources)
-    inventory = case.expect(owner.request("GET", "/api/decks/sketch"))["cards"]
-    case.assertEqual([card["id"] for card in inventory if card["uses"]], [chosen])
+    # The organiser's archive provides a test oracle for the random draw without
+    # exposing a hidden answer through the public match projection.
+    def uses():
+        rows = case.expect(owner.request("GET", "/api/decks/sketch?reveal=true"))["cards"]
+        return {row["answer"]: row["uses"] for row in rows}
+
+    def drawn(before):
+        after = uses()
+        changed = [name for name, count in after.items() if count == before[name] + 1]
+        case.assertEqual(len(changed), 1)
+        return changed[0]
+
+    case.assertEqual(uses(), {"Luna": 1, "Sole": 0})
     observed = case.room_view(tv,room["id"])
     case.assertNotIn("Luna",json.dumps(observed))
     case.assertNotIn("Sole",json.dumps(observed))
@@ -109,6 +120,7 @@ def exercise(case, checkpoint=None):
         return current if current["phase"]==name else None
     used = set()
     for _ in range(2):
+        before = uses()
         view = wait(lambda:phase("boardReady"))
         case.assertIsNone(view["card"])
         view = case.move(owner,view,"confirmReady")
@@ -119,11 +131,10 @@ def exercise(case, checkpoint=None):
         view = case.move(owner,view,"buzz")
         time.sleep(.15)
         case.assertEqual(view["card"]["sketch"],case.room_view(other,room["id"])["card"]["sketch"])
-        verdict = case.move(owner,view,"submit",value="Astro Sole")
-        proposed = case.move(other,verdict,"propose",value="correct")
-        closed = case.move(owner,proposed,"accept")
-        used.add(closed["card"]["answer"])
-        case.assertEqual(verdict["answerMatches"],closed["card"]["answer"]=="Sole")
+        answer = drawn(before)
+        closed = case.submit_correct(owner, view, "Astro " + answer)
+        case.assertEqual(closed["card"]["answer"], answer)
+        used.add(answer)
         case.assertEqual(len(closed["card"]["sketch"]["lines"]),4)
     case.assertEqual(used,{"Luna","Sole"})
     c=get()["cards"][0]
@@ -226,12 +237,11 @@ def exercise(case, checkpoint=None):
     case.assertEqual(forest["count"],3)
     case.assertFalse(get("/filters",other))
     room,_=case.teams(owner,[[owner],[other]])
+    before = uses()
     selected=case.start(owner,room,"sketch",sketchFilter={"category":"Bosco"})
     case.assertNotIn(selected["card"].get("answer"),drawings())
     selected=case.move(owner,selected,"buzz")
-    selected=case.move(owner,selected,"submit",value="Tentativo")
-    selected=case.move(other,selected,"propose",value="correct")
-    selected=case.move(owner,selected,"accept")
+    selected = case.submit_correct(owner, selected, drawn(before))
     case.assertIn(selected["card"]["answer"],{"Quercia","Sentiero","Cascata"})
 
     # Applying consent to an already complete batch never changes future batches.

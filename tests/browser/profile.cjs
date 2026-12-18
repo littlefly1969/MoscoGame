@@ -4,6 +4,7 @@ const { chromium } = require('playwright');
 const { randomUUID } = require('node:crypto');
 const assert = require('node:assert/strict');
 const {importDeck,localConnector,quiz} = require('./deck-fixtures.cjs');
+const {submitCorrect} = require('./verdict.cjs');
 
 const origin = 'https://localhost:8443';
 const button = (page, name) => page.getByRole('button', { name, exact: true });
@@ -208,10 +209,7 @@ async function profile() {
 
     // Play through the result so the next start panel is created from a persisted room view.
     await button(phone, 'Prenota').click();
-    await phone.getByLabel('Soluzione').fill('Tentativo');
-    await button(phone, 'Conferma risposta').click();
-    await button(host, 'Proponi successo').click();
-    await button(phone, 'Accetta').click();
+    await submitCorrect(phone,generated.answer);
     await button(host, 'Avvia la prova').waitFor();
     await host.reload();
     await button(host, 'Avvia la prova').waitFor();
@@ -241,6 +239,9 @@ async function profile() {
     assert.equal(round.policies.overrides.morph.penaltyPoints, 0);
     await tv.locator('.morph-frame img').waitFor();
     assert.ok(!(await tv.locator('body').innerText()).includes('Inedito'));
+    await button(phone,'Prenota').click();
+    await submitCorrect(phone,'Inedito');
+    await tv.locator('.solution').filter({hasText:'Inedito'}).waitFor();
     console.log('OK: browser import, policies and TV morph. Preparation in ms', Math.round(await morph.finished().then(() => morph.request().timing().responseEnd)));
     assert.deepEqual(errors, []);
     console.log('OK: owner guidance, audience, changed difficulty, failed generation without substitution, retry, guest/TV isolation and next turn.');

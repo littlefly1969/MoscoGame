@@ -4,8 +4,8 @@ import type { Phase } from './api';
 
 export const phaseLabel: Record<Phase, string> = {
   preparing: 'Preparazione', boardReady: 'In attesa', countdown: 'Si parte', boardBlocked: 'In attesa di risorse',
-  lobby: 'Sala d’attesa', playing: 'In gioco', answering: 'Risposta', verdict: 'Esito in verifica',
-  ready: 'In attesa dei Riprendi', paused: 'In pausa', pauseVote: 'Voto di pausa',
+  lobby: 'Sala d’attesa', playing: 'In gioco', answering: 'Risposta', feedback: 'Esito della risposta', verdict: 'Esito in verifica',
+  ready: 'Ripresa in corso', paused: 'In pausa', pauseVote: 'Voto di pausa',
   finished: 'Conclusa', suspended: 'Sospesa', roundEnd: 'Fine prova',
   musicStart: 'Avvio audio', musicPause: 'Arresto audio', musicResume: 'Ripresa audio',
 };

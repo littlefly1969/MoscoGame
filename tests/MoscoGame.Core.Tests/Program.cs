@@ -1512,6 +1512,23 @@ static void SongClues()
     wrong.Send("p0", "buzz", 1);
     wrong.Send("p0", "submit", 2, song.Explanation);
     wrong.Illegal("p1", "propose", 3, "correct");
+
+    song.Game="songClues";
+    var separate=new TestRoom();
+    separate.Apply("owner",new Move {Type="board",Rounds=1,
+        Board=new(new() {["songClues"]=1},Confirmation:"auto"),
+        Trials=new() {["songClues"]=new(40,8,7,Pace:200),["person"]=new(50,12,5)} },0);
+    Engine.PrepareTurn(separate.Match,separate.At(1));
+    Equal("countdown",separate.Match.Phase);
+    Engine.Launch(separate.Match,song,separate.At(4));
+    separate.SaveAndLoad();
+    Equal("songClues",separate.Match.Game);
+    Equal(8,separate.Match.ResponseSeconds);
+    Equal(2,separate.View("tv",8).Card!.Items.Count);
+    separate.Send("p1","buzz",8);
+    separate.Send("p1","submit",9,song.Answer);
+    Equal(6,separate.Score(1));
+    True(!Engine.CardAvailable(separate.Match,new Card {Game="music",Id="alt",Answer=song.Answer,Explanation=song.Explanation}));
 }
 
 static void MusicTitles()

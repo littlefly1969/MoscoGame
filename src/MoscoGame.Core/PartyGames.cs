@@ -162,6 +162,7 @@ public static partial class Engine
     {
         var anyCorrect = false;
         foreach (var team in match.Teams)
+        {
             if(!match.SimultaneousAnswers.TryGetValue(team.Id,out var value)) continue;
             var points=match.ActiveTrial?.Points ?? 3;
             if(!module.Correct(match,value) && match.ActiveTrial?.PartialCredit==true)
@@ -176,6 +177,7 @@ public static partial class Engine
                 AddScore(match, team.Id, points, "Ordine esatto", "system", isResult: true);
                 anyCorrect = true;
             }
+        }
         Close(match, anyCorrect ? "correct" : match.SimultaneousAnswers.Count == 0 ? "timeout" : "wrong", now);
     }
 

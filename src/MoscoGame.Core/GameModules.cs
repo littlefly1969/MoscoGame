@@ -11,7 +11,7 @@ internal abstract class GameModule(string key, int seconds, int responseSeconds)
     public virtual bool Matches(Card card, string submission) =>
         AnswerMatching.Matches(submission, card.Variants.Prepend(card.Answer));
 
-    public virtual bool CanCredit(Match match) => !string.IsNullOrWhiteSpace(match.Submission) && !match.TimedOut;
+    public virtual bool CanCredit(Match match) => (Engine.Spoken(match) || !string.IsNullOrWhiteSpace(match.Submission)) && !match.TimedOut;
 
     public abstract void Accept(Match match, Proposal proposal, string actorId, DateTimeOffset now, Card? nextCard);
 
@@ -37,7 +37,7 @@ internal sealed class WordsModule() : GameModule("words", 60, 10)
         var time = Engine.HasWordTime(match,now);
         var selected = time ? Engine.SelectNextWord(match, nextCard) : null;
         var correct = proposal.Value == "correct";
-        Engine.AddScore(match, proposal.SubjectTeamId, correct ? 1 : -1,
+        Engine.AddScore(match, proposal.SubjectTeamId, correct ? match.ActiveTrial?.Points ?? 1 : -(match.ActiveTrial?.Violation ?? 1),
             correct ? "Parola indovinata" : "Violazione concordata", actorId, isResult: true);
         if (time) Engine.NextWord(match, now, selected);
         else Engine.Close(match,"timeLimit",now);
@@ -57,7 +57,7 @@ internal abstract class TeamClueModule(string key, int seconds, string reason) :
     {
         if (proposal.Value == "correct")
         {
-            Engine.AddScore(match, proposal.SubjectTeamId, 3, reason, actorId, isResult: true);
+            Engine.AddScore(match, proposal.SubjectTeamId, match.ActiveTrial?.Points ?? 3, reason, actorId, isResult: true);
         }
 
         Engine.Close(match, proposal.Value, now);
@@ -78,7 +78,7 @@ internal abstract class ProgressiveModule(string key, int seconds, int responseS
     public override IReadOnlyList<VisibilityRule> Visibility { get; } =
         [Rule("prompt", "all"), Rule("answer", "all", "closed"), Rule("submission", "all")];
 
-    protected virtual int Points(Match match, string teamId) => teamId == match.CurrentTeamId ? 3 : 2;
+    protected virtual int Points(Match match, string teamId) => teamId == match.CurrentTeamId ? match.ActiveTrial?.Points ?? 3 : match.ActiveTrial?.OtherPoints ?? 2;
 
     public sealed override bool CanCredit(Match match) => false;
 

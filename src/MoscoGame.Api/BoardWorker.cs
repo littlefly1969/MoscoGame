@@ -118,7 +118,7 @@ public sealed partial class Rooms
         "quiz"=>"Domande", "words"=>"Parole vietate", "music"=>"Indovina la canzone",
         "draw"=>"Disegno", "sketch"=>"Indovina cosa disegno", "lips"=>"Lettura delle labbra", "discover"=>"Scova la parola",
         "morph"=>"Morphing", "guillotine"=>"Ghigliottina",
-        "mime"=>"Mimo", "person"=>"Indovina chi sono", "order"=>"Metti in ordine", _=>game
+        "songClues"=>"Indovina la canzone dagli indizi", "mime"=>"Mimo", "person"=>"Indovina chi sono", "order"=>"Metti in ordine", _=>game
     };
 
     private static async Task BeginBoard(NpgsqlConnection db,Match m,RequestInfo info)
@@ -149,7 +149,7 @@ public sealed partial class Rooms
         b.SongArchive=info.SongArchive;
         if(!b.Options.Weights.ContainsKey("music")) b.Player="";
         if(b.Player.Length>128) throw Fault.Invalid("Seleziona un lettore valido.");
-        if(b.SongClues || b.SongArchive)
+        if(b.SongClues || b.SongArchive || b.Options.Weights.ContainsKey("songClues"))
             await PickSong(db,m,profile,"",b.Player,b.EchoSong,0,b.MusicConsent);
         if(b.Options.Weights.ContainsKey("music") && !b.SongArchive)
         {

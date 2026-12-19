@@ -15,7 +15,7 @@ public sealed partial class Rooms
         board.PortraitScope=input.PortraitScope;
         board.Category=input.Category;
         var cast=await Shortlist(db,new Actor(m.OwnerId,"","user",""),m,
-            new Move {Game="morph",Seconds=30},PortraitRequest(board),profile,turns);
+            new Move {Game="morph",Seconds=m.Trials.GetValueOrDefault("morph")?.Seconds ?? 30},PortraitRequest(board),profile,turns);
         if(cast.Options.Count<turns) throw Fault.Invalid(
             $"Per il Morphing servono {turns} personaggi diversi con foto. Ne hai {cast.Options.Count} disponibili. Approva altri personaggi o riduci i turni.");
     }
@@ -25,8 +25,8 @@ public sealed partial class Rooms
         var board=m.Board!;
         var owner=new Actor(m.OwnerId,"","user","");
         var request=PortraitRequest(board);
-        var cast=await Shortlist(db,owner,m,new Move {Game="morph",Seconds=30},request,profile);
-        var (result,sequence)=await PreparePortrait(cast,profile,30,ct);
+        var cast=await Shortlist(db,owner,m,new Move {Game="morph",Seconds=m.Trials.GetValueOrDefault("morph")?.Seconds ?? 30},request,profile);
+        var (result,sequence)=await PreparePortrait(cast,profile,m.Trials.GetValueOrDefault("morph")?.Seconds ?? 30,ct);
         using(sequence)
         {
             var payload=result with {PhotoId=sequence.PhotoId};

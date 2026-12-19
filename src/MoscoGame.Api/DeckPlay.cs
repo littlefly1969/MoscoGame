@@ -10,12 +10,12 @@ public sealed partial class Rooms
 
     // One pool for both capacity checks and play. Never silently broaden the selection.
     private static async Task<Card?> DrawCard(NpgsqlConnection db,Match m,string game,PartyProfile profile,
-        string[] decks,int needed=1,bool peopleOnly=false)
+        string[] decks,int needed=1,bool peopleOnly=false,int? preference=null)
     {
         if(!PlanCards.IsTextGame(game)) return null;
         var keys=new HashSet<string>();
         Card? selected=null;
-        await foreach(var entry in Candidates(db,m.OwnerId,game,decks,peopleOnly,profile.Difficulty))
+        await foreach(var entry in Candidates(db,m.OwnerId,game,decks,peopleOnly,preference ?? (m.Board==null ? profile.Difficulty : Selection(m.Board,game).Difficulty)))
         {
             Card card;
             if(entry.Origin=="people")
@@ -69,8 +69,11 @@ public sealed partial class Rooms
             WHERE (owner_id=$1 OR scope='global') AND game=$2 AND state='approved'
               AND (cardinality($3::text[])=0 OR deck=ANY($3))
               AND origin IN ('import','people','prepared') AND (NOT $4 OR origin='people')
-            ORDER BY abs(CASE WHEN difficulty=0 THEN $5 WHEN origin='people' THEN (difficulty+1)/2
-                        ELSE difficulty END-$5),random()
+            ORDER BY CASE WHEN $5=0 THEN 0 WHEN difficulty=0 THEN 4 ELSE
+                greatest(0,(CASE WHEN origin='people' THEN (difficulty+1)/2 ELSE difficulty END)
+                    -(CASE $5 WHEN 4 THEN 2 WHEN 5 THEN 3 ELSE $5 END),
+                    (CASE $5 WHEN 4 THEN 1 WHEN 5 THEN 2 ELSE $5 END)
+                    -(CASE WHEN origin='people' THEN (difficulty+1)/2 ELSE difficulty END)) END,random()
             """,r=>(Origin:r.GetString(0),Id:r.GetString(1),Revision:r.GetInt32(2)),
             owner,game,decks,peopleOnly,difficulty);
         foreach(var page in order.Chunk(32))

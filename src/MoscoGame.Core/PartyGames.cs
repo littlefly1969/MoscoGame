@@ -35,11 +35,11 @@ public static class PartyGameRules
 
     public static void Validate(Card card)
     {
-        if (card.SongFacts is {} facts && (card.Game is not ("music" or "person") || facts.Length is <1 or >3 ||
+        if (card.SongFacts is {} facts && (card.Game is not ("music" or "person" or "songClues") || facts.Length is <1 or >3 ||
             facts.Any(f => string.IsNullOrWhiteSpace(f) || f.Length>240 || f.Any(char.IsControl)))) throw Invalid();
         if (card.Items is null || card.Items.Count > 5 || card.Items.Any(s => string.IsNullOrWhiteSpace(s)
-            || s.Length > (card.Game == "person" ? 240 : 100) || s.Any(char.IsControl))) throw Invalid();
-        if (card.Game is "guillotine" or "person" or "order" or "mime")
+            || s.Length > (card.Game is "person" or "songClues" ? 240 : 100) || s.Any(char.IsControl))) throw Invalid();
+        if (card.Game is "guillotine" or "songClues" or "person" or "order" or "mime")
         {
             if (card.Forbidden.Count != 0 || card.Items.Append(card.Prompt).Append(card.Answer)
                 .Append(card.Explanation).Concat(card.Variants).Any(s => s.Contains("://")
@@ -52,6 +52,9 @@ public static class PartyGameRules
             throw Invalid();
         switch (card.Game)
         {
+            case "songClues":
+                if(card.SongFacts==null) throw Invalid();
+                goto case "person";
             case "guillotine":
             case "person":
                 var song = card.SongFacts!=null;
@@ -85,12 +88,13 @@ public static class PartyGameRules
 
 internal sealed class GuillotineModule() : ProgressiveModule("guillotine", 60, 15) { }
 internal sealed class MimeModule() : TeamClueModule("mime", 60, "Mimo indovinato") { }
-internal sealed class PersonModule() : ProgressiveModule("person", 50, 12)
+internal sealed class PersonModule(string key="person") : ProgressiveModule(key, 50, 12)
 {
     public override bool Matches(Card card, string submission) => card.SongFacts==null
         ? base.Matches(card, submission) : MusicModule.MatchesTitle(card, submission);
     protected override int Points(Match match, string teamId) =>
-        6 - PartyGameRules.RevealCount(5, match.InitialTotalTicks, match.TotalTicks);
+        match.ActiveTrial?.Declining==false ? base.Points(match,teamId) :
+        Math.Max(1,(match.ActiveTrial?.Points ?? 5)+1-Engine.Clues(match,match.TotalTicks));
 }
 
 // A reusable round type: every official submits once, independently, while the
@@ -148,13 +152,28 @@ public static partial class Engine
         if (match.SimultaneousAnswers.Count == match.Teams.Count) FinishSimultaneous(match, module, now);
     }
 
+    internal static long RevealRemaining(Match m,long remaining) =>
+        Math.Max(0,m.InitialTotalTicks-(m.InitialTotalTicks-remaining)*(m.ActiveTrial?.Pace ?? 100)/100);
+
+    internal static int Clues(Match m,long remaining) =>
+        PartyGameRules.RevealCount(5,m.InitialTotalTicks,RevealRemaining(m,remaining));
+
     private static void FinishSimultaneous(Match match, SimultaneousModule module, DateTimeOffset now)
     {
         var anyCorrect = false;
         foreach (var team in match.Teams)
-            if (match.SimultaneousAnswers.TryGetValue(team.Id, out var value) && module.Correct(match, value))
+            if(!match.SimultaneousAnswers.TryGetValue(team.Id,out var value)) continue;
+            var points=match.ActiveTrial?.Points ?? 3;
+            if(!module.Correct(match,value) && match.ActiveTrial?.PartialCredit==true)
             {
-                AddScore(match, team.Id, 3, "Ordine esatto", "system", isResult: true);
+                var positions=value.Split(',').Select(s=>match.OrderOptions[s[0]-'1'])
+                    .Zip(match.Card!.Items,(a,b)=>a==b).Count(equal=>equal);
+                var credit=points*positions/4;
+                if(credit>0) AddScore(match,team.Id,credit,"Posizioni corrette","system",isResult:true);
+            }
+            if(module.Correct(match,value))
+            {
+                AddScore(match, team.Id, points, "Ordine esatto", "system", isResult: true);
                 anyCorrect = true;
             }
         Close(match, anyCorrect ? "correct" : match.SimultaneousAnswers.Count == 0 ? "timeout" : "wrong", now);

@@ -21,6 +21,7 @@ internal static class EchoRemote
         internal TaskCompletionSource<Work>? Listening;
         internal TaskCompletionSource<Receipt>? Result;
         internal string? Request;
+        internal string? VoiceOutput;
     }
     private static readonly Lock Gate=new();
     private static readonly Dictionary<string,Channel> Channels=[];
@@ -45,7 +46,19 @@ internal static class EchoRemote
         lock(Gate) return Channels.TryGetValue(id,out var ch) && (ch.Listening!=null || ch.Result!=null);
     }
 
-    private static async Task<object> Listen(string id,CancellationToken ct)
+    internal static string? VoiceOutput(string id)
+    {
+        lock(Gate) return Channels.GetValueOrDefault(id)?.VoiceOutput;
+    }
+
+    // Only the validated phone route may issue this fixed operation. Never accept
+    // it via the manual command API or send arbitrary text to a connector.
+    internal static async Task LaunchVoice(string id,string output,CancellationToken ct)
+    {
+        await Send(id,new Command("voice"),null,ct,output);
+    }
+
+    private static async Task<object> Listen(string id,string output,CancellationToken ct)
     {
         var waiting=new TaskCompletionSource<Work>(TaskCreationOptions.RunContinuationsAsynchronously);
         Channel channel;
@@ -54,6 +67,7 @@ internal static class EchoRemote
             if (!Channels.TryGetValue(id,out var found)) Channels[id]=found=new();
             channel=found;
             if (channel.Listening!=null || channel.Result!=null) throw new Fault(409,"Telecomando occupato.");
+            channel.VoiceOutput=output.Length==64 && output.All(char.IsAsciiHexDigit) ? output : null;
             channel.Listening=waiting;
         }
         try
@@ -156,7 +170,7 @@ internal static class EchoRemote
         !value.Contains("://") && !value.Any(c=>char.IsControl(c) ||
             char.GetUnicodeCategory(c)==System.Globalization.UnicodeCategory.Format);
 
-    private static async Task<object> Send(string id,Command input,Selection? song,CancellationToken ct)
+    private static async Task<object> Send(string id,Command input,Selection? song,CancellationToken ct,string? voiceOutput=null)
     {
         var response=new TaskCompletionSource<Receipt>(TaskCreationOptions.RunContinuationsAsynchronously);
         Channel channel;
@@ -164,6 +178,7 @@ internal static class EchoRemote
         {
             if (!Channels.TryGetValue(id,out var current) || current.Listening==null || current.Result!=null)
                 throw new Fault(409,"Echo non disponibile o occupato. Aggiorna lo stato.");
+            if(voiceOutput!=null && current.VoiceOutput!=voiceOutput) throw Fault.Stale();
             channel=current;
             channel.Result=response;
             channel.Request=Identity.Id();
@@ -173,7 +188,7 @@ internal static class EchoRemote
         try
         {
             // Native worker: up to 4 s for transition, 6 s for search, 15 s for confirmation.
-            var result=await response.Task.WaitAsync(TimeSpan.FromSeconds(song==null?9:28),ct);
+            var result=await response.Task.WaitAsync(TimeSpan.FromSeconds(voiceOutput!=null?4:song==null?9:28),ct);
             // Only the owner who requested this audition receives a comparison.
             // Never route it through a room, persistent state or generic error logs.
             if(!result.Accepted && song!=null && input.Compare && result.Code=="different" &&
@@ -208,16 +223,18 @@ internal static class EchoRemote
 
     internal static void Map(WebApplication app)
     {
-        app.MapGet("/api/echo",async (HttpContext c,Identity auth,NpgsqlDataSource pool)=>{
+        app.MapGet("/api/echo",async (HttpContext c,Identity auth,NpgsqlDataSource pool,AlexaRequests skill)=>{
             var owner=await auth.Authenticate(c);
             await using var db=await pool.OpenConnectionAsync();
             return await db.Rows("""
                 SELECT e.id,e.name,coalesce(e.room_id,''),e.expires IS NOT NULL,coalesce(e.expires<=now(),false),
-                    p.room_id IS NOT NULL,coalesce(p.tracks,'[]'::jsonb)::text
+                    p.room_id IS NOT NULL,coalesce(p.tracks,'[]'::jsonb)::text,e.voice_key IS NOT NULL,e.voice_output
                 FROM echo_remotes e LEFT JOIN music_players p ON p.id=e.id WHERE e.owner_id=$1 ORDER BY e.name
                 """,r=>{
                     var tracks=JsonSerializer.Deserialize<Entry[]>(r.GetString(6),Db.Json) ?? [];
                     return new {id=r.GetString(0),name=r.GetString(1),roomId=r.GetString(2),
+                    skillEnabled=skill.Enabled,voicePaired=r.GetBoolean(7),
+                    voiceReady=VoiceOutput(r.GetString(0)) is {} output && (r.IsDBNull(8)||r.GetString(8)==output),
                     pending=r.GetBoolean(3),expired=r.GetBoolean(4),playing=r.GetBoolean(5),tracks,
                     songs=string.Join("\n",tracks.Select(t=>t.Title+" - "+t.Artist)),online=Online(r.GetString(0))};
                 },owner.Id);
@@ -262,7 +279,7 @@ internal static class EchoRemote
             return new {token};
         });
         app.MapPost("/api/echo/listen",async (HttpContext c,NpgsqlDataSource pool)=>
-            await Listen(await Authenticate(pool,c),c.RequestAborted));
+            await Listen(await Authenticate(pool,c),c.Request.Headers["X-Mosco-Voice"].ToString(),c.RequestAborted));
         app.MapPost("/api/echo/ack",async (Receipt input,HttpContext c,NpgsqlDataSource pool)=>{
             var id=await Authenticate(pool,c);
             lock(Gate)
@@ -325,6 +342,7 @@ internal static class EchoRemote
                 AND EXISTS (SELECT 1 FROM music_players p WHERE p.id=$3 AND p.room_id IS NULL FOR UPDATE)
                 AND ($1='' OR EXISTS (SELECT 1 FROM rooms WHERE id=$1 AND owner_id=$2 AND NOT lab))
                 """,input.RoomId??"",owner.Id,id)!=1) throw Fault.Denied();
+            c.RequestServices.GetRequiredService<AlexaSkill>().Forget(id);
             return new {ok=true};
         });
         app.MapPost("/api/echo/{id}/revoke",async (string id,HttpContext c,Identity auth,NpgsqlDataSource pool)=>{
@@ -343,6 +361,7 @@ internal static class EchoRemote
                     ch.Result?.TrySetResult(new("",false));
                 }
             }
+            c.RequestServices.GetRequiredService<AlexaSkill>().Forget(id);
             return new {revoked=true};
         });
     }

@@ -266,7 +266,7 @@ internal sealed class Amazon : IDisposable
                 "/api/np/command" => "comando lettore Alexa",
                 "/api/behaviors/entities" => "servizi musicali Alexa",
                 "/api/behaviors/operation/validate" => "validazione brano Alexa",
-                "/api/behaviors/preview" => "avvio brano Alexa",
+                "/api/behaviors/preview" => "avvio operazione Alexa",
                 _ => "operazione Alexa"
             };
             try { return await Send(runtime!,req,stage,ct); }
@@ -307,6 +307,19 @@ internal sealed class Amazon : IDisposable
             "next"=>"NextCommand","previous"=>"PreviousCommand",_=>throw new AlexaFailure("comando non consentito") };
         return Request("/api/np/command?" + DeviceQuery(d),ct,new {contentFocusClientId=(string?)null,type});
     }
+    // Experimental Italian launch. Never forward a user-supplied phrase to Alexa.
+    internal async Task LaunchGame(Device d,CancellationToken ct)
+    {
+        if(d.Group) throw new AlexaFailure("la Skill richiede un Echo singolo");
+        var node=new Dictionary<string,object> {
+            ["@type"]="com.amazon.alexa.behaviors.model.OpaquePayloadOperationNode",
+            ["type"]="Alexa.TextCommand",["skillId"]="amzn1.ask.1p.tellalexa",
+            ["operationPayload"]=new {deviceType=d.Type,deviceSerialNumber=d.Serial,locale="it-IT",
+                customerId=d.Owner,text="apri mosco gioco"}
+        };
+        await Preview(node,ct);
+    }
+
     internal async Task Play(Device d, Song song, CancellationToken ct)
     {
         var providers = await Request("/api/behaviors/entities?skillId=amzn1.ask.1p.music",ct,providers:true);
@@ -323,6 +336,10 @@ internal sealed class Amazon : IDisposable
             throw new AlexaFailure("ricerca musicale non validata");
         var node = new Dictionary<string,object> {["@type"]="com.amazon.alexa.behaviors.model.OpaquePayloadOperationNode",
             ["type"]=type,["operationPayload"]=operation};
+        await Preview(node,ct);
+    }
+    private async Task Preview(Dictionary<string,object> node,CancellationToken ct)
+    {
         var sequence = new Dictionary<string,object> {["@type"]="com.amazon.alexa.behaviors.model.Sequence",["startNode"]=node};
         await Request("/api/behaviors/preview",ct,new {behaviorId="PREVIEW",sequenceJson=JsonSerializer.Serialize(sequence),status="ENABLED"});
     }

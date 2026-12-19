@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <Compile Include="../../src/MoscoGame.Api/AmazonCatalog.cs" Link="AmazonCatalog.cs" />
+    <ProjectReference Include="../../src/MoscoGame.Api/MoscoGame.Api.csproj" />
+    <None Include="../../tools/alexa-skill/it-IT.json" Link="it-IT.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

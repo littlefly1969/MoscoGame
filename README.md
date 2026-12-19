@@ -113,7 +113,7 @@ Apri MoscoGame via HTTPS e scegli **Installa MoscoGame**. Su iPhone usa Safari, 
 | Morphing | Tutti | La maschera si trasforma nella foto di un personaggio, un fotogramma al secondo. Una prenotazione ferma fotogramma e timer totale. Resta attivo il solo tempo di risposta |
 | Lettura delle labbra | Squadra di turno | L’esecutore articola in silenzio una frase. +3 per successo |
 | Scova la parola | Tutti | Un indizio e una sola frase nascosta. Ogni passo scopre tutte le occorrenze di una lettera. Punteggio come nelle domande |
-| [Indovina la canzone](docs/PROVA_MUSICALE.md) | Tutti | Usa il [controllo remoto Echo](tools/alexa/README.md) sperimentale o i file locali autorizzati. Prenota e scrivi il titolo |
+| [Indovina la canzone](docs/PROVA_MUSICALE.md) | Tutti | Usa il [controllo remoto Echo](tools/alexa/README.md) sperimentale o i file locali autorizzati. Prenota e scrivi o detta il titolo |
 | Ghigliottina | Tutti | Cinque parole collegate; prenota e proponi la soluzione |
 | Mimo | Squadra di turno | Un giocatore mima un soggetto segreto |
 | Indovina chi sono | Tutti | Cinque indizi progressivi, da 5 a 1 punto alla prenotazione |
@@ -142,7 +142,7 @@ Con **Sbagliato** un telefono ufficiale avversario segnala una violazione. Chi d
 
 In **Domande**, **Indovina cosa disegno**, **Scova la parola**, **Morphing**, **Ghigliottina**, **Indovina chi sono** e **Indovina la canzone** vale la stessa procedura.
 
-1. Prenotati dal telefono ufficiale o dal pulsante associato. Si fermano il tempo della prova e la progressione di immagini, indizi o audio. Sul telefono ufficiale parte il tempo per scrivere.
+1. Prenotati dal telefono ufficiale o dal pulsante associato. Si fermano il tempo della prova e la progressione di immagini, indizi o audio. Sul telefono ufficiale parte il tempo per rispondere. Puoi scrivere oppure scegliere **Rispondi con Alexa** se la [Skill italiana in modalità sviluppatore](tools/alexa-skill/README.md) è collegata. Controlla il testo e premi **Conferma risposta** prima dello scadere del tempo.
 2. Il server confronta la risposta con la soluzione e le varianti ammesse. In **Scova la parola** valgono anche accenti e punteggiatura. Per la musica contano le [regole del titolo](docs/PROVA_MUSICALE.md).
 3. Se la risposta è giusta, il server assegna subito i punti e chiude la prova. Se è sbagliata o scade il tempo di risposta, applica la penalità e mostra l’esito per 1,5 secondi, senza rivelare il tentativo o la soluzione. La prova riprende da sola dal punto in cui si era fermata. Per la musica il timer attende il segnale di ripresa del lettore.
 

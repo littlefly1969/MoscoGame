@@ -4,13 +4,14 @@ import { Radio } from 'lucide-react';
 import { api, message, type RoomSummary } from './api';
 import { Notice } from './ui';
 
-type Device = { id: string; name: string; songs: string; tracks: SavedTrack[]; playing: boolean; pending: boolean; expired: boolean; online: boolean; roomId: string };
+type Device = { skillEnabled?: boolean; voicePaired?: boolean; voiceReady?: boolean; id: string; name: string; songs: string; tracks: SavedTrack[]; playing: boolean; pending: boolean; expired: boolean; online: boolean; roomId: string };
 type Ticket = { id: string; token: string };
 
 export function EchoRemote({rooms,roomId}: {rooms?: RoomSummary[]; roomId?: string}) {
   const [devices,setDevices] = useState<Device[]>([]);
   const [code,setCode] = useState<Ticket>();
   const [draft,setDraft] = useState<Record<string,string>>({});
+  const [pins,setPins] = useState<Record<string,string>>({});
   const [name,setName] = useState('');
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
@@ -38,6 +39,10 @@ export function EchoRemote({rooms,roomId}: {rooms?: RoomSummary[]; roomId?: stri
     try {
       const result = await api<Ticket>('/api/echo' + path,body);
       if (!path) { setCode(result); setName(''); }
+      if (path.endsWith('/voice')) {
+        setPins({});
+        setNotice('paired' in result && result.paired ? 'Voce collegata. Assegna questo Echo alla partita.' : 'Voce scollegata.');
+      }
       if (path.endsWith('/songs')) {
         setDraft(old=>{const next={...old}; delete next[path.split('/')[1]]; return next;});
         setNotice('Elenco salvato. Usa Ascolta per verificare il brano su Amazon Music.');
@@ -69,6 +74,25 @@ export function EchoRemote({rooms,roomId}: {rooms?: RoomSummary[]; roomId?: stri
           {rooms.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}
           {d.roomId && !rooms.some(r=>r.id===d.roomId) && <option value={d.roomId}>Partita non attiva</option>}
         </select></label>}
+      {!d.pending && !roomId && (d.skillEnabled || d.voicePaired) && <details className="sheet">
+        <summary>Risposte con Alexa · {d.voicePaired?'collegata':'da configurare'}</summary>
+        <div className="stack">
+          {d.voicePaired ? <>
+            <p className="hint">{!d.skillEnabled?'Skill disattivata sul server.':d.voiceReady
+              ? 'Assegna questo Echo alla partita. Il telefono che può rispondere potrà scegliere tra voce e testo.'
+              : 'Controlla che il connettore .NET sia online con lo stesso Echo singolo. Se hai cambiato uscita, scollega e ricollega la voce.'}</p>
+            <button type="button" className="button button-plain button-small" disabled={busy}
+              onClick={()=>void send('/'+d.id+'/voice',{code:''})}>Scollega voce</button>
+          </> : d.voiceReady ? <form className="stack" onSubmit={event=>{
+            event.preventDefault(); void send('/'+d.id+'/voice',{code:pins[d.id]});
+          }}>
+            <p>Di’ «Alexa, apri mosco gioco» sull’Echo selezionato. Il codice dura due minuti. In partita Amazon elaborerà le risposte dette ad alta voce.</p>
+            <label>Codice di 8 cifre letto da Alexa<input required inputMode="numeric" pattern="[0-9]{8}" maxLength={8}
+              autoComplete="off" value={pins[d.id]??''} onChange={event=>setPins({...pins,[d.id]:event.target.value})}/></label>
+            <button className="button button-outline button-small" disabled={busy || pins[d.id]?.length!==8}>Collega voce</button>
+          </form> : <p className="hint">Avvia il connettore .NET aggiornato con un Echo singolo e premi Aggiorna Echo.</p>}
+        </div>
+      </details>}
       {!d.pending && !roomId && <details className="sheet">
         <summary>Brani per la prova · {d.songs ? d.songs.split('\n').length : 0}</summary>
         <div className="stack">

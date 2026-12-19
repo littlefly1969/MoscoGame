@@ -114,7 +114,7 @@ internal static class SelfTest
         try{await flow.Register(http,redirect,ct);throw new Exception("Expected replay rejection");}catch(AlexaFailure){}
         await TestDiscovery(credentials);
         long staleUntil=0;var startPosition=1;
-        var sequenceCalls=0;var commands=0;var exchanges=0;var discovery=0;var paused=false;var seconds=1;
+        var launches=0;var sequenceCalls=0;var commands=0;var exchanges=0;var discovery=0;var paused=false;var seconds=1;
         using var amazon=new Amazon(credentials,jar=>new HttpClient(new Fake(async request=>{
             var uri=request.RequestUri!;
             if(uri.AbsolutePath=="/ap/exchangetoken/cookies")
@@ -151,11 +151,28 @@ internal static class SelfTest
                 Assert(payload.Str("locale")=="it-IT" && payload.Str("searchPhrase")=="Title Artist");
                 return Reply("""{"result":"VALID","operationPayload":"{}"}""");
             }
-            if(uri.AbsolutePath=="/api/behaviors/preview"){sequenceCalls++;paused=false;seconds=startPosition;Assert(body.Str("behaviorId")=="PREVIEW");return Reply("{}");}
+            if(uri.AbsolutePath=="/api/behaviors/preview")
+            {
+                Assert(body.Str("behaviorId")=="PREVIEW");
+                var node=J.Parse(body.Str("sequenceJson")).Get("startNode");
+                if(node.Str("type")=="Alexa.TextCommand")
+                {
+                    var p=node.Get("operationPayload");
+                    Assert(node.Str("skillId")=="amzn1.ask.1p.tellalexa" && p.Str("text")=="apri mosco gioco");
+                    Assert(p.Str("deviceSerialNumber")=="echo" && p.Str("locale")=="it-IT" && p.Str("customerId")=="owner");
+                    launches++;
+                }
+                else { sequenceCalls++;paused=false;seconds=startPosition; }
+                return Reply("{}");
+            }
             if(uri.AbsolutePath=="/api/np/command"){commands++;paused=true;Assert(body.Str("type")=="PauseCommand");return Reply("{}");}
             throw new Exception("Unexpected mock request");
         })));
         var device=(await amazon.Devices(ct)).Single();
+        await amazon.LaunchGame(device,ct);
+        try { await amazon.LaunchGame(device with {Group=true},ct); throw new Exception("Group accepted"); }
+        catch(AlexaFailure) { }
+        Assert(launches==1);
         await amazon.Play(device,new Song("Title","Artist",5000),ct);
         await amazon.Command(device,"pause",ct);
         Assert(sequenceCalls==1&&commands==1&&exchanges==1&&discovery==1);

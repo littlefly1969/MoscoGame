@@ -1,0 +1,51 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "mosco gioco",
+      "intents": [
+        {
+          "name": "RispostaIntent",
+          "slots": [
+            {
+              "name": "risposta",
+              "type": "AMAZON.SearchQuery",
+              "samples": ["{risposta}", "rispondo {risposta}", "la risposta è {risposta}"]
+            }
+          ],
+          "samples": ["rispondo {risposta}", "la risposta è {risposta}", "dico {risposta}"]
+        },
+        {"name": "AMAZON.CancelIntent", "samples": []},
+        {"name": "AMAZON.StopIntent", "samples": []},
+        {"name": "AMAZON.HelpIntent", "samples": []},
+        {"name": "AMAZON.FallbackIntent", "samples": []},
+        {"name": "AMAZON.NavigateHomeIntent", "samples": []}
+      ],
+      "types": []
+    },
+    "dialog": {
+      "delegationStrategy": "SKILL_RESPONSE",
+      "intents": [
+        {
+          "name": "RispostaIntent",
+          "confirmationRequired": false,
+          "prompts": {},
+          "slots": [
+            {
+              "name": "risposta",
+              "type": "AMAZON.SearchQuery",
+              "elicitationRequired": true,
+              "confirmationRequired": false,
+              "prompts": {"elicitation": "Elicit.Slot.Risposta"}
+            }
+          ]
+        }
+      ]
+    },
+    "prompts": [
+      {
+        "id": "Elicit.Slot.Risposta",
+        "variations": [{"type": "PlainText", "value": "Dimmi la risposta."}]
+      }
+    ]
+  }
+}

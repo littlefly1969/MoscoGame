@@ -61,6 +61,8 @@ builder.Services.AddHostedService<BoardWorker>();
 builder.Services.AddHostedService<PersonWorker>();
 builder.Services.AddHostedService<SketchWorker>();
 builder.Services.AddSingleton<AmazonCatalog>();
+builder.Services.AddSingleton<AlexaRequests>();
+builder.Services.AddSingleton<AlexaSkill>();
 builder.Services.AddHostedService<PreparedWorker>();
 builder.Services.AddSignalR(o=>o.MaximumReceiveMessageSize=4096);
 builder.Services.AddRateLimiter(options =>
@@ -71,6 +73,8 @@ builder.Services.AddRateLimiter(options =>
         var (group, permits) = path switch
         {
             "/api/seat/recover" or "/api/login" or "/api/register" or "/api/tv/pair" or "/api/account/delete" => ("auth",60),
+            "/api/alexa/skill" => ("skill",120),
+            _ when path!=null && path.StartsWith("/api/echo/") && path.EndsWith("/voice") => ("voice-pair",10),
             "/api/guest" => ("guest",120),
             "/api/enter" => ("enter",180),
             "/api/generate" or "/api/chat/test" => ("generate",120),
@@ -153,7 +157,8 @@ app.Use(async (ctx,next) =>
                 !string.Equals(req.Headers.Origin.ToString(),origin.GetLeftPart(UriPartial.Authority),
                     StringComparison.OrdinalIgnoreCase)) throw Fault.Denied();
             if (req.Path.StartsWithSegments("/api") && !HttpMethods.IsGet(req.Method) &&
-                !req.Path.Equals("/api/device") && req.Headers["X-Mosco"] != "1") throw Fault.Denied();
+                !req.Path.Equals("/api/device") &&
+                !(HttpMethods.IsPost(req.Method) && req.Path=="/api/alexa/skill") && req.Headers["X-Mosco"] != "1") throw Fault.Denied();
         }
         await next();
     }
@@ -189,6 +194,7 @@ Rooms.MapPeople(app);
 Rooms.MapSketches(app);
 Rooms.MapPrepared(app);
 EchoRemote.Map(app);
+AlexaSkill.Map(app);
 ChatLink.Map(app);
 Identity.Map(app);
 Rooms.Map(app);

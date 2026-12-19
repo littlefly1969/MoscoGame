@@ -112,6 +112,27 @@ const string objectTwo = """
     """;
 string Batch(params string[] data) => "{\"game\":\"words\",\"cards\":[" + string.Join(',', data) + "]}";
 
+var wordRequest = new WordRequest(6, ["Ada Lovelace"]);
+var wordGroup = WordBatch.Inspect(Batch(objectOne, objectOne.Replace("Caffè", "CAFFE"),
+    objectTwo.Replace("costa", "portò"), objectTwo.Replace("costa", "fari"),
+    objectTwo.Replace("Faro", "Ada Lovelace"), objectTwo), wordRequest);
+Assert(wordGroup.RequireCards().Select(c => c.Answer).SequenceEqual(["Caffè", "Faro"]) &&
+    wordGroup.Skipped.SequenceEqual([new(2,"duplicate"),new(3,"terms"),new(4,"reveal"),new(5,"duplicate")]),
+    "Recupero delle sole parole valide, in ordine e senza duplicati");
+var historical = """{"game":"words","answer":"Giulio Cesare","forbidden":["Impero","Cesare","Roma","Bruto","marzo"]}""";
+var mixedWords = WordBatch.Inspect(Batch(historical, "null", objectTwo.Replace("costa","https://example.test"),
+    objectOne.Replace("\"answer\":","\"answer\":\"Falso\",\"answer\":"), objectOne), wordRequest);
+Assert(mixedWords.Cards.Single().Answer=="Caffè" && mixedWords.Skipped.Count==4 &&
+    mixedWords.Skipped[0]==new WordIssue(1,"reveal"), "Nome proprio e campi non ammessi isolati");
+await ExpectFailure(() => Task.FromResult(WordBatch.Inspect(Batch(historical),wordRequest).RequireCards()), "Carta 1");
+foreach (var malformed in new[] { Batch(), Batch(Enumerable.Repeat(objectTwo,9).ToArray()),
+    Batch(objectTwo).Replace("\"cards\":","\"cards\":[],\"cards\":"), Batch(objectTwo).Replace("\"cards\":","\"extra\":1,\"cards\":"), "[]", "{" })
+    await ExpectFailure(() => Task.FromResult(WordBatch.Inspect(malformed,wordRequest)), "gruppo");
+var wordReport = new PlanReport("prova","validate","invalid",null,null,0) { WordIssue=new(2,"terms") };
+Assert(wordReport.Matches("prova",false) && wordReport.Describe().Contains("cinque termini") &&
+    !(wordReport with { WordIssue=new(2,"testo esterno") }).Matches("prova",false) &&
+    !(wordReport with { WordIssue=new(9,"terms") }).Matches("prova",false), "Diagnostica parole limitata");
+
 var fixtures = new Dictionary<string, string>
 {
     ["quiz"] = """{"game":"quiz","prompt":"Quanto fa due più tre?","answer":"cinque","explanation":"2 + 3 = 5."}""",

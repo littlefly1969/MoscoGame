@@ -9,7 +9,7 @@ namespace MoscoGame.Api;
 // live in the single game server process and are never replayed after a restart.
 public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
 {
-    private sealed class Job(string game, PartyProfile profile, string instructions, List<MusicChoice> choices, PeopleRequest? people, SketchRequest? sketch, SongRequest? songbook,string model)
+    private sealed class Job(string game, PartyProfile profile, string instructions, List<MusicChoice> choices, PeopleRequest? people, SketchRequest? sketch, SongRequest? songbook,string model,WordRequest? words)
     {
         internal readonly string Id = Identity.Id();
         internal readonly string Game = game;
@@ -17,6 +17,7 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
         internal readonly SketchRequest? Sketch = sketch;
         internal readonly string Model = model;
         internal readonly SongRequest? Songbook = songbook;
+        internal readonly WordRequest? Words = words;
         internal readonly PartyProfile Profile = profile;
         internal readonly string Instructions = instructions;
         internal readonly List<MusicChoice> Choices = choices;
@@ -79,11 +80,13 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
     // One active request per owner. Do not retain a database connection while
     // the local app runs inference, or silently retry a potentially paid request.
     internal async Task<ReviewedDeck> Generate(Actor actor, string game, PartyProfile profile,
-        string instructions, List<MusicChoice> choices, CancellationToken ct, PeopleRequest? people=null,SketchRequest? sketch=null,SongRequest? songbook=null,string model="")
+        string instructions, List<MusicChoice> choices, CancellationToken ct, PeopleRequest? people=null,SketchRequest? sketch=null,SongRequest? songbook=null,string model="",WordRequest? words=null)
     {
         var digest = await Digest(actor) ?? throw new Fault(403,"Profilo ChatGPT non collegato.");
         songbook?.Validate();
-        var request = new Job(game,profile,instructions,choices,people,sketch,songbook,model);
+        words?.Validate();
+        if (words!=null && game!="words") throw Fault.Invalid("Lotto di parole non valido.");
+        var request = new Job(game,profile,instructions,choices,people,sketch,songbook,model,words);
         if (IsServer(digest)) return await ServerGenerate(actor,digest,request,ct);
         Slot slot;
         lock (gate)
@@ -172,7 +175,7 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
             job.ClaimedModel=input.Model;
             var p=job.Profile;
             return new { job=new { job.Id,job.Game,p.Topic,p.Difficulty,p.Audience,
-                p.AdultsOnly,p.ExplicitContent,job.Instructions,job.Choices,job.People,job.Sketch,job.Songbook,job.Model } };
+                p.AdultsOnly,p.ExplicitContent,job.Instructions,job.Choices,job.People,job.Sketch,job.Songbook,job.Model,job.Words } };
         }
     }
 
@@ -188,6 +191,7 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
         }
         ReviewedDeck? deck = null;
         SketchIssue? rejectedDrawing = null;
+        WordIssue? rejectedWord = null;
         var invalid = false;
         if (input.Card.ValueKind != JsonValueKind.Null)
         {
@@ -195,6 +199,13 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
             {
                 if (!input.Reviewed || input.Model!=pending.ClaimedModel) throw new InvalidOperationException();
                 deck=ValidateResult(pending,input.Card,pending.ClaimedModel!);
+            }
+            catch (WordValidationException ex)
+            {
+                // An older connector may deliver an already archived subject.
+                // Acknowledge receipt so it keeps polling for the replacement.
+                invalid=pending.Words==null || ex.Issue.Rule!="duplicate";
+                rejectedWord=ex.Issue;
             }
             catch (SketchValidationException ex)
             {
@@ -208,11 +219,12 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
         {
             if (!slots.TryGetValue(digest,out var slot) || slot.Pending != pending ||
                 pending.Completion.Task.IsCompleted) throw Expired();
-            if (rejectedDrawing!=null)
+            if (rejectedDrawing!=null || rejectedWord!=null)
                 pending.Failure=new PlanReport(pending.ClaimedModel!,"validate","invalid",null,null,0)
-                    { DrawingIssue=rejectedDrawing };
+                    { DrawingIssue=rejectedDrawing,WordIssue=rejectedWord };
             else if (!invalid && input.Model==pending.ClaimedModel && input.Report is {} report &&
-                (report.DrawingIssue==null || pending.Game=="sketch") && report.Matches(pending.ClaimedModel!,deck!=null))
+                (report.DrawingIssue==null || pending.Game=="sketch") &&
+                (report.WordIssue==null || pending.Game=="words") && report.Matches(pending.ClaimedModel!,deck!=null))
             {
                 if (deck!=null) deck=deck with { Report=report };
                 else pending.Failure=report;

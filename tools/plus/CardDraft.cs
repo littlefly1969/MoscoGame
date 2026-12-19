@@ -8,7 +8,7 @@ internal sealed record PlanChoice(string Id, string Title, string Artist);
 
 internal sealed record PlanJob(string Id, string Game, string Topic, int Difficulty, string Audience,
     bool AdultsOnly, bool ExplicitContent, string Instructions, PlanChoice[] Choices, PeopleRequest? People = null, SketchRequest? Sketch = null,
-    SongRequest? Songbook = null, string Model = "")
+    SongRequest? Songbook = null, string Model = "", WordRequest? Words = null)
 {
     internal static PlanJob Local(string game, string topic) =>
         new(Guid.NewGuid().ToString("N"), game, topic, 2, "Famiglie", false, false, PlanCards.DefaultInstructions(game), []);
@@ -26,6 +26,8 @@ internal sealed record PlanJob(string Id, string Game, string Topic, int Difficu
         People?.Validate();
         Sketch?.Validate();
         Songbook?.Validate();
+        Words?.Validate();
+        if (Words != null && Game != "words") throw new InvalidOperationException("Lotto di parole non valido.");
         if ((Game=="songbook")!=(Songbook!=null)) throw new InvalidOperationException("Richiesta canzone non valida.");
         if ((Game=="sketch")!=(Sketch!=null)) throw new InvalidOperationException("Richiesta disegno non valida.");
         if ((Game=="people")!=(People!=null)) throw new InvalidOperationException("Lotto non valido.");
@@ -60,6 +62,19 @@ internal static class CardDraft
         catch (JsonException) { return ["Bozza JSON illeggibile. Ricostruisci il gruppo completo."]; }
     }
 
+    private static string[] ReviewChecks(string draft, WordRequest request)
+    {
+        try
+        {
+            var batch = WordBatch.Inspect(draft, request);
+            var checks = batch.Skipped.Select(issue => issue.Describe()).ToList();
+            if (batch.Cards.Count + batch.Skipped.Count != request.Count)
+                checks.Add($"Il gruppo deve contenere {request.Count} carte.");
+            return checks.ToArray();
+        }
+        catch (WordValidationException error) { return [error.Issue.Describe()]; }
+    }
+
     internal static async Task<JsonElement> GenerateAsync(OpenAiPlan openAi, OpenAiPlan.Session session, string model,
         PlanJob job, JsonSerializerOptions json, CancellationToken ct, Func<Task>? beforeReview = null, PlanTrace? trace = null)
     {
@@ -67,10 +82,12 @@ internal static class CardDraft
         if (job.RequestedModel.Length>0 && job.RequestedModel!=model)
             throw new InvalidOperationException("Il modello richiesto non è attivo sul connettore.");
         // Keep account and job identifiers local. Never splice organiser text into developer instructions.
+        var words = job.Game == "words" ? job.Words ?? new WordRequest(WordRequest.GroupSize, []) : null;
         object Input(string? draft) => new
         {
             job.Game, job.Topic, job.Difficulty, job.Audience, job.AdultsOnly, job.ExplicitContent,
-            job.Instructions, job.Choices, count=job.People?.Count, exclude=job.People?.Exclude ?? job.Sketch?.Exclude ?? job.Songbook?.Exclude, draft
+            job.Instructions, job.Choices, count=job.People?.Count ?? words?.Count,
+            exclude=job.People?.Exclude ?? job.Sketch?.Exclude ?? job.Songbook?.Exclude ?? words?.Exclude, draft
         };
         var textLimit = PlanCards.MaxOutputChars(job.People);
         trace?.Begin("generate");
@@ -100,6 +117,8 @@ internal static class CardDraft
         var reviewInput = JsonSerializer.SerializeToNode(Input(candidate),json)!.AsObject();
         if (job.People!=null)
             reviewInput["validation"] = JsonSerializer.SerializeToNode(ReviewChecks(candidate,job.People),json);
+        if (words != null)
+            reviewInput["validation"] = JsonSerializer.SerializeToNode(ReviewChecks(candidate, words), json);
         if (job.Sketch!=null)
         {
             string[] checks=[];
@@ -141,6 +160,16 @@ internal static class CardDraft
         {
             var song = SongSheet.Read(card,job.Songbook,job.Difficulty);
             return JsonSerializer.SerializeToElement(song, JsonSerializerOptions.Web);
+        }
+        if (job.Words != null)
+        {
+            // Discard invalid members only after a positive review. Never fall back to the draft.
+            var acceptedWords = WordBatch.Inspect(card.GetRawText(), job.Words).RequireCards();
+            return JsonSerializer.SerializeToElement(new
+            {
+                game = "words",
+                cards = acceptedWords.Take(job.Words.Count).Select(c => new { game = "words", answer = c.Answer, forbidden = c.Forbidden })
+            });
         }
         var parsed = PlanCards.ParseDeck(job.Game, card.GetRawText());
         if (job.Game == "music" && !job.Choices.Any(choice => choice.Id == parsed[0].Id))

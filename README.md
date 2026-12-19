@@ -176,6 +176,8 @@ Apri **Regia → Carte e archivi** (`/archivi`). Una nuova installazione ha gli 
 | [Morphing](docs/MORPHING.md) | Maschera neutra e foto attive dei Personaggi approvati | No |
 | [Indovina la canzone](docs/PROVA_MUSICALE.md) | Schede musicali approvate o brani del lettore | Sì, per scegliere un brano dal lettore o proporre titolo e artista per Echo |
 
+Per **Parole vietate** il server prepara gruppi di massimo sei carte. Se una carta è duplicata o non rispetta le regole, salva le altre bozze valide e chiede solo quelle mancanti alla stessa difficoltà. Dopo tre gruppi consecutivi senza nuove carte il lotto va in pausa. Anche per un lotto avviato prima dell’aggiornamento, scegli **Riprendi lotto** per proseguire con le bozze e le approvazioni già salvate. **Ferma e conserva le carte** chiude definitivamente il lotto.
+
 Per **Disegno** si genera il soggetto che il giocatore deve disegnare. Per **Indovina cosa disegno** si preparano i tratti che verranno mostrati durante la prova. Per i [lotti di personaggi](docs/MORPHING.md#preparare-un-lotto-di-personaggi), se le proposte fotografiche non sono adatte scegli **Solo senza foto → Carica una foto**. Verifica volto e diritti prima di approvare.
 
 ### Guidare le prossime prove

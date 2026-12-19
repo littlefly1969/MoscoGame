@@ -125,7 +125,9 @@ public sealed partial class ChatLink
             return new([],model,Song:SongSheet.Read(value,request,job.Profile.Difficulty));
         }
         if(job.Sketch?.Model is {Length:>0} drawingModel && drawingModel!=model) throw new InvalidOperationException();
-        var parsed=PlanCards.ParseDeck(game,value.GetRawText());
+        var parsed=job.Words is {} words
+            ? WordBatch.Inspect(value.GetRawText(),words).RequireCards().Take(words.Count).ToList()
+            : PlanCards.ParseDeck(game,value.GetRawText());
         if (game=="music")
         {
             if (parsed.Count!=1 || !job.Choices.Any(t=>t.Id==parsed[0].Id)) throw new InvalidOperationException();
@@ -139,10 +141,16 @@ public sealed partial class ChatLink
         var p=job.Profile;
         var result=await server.Call<ServerResult>("generate",new {id=Binding(actor,digest),
             job=new {job.Id,job.Game,p.Topic,p.Difficulty,p.Audience,p.AdultsOnly,p.ExplicitContent,
-                job.Instructions,job.Choices,job.People,job.Sketch,job.Songbook,job.Model}},ct);
+                job.Instructions,job.Choices,job.People,job.Sketch,job.Songbook,job.Model,job.Words}},ct);
         if (!result.Reviewed || await Digest(actor)!=digest)
             throw new Fault(503,"Collegamento ChatGPT cambiato o verifica non completata.");
         try { return ValidateResult(job,result.Card,result.Model) with { Report=result.Report }; }
+        catch (WordValidationException ex)
+        {
+            var report=(result.Report ?? new PlanReport(result.Model,"validate","invalid",null,null,0))
+                with {Stage="validate",Reason="invalid",WordIssue=ex.Issue};
+            throw new Fault(503,report.Describe()) { Report=report };
+        }
         catch (SketchValidationException ex)
         {
             var report=(result.Report ?? new PlanReport(result.Model,"validate","invalid",null,null,0))

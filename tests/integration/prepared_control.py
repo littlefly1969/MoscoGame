@@ -2,7 +2,7 @@
 import argparse
 import json
 
-from chatlink import Connector
+from chatlink import Connector, MODEL
 from run import MoscoGameIntegration, loopback_origin
 from words_prepare import SUBJECTS, wait
 
@@ -113,7 +113,66 @@ def exercise(case):
     case.assertTrue(all(c["state"] == "approved" for c in get()["cards"]))
     case.assertFalse(get(user=other)["cards"])
     case.assertIsNone(link.poll())
-    print("OK: pause, resume, cancellation, ownership, word edits, stale and concurrent approvals.")
+    # A bad second group used to stop both large and small archives at six.
+    # Start with six new subjects, approve one, then recover five and request only one.
+    def word(index):
+        return dict(game="words", answer=f"Soggetto {index}",
+                    forbidden=["ritratto", "storia", "statua", "epoca", "museo"])
+
+    def group(*cards):
+        return dict(game="words", cards=cards)
+
+    batch_id = post("", {**setup, "target": 24, "topic": "Personaggi storici", "difficulty": 0})["id"]
+    prefix = "/batch/" + batch_id + "/"
+    first = claim()
+    case.assertEqual((first["words"]["count"], first["difficulty"]), (6, 1))
+    link.result(first, group(*(word(i) for i in range(6))))
+    pending = claim()
+    case.assertEqual((batch()["produced"], pending["difficulty"]), (6, 2))
+    case.assertTrue({word(i)["answer"] for i in range(6)} <= set(pending["words"]["exclude"]))
+    sample = next(c for c in get()["cards"] if c["batch"] == batch_id)
+    post("/card/" + sample["id"] + "/approve", {"revision": sample["revision"]})
+    bad = dict(game="words", answer="Giulio Cesare", forbidden=["Roma", "Cesare", "Bruto", "marzo", "senato"])
+    link.result(pending, group(word(6), word(7), bad, word(8), word(9), word(10)))
+    single = claim()
+    case.assertEqual((batch()["produced"], single["words"]["count"], single["difficulty"]), (11, 1, 2))
+    case.assertNotIn("Giulio", json.dumps(get()))
+    link.result(single, group(word(0), word(11), word(12)))
+    pending = claim()
+    case.assertEqual((batch()["produced"], pending["difficulty"]), (12, 3))
+
+    def fail(job, **report):
+        link.call("result", dict(id=job["id"], model=MODEL, card=None, reviewed=False,
+            report=dict(model=MODEL, totalMs=50, generationMs=20, reviewMs=20, **report)))
+
+    # Same error as a previous connector, duplicate-only reply, detailed new error.
+    fail(pending, stage="validate", reason="invalid")
+    link.result(claim(), group(word(11)))
+    fail(claim(), stage="validate", reason="invalid", wordIssue=dict(position=3, rule="terms"))
+    wait(lambda: batch()["state"] == "paused")
+    paused = batch()
+    case.assertEqual((paused["produced"], paused["approved"]), (12, 1))
+    case.assertIn("Carta 3", paused["reason"])
+    case.assertIn("cinque termini", paused["reason"])
+    case.assertIsNone(link.poll())
+    post(prefix + "resume", {"revision": paused["revision"]})
+    link.result(claim(), group(*(word(i) for i in range(12, 18))))
+    pending = claim()
+    case.assertEqual(batch()["produced"], 18)
+    # Quota failures pause immediately. A later resume must finish at exactly 24.
+    fail(pending, stage="review", reason="quota", httpStatus=429)
+    wait(lambda: batch()["state"] == "paused")
+    case.assertIn("CHAT_REVIEW_QUOTA", batch()["reason"])
+    post(prefix + "resume", {"revision": batch()["revision"]})
+    link.result(claim(), group(*(word(i) for i in range(18, 24))))
+    wait(lambda: batch()["state"] == "complete")
+    saved = [c for c in get()["cards"] if c["batch"] == batch_id]
+    case.assertEqual([c["ordinal"] for c in saved], list(range(1, 25)))
+    case.assertEqual([c["difficulty"] for c in saved], [1]*6 + [2]*6 + [3]*6 + [1]*6)
+    case.assertEqual([c["id"] for c in saved if c["state"] == "approved"], [sample["id"]])
+    case.assertFalse(get(user=other)["cards"])
+    case.assertIsNone(link.poll())
+    print("OK: partial word batches, bounded retries, pause, resume, cancellation, ownership, word edits, stale and concurrent approvals.")
 
 
 if __name__ == "__main__":

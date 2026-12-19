@@ -69,7 +69,7 @@ public sealed partial class Rooms
             WHERE (owner_id=$1 OR scope='global') AND game=$2 AND state='approved'
               AND (cardinality($3::text[])=0 OR deck=ANY($3))
               AND origin IN ('import','people','prepared') AND (NOT $4 OR origin='people')
-            ORDER BY abs(CASE WHEN difficulty=0 THEN $5 WHEN origin='people' THEN (difficulty+1)/2
+            ORDER BY abs(CASE WHEN $5=0 OR difficulty=0 THEN $5 WHEN origin='people' THEN (difficulty+1)/2
                         ELSE difficulty END-$5),random()
             """,r=>(Origin:r.GetString(0),Id:r.GetString(1),Revision:r.GetInt32(2)),
             owner,game,decks,peopleOnly,difficulty);

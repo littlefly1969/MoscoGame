@@ -285,13 +285,14 @@ export function StartPanel({ room, send, disabled }: Controls) {
           {uses('words') && <p className="hint">Parole vietate pesca solo dai mazzi selezionati. Prevedi più carte per turno, anche per i salti.</p>}
           {uses('person') && editor.choice('person')==='deck' && !editor.cardId &&
             <p className="hint">Indovina chi sono usa le carte con cinque indizi e le schede dei personaggi approvati. Usa Scegli mazzi per limitare la selezione.</p>}
-          {(songClues || songArchive) && <>
-            {!generate && <label>Difficoltà delle canzoni
+          {!generate && !editor.cardId && editor.rows.some(row=>row.id!=='sketch') &&
+            <label>{automatic ? 'Difficoltà della partita' : songClues || songArchive ? 'Difficoltà delle canzoni' : 'Difficoltà della prova'}
               <select value={profile.difficulty} onChange={event => setProfile({...profile,
                 difficulty: Number(event.target.value) as GenerationProfile['difficulty']})}>
                 <option value={0}>Tutte</option><option value={1}>Facile</option><option value={2}>Media</option><option value={3}>Difficile</option>
               </select>
             </label>}
+          {(songClues || songArchive) && <>
             <p className="hint">Il gioco pesca tra le schede approvate senza ripetere i brani. {profile.difficulty ? 'Privilegia il livello scelto.' : 'Tutti i livelli sono inclusi.'}
               {songClues && ' Per gli indizi non serve Echo.'}</p>
           </>}

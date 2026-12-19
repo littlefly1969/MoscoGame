@@ -96,6 +96,12 @@ def exercise(case):
     command = poll()
     case.assertEqual(command["command"], "play")
     case.assertEqual(command["song"]["title"], songs[0]["title"])
+    # A second room cannot acquire the same Echo while the first awaits confirmation.
+    alternate, _ = case.teams(owner, [[owner], [other]])
+    second_tv = case.pair_tv(owner, alternate)
+    case.room_view(second_tv, alternate["id"])
+    case.move(owner, alternate, "start", game="music", status=409, musicConsent=True, **opts)
+    case.assertEqual(poll()["activity"], command["activity"])
     ack(command, "failed")
     held = case.room_view(owner, room["id"])
     case.assertEqual(held["phase"], "suspended")

@@ -56,7 +56,6 @@ internal sealed record Snapshot(string Title,string Artist,string Id,string Queu
 }
 internal sealed record Outcome(string state,int positionMs);
 // Allow the provider to replace stale metadata without issuing another play command.
-// Both the game and manual auditions get the full confirmation window after submission.
 internal static class EchoStart
 {
     internal const int ConfirmationSeconds=15;

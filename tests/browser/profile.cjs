@@ -115,18 +115,33 @@ async function profile() {
     await host.getByLabel('Modalità di gioco').selectOption('manual');
     const start = host.locator('.start-panel');
     const roomId=await host.evaluate(async()=> (await (await fetch('/api/rooms')).json())[0].id);
-    await host.route('**/api/echo',route=>route.fulfill({json:[
-      {id:'echo',name:'Echo Studio',online:true,audioOnline:true,playing:false,output:'Salotto'}
-    ]}));
+    const remotes = [
+      {id:'echo',name:'Echo Studio',online:true,audioOnline:true,playing:false,output:'Salotto'},
+      {id:'second',name:'Echo B',online:true,audioOnline:true,playing:true,output:'Cucina'},
+      {id:'pending',name:'Echo C',pending:true}
+    ];
+    await host.route('**/api/echo',route=>route.fulfill({json:remotes}));
+    await start.getByLabel('Difficoltà della prova').selectOption({label:'Tutte'});
+    await start.getByLabel('Difficoltà della prova').selectOption('1');
     await start.locator('input[value="music"]').check();
     await selectSource(start).selectOption('generate');
     await start.getByText('Uscita audio · Salotto').waitFor();
     assert.equal(await start.getByLabel('Telecomando Echo').inputValue(),'echo');
+    const picker = start.getByLabel('Telecomando Echo');
+    assert.equal(await picker.locator('option[value="pending"]').count(),0);
+    assert.ok(await picker.locator('option[value="second"]').isDisabled());
     await difficulty(start).selectOption({label:'Tutte'});
     await difficulty(start).selectOption('1');
     assert.ok(await button(host,'Avvia la partita').isDisabled());
     await start.getByLabel(/Autorizzo la riproduzione automatica/).check();
     assert.ok(await button(host,'Avvia la partita').isEnabled());
+    remotes[1].playing=false;
+    await picker.locator('option[value="second"]:enabled').waitFor({state:'attached'});
+    assert.equal(await picker.inputValue(),'');
+    assert.ok(await button(host,'Avvia la partita').isDisabled());
+    await picker.selectOption('second');
+    await start.getByText('Uscita audio · Cucina').waitFor();
+    assert.ok(!(await start.getByLabel(/Autorizzo la riproduzione automatica/).isChecked()));
     await start.locator('input[value="quiz"]').check();
     await host.unroute('**/api/echo');
     await selectSource(start).selectOption('generate');

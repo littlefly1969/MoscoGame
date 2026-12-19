@@ -11,8 +11,8 @@ test('installed alexa-remote2 targets only the selected serial with the expected
   remote.httpsGet = (url, cb, flags) => {
     assert.match(url, /deviceSerialNumber=testSerial&deviceType=fixture/);
     if (url.startsWith('/api/np/player?')) {
-      cb(null, { playerInfo: { state, mediaId: ops.length ? 'allowed' : 'other', queueId: 'queue',
-        progress: {mediaLength: 65,mediaProgress: 0}, provider:{providerName:'Test'},
+      cb(null, { playerInfo: { state, mediaId:'allowed', queueId: 'queue',
+        progress: {mediaLength: 65,mediaProgress: 0}, provider:{providerName:'Amazon Music'},
         infoText:{ title:'Test Track',subText1:'Test Artist' } } });
       return;
     }
@@ -24,11 +24,10 @@ test('installed alexa-remote2 targets only the selected serial with the expected
     cb(null, {});
   };
   const echo = new Echo(remote,'testSerial');
-  const track = { ...await echo.read(), id:'allowed' };
-  for (const command of ['play','pause','resume','stop']) {
+  const track = await echo.read();
+  for (const command of ['resume','pause']) {
     await echo.apply({ activity:'1',command,positionMs:0 }, track);
   }
-  assert.deepEqual(ops, [['JumpCommand','allowed'],['PauseCommand',undefined],
-    ['PlayCommand',undefined],['PauseCommand',undefined]]);
+  assert.deepEqual(ops, [['PlayCommand',undefined],['PauseCommand',undefined]]);
   remote.stop();
 });

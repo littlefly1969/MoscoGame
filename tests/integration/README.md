@@ -51,7 +51,7 @@ Le prove preparano schede Personaggi tramite un connettore simulato e allegano i
 python3 -B tests/integration/labs.py --ca-file /percorso/certificato-locale.pem
 ```
 
-Il test usa una TV virtuale e un lettore locale simulato con due brani fittizi. Verifica che la regia debba inviare `labMusicConsent: true` sia per l’avvio manuale sia per il tabellone automatico. Controlla che il server rifiuti gli avvii dalle postazioni simulate e l’uso di Echo, tenga nascosti titolo e artista durante la prova e ripristini lo stesso brano dopo un errore del lettore.
+Il test usa una TV virtuale e un telecomando Echo simulato con due brani fittizi. Verifica che la regia debba inviare `labMusicConsent: true` sia per l’avvio manuale sia per il tabellone automatico. Controlla che il server rifiuti gli avvii dalle postazioni simulate, tenga nascosti titolo e artista durante la prova e ripristini lo stesso brano dopo un errore di Echo.
 
 ## Dieci partite concorrenti
 

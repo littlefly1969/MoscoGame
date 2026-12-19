@@ -43,7 +43,7 @@ public sealed partial class Rooms
         if(audio>0 && (game=="" || listen))
         {
             if(!consent) throw Fault.Invalid("Autorizza la riproduzione su Echo.");
-            await Choices(db,m,player);
+            await EchoHistory(db,m,player);
         }
         var entries=await db.Rows("""
             SELECT id,card->>'title',card->>'artist',revision,coalesce(nullif(deck,''),'Canzoni')

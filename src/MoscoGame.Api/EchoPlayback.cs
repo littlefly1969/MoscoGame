@@ -1,25 +1,26 @@
 using MoscoGame.Core;
 using Npgsql;
+
 namespace MoscoGame.Api;
 
 public sealed partial class Rooms
 {
     private record AudioAck(string Window, string Activity, string TrackId, string State, int PositionMs);
-    private record PlayerKey(string Id, string Digest, string Client);
+    private record EchoKey(string Id, string Digest, string Client);
 
-    internal static void MapPlayers(WebApplication app)
+    internal static void MapEchoPlayback(WebApplication app)
     {
         app.MapPost("/api/player/poll", async (HttpContext ctx, NpgsqlDataSource pool) =>
         {
             await using var db = await pool.OpenConnectionAsync();
-            var key = await AuthenticatePlayer(db,ctx);
+            var key = await AuthenticateEcho(db,ctx);
             // Older Echo services omit this header. A dash means no physical output is available.
             var output=Uri.UnescapeDataString(ctx.Request.Headers["X-Mosco-Output"].ToString());
             if(output.Length>100 || output.Any(char.IsControl)) throw Fault.Invalid("Nome uscita non valido.");
             var id = await db.Scalar("""
                 UPDATE music_players SET seen=clock_timestamp(),client=$2,output_name=NULLIF($3,'') WHERE digest=$1 AND
-                  (client=$2 OR ((client IS NULL OR seen<now()-interval '5 seconds')
-                    AND EXISTS (SELECT 1 FROM echo_remotes e WHERE e.id=music_players.id)))
+                  (client=$2 OR client IS NULL OR seen<now()-interval '5 seconds')
+                  AND EXISTS (SELECT 1 FROM echo_remotes e WHERE e.id=music_players.id AND e.expires IS NULL)
                 RETURNING coalesce(room_id,'')
                 """,key.Digest,key.Client,output) ?? throw Fault.Denied();
             if (id=="") return Results.Ok(new {command="idle"});
@@ -38,7 +39,7 @@ public sealed partial class Rooms
         app.MapPost("/api/player/ack", async (AudioAck ack, HttpContext ctx, Rooms rooms, NpgsqlDataSource pool) =>
         {
             await using var db = await pool.OpenConnectionAsync();
-            var key = await AuthenticatePlayer(db,ctx);
+            var key = await AuthenticateEcho(db,ctx);
             await rooms.Acknowledge(db,key,ack);
             return new {accepted=true};
         });
@@ -47,7 +48,7 @@ public sealed partial class Rooms
     private static bool Label(string? s) => !string.IsNullOrWhiteSpace(s) && s.Length<=100 &&
         !s.Any(char.IsControl) && !s.Contains("://") && s.Any(char.IsLetterOrDigit);
 
-    private static async Task<PlayerKey> AuthenticatePlayer(NpgsqlConnection db, HttpContext ctx)
+    private static async Task<EchoKey> AuthenticateEcho(NpgsqlConnection db, HttpContext ctx)
     {
         var header = ctx.Request.Headers.Authorization.ToString();
         if (header.Length!=50 || !header.StartsWith("Bearer ",StringComparison.Ordinal)) throw Fault.Unauthorized();
@@ -64,7 +65,7 @@ public sealed partial class Rooms
             throw new Fault(409,"Attendi la conferma di stop da Echo. Se è scollegato, controlla il telecomando.");
     }
 
-    private static async Task<List<MusicChoice>> Choices(NpgsqlConnection db,Match m,string id)
+    private static async Task<List<MusicChoice>> EchoHistory(NpgsqlConnection db,Match m,string id)
     {
         if (await db.Scalar("SELECT id FROM rooms WHERE id=$1 AND tv_seen>clock_timestamp()-interval '7 seconds'",m.Id)==null)
             throw Fault.Invalid("Collega la TV prima della prova musicale.");
@@ -150,7 +151,7 @@ public sealed partial class Rooms
         return Engine.Tick(m,now);
     }
 
-    private async Task Acknowledge(NpgsqlConnection db,PlayerKey key,AudioAck ack)
+    private async Task Acknowledge(NpgsqlConnection db,EchoKey key,AudioAck ack)
     {
         var id = await db.Scalar("SELECT room_id FROM music_players WHERE digest=$1 AND client=$2",
             key.Digest,key.Client) ?? throw Fault.Stale();

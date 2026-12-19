@@ -97,7 +97,7 @@ public sealed partial class Rooms
                 echoSong=game=="music";
                 if(echoSong && (!b.EchoSong || !b.MusicConsent)) throw Fault.Denied();
                 if(game=="music")
-                    choices=await Choices(db,m,b.Player);
+                    choices=await EchoHistory(db,m,b.Player);
             }
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromMinutes(3));
@@ -155,7 +155,7 @@ public sealed partial class Rooms
         if(b.Options.Weights.ContainsKey("music") && !b.SongArchive)
         {
             if(Selection(b,"music").Mode!="ai" || !b.MusicConsent) throw Fault.Invalid("Autorizza la scelta con ChatGPT e la riproduzione su Echo.");
-            await Choices(db,m,b.Player);
+            await EchoHistory(db,m,b.Player);
         }
         var sketches=b.Schedule.Count(g=>g=="sketch");
         if(sketches>0)

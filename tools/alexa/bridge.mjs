@@ -9,7 +9,7 @@ export function originOf(input) {
   return url.origin;
 }
 
-export function client(url, token, request = fetch) {
+export function client(url, token, request = fetch, output = '') {
   const origin = originOf(url);
   if (!/^[\w-]{43}$/.test(token)) throw new Notice('Codice telecomando non valido.');
   const id = randomUUID();
@@ -17,6 +17,7 @@ export function client(url, token, request = fetch) {
     const res = await request(origin + '/api/player/' + path, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(1800),
       headers: { 'Content-Type': 'application/json', 'X-Mosco': '1',
+        ...(path === 'poll' && output ? {'X-Mosco-Output':encodeURIComponent(output)} : {}),
         'X-Mosco-Player': id, Authorization: 'Bearer ' + token },
       body: JSON.stringify(body),
     });

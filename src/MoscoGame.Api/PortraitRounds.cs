@@ -48,7 +48,7 @@ public sealed partial class Rooms
                 (input.Category=="" || p.Info.Category==input.Category) &&
                 Engine.CardAvailable(m,p.AsCard()))
             .OrderBy(_=>Random.Shared.Next())
-            .OrderBy(p=>Math.Abs(p.Info.Difficulty-difficulty))
+            .OrderBy(p=>profile.Difficulty==0 ? 0 : Math.Abs(p.Info.Difficulty-difficulty))
             .ThenByDescending(p=>new[]{p.Info.Category,p.Info.Era,p.Info.Nationality}
                 .Any(s=>s.Length>0 && (profile.Topic+" "+profile.Audience).Contains(s,StringComparison.OrdinalIgnoreCase)))
             .DistinctBy(p=>Engine.CardKey(p.AsCard()))

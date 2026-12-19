@@ -422,7 +422,7 @@ In **Lettura delle labbra** e **Mimo** il confronto è indicativo e resta necess
 
 ### 6.8 Altri moduli
 
-Per [Ghigliottina, Mimo, Indovina chi sono e Metti in ordine](NUOVE_PROVE.md) valgono le modalità descritte nella sezione 5. Per [Indovina la canzone](PROVA_MUSICALE.md) il server attende le conferme del lettore prima di far avanzare gli orologi. Per [Indovina cosa disegno](DISEGNI.md) la matita si ferma alla prenotazione e riparte dal tratto interrotto dopo un errore.
+Per [Ghigliottina, Mimo, Indovina chi sono e Metti in ordine](NUOVE_PROVE.md) valgono le modalità descritte nella sezione 5. Per [Indovina la canzone](PROVA_MUSICALE.md) il server attende le conferme di Echo prima di far avanzare gli orologi. Per [Indovina cosa disegno](DISEGNI.md) la matita si ferma alla prenotazione e riparte dal tratto interrotto dopo un errore.
 
 I riferimenti a Taboo e Pictionary descrivono la meccanica. Nome, grafica e cataloghi del prodotto dovranno essere originali o utilizzabili con autorizzazione. Le sequenze di volti e i relativi media mantengono provenienza e condizioni d'uso.
 
@@ -538,7 +538,7 @@ Il motore fornisce prenotazione, consultazioni e movimenti punti. Il modulo inte
 | Esito | Verdetto automatico o accordo tra squadre secondo il gioco | Definisce regole di confronto e punteggi |
 | Pausa | Fermo immediato e maggioranza stretta | Dichiara elementi temporali da sospendere |
 | Annullamento | Consenso unanime e compensazioni | Definisce gli effetti e i contenuti coinvolti |
-| Ripresa | Automatica dopo un errore, unanime dopo una pausa approvata | Per la musica attende la conferma del lettore |
+| Ripresa | Automatica dopo un errore, unanime dopo una pausa approvata | Per la musica attende la conferma di Echo |
 | Esclusione temporanea | Conta le finestre saltate e garantisce almeno una squadra ammessa | Applica le impostazioni del gioco |
 | Rendering | Shell e componenti condivisi | Viste React specifiche |
 
@@ -630,8 +630,8 @@ Gli archivi di una nuova installazione partono vuoti. La [migrazione](ESERCIZIO.
 La regia sceglie la fonte in modalità manuale e per ciascun gioco del tabellone. La [tabella delle fonti](../README.md#carte-e-archivi) elenca tutte le prove.
 
 - Con **Mazzo**, il server usa una carta giocabile della selezione. Se non si restringono i mazzi, considera tutte le raccolte accessibili della fonte scelta. Le prove visive richiedono materiale già disponibile. Parole vietate richiede un mazzo pronto per i cambi di carta durante il turno.
-- Con **AI dinamica · ChatGPT**, le prove testuali compatibili ricevono una carta generata e verificata per il turno. Nella prova musicale l'AI può scegliere un brano del lettore o proporre titolo e artista per Echo.
-- Per le schede musicali la regia sceglie esplicitamente tra ascolto e indizi. Il catalogo del lettore contiene i brani resi disponibili dall’organizzatore.
+- Con **AI dinamica · ChatGPT**, le prove testuali compatibili ricevono una carta generata e verificata per il turno. Nella prova musicale l'AI può proporre titolo e artista per Echo.
+- Per le schede musicali la regia sceglie esplicitamente tra ascolto e indizi. Per l’ascolto serve il telecomando Echo.
 
 ### 12.1 Modello della carta
 

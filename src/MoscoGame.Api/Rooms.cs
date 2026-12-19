@@ -322,8 +322,6 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             if(info.Generate && (info.SongClues || info.SongArchive))
                 throw Fault.Invalid("Seleziona una sola fonte compatibile con la prova.");
         }
-        else if(move.Type=="board" && info.Sources!=null)
-            info=info with {Generate=Selection(info,"music").Mode=="ai"};
         if (move.Type=="start" && move.Game=="sketch" && (info.Generate || !string.IsNullOrEmpty(info.CardId)))
             throw Fault.Invalid("Indovina cosa disegno usa solo l’archivio dei disegni approvati.");
         if (info.PersonArchive && (move.Type!="start" || move.Game!="person" || info.Generate || !string.IsNullOrEmpty(info.CardId)))
@@ -331,7 +329,8 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         info=ValidateSongSource(info,move);
         var audio=move.Type=="start" && move.Game=="music" ||
             move.Type=="board" && move.Board?.Weights?.ContainsKey("music")==true;
-        if (audio && (!info.MusicConsent || !info.EchoSong || (!info.Generate && !info.SongArchive)
+        var generatedSong=audio && Selection(info,"music").Mode=="ai" && !info.SongArchive;
+        if (audio && (!info.MusicConsent || !info.EchoSong || (!generatedSong && !info.SongArchive)
                 || string.IsNullOrWhiteSpace(info.PlayerId)) || !audio && info.EchoSong)
             throw Fault.Invalid("Scegli archivio o ChatGPT e autorizza la riproduzione su Echo.");
         if (info.Generate && !string.IsNullOrEmpty(info.CardId))
@@ -378,7 +377,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 else if (move.Game=="music")
                 {
                     if (!info.MusicConsent) throw Fault.Invalid("Autorizza l’invio dei metadati dei brani a ChatGPT.");
-                    choices = await Choices(read,before,info.PlayerId ?? "");
+                    choices = await EchoHistory(read,before,info.PlayerId ?? "");
                 }
             }
             if (cast!=null)

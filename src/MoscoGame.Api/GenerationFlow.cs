@@ -113,7 +113,7 @@ public sealed partial class Rooms
     {
         if(match!=null && game=="words")
             throw Fault.Invalid("Prepara le carte di Parole vietate in archivio prima della partita.");
-        // The model only sees ephemeral positions in this request, never stable player keys.
+        // Use request-local aliases for the history of excluded titles.
         var aliases = choices.Select((choice,i)=>choice with { Id=$"t{i+1}" }).ToList();
         var result = await ReplaceInvalid(() =>
             chat.Generate(actor,echoSong?"echoSong":game,profile,instructions,aliases,ct),ct);

@@ -188,7 +188,7 @@ app.UseDefaultFiles();
 app.UseStaticFiles();
 app.MapGet("/health",()=>Results.Ok(new {status="ok"}));
 app.MapHub<GameHub>("/hub");
-Rooms.MapPlayers(app);
+Rooms.MapEchoPlayback(app);
 Rooms.MapPeople(app);
 Rooms.MapSketches(app);
 Rooms.MapPrepared(app);

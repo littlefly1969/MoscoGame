@@ -44,7 +44,7 @@ Prima della simulazione prepara e approva più parole del numero di turni previs
 
 Le prove automatiche in `tests/integration/labs.py` e `tests/browser/labs.cjs` controllano identità, permessi, azioni, punteggi e isolamento dalle partite normali. Gli indirizzi di collaudo richiedono la sessione dell’organizzatore. Se il proxy aggiunge una politica di sicurezza propria, verifica che consenta al solo pannello di incorporare i suoi schermi della stessa origine.
 
-Verifica che **Indovina la canzone** compaia sia in regia manuale sia nel tabellone. Segui [Musica in simulazione](PROVA_MUSICALE.md#musica-in-simulazione) con file di prova e volume basso. Controlla che l’avvio resti bloccato senza consenso esplicito, che la lista escluda i lettori Echo e che il brano parta soltanto sul lettore locale scelto. Dopo una risposta corretta prova **Ripeti prova** con un secondo brano disponibile e verifica che la rotazione passi alla squadra successiva.
+Segui [Musica in simulazione](PROVA_MUSICALE.md#musica-in-simulazione) a volume basso. Verifica sia la modalità manuale sia il tabellone. Con un solo telecomando disponibile controlla la preselezione e il nome dell’uscita. Con due telecomandi liberi verifica che la regia chieda quale usare. Controlla che l’avvio resti bloccato senza consenso e che il brano parta soltanto sull’uscita scelta.
 
 `tests/browser/wake.cjs` simula il comportamento della Screen Wake Lock API. Per il controllo fisico usa un telefono con blocco automatico breve e HTTPS attendibile. Resta in sala d’attesa oltre il tempo di blocco, passa a un’altra app e torna alla partita. Controlla lo stato nel menu anche dopo una pausa. Disattiva la funzione, ricarica e verifica che la scelta persista. Riattivala, termina la partita e verifica che lo schermo torni a seguire le impostazioni del dispositivo.
 
@@ -72,7 +72,7 @@ Per il collaudo reale segui la [guida al connettore](../tools/plus/README.md). P
 
 ## Prova musicale
 
-I test in `tests/integration/song.py` simulano il lettore, la contesa tra partite, la conferma in ritardo, il ripristino dello stesso brano e la revoca. In Chromium `tests/browser/song.cjs` usa un WAV sintetico e quattro viste distinte. Controlla l'avanzamento effettivo del file e trattiene la conferma della pausa per verificare il blocco della risposta. Ricarica anche la pagina del lettore e controlla che il rilevamento della disconnessione non faccia saltare cinque secondi di brano. Le prove automatiche non misurano il silenzio udibile da una cassa Bluetooth. Per il collaudo fisico segui la [guida al lettore](PROVA_MUSICALE.md).
+I test in `tests/integration/echo.py`, `songbook.py` e `labs.py` coprono il collegamento, le fonti e il consenso. In Chromium `tests/browser/song.cjs` controlla la preselezione, la riservatezza del titolo, la prenotazione e lo stop con un telecomando simulato. Verifica separatamente volume e ritardo sulla [postazione reale](PROVA_MUSICALE.md).
 
 ## Riproduzione
 

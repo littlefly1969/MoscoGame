@@ -248,8 +248,8 @@ internal static class Program
             {
                 try
                 {
-                    if(player==null){await Task.Delay(750,signal);continue;}
                     var cmd=await regia.Post(true,"poll",signal,output:device);
+                    if(player==null){await Task.Delay(750,signal);continue;}
                     var command=cmd.Str("command");
                     if(command=="idle")
                     {

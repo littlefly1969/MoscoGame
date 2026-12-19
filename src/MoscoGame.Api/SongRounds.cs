@@ -10,14 +10,14 @@ public sealed partial class Rooms
     private static Source SongSource() => new("archive","Scheda dall’archivio delle canzoni approvate.","",false);
 
     private static bool UsesSongSheet(BoardState board,string game) =>
-        game=="person" && board.SongClues || game=="music" && board.SongArchive;
+        game=="songClues" || game=="person" && board.SongClues || game=="music" && board.SongArchive;
 
     private static RequestInfo ValidateSongSource(RequestInfo info,Move move)
     {
         if(!info.SongClues && !info.SongArchive) return info;
         bool Includes(string game) => move.Type=="start" && move.Game==game ||
             move.Type=="board" && move.Board?.Weights?.ContainsKey(game)==true;
-        if(info.SongClues && !Includes("person") || info.SongArchive && !Includes("music") ||
+        if(info.SongClues && !Includes("person") && !Includes("songClues") || info.SongArchive && !Includes("music") ||
             move.Type=="start" && (info.PersonArchive || !string.IsNullOrEmpty(info.CardId)))
             throw Fault.Invalid("Seleziona un’unica sorgente per la prova della canzone.");
         if(info.SongArchive && !info.MusicConsent)
@@ -31,14 +31,14 @@ public sealed partial class Rooms
     // Check capacity at setup, then draw under the room lock when the turn actually starts.
     // In a mixed board, reserve enough playable titles for the remaining listening rounds.
     private static async Task<Card?> PickSong(NpgsqlConnection db,Match m,PartyProfile profile,string game,
-        string player,bool echo,int seconds,bool consent,string[]? names=null)
+        string player,bool echo,int seconds,bool consent,string[]? names=null,int? preference=null)
     {
         var board=m.Board;
         var listen=game=="music";
         var audio=board==null ? (listen ? 1 : 0) :
             board.SongArchive ? board.Schedule.Skip(m.Turn).Count(g=>g=="music") : 0;
         var clues=board==null ? (listen ? 0 : 1) :
-            board.SongClues ? board.Schedule.Skip(m.Turn).Count(g=>g=="person") : 0;
+            board.Schedule.Skip(m.Turn).Count(g=>g=="songClues" || board.SongClues && g=="person");
         if(audio+clues==0) return null;
         List<MusicChoice> tracks=[];
         if(audio>0)
@@ -61,11 +61,11 @@ public sealed partial class Rooms
             SELECT id,card->>'title',card->>'artist',revision,coalesce(nullif(deck,''),'Canzoni')
               FROM prepared_cards
              WHERE kind='song' AND state='approved' AND (owner_id=$1 OR scope='global')
-             ORDER BY abs(difficulty-$2), random()
+             ORDER BY CASE $2 WHEN 0 THEN 0 WHEN 4 THEN greatest(0,difficulty-2) WHEN 5 THEN greatest(0,2-difficulty) ELSE abs(difficulty-$2) END, random()
             """,r=>new SongCandidate(r.GetString(0),r.GetString(1),r.GetString(2),r.GetInt32(3),r.GetString(4)),
-            m.OwnerId,profile.Difficulty);
+            m.OwnerId,preference ?? (board==null || game=="" ? profile.Difficulty : Selection(board,game).Difficulty));
         var audioDecks=names??Names(board,"music");
-        var clueDecks=names??Names(board,"person");
+        var clueDecks=names??Names(board,board?.SongClues==true?"person":"songClues");
         var available=new Dictionary<string,SongCandidate>();
         var cluesPool=new Dictionary<string,SongCandidate>();
         // Echo checks actual playback before the clock starts. Only a local
@@ -84,7 +84,7 @@ public sealed partial class Rooms
                 && t.Artist.Equals(entry.Artist,StringComparison.OrdinalIgnoreCase));
             if(local!=null) localSongs.TryAdd(key,(entry,local));
         }
-        if(!echo && localSongs.Count<audio && game!="person")
+        if(!echo && localSongs.Count<audio && game is not ("person" or "songClues"))
             throw Fault.Invalid($"Servono {audio} brani approvati con titolo e artista corrispondenti sul lettore.");
         var listening=echo ? available : localSongs.ToDictionary(x=>x.Key,x=>x.Value.Entry);
         if(listening.Count<audio || cluesPool.Count<clues || listening.Keys.Union(cluesPool.Keys).Count()<audio+clues)
@@ -92,8 +92,7 @@ public sealed partial class Rooms
         if(game=="") return null;
         var pool=listen ? listening : cluesPool;
         var other=listen ? cluesPool : listening;
-        var chosen=pool.FirstOrDefault(e=>!other.ContainsKey(e.Key));
-        if(chosen.Value==null) chosen=pool.First();
+        var chosen=other.Count>(listen?clues:audio) ? pool.First() : pool.First(e=>!other.ContainsKey(e.Key));
         var selected=chosen.Value;
         var raw=await db.Scalar("""
             SELECT card::text FROM prepared_cards WHERE id=$1 AND kind='song' AND state='approved'

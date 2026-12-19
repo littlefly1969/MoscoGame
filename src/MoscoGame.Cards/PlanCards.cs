@@ -99,6 +99,9 @@ public static class PlanCards
                 il brano se i dati sono incerti, la versione è ambigua o il brano è già stato proposto.
                 Scrivi in italiano esattamente cinque indizi distinti, dal più difficile al più facile,
                 senza citare titolo, interprete o loro varianti. L'ultimo deve identificare il brano.
+                Concentra gli indizi su significato, storia, sonorità, pubblicazione o legami documentati
+                con film e festival. Distingui il brano dagli altri dello stesso artista e scarta gli
+                indizi puramente biografici sull'interprete.
                 Aggiungi da una a tre curiosità brevi e diverse dagli indizi, utili dopo la soluzione.
                 Massimo 240 caratteri per indizio o curiosità. Usa solo dati attendibili e verificabili.
                 Niente testi o versi di canzoni, link, codici di catalogo o affermazioni su Amazon.

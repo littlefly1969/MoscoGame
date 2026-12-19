@@ -922,6 +922,27 @@ static void SecretPrompt()
 
 static void BoardTests()
 {
+    var word=new TestRoom();
+    word.Apply("owner",new Move {Type="start",Game="words",Trials=new() {
+        ["words"]=new(75,10,4,Passes:0,Confirm:false,Opponents:false)
+    }},0);
+    word.Send("p0","beginTeam",0);
+    Equal(75000,word.View("p0",0).RemainingMs);
+    Equal("",word.View("p1",0).Card!.Answer);
+    word.Illegal("p0","pass",1);
+    word.Send("p0","propose",2,"correct");
+    Equal(4,word.Score(0));
+
+    var spoken=new TestRoom();
+    spoken.Apply("owner",new Move {Type="start",Game="lips",Trials=new() {
+        ["lips"]=new(30,10,6,Spoken:true)
+    }},0);
+    spoken.Send("p0","beginTeam",0);
+    spoken.Illegal("p0","submit",1,"Buona mattina");
+    spoken.Send("p0","answered",2);
+    spoken.Send("p1","accept",3);
+    Equal(6,spoken.Score(0));
+
     var random=new Random(3041);
     string[] ids=["quiz","draw","words","morph","person","lips","guillotine","order","mime","music","discover","sketch"];
     for(int count=0;count<5000;count++)
@@ -1512,6 +1533,23 @@ static void SongClues()
     wrong.Send("p0", "buzz", 1);
     wrong.Send("p0", "submit", 2, song.Explanation);
     wrong.Illegal("p1", "propose", 3, "correct");
+
+    song.Game="songClues";
+    var separate=new TestRoom();
+    separate.Apply("owner",new Move {Type="board",Rounds=1,
+        Board=new(new() {["songClues"]=1},Confirmation:"auto"),
+        Trials=new() {["songClues"]=new(40,8,7,Pace:200)} },0);
+    Engine.PrepareTurn(separate.Match,separate.At(1));
+    Equal("countdown",separate.Match.Phase);
+    Engine.Launch(separate.Match,song,separate.At(4));
+    separate.SaveAndLoad();
+    Equal("songClues",separate.Match.Game);
+    Equal(8,separate.Match.ResponseSeconds);
+    Equal(2,separate.View("tv",8).Card!.Items.Count);
+    separate.Send("p1","buzz",8);
+    separate.Send("p1","submit",9,song.Answer);
+    Equal(6,separate.Score(1));
+    True(!Engine.CardAvailable(separate.Match,new Card {Game="music",Id="alt",Answer=song.Answer,Explanation=song.Explanation}));
 }
 
 static void MusicTitles()

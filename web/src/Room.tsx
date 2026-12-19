@@ -201,7 +201,7 @@ type StageProps = {
 };
 
 function TeamStart({room,syncedAt,live,disabled,send}: StageProps) {
-  const [choice,setChoice]=useState('paper');
+  const [choice,setChoice]=useState(room.trial?.paper==='sheet'?'': 'paper');
   const [received,setReceived]=useState(false);
   if(!room.game) return null;
   const game=games[room.game];
@@ -231,9 +231,10 @@ function TeamStart({room,syncedAt,live,disabled,send}: StageProps) {
         {draw && <>
           <label>Supporto per disegnare
             <select aria-label="Supporto per disegnare" value={choice} onChange={event=>setChoice(event.target.value)}>
-              <option value="paper">Carta e penna</option>
-              {unavailable && <option value={choice} disabled>Telefono non più disponibile</option>}
-              {candidates.map(person=><option key={person.id} value={person.id}>
+              {room.trial?.paper!=='sheet' && <option value="paper">Carta e penna</option>}
+              {room.trial?.paper==='sheet' && <option value="" disabled>Scegli il telefono</option>}
+              {unavailable && choice!=='' && <option value={choice} disabled>Telefono non più disponibile</option>}
+              {room.trial?.paper!=='paper' && candidates.map(person=><option key={person.id} value={person.id}>
                 {person.name} · {teamName(room,person.teamId)}
               </option>)}
             </select>
@@ -312,7 +313,7 @@ export function RoundStage(props: StageProps) {
   if (isPreparing(room)) return <BoardStage room={room} syncedAt={syncedAt} live={live} send={send} disabled={disabled} />;
   if (!room.game) return null;
   if (room.phase==='teamReady') return <TeamStart key={room.window} {...props}/>;
-  const game = room.songClues ? { ...games[room.game], title: 'Indovina la canzone',
+  const game = room.songClues ? { ...games[room.game], title: 'Indovina la canzone dagli indizi',
     direction: 'Cinque indizi, dal più difficile al più facile. Trova il titolo.' } : games[room.game];
   const closed = room.phase === 'roundEnd' || room.phase === 'finished';
   const executor = controlsCard(room);
@@ -368,7 +369,7 @@ export function RoundStage(props: StageProps) {
               </figcaption>}
             </figure>
           : <p className="hint">Fotogramma non disponibile.</p>)}
-        {['guillotine', 'person', 'order'].includes(room.game) && <PartyStage room={room} closed={closed} />}
+        {['guillotine', 'person', 'songClues', 'order'].includes(room.game) && <PartyStage room={room} closed={closed} />}
         {organizer && room.simultaneous && !closed && <p>La regia inserisce un ordine per ogni squadra.</p>}
         {room.game === 'mime' && !closed && <div className="empty-stage">
           {executor ? <p>Mima il soggetto senza parole, suoni o oggetti. Tieni nascosto il telefono.</p>
@@ -405,7 +406,7 @@ export function RoundStage(props: StageProps) {
           : <><strong>{performer?.name || mainTeam?.name}</strong> disegna {sheet?'sul foglio digitale':'su carta'}. La squadra risponde a voce.</>}
           {executor && shared && !ownSheet && ' Nascondi il soggetto prima di restituire il telefono.'}
           {room.actions.includes('answered') && ' Premi «Risposto» appena la tua squadra indovina.'}</p>}
-        {room.game==='draw' && <DrawingDecision {...props}/>}
+        {(room.game==='draw' || room.trial?.spoken) && <DrawingDecision {...props}/>}
         {room.game==='draw' && room.drawingMemberId && <DrawingSurface key={room.turn} {...props}/>}
         {closed && !secret && room.game==='words' && <p>{room.roundOutcome==='cancelled' ? 'Turno annullato.' : 'Tempo terminato. Nessuna parola da mostrare.'}</p>}
         {closed && secret && <div className="solution">
@@ -521,7 +522,7 @@ function GameControls(controls: Controls) {
 
 function WordConsole({ room, send, disabled,summary=true }: Controls & {summary?:boolean}) {
   const { actions, proposal } = room;
-  if (!room.card?.answer || !['playing', 'verdict'].includes(room.phase)) return null;
+  if (!['playing', 'verdict'].includes(room.phase) || !room.card?.answer && !actions.some(a=>['accept','propose','withdraw'].includes(a))) return null;
   const executor = room.controlMode==='organizer' ? room.teamId===room.currentTeamId : controlsCard(room);
   const canAccept = actions.includes('accept');
   const canPropose = actions.includes('propose');
@@ -815,7 +816,7 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
                 {room.board && ' Sostituisce la prova prevista dal tabellone e richiede una nuova conferma delle squadre.'}</p>
             </div>}
             <RoundStage {...controls} live={connected} syncedAt={syncedAt} />
-            {!isPreparing(room) && room.phase!=='roundEnd' && room.phase!=='teamReady' && room.game!=='draw' &&
+            {!isPreparing(room) && room.phase!=='roundEnd' && room.phase!=='teamReady' && room.game!=='draw' && !room.trial?.spoken &&
               <GameControls key={`${room.turn}-${room.windowNumber}-${room.remainingPasses}`} {...controls} />}
             {room.actions.includes('correctLast') && <details className="sheet" key={room.turn+'-'+room.correctionTeamId}>
               <summary>Correggi esito · {teamName(room,room.correctionTeamId)}</summary>

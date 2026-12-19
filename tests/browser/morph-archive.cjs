@@ -127,11 +127,9 @@ async function run() {
     await panel.getByLabel('Ambito').selectOption('private');
     await panel.getByLabel('Categoria').selectOption('Cinema');
     await panel.getByText('1 personaggio disponibile',{exact:true}).waitFor();
-    await start.getByText('Regole delle prove pubbliche',{exact:true}).click();
-    await start.getByLabel('Modifica regole').selectOption('morph');
-    await start.getByLabel(/Regole specifiche per/).check();
+    assert.equal(await start.getByText('Regole delle prove pubbliche',{exact:true}).count(),0);
     await start.getByLabel('Punti persi').selectOption('0');
-    await start.getByLabel('Finestre da saltare').selectOption('2');
+    await start.getByLabel('Finestre di prenotazione da saltare').selectOption('2');
     await start.getByLabel('Finale (s)').selectOption('8');
     assert.equal(await start.getByLabel('Fotogrammi (s)').inputValue(),'30');
     assert.ok(await host.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));

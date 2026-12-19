@@ -47,6 +47,18 @@ async function run(dynamic) {
     await button(host,'Deseleziona tutte').click();
     await host.getByRole('checkbox',{name:'Domande',exact:true}).check();
     assert.equal(await host.getByLabel('Fonte · Domande').inputValue(),'deck');
+    await host.getByLabel('Difficoltà · Domande').selectOption('5');
+    await host.getByLabel('Durata (s)').fill('35');
+    await host.getByLabel('Modalità di gioco').selectOption('manual');
+    assert.equal(await host.getByLabel('Durata (s)').inputValue(),'35');
+    await host.getByRole('radio',{name:'Indovina la canzone dagli indizi',exact:true}).check();
+    assert.equal(await host.getByLabel('Lettore audio').count(),0);
+    assert.equal(await host.getByLabel('Durata (s)').inputValue(),'50');
+    await host.getByRole('radio',{name:'Domande',exact:true}).check();
+    assert.equal(await host.getByLabel('Difficoltà · Domande').inputValue(),'5');
+    await host.getByLabel('Modalità di gioco').selectOption('board');
+    await button(host,'Ripristina valori predefiniti').click();
+    assert.equal(await host.getByLabel('Durata (s)').inputValue(),'30');
     if (dynamic) {
       // Start offline with eligible local cards. The only way out of the
       // blocked turn should be a successful generation from the chosen source.

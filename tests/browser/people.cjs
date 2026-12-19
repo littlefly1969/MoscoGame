@@ -19,10 +19,7 @@ async function run() {
   };
   const button = name => page.getByRole('button',{name,exact:true});
   async function open() {
-    await page.goto('/regia');
-    await page.getByText('Le mie risorse',{exact:true}).click();
-    await page.getByRole('navigation', {name:'Risorse della regia'}).getByRole('button',{name:'Lotti personaggi',exact:true}).click();
-    await page.getByText('Gestione personaggi',{exact:true}).click();
+    await page.goto('/archivi?view=people');
   }
   try {
     await post('/api/register',{name:'Prova-'+randomUUID().slice(0,8),password:randomUUID()});

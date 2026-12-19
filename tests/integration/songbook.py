@@ -142,11 +142,11 @@ def exercise(case):
                          {"ids": ["song:" + first["id"]], "deck": "Ascolto"}))
     audio = {"mode": "deck", "decks": ["Ascolto"]}
     clues = {"mode": "deck", "decks": ["Canzoni"]}
-    config = dict(rounds=1, songClues=True, musicConsent=True, generate=True,
-                  board=dict(weights={"music": 1, "person": 1}, interval=2, countdown=1), **opts)
+    config = dict(rounds=1, musicConsent=True, generate=True,
+                  board=dict(weights={"music": 1, "songClues": 1}, interval=2, countdown=1), **opts)
     # One song cannot cover both slots, even though a second title exists outside the selection.
-    case.move(owner, room, "board", sources={"music": audio, "person": audio}, status=400, **config)
-    case.move(owner, room, "board", sources={"music": audio, "person": clues}, **config)
+    case.move(owner, room, "board", sources={"music": audio, "songClues": audio}, status=400, **config)
+    case.move(owner, room, "board", sources={"music": audio, "songClues": clues}, **config)
 
     def phase(target):
         view = case.room_view(tv, room["id"])
@@ -186,7 +186,7 @@ def exercise(case):
         if music:
             ack(poll(), "stopped")
         case.assertIsNone(link.poll())
-    case.assertEqual(played, {"person", "music"})
+    case.assertEqual(played, {"songClues", "music"})
     case.assertEqual(used_titles, {s["title"] for s in songs})
     expect(owner.request("POST", echo + "/revoke", {}))
     # A local file must match both labels, including when Amazon is unavailable.

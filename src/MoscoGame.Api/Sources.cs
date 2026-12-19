@@ -10,12 +10,14 @@ public sealed partial class Rooms
 
     private static GameSource ValidateSource(string game,GameSource? source)
     {
-        if(!AllGames.Contains(game) || source==null || source.Mode is not ("deck" or "ai") ||
+        if(game!="songClues" && !AllGames.Contains(game) || source==null || source.Mode is not ("deck" or "ai") ||
             source.Mode=="ai" && (!Dynamic(game) || source.Decks is {Length:>0}) ||
             source.Decks is {Length:>200} || source.Decks?.Any(name=>!ValidName(name))==true ||
             source.Topic is not {Length:<=150} || source.Topic.Any(char.IsControl) ||
             source.Instructions is not {Length:<=600} || source.Instructions.Any(c=>char.IsControl(c) && c is not ('\n' or '\t' or '\r')) ||
-            source.Difficulty is <0 or >3)
+            source.Category is not {Length:<=100} || source.Category.Any(char.IsControl) ||
+            source.Category.Length>0 && (game!="person" || source.Mode!="deck") || source.Audience is not {Length:<=100} || source.Period is not {Length:<=80} || source.Exclusions is not {Length:<=200} ||
+            (source.Audience+source.Period+source.Exclusions).Any(char.IsControl) || source.Difficulty is <0 or >6 || source.Difficulty==6 && source.Mode!="ai")
             throw Fault.Invalid("Controlla la fonte, i mazzi e le istruzioni della prova.");
         return source with {Decks=source.Decks?.Select(s=>s.Trim()).Distinct().ToArray()??[]};
     }
@@ -33,21 +35,30 @@ public sealed partial class Rooms
     private static string[] Names(BoardState? board,string game) =>
         board==null ? [] : Selection(board,game).Decks??[];
 
+    // 0 = all, 4 = easy/medium, 5 = medium/hard. For generation pick
+    // a target in the requested interval. Archive queries rank the entire interval equally.
+    private static int Target(int preference,int fallback) => preference switch {
+        0=>fallback,6=>0,4=>Random.Shared.Next(1,3),5=>Random.Shared.Next(2,4),_=>preference
+    };
+    private static int Distance(int value,int preference) => preference switch {
+        0=>0,4=>Math.Max(0,value-2),5=>Math.Max(0,2-value),_=>Math.Abs(value-preference)
+    };
     private static PartyProfile ApplyGuide(PartyProfile profile,GameSource source)
     {
         var topic=string.Join(" · ",new[]{profile.Topic,source.Topic}.Where(v=>!string.IsNullOrWhiteSpace(v)));
         if(topic.Length>300) throw Fault.Invalid("Riduci il tema generale o quello della prova a 300 caratteri complessivi.");
-        return (profile with {Topic=topic,Difficulty=source.Difficulty==0 ? profile.Difficulty : source.Difficulty}).Checked();
+        return (profile with {Topic=topic,Audience=string.IsNullOrWhiteSpace(source.Audience)?profile.Audience:source.Audience,Difficulty=Target(source.Difficulty,profile.Difficulty)}).Checked();
     }
 
     private static string Instructions(Settings settings,string game,GameSource source)
     {
-        var text=string.Join("\n",new[]{settings.For(game),source.Instructions}.Where(v=>!string.IsNullOrWhiteSpace(v)));
+        var text=string.Join("\n",new[]{settings.For(game),source.Instructions,
+            source.Period.Length>0?"Periodo: "+source.Period:"",source.Exclusions.Length>0?"Escludi: "+source.Exclusions:""}.Where(v=>!string.IsNullOrWhiteSpace(v)));
         if(text.Length>1200) throw Fault.Invalid("Riduci le istruzioni generali e della prova a 1200 caratteri complessivi.");
         return text;
     }
 
-    private record GuideEdit(PartyProfile? Profile=null,string? Game=null,string Instructions="",string Topic="",int Difficulty=0);
+    private record GuideEdit(PartyProfile? Profile=null,string? Game=null,string Instructions="",string Topic="",int Difficulty=0,string Audience="",string Period="",string Exclusions="");
 
     private async Task<object> Guidance(Actor actor,string id,GuideEdit? edit)
     {
@@ -68,7 +79,7 @@ public sealed partial class Rooms
                 if(!board.Sources.TryGetValue(edit.Game,out var src) || src.Mode!="ai")
                     throw Fault.Invalid("La prova non usa la generazione dinamica.");
                 board.Sources[edit.Game]=ValidateSource(edit.Game,src with
-                    { Instructions=edit.Instructions,Topic=edit.Topic,Difficulty=edit.Difficulty });
+                    { Instructions=edit.Instructions,Topic=edit.Topic,Difficulty=edit.Difficulty,Audience=edit.Audience,Period=edit.Period,Exclusions=edit.Exclusions });
             }
             var settings=await ReadSettings(db,m.OwnerId);
             foreach(var (game,source) in board.Sources.Where(p=>p.Value.Mode=="ai"))

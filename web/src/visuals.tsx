@@ -68,7 +68,7 @@ export const games = {
     color: 'coral', Icon: Drama,
   },
   person: {
-    title: 'Indovina chi sono', description: 'Cinque indizi, da cinque a un punto.',
+    title: 'Indovina chi sono', description: 'Cinque indizi per riconoscere il personaggio.',
     direction: 'Riconosci il personaggio prima degli altri', public: true, seconds: 50, response: 12,
     color: 'lilac', Icon: UserRound,
   },
@@ -76,6 +76,12 @@ export const games = {
     title: 'Metti in ordine', description: 'Quattro elementi, una sequenza corretta.',
     direction: 'Tutte le squadre ordinano in segreto', public: true, seconds: 45, response: 10,
     color: 'mint', Icon: ListOrdered,
+  },
+  songClues: {
+    title: 'Indovina la canzone dagli indizi',
+    description: 'Trova il titolo da cinque indizi, senza audio né lettore.',
+    direction: 'Prenota e rispondi con il titolo', public: true, seconds: 50, response: 12,
+    color: 'lilac', Icon: Music2,
   },
   music: {
     title: 'Indovina la canzone',

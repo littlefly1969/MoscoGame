@@ -42,13 +42,13 @@ public sealed partial class Rooms
             throw Fault.Invalid("Controlla durata, archivio e categoria della prova.");
         var names=m.Board!=null ? Names(m.Board,"morph") : Selection(input,"morph").Decks??[];
         var photos=await VisiblePortraits(db,actor,m.Id);
-        var difficulty=2*profile.Difficulty-1;
+        var difficulty=m.Board!=null ? Selection(m.Board,"morph").Difficulty : input.Sources?.GetValueOrDefault("morph")?.Difficulty ?? profile.Difficulty;
         var options=photos.Where(p=>(names.Length==0 || names.Contains(p.Deck)) &&
                 (input.PortraitScope=="all" || input.PortraitScope=="mine" && p.Mine || p.Scope==input.PortraitScope) &&
                 (input.Category=="" || p.Info.Category==input.Category) &&
                 Engine.CardAvailable(m,p.AsCard()))
             .OrderBy(_=>Random.Shared.Next())
-            .OrderBy(p=>Math.Abs(p.Info.Difficulty-difficulty))
+            .OrderBy(p=>Distance((p.Info.Difficulty+1)/2,difficulty))
             .ThenByDescending(p=>new[]{p.Info.Category,p.Info.Era,p.Info.Nationality}
                 .Any(s=>s.Length>0 && (profile.Topic+" "+profile.Audience).Contains(s,StringComparison.OrdinalIgnoreCase)))
             .DistinctBy(p=>Engine.CardKey(p.AsCard()))

@@ -118,7 +118,7 @@ public sealed partial class Rooms
         "quiz"=>"Domande", "words"=>"Parole vietate", "music"=>"Indovina la canzone",
         "draw"=>"Disegno", "sketch"=>"Indovina cosa disegno", "lips"=>"Lettura delle labbra", "discover"=>"Scova la parola",
         "morph"=>"Morphing", "guillotine"=>"Ghigliottina",
-        "mime"=>"Mimo", "person"=>"Indovina chi sono", "order"=>"Metti in ordine", _=>game
+        "songClues"=>"Indovina la canzone dagli indizi", "mime"=>"Mimo", "person"=>"Indovina chi sono", "order"=>"Metti in ordine", _=>game
     };
 
     private static async Task BeginBoard(NpgsqlConnection db,Match m,RequestInfo info)
@@ -132,7 +132,8 @@ public sealed partial class Rooms
         {
             bool dedicated=game=="music" && info.SongArchive || game=="person" && info.SongClues;
             var selection=info.Sources==null
-                ? new GameSource(info.Generate && Dynamic(game) && !dedicated ? "ai":"deck",[])
+                // Legacy clients supplied just the general profile. An explicit per-game 0 now means all levels.
+                ? new GameSource(info.Generate && Dynamic(game) && !dedicated ? "ai":"deck",[],Difficulty:profile.Difficulty)
                 : Selection(info,game);
             if(selection.Mode=="ai")
             {
@@ -149,7 +150,7 @@ public sealed partial class Rooms
         b.SongArchive=info.SongArchive;
         if(!b.Options.Weights.ContainsKey("music")) b.Player="";
         if(b.Player.Length>128) throw Fault.Invalid("Seleziona un lettore valido.");
-        if(b.SongClues || b.SongArchive)
+        if(b.SongClues || b.SongArchive || b.Options.Weights.ContainsKey("songClues"))
             await PickSong(db,m,profile,"",b.Player,b.EchoSong,0,b.MusicConsent);
         if(b.Options.Weights.ContainsKey("music") && !b.SongArchive)
         {
@@ -249,6 +250,7 @@ public sealed partial class Rooms
             var failed=board.Schedule[m.Turn];
             board.Notice=GameName(failed)+" · "+(Selection(board,failed).Mode=="ai"
                 ? "Generazione non riuscita. Controlla ChatGPT e le istruzioni, poi riprova."
+                : failed=="songClues" ? "Controlla le canzoni approvate nei mazzi scelti, poi riprova."
                 : failed=="music" || UsesSongSheet(board,failed)
                     ? "Controlla brani disponibili, schede e lettore, poi riprova."
                     : failed=="morph" ? "Controlla le foto dei personaggi approvati e i filtri, poi riprova."

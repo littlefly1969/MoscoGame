@@ -245,7 +245,7 @@ async function smoke() {
     await tv.goto(base+'/tv');
     await button(tv,'Mostra codice TV');
     const pair = await tv.locator('.tv-code').innerText();
-    await host.getByText('Dispositivi e regole',{exact:true}).click();
+    await host.getByText('Dispositivi',{exact:true}).click();
     await host.getByLabel('Nome del nuovo pulsante').fill('Rosso');
     await button(host,'Registra pulsante');
     await host.getByLabel('Token mostrato una sola volta').waitFor();

@@ -37,7 +37,11 @@ async function profile() {
     await host.getByText('Le mie risorse', { exact: true }).click();
     const settings = host.locator('.resources');
     assert.equal(await settings.getByRole('button',{name:/volti e maschere/i}).count(),0);
-    await settings.getByRole('navigation', {name:'Risorse della regia'}).getByRole('button',{name:'ChatGPT personale',exact:true}).click();
+    const resourcesMenu=settings.getByRole('navigation', {name:'Risorse della regia'});
+    await resourcesMenu.waitFor();
+    assert.deepEqual(await resourcesMenu.getByRole('button').allTextContents(),
+      ['TV','Pulsanti ESP32','Telecomando Echo','Lettori audio','ChatGPT personale']);
+    await resourcesMenu.getByRole('button',{name:'ChatGPT personale',exact:true}).click();
     // Simulate only the remote account. No real OAuth exchange or usage.
     let probes = 0, checks = 0;
     await host.route('**/api/chat', route => route.fulfill({ json: {
@@ -106,7 +110,7 @@ async function profile() {
     await button(phone, 'Unisciti alla squadra Sud').click();
     await tv.goto(origin + '/tv');
     await button(tv, 'Mostra codice TV').click();
-    await host.getByText('Dispositivi e regole', { exact: true }).click();
+    await host.getByText('Dispositivi', { exact: true }).click();
     await host.getByLabel('Codice visualizzato sulla TV').fill(await tv.locator('.tv-code').innerText());
     await button(host, 'Associa TV').click();
     await tv.locator('.tv-game .invite-qr').waitFor();
@@ -135,7 +139,6 @@ async function profile() {
     await start.getByText(guidance, { exact: true }).waitFor();
     await difficulty(start).selectOption('3');
     await topic(start).fill(customTopic);
-    await button(start,'Personalizza · Domande').click();
     await start.getByLabel('Istruzioni · Domande').fill(turnGuidance);
     async function attempt(card) {
       await connector.poll();

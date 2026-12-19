@@ -178,6 +178,14 @@ def exercise(case):
     case.assertEqual([c["id"] for c in saved if c["state"] == "approved"], [sample["id"]])
     case.assertFalse(get(user=other)["cards"])
     case.assertIsNone(link.poll())
+    # A short mixed batch must not be sent as six easy words.
+    batch_id = post("", {**setup, "target": 6, "difficulty": 0})["id"]
+    for level in range(1,4):
+        task = claim()
+        case.assertEqual((task["difficulty"],task["words"]["count"]), (level,2))
+        link.result(task,group(word(40+level*2),word(41+level*2)))
+    wait(lambda: batch()["state"]=="complete")
+    case.assertEqual([c["difficulty"] for c in get()["cards"] if c["batch"]==batch_id], [1,1,2,2,3,3])
     print("OK: partial word batches, bounded retries, pause, resume, cancellation, ownership, word edits, stale and concurrent approvals.")
 
 

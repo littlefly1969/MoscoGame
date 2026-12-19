@@ -1,16 +1,16 @@
 import { ArrowRight, Clipboard, KeyRound, Monitor, Plus, Settings2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, message, type Game, type GenerationProfile, type Move, type RoomView, type Team, type VisibilityRule } from './api';
+import { api, message, type Game, type Trials, type GenerationProfile, type Move, type RoomView, type Team, type VisibilityRule } from './api';
 import { getCode, makeQr, Notice } from './ui';
 import { games } from './visuals';
-import { GameOptions, gameIds } from './GameOptions';
+import { gameIds } from './GameOptions';
 import { guidanceIssue, RoundSourcesPanel, useRoundSources } from './RoundSources';
-import { PolicyEditor, initialPolicies } from './GamePolicies';
+import { TrialEditor, defaultsFor, initialPolicies } from './GamePolicies';
 import { PortraitSource } from './PortraitSource';
 import { Screens } from './Screens';
 import { family, GenerationPanel, useChatSettings } from './Generation';
 import { SketchSource, emptyFilter } from './Sketch';
-import { BoardEditor, defaults, GameChoice, TeamInstructions, WordPasses, type GameAvailability } from './Board';
+import { BoardEditor, defaults, GameChoice, TeamInstructions, type GameAvailability } from './Board';
 
 type Controls = {
   room: RoomView;
@@ -137,21 +137,22 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const { players, status } = usePlayers(!!room.lab);
   const labMusicConsent = room.lab && music ? labConsent : undefined;
   const [freeChoice,setFreeChoice] = useState(true);
-  const [seconds, setSeconds] = useState(games.quiz.seconds);
-  const [responseSeconds, setResponseSeconds] = useState(games.quiz.response);
+  const [trials,setTrials]=useState<Trials>(room.trialSettings??{});
+  const rule=(id:Game)=>trials[id]??defaultsFor(id);
+  const {seconds,responseSeconds,passes}=rule(game);
   const [rounds, setRounds] = useState(3);
-  const [passes, setPasses] = useState(room.wordPasses);
+
   const [policies, setPolicies] = useState(room.policies ?? initialPolicies);
   const editor=useRoundSources(room, automatic, game, board, rounds);
   const uses=(id:Game)=>automatic ? !!board.weights[id] : game===id;
   const [sketchFilter,setSketchFilter]=useState(emptyFilter);
-  const morph=game==='morph';
+
   const usesMorph=uses('morph');
   const usesSketch=uses('sketch');
-  const songClues=uses('person') && editor.choice('person')==='songClues';
+  const songClues=game==='songClues' && !automatic;
   const songArchive=music && editor.choice('music')==='songArchive';
   const archive = editor.archive;
-  const morphRow = editor.rows.find(row=>row.id==='morph');
+
   const generate = editor.ai.length>0;
   const musicAI = editor.ai.includes('music');
   const needsConsent = musicAI || songArchive;
@@ -163,7 +164,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const initial = room.phase === 'lobby';
   const publicGame = games[game].public;
   const simultaneous = game === 'order';
-  const progressive = game === 'sketch' || game === 'person';
+
   const currentIndex = room.teams.findIndex(team => team.id === room.currentTeamId);
   const nextTeam = room.teams[(initial ? 0 : currentIndex + 1) % room.teams.length];
   const nextMembers = room.members.filter(member => member.teamId === nextTeam?.id);
@@ -212,7 +213,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
       {initial && <label className="mode-selector">Modalità di gioco
         <select value={automatic ? 'board' : 'manual'} onChange={event=>{
           setAutomatic(event.target.value==='board'); editor.setCardId(''); setGame('quiz'); clearConsent();
-          setSeconds(games.quiz.seconds); setResponseSeconds(games.quiz.response);
+
         }}>
           <option value="board">Tabellone automatico</option>
           <option value="manual">Regia manuale</option>
@@ -220,6 +221,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
       </label>}
       {initial && editor.inventory?.games.every(g=>g.decks.every(d=>!d.count)) &&
         <p className="hint">Nessuna carta disponibile. Importa un mazzo in «Carte e archivi» oppure collega ChatGPT e scegli «AI dinamica» per una prova compatibile.</p>}
+      {automatic && <h3>Impostazioni generali del tabellone</h3>}
       {initial && <LobbyMode field="turnMode" room={room} send={send} disabled={disabled || starting}/>}
       <form className="stack" onSubmit={event => {
         event.preventDefault();
@@ -227,14 +229,15 @@ export function StartPanel({ room, send, disabled }: Controls) {
         setStarting(true);
         const activeProfile = profile.audience.trim() ? profile : { ...profile, audience: (room.generationProfile ?? family).audience };
         void send(automatic ? {
-          type:'board',board:{...board,rotate:room.turnMode !== 'team'},rounds,sketchFilter:usesSketch?sketchFilter:undefined,policies,profile:activeProfile,sources:editor.sources,
+          type:'board',trials:Object.fromEntries(editor.rows.map(({id})=>[id,rule(id)])),
+          board:{...board,wordPasses:rule('words').passes,sketchSeconds:rule('sketch').seconds,rotate:room.turnMode !== 'team'},rounds,sketchFilter:usesSketch?sketchFilter:undefined,policies,profile:activeProfile,sources:editor.sources,
           songClues, songArchive, labMusicConsent, musicConsent: needsConsent && musicConsent, echoSong, playerId: music ? playerId : undefined,
           ...(usesMorph ? archive.move : {})
         } : {
           playerId: music ? playerId : undefined,
           profile: activeProfile, provider: generate ? 'chatgpt' : undefined,
           songClues, songArchive, labMusicConsent, echoSong, musicConsent: needsConsent ? musicConsent : undefined,
-          type: 'start', game, sketchFilter:usesSketch?sketchFilter:undefined, memberId: publicGame ? undefined : selectedExecutor || undefined, seconds, passes: game === 'words' ? passes : undefined,
+          type: 'start', game, trials:{[game]:rule(game)}, sketchFilter:usesSketch?sketchFilter:undefined, memberId: publicGame ? undefined : selectedExecutor || undefined, seconds, passes: game === 'words' ? passes : undefined,
           responseSeconds: publicGame && !simultaneous ? responseSeconds : undefined, rounds: initial ? rounds : undefined,
           policies, generate, sources:editor.sources, cardId:editor.cardId||undefined,
           ...(usesMorph ? archive.move : {}),
@@ -250,8 +253,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
             {gameIds.map(id=><GameChoice key={id} id={id} central={central} selected={id===game} availability={availability}
               choose={()=>{
                 setGame(id);
-                setSeconds(id === 'morph' ? 30 : games[id].seconds);
-                setResponseSeconds(games[id].response);
+
                 clearConsent();
                 editor.setCardId('');
               }}/>)}
@@ -260,19 +262,14 @@ export function StartPanel({ room, send, disabled }: Controls) {
             <strong>{songClues ? 'Indovina la canzone dagli indizi' : games[game].title}</strong>
             <p>{songClues ? 'Scopri il titolo con cinque indizi progressivi, senza ascoltare il brano.'
               : central && game === 'quiz' ? 'Risponde la squadra che si prenota per prima.' : games[game].description}</p>
-            {game === 'person' && <p>Il punteggio scende da 5 a 1 e si ferma alla prenotazione.</p>}
-            {music && <p>Per giocare senza audio scegli «Indovina chi sono» e poi «Canzoni dagli indizi» come fonte.</p>}
-            {simultaneous && <p>Ogni ordine esatto vale 3 punti. La velocità non dà punti extra.</p>}
+
           </div>
           {!publicGame && <TeamInstructions room={room}/>}
           {(game === 'draw' || game === 'mime') && !pairAvailable &&
             <Notice error>Servono due persone nella squadra di turno. Contano anche i giocatori senza telefono.</Notice>}
-          <p className="hint">{playHint(game, central)}</p>
+          <p className="hint">{publicGame ? playHint(game,central) : rule(game).spoken ? 'Rispondete a voce e premete «Risposto».' : game==='words'?'Descrivi la parola senza pronunciare i termini vietati.':game==='draw'?'Premi «Risposto» entro il tempo.':playHint(game,central)}</p>
           <div className="start-settings">
-            <label>{morph ? 'Fotogrammi (s)' : 'Durata (s)'}<input type="number" min={morph ? 4 : progressive ? 10 : 1} max={morph ? 60 : progressive ? 180 : 600}
-              value={Number.isFinite(seconds) ? seconds : ''} onChange={event => setSeconds(event.target.valueAsNumber)} required /></label>
-            {publicGame && !simultaneous && <label>Risposta (s)<input type="number" min={1} max={180} value={responseSeconds} onChange={event => setResponseSeconds(event.target.valueAsNumber)} required /></label>}
-            {game === 'words' && <WordPasses value={passes} change={setPasses} />}
+
             {initial && <label>Giri<input type="number" min={1} max={20} value={rounds} onChange={event => setRounds(event.target.valueAsNumber)} required /></label>}
             {!publicGame && room.turnMode !== 'team' && <label>Esecutore<select value={selectedExecutor} onChange={event => setExecutor(event.target.value)}>
               <option value="">Automatico</option>
@@ -281,26 +278,33 @@ export function StartPanel({ room, send, disabled }: Controls) {
           </div>
           </>}
           <RoundSourcesPanel editor={editor} automatic={automatic} onMusicChange={clearConsent}
-            portraitPanel={morphRow && <PortraitSource source={archive}
-              quota={morphRow.quota} refresh={editor.refresh}/>}/>
-          {usesSketch && <SketchSource value={sketchFilter} change={setSketchFilter} decks={editor.sources.sketch?.decks} />}
-          {uses('words') && <p className="hint">Parole vietate pesca solo dai mazzi selezionati. Prevedi più carte per turno, anche per i salti.</p>}
-          {uses('person') && editor.choice('person')==='deck' && !editor.cardId &&
-            <p className="hint">Indovina chi sono usa le carte con cinque indizi e le schede dei personaggi approvati. Usa Scegli mazzi per limitare la selezione.</p>}
-          {(songClues || songArchive) && <>
-            {!generate && <label>Difficoltà delle canzoni
-              <select value={profile.difficulty} onChange={event => setProfile({...profile,
-                difficulty: Number(event.target.value) as GenerationProfile['difficulty']})}>
-                <option value={1}>Facile</option><option value={2}>Media</option><option value={3}>Difficile</option>
-              </select>
-            </label>}
-            <p className="hint">Il gioco sceglie una scheda approvata vicina alla difficoltà indicata, senza ripetere i brani.
-              {songClues && ' Per gli indizi non serve il lettore audio.'}</p>
-          </>}
-          {usesMorph && starting && <p className="hint" role="status">Preparazione del Morphing in corso. Il tempo partirà a sequenza pronta.</p>}
-          {music && <>
+            summary={id=>{
+              const r=rule(id);
+              return [r.seconds+' s',games[id].public&&id!=='order'?r.responseSeconds+' s per rispondere':'',
+                id==='words'?r.passes+' salti':'','+'+r.points+' pt',id==='music'?players.find(p=>p.id===playerId)?.name:''].filter(Boolean).join(' · ');
+            }}
+            render={id=><>
+              {id==='morph' && <PortraitSource source={archive} quota={editor.inspect(id).quota} refresh={editor.refresh}/>}
+              {id==='sketch' && <SketchSource value={sketchFilter} change={setSketchFilter} decks={editor.inspect(id).source.decks}/>}
+              {id==='words' && <p className="hint">Prevedi più carte per turno, anche per i salti.</p>}
+              {id==='person' && editor.choice(id)==='deck' && <p className="hint">Carte con cinque indizi e schede dei personaggi approvati.</p>}
+              {id==='songClues' && <p className="hint">Cinque indizi senza lettore. I brani già usati in ascolto sono esclusi.</p>}
+              <TrialEditor id={id} rule={rule(id)} change={value=>setTrials(old=>({...old,[id]:value}))}
+                policies={policies} update={setPolicies} reset={()=>{
+                  setTrials(old=>({...old,[id]:defaultsFor(id)}));
+                  const overrides={...policies.overrides};
+                  delete overrides[id];
+                  setPolicies({...policies,overrides});
+                  editor.reset(id);
+                  if(id==='morph') archive.setScope('all');
+                  if(id==='sketch') setSketchFilter(emptyFilter);
+                  if(id==='music'){setPlayerId('');clearConsent();setFreeChoice(true);}
+                }}/>
+              {room.actions.includes('visibility') && <VisibilityEditor game={id} room={room} send={send} disabled={disabled||starting}/>}
+              {id==='morph' && starting && <p role="status">Preparazione del Morphing in corso.</p>}
+              {id==='music' && <>
             <label>Lettore audio
-              <select value={playerReady || echo ? playerId : ''} onChange={event => { setPlayerId(event.target.value); clearConsent(); setFreeChoice(true); }} required>
+              <select value={playerReady || echo ? playerId : ''} onChange={event => { setPlayerId(event.target.value); clearConsent(); setFreeChoice(true); }} required={music}>
                 <option value="">Scegli un lettore</option>
                 {players.map(player => {
                   const unavailable = playerStatus(player, room.id, needsConsent);
@@ -327,28 +331,31 @@ export function StartPanel({ room, send, disabled }: Controls) {
             {room.lab ? <>
               <p className="hint">Il lettore locale riprodurrà audio reale. <a href="/audio" target="_blank" rel="noopener noreferrer">Apri il lettore ↗</a>, carica i file e tieni aperta la TV simulata.</p>
               <label className="check-label">
-                <input type="checkbox" required disabled={!playerReady} checked={labConsent} onChange={event=>setLabConsent(event.target.checked)} />
+                <input type="checkbox" required={music} disabled={!playerReady} checked={labConsent} onChange={event=>setLabConsent(event.target.checked)} />
                 Autorizzo la riproduzione sul lettore locale in simulazione
               </label>
             </> : <p className="hint">Tieni la TV collegata. Assegna l’Echo alla partita in Le mie risorse → Telecomando Echo. {songArchive
               ? 'Echo cerca i brani approvati anche con la lista vuota. La verifica preventiva è facoltativa. Per i file locali, titolo e artista devono corrispondere alla scheda.'
               : musicAI ? 'Per la scelta libera puoi lasciare vuota la lista.' : 'Salva i brani oppure scegli un’altra fonte musicale.'} Per i file locali apri /audio.</p>}
             {songArchive && <label className="check-label">
-              <input type="checkbox" required disabled={!playerReady} checked={musicConsent} onChange={event => setMusicConsent(event.target.checked)} />
+              <input type="checkbox" required={music} disabled={!playerReady} checked={musicConsent} onChange={event => setMusicConsent(event.target.checked)} />
               Autorizzo la riproduzione automatica dei brani dell’archivio {echo ? 'su Echo' : 'sul lettore scelto'} durante la partita.
             </label>}
-          </>}
-          {generate && <>
-            <GenerationPanel game={editor.ai[0]} echoSong={echoSong && musicAI} profile={profile} change={setProfile}
-              byGame={editor.ai.length>1 ? Object.fromEntries(editor.ai.map(id=>[id,settings?.instructions[id]])) : undefined}
-              instructions={settings?.instructions[editor.ai[0]]} />
             {musicAI && <label className="check-label">
               <input type="checkbox" required checked={musicConsent} onChange={event => setMusicConsent(event.target.checked)} />
               {echoSong ? 'Autorizzo la riproduzione automatica su Echo e l’invio a ChatGPT dei titoli e degli artisti già giocati per evitare ripetizioni.'
                 : 'Autorizzo l’invio a ChatGPT dei titoli e degli artisti disponibili sul lettore.'}
             </label>}
+              </>}
+            </>}/>
+
+          {generate && <>
+            <GenerationPanel game={editor.ai[0]} echoSong={echoSong && musicAI} profile={profile} change={setProfile}
+              byGame={editor.ai.length>1 ? Object.fromEntries(editor.ai.map(id=>[id,settings?.instructions[id]])) : undefined}
+              instructions={settings?.instructions[editor.ai[0]]} />
+
           </>}
-          <PolicyEditor game={game} overview={automatic} seconds={seconds} value={policies} change={setPolicies} />
+
           {guideError && <p className="source-warning" role="alert">{guideError}</p>}
           {editor.missing.length>0 && <p className="source-warning" role="status">Carte insufficienti per {editor.missing.join(', ')}.
             Cambia la selezione o aggiungi carte in <a target="_blank" rel="noopener noreferrer" href="/archivi">Carte e archivi ↗</a>.</p>}
@@ -421,7 +428,7 @@ const ruleChoices = {
   audience: { all: 'Tutti', tv: 'TV', executor: 'Esecutore', turn: 'Squadra di turno', opponents: 'Avversarie', booked: 'Squadra prenotata', members: 'Partecipanti' },
 };
 
-export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { refresh: () => Promise<void> }) {
+export function OrganizerPanel({ room, disabled, refresh }: Controls & { refresh: () => Promise<void> }) {
   const [pairCode, setPairCode] = useState('');
   const [teamId, setTeamId] = useState('');
   const [controllerId, setControllerId] = useState('');
@@ -430,21 +437,9 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
   const [messageText, setMessageText] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [game, setGame] = useState<Game>('quiz');
-  const [rules, setRules] = useState<VisibilityRule[]>([]);
-  const [rule, setRule] = useState<VisibilityRule>({ content: 'forbidden', phase: 'playing', audience: 'opponents' });
+
   const blocked = disabled || busy;
-  const profile = room.visibilityProfiles?.find(item => item.game === game);
-  const executorOnly = (candidate:VisibilityRule) => (game==='mime' || game==='draw')
-    && candidate.phase!=='closed' && (candidate.content==='answer' || candidate.content==='prompt');
-  const updateRule = (next:VisibilityRule) => setRule(executorOnly(next) ? {...next,audience:'executor'} : next);
-  useEffect(() => {
-    const current = profile?.rules ?? [];
-    setRules(current.filter(item=>game==='words' ? item.phase==='closed' : !executorOnly(item) || item.audience==='executor'));
-    if (game === 'words') setRule({ content: 'answer', phase: 'closed', audience: 'all' });
-    else if (game==='draw') setRule({content:'drawing',phase:'playing',audience:'all'});
-    else if (game==='mime') setRule({content:'answer',phase:'playing',audience:'executor'});
-  }, [game, profile?.version]);
+
 
   const run = async (operation: () => Promise<void>) => {
     setBusy(true);
@@ -504,7 +499,7 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
 
   return (
     <details className="sheet organizer-panel" onToggle={event => { if (!event.currentTarget.open) setToken(''); }}>
-      <summary><Settings2 size={20} aria-hidden="true" />{room.lab ? 'Regole' : 'Dispositivi e regole'}</summary>
+      <summary><Settings2 size={20} aria-hidden="true" />Dispositivi</summary>
       <div className="stack organizer-controls">
         {error && <Notice error>{error}</Notice>}
         {messageText && <Notice>{messageText}</Notice>}
@@ -558,12 +553,35 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
         {paired && <p className="hint">{assigned ? 'Pulsante assegnato · ' + assigned.name + (central ? ' · inattivo' : (room.activeDeviceTeams ?? room.deviceTeams).includes(teamId) ? ' · online' : ' · telefono ufficiale attivo') : 'Associazione temporanea della versione precedente, valida 12 ore dalla creazione.'}</p>}
         {!paired && selected && !selected.roomId && !selected.online && <p className="hint">Nessun segnale recente. Controlla la scheda prima di sostituire il telefono.</p>}
         </>}
+
+      </div>
+    </details>
+  );
+}
+
+function VisibilityEditor({game,room,send,disabled:blocked}:Controls & {game:Game}) {
+  const [messageText,setMessageText]=useState('');
+  const [rules, setRules] = useState<VisibilityRule[]>([]);
+  const [rule, setRule] = useState<VisibilityRule>({ content: 'forbidden', phase: 'playing', audience: 'opponents' });
+  const profile = room.visibilityProfiles?.find(item => item.game === game);
+  const executorOnly = (candidate:VisibilityRule) => (game==='mime' || game==='lips' || game==='draw')
+    && candidate.phase!=='closed' && (candidate.content==='answer' || candidate.content==='prompt');
+  const updateRule = (next:VisibilityRule) => setRule(executorOnly(next) ? {...next,audience:'executor'} : next);
+  useEffect(() => {
+    const current = profile?.rules ?? [];
+    setRules(current.filter(item=>game==='words' ? item.phase==='closed' : !executorOnly(item) || item.audience==='executor'));
+    if (game === 'words') setRule({ content: 'answer', phase: 'closed', audience: 'all' });
+    else if (game==='draw') setRule({content:'drawing',phase:'playing',audience:'all'});
+    else if (game==='mime'||game==='lips') setRule({content:'answer',phase:'playing',audience:'executor'});
+  }, [game, profile?.version]);
+  return <details>
+    <summary>Visibilità avanzata</summary>
+    {messageText && <p role="status">{messageText}</p>}
         {room.actions.includes('visibility') && <div className="stack">
           <h3>Visibilità dalla prossima prova</h3>
           <p className="hint">Profilo v{profile?.version ?? 1}. Se togli tutte le regole di un contenuto, tornano quelle predefinite. Per le prove pubbliche la soluzione resta segreta fino alla chiusura.</p>
-          <label>Gioco<select value={game} onChange={event => { setGame(event.target.value as Game); setRules([]); }}><GameOptions /></select></label>
-          {game === 'words' && <p className="hint">Durante la prova la carta è riservata a chi descrive e agli avversari. Puoi cambiare la visibilità a carta chiusa.</p>}
-          {(game==='draw' || game==='mime') && <p className="hint">Prima della chiusura solo l’esecutore vede il soggetto.
+          {game === 'words' && <p className="hint">Durante la prova la soluzione resta nascosta ai compagni. Qui puoi cambiare la visibilità a carta chiusa.</p>}
+          {(game==='draw' || game==='mime' || game==='lips') && <p className="hint">Prima della chiusura solo l’esecutore vede il soggetto.
             {game==='draw' && ' Se si usa un foglio digitale, i tratti sono sempre visibili sulla TV e sul telefono scelto.'}</p>}
           <div className="start-settings">
             {(Object.keys(ruleChoices) as (keyof VisibilityRule)[]).map((field, index) =>
@@ -591,7 +609,5 @@ export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { r
             </li>)}
           </ul>}
         </div>}
-      </div>
-    </details>
-  );
+  </details>;
 }

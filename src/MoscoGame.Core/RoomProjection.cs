@@ -30,7 +30,8 @@ public static partial class Engine
                 b.Due is {} due && match.Phase!="suspended" && match.CancelVote==null && match.Phase!="finished"
                     ? (int)Math.Clamp((due-now).TotalMilliseconds,0,60000) : null,b.Notice,[..b.ReadyTeamIds]) : null,
             Id = match.Id, Name = match.Name, OwnerId = match.OwnerId, ViewerId = actorId,
-            SongClues = match.Game=="person" && (match.Board?.SongClues==true || match.Card?.SongFacts!=null),
+            Trial = match.ActiveTrial,
+            SongClues = match.Game=="songClues" || match.Game=="person" && (match.Board?.SongClues==true || match.Card?.SongFacts!=null),
             SongArchive = match.Game=="music" && (match.Board?.SongArchive==true || match.Card?.SongFacts!=null),
             Phase = match.Phase, Game = match.Game, Revision = match.Revision, TeamId = teamId,
             Teams = match.Teams.Select(CopyTeam).ToList(),
@@ -49,7 +50,7 @@ public static partial class Engine
                 ? ProjectSimultaneous(match, (SimultaneousModule)Module(match.Game)) : [],
             RemainingMs = Milliseconds(remainingTotal), ResponseRemainingMs = Milliseconds(CurrentResponse(match, now)),
             CorrectionTeamId = actions.Contains("correctLast") ? match.LastError!.TeamId : "",
-            WordPasses = match.Board?.Options.WordPasses ?? match.Timings.Find(t => t.Game == "words")?.Passes
+            WordPasses = match.Trials.GetValueOrDefault("words")?.Passes ?? match.Board?.Options.WordPasses ?? match.Timings.Find(t => t.Game == "words")?.Passes
                 ?? WordsModule.DefaultPasses,
             RemainingPasses = match.RemainingPasses, Turn = match.Turn, Rounds = match.Rounds,
             Round = match.Turn > 0 ? (match.Turn - 1) / match.Teams.Count + 1 : 0,
@@ -128,7 +129,8 @@ public static partial class Engine
             if (!delegated && match.Phase=="boardBlocked" && (owner || official)) actions.Add("retryBoard");
             if (match.Phase=="boardReady" && owner && match.ControlMode=="officials" && match.Board!.ReadyTeamIds.Count>0)
                 actions.Add("forceReady");
-            if (match.Phase=="boardReady" && official && !match.Board!.ReadyTeamIds.Contains(teamId))
+            if (match.Phase=="boardReady" && official && !match.Board!.ReadyTeamIds.Contains(teamId)
+                && (match.Board.Options.Confirmation!="executor" || teamId==match.CurrentTeamId))
                 actions.Add("confirmReady");
             return actions;
         }
@@ -225,7 +227,7 @@ public static partial class Engine
         // A pause cannot be rejected or scored while silence is unconfirmed.
         if (match.Phase == "musicPause" && match.PauseVote is not null) return;
         var subject = teamId == SubjectTeamId(match);
-        if (match.Game == "draw")
+        if (match.Game == "draw" || Spoken(match))
         {
             if (subject && match.Phase == "playing") actions.Add("answered");
             if (!subject && match.Phase == "verdict" && match.Proposal is not null)
@@ -242,7 +244,7 @@ public static partial class Engine
         else if (match.Game is "mime" or "lips" && match.Phase is "verdict" or "playing")
         {
             if (subject && match.Phase == "playing") actions.Add("submit");
-            AddVerdictActions(match.Proposal, subject, teamId, actions);
+            if(match.ActiveTrial?.Confirm!=false) AddVerdictActions(match.Proposal, subject, teamId, actions);
         }
         else if (subject && match.Phase == "answering")
         {
@@ -336,7 +338,7 @@ public static partial class Engine
 
         var answerVisible = Show("answer") && !(card.Game == "music" && match.RoundOutcome == "cancelled");
         var promptVisible = Show("prompt") && (IsPublic(match) || answerVisible);
-        int duration = Math.Max(1,Milliseconds(match.InitialTotalTicks)*9/10);
+        int duration = Math.Max(1,Milliseconds(match.InitialTotalTicks)*90/(match.ActiveTrial?.Pace ?? 100));
         return new CardView
         {
             Sketch = card.Game=="sketch" && card.Ink!=null && Show("drawing")
@@ -344,11 +346,11 @@ public static partial class Engine
                     Math.Clamp(Milliseconds(match.InitialTotalTicks-totalTicks),0,duration),match.Phase=="playing") : null,
             // A drawing or word prompt can itself be the secret.
             Prompt = promptVisible ? card.Prompt : "",
-            Items = card.Game == "order" ? [.. match.OrderOptions] : !promptVisible ? [] : card.Game == "person" && phase != "closed"
-                ? card.Items.Take(PartyGameRules.RevealCount(card.Items.Count, match.InitialTotalTicks, totalTicks)).ToList()
+            Items = card.Game == "order" ? [.. match.OrderOptions] : !promptVisible ? [] : (card.Game is "person" or "songClues" || card.Game=="guillotine" && match.ActiveTrial?.Sequential==true) && phase != "closed"
+                ? card.Items.Take(Clues(match,totalTicks)).ToList()
                 : [.. card.Items],
             MaskedWords = card.Game == "discover" && promptVisible
-                ? DiscoverModule.Board(card.Answer, match.Turn, match.InitialTotalTicks, totalTicks, answerVisible) : [],
+                ? DiscoverModule.Board(card.Answer, match.Turn, match.InitialTotalTicks, RevealRemaining(match,totalTicks), answerVisible) : [],
             Answer = answerVisible ? card.Answer : "",
             Variants = answerVisible ? [.. card.Variants] : [],
             Explanation = answerVisible ? card.Explanation : "",
@@ -363,11 +365,13 @@ public static partial class Engine
         // Enforce the live card boundary even for saved rooms with older custom profiles.
         if (match.Game == "words" && phase != "closed" && content is "answer" or "forbidden" or "prompt")
             return actorId.Length > 0 && actorId == Controller(match)
-                || teamId.Length > 0 && teamId != match.CurrentTeamId;
+                || match.ActiveTrial?.Opponents!=false && teamId.Length > 0 && teamId != match.CurrentTeamId;
         if (match.Game == "draw" && content == "drawing" && (actorId == "tv" || actorId == match.DrawingMemberId)) return true;
+        if(phase!="closed" && actorId!="tv" && actorId!=match.OwnerId && match.ActiveTrial?.Phones==false
+            && IsPublic(match) && match.Game!="order" && content is "frame" or "prompt" or "drawing") return false;
         if (match.Game == "morph" && content == "frame" && phase != "closed") return true;
         if (match.Game == "order" && content == "prompt") return true;
-        if (match.Game is "mime" or "draw" && phase != "closed" && (content is "answer" or "prompt"))
+        if (match.Game is "mime" or "draw" or "lips" && phase != "closed" && (content is "answer" or "prompt"))
             return actorId.Length > 0 && actorId == Controller(match);
         if (content == "answer" && phase != "closed" && IsPublic(match))
         {
@@ -404,8 +408,8 @@ public static partial class Engine
             "In Parole vietate puoi personalizzare solo la visibilità a carta chiusa.");
         Require(!module.Public || move.Rules.All(rule => rule.Content != "answer" || rule.Phase == "closed"),
             "Nelle prove pubbliche la soluzione è disponibile solo dopo la chiusura.");
-        Require(module.Key is not ("mime" or "draw") || move.Rules.All(rule => (rule.Content is not ("answer" or "prompt")) || rule.Phase == "closed" || rule.Audience == "executor"),
-            "Nel Mimo e nel Disegno il soggetto è visibile soltanto all’esecutore prima della chiusura.");
+        Require(module.Key is not ("mime" or "draw" or "lips") || move.Rules.All(rule => (rule.Content is not ("answer" or "prompt")) || rule.Phase == "closed" || rule.Audience == "executor"),
+            "Nel Mimo, nella Lettura delle labbra e nel Disegno il soggetto è visibile soltanto all’esecutore prima della chiusura.");
         var current = match.VisibilityProfiles.Find(profile => profile.Game == module.Key);
         var updated = new GameVisibility { Game = module.Key, Version = (current?.Version ?? 1) + 1, Rules = move.Rules };
         match.VisibilityProfiles.RemoveAll(profile => profile.Game == module.Key);

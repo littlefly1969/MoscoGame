@@ -153,6 +153,11 @@ CREATE TABLE IF NOT EXISTS echo_remotes (
     room_id text REFERENCES rooms ON DELETE SET NULL, UNIQUE(owner_id,name)
 );
 
+-- Opaque binding between an ASK device and a specific native connector output.
+ALTER TABLE echo_remotes ADD COLUMN IF NOT EXISTS voice_key text;
+ALTER TABLE echo_remotes ADD COLUMN IF NOT EXISTS voice_output text;
+CREATE UNIQUE INDEX IF NOT EXISTS echo_voice_key ON echo_remotes(voice_key) WHERE voice_key IS NOT NULL;
+
 -- Only the reviewed person record and committed portraits survive publication.
 CREATE TABLE IF NOT EXISTS person_batches (
     id text PRIMARY KEY, owner_id text NOT NULL REFERENCES accounts ON DELETE CASCADE,

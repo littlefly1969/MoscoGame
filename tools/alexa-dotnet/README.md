@@ -107,8 +107,9 @@ normalization, authenticated profile encryption and mock HTTP enrollment, cookie
 CSRF, device discovery, Italian music validation and pause serialization. Amazon enrollment and actual
 device playback must be tested separately with the owner's account and Echo.
 No external packages are required. The old local-PC catalog connector is unchanged.
-Speech and push notifications are intentionally not exposed by this server worker:
-the existing game contract requires only player polling and musical controls.
+The optional [Italian development Skill](../alexa-skill/README.md) adds one fixed launch command on a paired, single Echo.
+The phone chooses voice or text per answer. The worker accepts no arbitrary speech, microphone input or transcriptions.
+Amazon sends signed requests to the game server. Keep the invocation name in sync with the fixed Italian launch command.
 
 ## Protocol references
 Independent implementation informed by publicly documented/source-visible behavior:

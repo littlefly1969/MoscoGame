@@ -4,6 +4,8 @@ using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using MoscoGame.Api;
 
+VoiceTests.Run();
+
 // No real credentials, network calls or Echo commands.
 var handler = new CatalogHandler();
 using var client = new HttpClient(handler);

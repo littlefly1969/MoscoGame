@@ -92,6 +92,7 @@ export type Move = {
 };
 
 export type RoomView = RoomSummary & {
+  voiceAvailable?: boolean;
   turnMode: 'auto' | 'team';
   controlMode: 'officials' | 'organizer';
   correctionTeamId: string;

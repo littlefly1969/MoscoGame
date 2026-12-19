@@ -99,7 +99,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
 
     // A transfer can invalidate the session between authentication and a
     // locked command or a fresh view. The seat ID survives, its secret does not.
-    private static async Task VerifyGuest(NpgsqlConnection db,string id,Actor actor)
+    internal static async Task VerifyGuest(NpgsqlConnection db,string id,Actor actor)
     {
         if (actor.Role == "guest" && await db.Scalar("""
             SELECT guest_id FROM sessions WHERE guest_id=$1 AND room_id=$2 AND digest=$3 AND expires>clock_timestamp()
@@ -144,6 +144,9 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         json["isOwner"] = m.OwnerId == actor.Id;
         json["code"] = lab ? "" : code;
         if (lab) json["lab"]=true;
+        var respondent=v.AnswerTeamId.Length>0?v.AnswerTeamId:v.CurrentTeamId;
+        if(!lab && AlexaSkill.Allowed(v,respondent) && AlexaRequests.ValidId(config["MOSCO_ALEXA_SKILL_ID"])
+            && await AlexaSkill.Assigned(db,id)!=null) json["voiceAvailable"]=true;
         json["deviceTeams"] = JsonSerializer.SerializeToNode(deviceTeams);
         json["activeDeviceTeams"] = JsonSerializer.SerializeToNode(activeDeviceTeams);
         if (actor.Id == m.OwnerId)

@@ -24,7 +24,7 @@ internal sealed class Regia : IDisposable
             uri.AbsolutePath!="/"||uri.Query!=""||uri.Fragment!="")throw new AlexaFailure("origine regia non valida");
         return uri.GetLeftPart(UriPartial.Authority);
     }
-    internal async Task<JsonElement> Post(bool player,string operation,CancellationToken ct,object? body=null)
+    internal async Task<JsonElement> Post(bool player,string operation,CancellationToken ct,object? body=null,Device? output=null)
     {
         if(player ? operation is not ("poll" or "ack") : operation is not ("identify" or "activate" or "listen" or "ack"))
             throw new AlexaFailure("operazione regia non valida");
@@ -32,6 +32,13 @@ internal sealed class Regia : IDisposable
         request.Headers.TryAddWithoutValidation("Authorization","Bearer "+token);
         request.Headers.TryAddWithoutValidation("X-Mosco","1");
         if(player)request.Headers.TryAddWithoutValidation("X-Mosco-Player",id);
+        if(!player && operation=="listen" && output is {Group:false})
+        {
+            // Bind to this output, without sending its serial or account to MoscoGame.
+            var marker=System.Security.Cryptography.HMACSHA256.HashData(
+                Encoding.UTF8.GetBytes(token),Encoding.UTF8.GetBytes("voice:"+output.Serial));
+            request.Headers.TryAddWithoutValidation("X-Mosco-Voice",Convert.ToHexString(marker));
+        }
         request.Content=JsonContent.Create(body??new{});
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(player?1800:operation=="listen"?23000:7000);
@@ -230,6 +237,7 @@ internal static class Program
             try{await player.Silence(cleanup.Token);}
             catch{Console.Error.WriteLine("Pausa non confermata: ferma Echo manualmente.");}
         }
+        var pausedForVoice=false;
         async Task Automatic()
         {
             string? previous=null; Outcome? outcome=null; var observed=Stopwatch.StartNew();
@@ -249,6 +257,7 @@ internal static class Program
                     else await gate.WaitAsync(signal);
                     try
                     {
+                        if(command!="paused") pausedForVoice=false;
                         var gap=poll.ElapsedMilliseconds;
                         poll.Restart();
                         if(LostPlayback(gap,player.Active,previous,command))
@@ -292,6 +301,7 @@ internal static class Program
                                     await SafeSilence();
                                     outcome=new("failed",0);
                                 }
+                                pausedForVoice=(command=="paused" && outcome==null) || (command=="pause" && outcome?.state=="paused");
                                 previous=key;observed.Restart();
                                 if(outcome!=null)
                                 {
@@ -333,7 +343,7 @@ internal static class Program
             {
                 try
                 {
-                    var result=await regia.Post(false,"listen",signal);
+                    var result=await regia.Post(false,"listen",signal,output:device);
                     var job=result.Get("job");var requestId=job.Str("requestId");var action=job.Str("action");
                     if(!Regex.IsMatch(requestId,"^[a-f0-9]{32}$"))continue;
                     var accepted=false;
@@ -345,7 +355,16 @@ internal static class Program
                     {
                         try
                         {
-                            if(player?.Active==true)code="busy";
+                            if(action=="voice" && device is {Group:false} && (player?.Active!=true || pausedForVoice))
+                            {
+                                // Bound the time spent under the same gate as the music heartbeat.
+                                using var timeout=CancellationTokenSource.CreateLinkedTokenSource(signal);
+                                timeout.CancelAfter(1800);
+                                await amazon.LaunchGame(device,timeout.Token);
+                                code="requested";
+                                accepted=true;
+                            }
+                            else if(player?.Active==true)code="busy";
                             else if(action is "outputs" or "select")
                             {
                                 using var timeout=CancellationTokenSource.CreateLinkedTokenSource(signal);

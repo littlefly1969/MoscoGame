@@ -96,6 +96,11 @@ def run(case):
     expect(owner.request("POST",url+"/assign",{"roomId":foreign["id"]}),403)
     expect(owner.request("POST",url+"/assign",{"roomId":room["id"]}))
     expect(owner.request("POST",url+"/command",{"action":"speak"}),400)
+    expect(owner.request("POST",url+"/command",{"action":"voice"}),400)
+    expect(stranger.request("POST",url+"/voice",{"code":""}),403)
+    expect(owner.request("POST","/api/alexa/skill",{},mosco=False),400,404)
+    expect(owner.request("POST","/api/rooms/"+room["id"]+"/voice",
+                         {"action":"start","teamId":"other","window":"expired"}),403)
     expect(owner.request("POST",url+"/command",{"action":"next"}),409)
 
     def send():

@@ -3,6 +3,7 @@ import { TurnScores, BoardStage, History, isPreparing } from './Board';
 import { Install, PhoneBar, SeatCode, usePhoneMode } from './Phone';
 import { useScreenWake } from './WakeLock';
 import { labScreen, simulated } from './labClient';
+import { VoiceAnswer } from './VoiceAnswer';
 import { EchoRemote } from './EchoRemote';
 import { ArrowLeft, ArrowRight, Check, ChevronRight, CirclePause, Eye, EyeOff, Flag, LockKeyhole,
   PencilLine, Play, Plus, Radio, RotateCcw, Smartphone, TimerOff, Trophy, Users, VolumeX, X, Zap } from 'lucide-react';
@@ -482,7 +483,7 @@ function GameControls(controls: Controls) {
   if(room.controlMode!=='organizer') {
     if(room.game==='words') return <WordConsole {...controls}/>;
     if(room.simultaneous) return <OrderConsole {...controls}/>;
-    return <Console {...controls}/>;
+    return <Console key={room.window+':'+room.teamId} {...controls}/>;
   }
   if(!room.isOwner) return null;
   const teams=teamControls(controls,['buzz','submit','pass','propose','withdraw','accept','reject']);
@@ -515,7 +516,7 @@ function GameControls(controls: Controls) {
   );
   return <>{teams.map((team,index)=>room.game==='words'
     ? <WordConsole key={team.room.teamId} {...team} summary={index===0}/>
-    : <Console key={team.room.teamId} {...team} summary={index===0}/>)}</>;
+    : <Console key={room.window+':'+team.room.teamId} {...team} summary={index===0}/>)}</>;
 }
 
 function WordConsole({ room, send, disabled,summary=true }: Controls & {summary?:boolean}) {
@@ -600,8 +601,10 @@ function Console({ room, send, disabled,summary=true }: Controls & {summary?:boo
       </>}
       {responding && !canSubmit && <p>La tua squadra risponde dal telefono ufficiale.</p>}
       {canSubmit && <form className="stack" onSubmit={submit}>
+        {room.voiceAvailable && <VoiceAnswer key={room.window+':'+room.teamId}
+          room={room} disabled={disabled} answer={answer} fill={setAnswer}/>}
         <label>Soluzione<input value={answer} maxLength={300} required autoComplete="off" autoCorrect="off" spellCheck={false}
-          enterKeyHint="send" autoFocus={!labScreen && responding} aria-describedby={helpId} onChange={event => setAnswer(event.target.value)} /></label>
+          enterKeyHint="send" autoFocus={!labScreen && responding && !room.voiceAvailable} aria-describedby={helpId} onChange={event => setAnswer(event.target.value)} /></label>
         <p id={helpId} className="hint">{room.game === 'discover'
           ? 'Scrivi la frase esatta, inclusi accenti e punteggiatura.'
           : room.game === 'music' ? 'Scrivi il titolo. Puoi aggiungere o omettere un articolo iniziale italiano. È ammesso un refuso in una parola di almeno cinque lettere. Il solo artista non vale.'

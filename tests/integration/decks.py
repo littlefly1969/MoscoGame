@@ -76,9 +76,7 @@ def archive(case):
     case.assertEqual(cards(True, other), [])
     first = next(c for c in cards(True) if c["answer"] == quiz["answer"])
     case.assertEqual(first["card"]["prompt"], quiz["prompt"])
-    case.assertEqual(first["difficulty"], 3)
-    # Accept the preferred interval but never widen the selected deck.
-    source["quiz"]["difficulty"] = 4
+    case.assertEqual(first["difficulty"], 0)
     case.assertEqual(first["origin"], "import")
     case.assertEqual(first["deck"], "Calcolo")
     selected_ids = {"ids": [first["id"]]}
@@ -104,6 +102,9 @@ def archive(case):
     post("edit", {**metadata(first), "card": quiz, "difficulty": 3})
     first = next(c for c in cards(True) if c["deck"] == "Serata")
     case.assertEqual(first["card"]["prompt"], quiz["prompt"])
+    case.assertEqual(first["difficulty"], 3)
+    # Accept the preferred interval but never widen the selected deck.
+    source["quiz"]["difficulty"] = 4
     post("approve", metadata(first))
     case.move(owner, room, "start", game="quiz", cardId=card_id, sources={"quiz": mode("Calcolo")}, status=403)
     for invalid in [{"mode": "unknown"}, {"mode": "ai", "decks": ["Calcolo"]},

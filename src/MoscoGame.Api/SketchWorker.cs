@@ -99,7 +99,7 @@ public sealed partial class Rooms
                 UPDATE sketch_batches SET produced=produced+$2,attempts=CASE WHEN $2=1 THEN 0 ELSE attempts+1 END,
                     review_revision=review_revision+CASE WHEN $2=0 AND attempts>=2 THEN 1 ELSE 0 END,
                     state=CASE WHEN produced+$2=target THEN 'complete' WHEN $2=0 AND attempts>=2 THEN 'paused' ELSE state END,
-                    reason=CASE WHEN $2=0 AND attempts>=2 THEN 'Tre tentativi consecutivi senza nuovi disegni. Soggetto duplicato.' ELSE '' END
+                    reason=CASE WHEN $2=0 THEN 'sketch:duplicate' ELSE '' END
                 WHERE id=$1 RETURNING state
                 """,job.Batch,n);
             if(state=="complete") await CommitBatchDecision(tx,job.Owner.Id,job.Batch,false);
@@ -119,6 +119,8 @@ public sealed partial class Rooms
                 // Persist a rule ID instead of provider text so it can also be shown with solutions hidden.
                 if(ex is Fault { Report.DrawingIssue: {} issue } && issue.IsValid())
                     reason=$"sketch:{issue.Rule}:{issue.Stroke}";
+                else if(ex is Fault { Report: {Stage:"validate",Reason:"json" or "format" or "rejected"} report })
+                    reason="sketch:failed:"+report.Reason;
                 bool retry=ex is Fault failure && failure.Report?.CanReplace()==true;
                 await db.Exec("""
                     UPDATE sketch_batches SET reason=$3,revision=revision+1,

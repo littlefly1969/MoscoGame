@@ -102,19 +102,22 @@ public sealed partial class Rooms
     }
 
     private record SketchBatchSummary(string Id,string State,string Reason,SketchOptions Options,int Produced,
-        int Revision,bool AutoApprove,bool BeforeRestart,int Approved=0,int Eligible=0);
+        int Revision,bool AutoApprove,bool BeforeRestart,int Attempts,int Approved=0,int Eligible=0);
 
     private static string SketchReason(string reason,bool blind)
     {
         // Never expose arbitrary diagnostics in the masked list.
-        if(reason.StartsWith("sketch:",StringComparison.Ordinal) &&
-            reason.Split(':') is [_,var rule,var position] && int.TryParse(position,out var stroke))
+        var parts=reason.Split(':');
+        if(parts is ["sketch",var rule,var position] && int.TryParse(position,out var stroke))
         {
             var issue=new SketchIssue(rule,stroke);
             if(issue.IsValid()) return $"Controllo disegno · {issue.Describe()} (CHAT_VALIDATE_INVALID).";
         }
+        if(reason=="sketch:duplicate") return "Soggetto già presente in archivio.";
+        if(parts is ["sketch","failed",var code] && code is "format" or "json" or "rejected")
+            return new PlanReport("","validate",code,null,null,0).Describe();
         if(reason=="Controllo carta · dati incompatibili con le regole della prova (CHAT_VALIDATE_INVALID).")
-            return "Disegno non valido (CHAT_VALIDATE_INVALID). Il dettaglio non è disponibile per questo tentativo. Riprendi il lotto per riprovare.";
+            return "Disegno non valido (CHAT_VALIDATE_INVALID). Il dettaglio non è disponibile per questo tentativo.";
         return blind?"":reason;
     }
 
@@ -130,14 +133,14 @@ public sealed partial class Rooms
         {
             var active=batchApprovals.GetValueOrDefault((actor.Id,"sketch"));
             batches=await db.Rows("""
-                SELECT id,state,reason,options::text,produced,review_revision,created<$2
+                SELECT id,state,reason,options::text,produced,review_revision,created<$2,attempts
                 FROM sketch_batches WHERE owner_id=$1 ORDER BY (state IN ('running','paused')) DESC,created DESC
                 """,r=>
                 {
                     var options=Decode<SketchOptions>(r.GetString(3));
                     if(blind) options=options with {Instructions=""};
                 return new SketchBatchSummary(r.GetString(0),r.GetString(1),SketchReason(r.GetString(2),blind),
-                        options,r.GetInt32(4),r.GetInt32(5),active==r.GetString(0),r.GetBoolean(6));
+                        options,r.GetInt32(4),r.GetInt32(5),active==r.GetString(0),r.GetBoolean(6),r.GetInt32(7));
                 },actor.Id,reviewSessionStart);
         }
         finally { reviewGate.Release(); }

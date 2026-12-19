@@ -12,7 +12,7 @@ type Item={id:string;batch:string;ordinal:number;eligible:boolean;difficulty:num
   scope:string;state:keyof typeof states;revision:number};
 type Labels={answer:string;category:string;audience:string};
 type Detail=Labels & {id:string;revision:number;model:string;variants:string[];review:string;note:string;sketch:Sketch};
-type Batch={id:string;state:string;reason:string;revision:number;approved:number;eligible:number;autoApprove:boolean;beforeRestart:boolean;
+type Batch={id:string;state:string;reason:string;attempts:number;revision:number;approved:number;eligible:number;autoApprove:boolean;beforeRestart:boolean;
   options:{topic:string;target:number;scope:string};produced:number};
 type Archive={cards:Item[];batches:Batch[];canPublish:boolean;defaults:string};
 type Submit=(path:string,data:object,action?:'next'|'bulk'|'manual')=>Promise<void>;
@@ -314,6 +314,8 @@ export function SketchArchive({view='all',initialCard='',changed}:{
         {active.beforeRestart && !active.autoApprove && active.approved>0 &&
           <p role="status">Il server si è riavviato dopo l’avvio del lotto. Le carte già approvate restano in gioco.
             Per approvare anche le altre in blocco, scegli «Approva le restanti».</p>}
+        {active.attempts>0 && <p role="status">Tentativi senza nuovi disegni · {active.attempts} su 3.
+          {active.state==='running' && ' '+active.reason+' Il server riprova.'}</p>}
         {active.state==='paused' && (active.reason ? <p role="alert">{active.reason}</p> : names
           ? <p>{diagnosis || 'Nessun errore segnalato.'}</p>
           : <p className="hint">Per vedere eventuali errori usa «Mostra soluzioni» in fondo all’archivio. Anche i dettagli degli errori possono svelare i disegni.</p>)}

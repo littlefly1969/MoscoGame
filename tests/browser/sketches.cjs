@@ -168,10 +168,21 @@ async function run(){
     await button(host,'Aggiorna elenco').click();
     await archive.getByText(/1 da approvare · 4 in gioco/).waitFor();
     await newBatch(10);
-    const failed=await claim();
-    await post('/api/chat/result',{id:failed.id,model,card:null,reviewed:false,report:{
-      model,stage:'validate',reason:'invalid',generationMs:10,reviewMs:20,totalMs:32,
-      drawingIssue:{rule:'bounds',stroke:3}}},token);
+    const failed=new Set();
+    for(let i=0;i<3;i++) {
+      const job=await claim();
+      failed.add(job.id);
+      if(i>0) {
+        await button(host,'Aggiorna elenco').click();
+        await archive.getByText(new RegExp('Tentativi senza nuovi disegni · '+i+' su 3')).waitFor();
+        await button(archive,'Pausa lotto').waitFor();
+      }
+      await post('/api/chat/result',{id:job.id,model,card:null,reviewed:false,report:{
+        model,stage:'validate',reason:'invalid',generationMs:10,reviewMs:20,totalMs:32,
+        drawingIssue:{rule:'bounds',stroke:3}}},token);
+    }
+    assert.equal(failed.size,3);
+    await button(archive,'Riprendi lotto').waitFor();
     await archive.getByText(/tratto 3.*CHAT_VALIDATE_INVALID/).waitFor();
     assert.ok(!(await archive.innerText()).includes('Puoi chiudere la regia'));
     await button(archive,'Mostra tutte le bozze (1)').click();

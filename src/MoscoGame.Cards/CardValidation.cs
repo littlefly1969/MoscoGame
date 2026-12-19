@@ -32,20 +32,28 @@ internal static class CardValidation
         }
     }
 
-    internal static Card Validate(Card input)
+    internal static Card Validate(Card input, bool generated = false)
     {
         var game = Game(input.Game);
-        var prompt = Clean(input.Prompt, 500, "testo");
-        var answer = Clean(input.Answer, 160, "risposta");
-        var explanation = Clean(input.Explanation, 1000, "spiegazione");
+        T Check<T>(string rule, Func<T> validate)
+        {
+            try { return validate(); }
+            catch (InvalidOperationException) when (generated) { throw new CardRuleException(rule); }
+        }
+        InvalidOperationException Error(string rule, string message) =>
+            generated ? new CardRuleException(rule) : new InvalidOperationException(message);
+
+        var prompt = Check("prompt", () => Clean(input.Prompt, 500, "testo"));
+        var answer = Check("answer", () => Clean(input.Answer, 160, "risposta"));
+        var explanation = Check("explanation", () => Clean(input.Explanation, 1000, "spiegazione"));
         List<string> forbidden;
-        try { forbidden = CleanList(input.Forbidden, 5, 64, "parole vietate"); }
+        try { forbidden = Check("forbidden", () => CleanList(input.Forbidden, 5, 64, "parole vietate")); }
         catch (InvalidOperationException ex) when (game == "words")
         { throw new WordValidationException(new(1, "terms"), ex.Message); }
-        var variants = CleanList(input.Variants, 12, 160, "varianti");
+        var variants = Check("variants", () => CleanList(input.Variants, 12, 160, "varianti", generated));
         if (input.Frames is { Count: > 0 })
             throw new InvalidOperationException("Non è possibile importare fotogrammi nelle carte.");
-        var items = CleanList(input.Items, 5, game == "person" ? 240 : 100, "elementi");
+        var items = Check("items", () => CleanList(input.Items, 5, game == "person" ? 240 : 100, "elementi"));
 
         if (game is "words" or "draw" or "mime")
         {
@@ -54,30 +62,30 @@ internal static class CardValidation
             if (prompt.Length == 0)
                 prompt = answer;
             if (Normalize(prompt) != Normalize(answer))
-                throw new InvalidOperationException("Per questa prova testo e risposta devono indicare lo stesso soggetto.");
+                throw Error("subject", "Per questa prova testo e risposta devono indicare lo stesso soggetto.");
         }
 
         if (game == "guillotine") prompt = PartyGameRules.GuillotinePrompt;
         if (game == "person") prompt = PartyGameRules.PersonPrompt;
         if (game == "order" && answer.Length == 0) answer = PartyGameRules.OrderAnswer(items);
 
-        RequireText(answer, "Inserisci una risposta.");
+        if (Normalize(answer).Length == 0) throw Error("answer", "Inserisci una risposta.");
         if (game == "lips")
         {
             answer = answer.Normalize();
             if (!PuzzleFormat.IsValidLips(answer) || prompt.Length != 0)
-                throw new InvalidOperationException("Per Lettura delle labbra inserisci solo la frase in answer (1–6 parole, massimo 48 caratteri) e lascia prompt vuoto.");
+                throw Error("lips", "Per Lettura delle labbra inserisci solo la frase in answer (1–6 parole, massimo 48 caratteri) e lascia prompt vuoto.");
         }
-        else
-            RequireText(prompt, "Inserisci il testo della carta.");
+        else if (Normalize(prompt).Length == 0)
+            throw Error("prompt", "Inserisci il testo della carta.");
 
         if (game == "discover")
         {
             answer = answer.Normalize();
             if (variants.Count != 0)
-                throw new InvalidOperationException("Scova la parola richiede una soluzione esatta, senza varianti.");
+                throw Error("discover", "Scova la parola richiede una soluzione esatta, senza varianti.");
             if (!PuzzleFormat.IsValidDiscover(prompt, answer))
-                throw new InvalidOperationException("Per Scova la parola usa un indizio di massimo 60 caratteri e una frase di 3–9 parole, fino a 12 caratteri ciascuna e 55 in tutto, senza anticiparla nell’indizio.");
+                throw Error("discover", "Per Scova la parola usa un indizio di massimo 60 caratteri e una frase di 3–9 parole, fino a 12 caratteri ciascuna e 55 in tutto, senza anticiparla nell’indizio.");
         }
 
         if (game == "quiz")
@@ -94,7 +102,7 @@ internal static class CardValidation
                     ContainsPhrase(publicText, $"soluzione {normalized}") ||
                     ContainsPhrase(publicText, $"risposta e {normalized}") ||
                     ContainsPhrase(publicText, $"soluzione e {normalized}"))
-                    throw new InvalidOperationException("Il testo pubblico della carta contiene la soluzione.");
+                    throw Error("reveal", "Il testo pubblico della carta contiene la soluzione.");
             }
         }
 
@@ -109,7 +117,7 @@ internal static class CardValidation
         }
         else if (forbidden.Count != 0)
         {
-            throw new InvalidOperationException("Le parole vietate appartengono solo alla prova Parole vietate.");
+            throw Error("forbidden", "Le parole vietate appartengono solo alla prova Parole vietate.");
         }
 
         var result = new Card
@@ -123,7 +131,16 @@ internal static class CardValidation
             Variants = variants.Where(variant => Normalize(variant) != Normalize(answer)).ToList(),
             Items = items
         };
-        PartyGameRules.Validate(result);
+        try { PartyGameRules.Validate(result); }
+        catch (InvalidOperationException ex) when (generated)
+        {
+            throw new CardRuleException(ex.Message switch
+            {
+                "Un indizio rivela la soluzione." => "reveal",
+                "Il criterio non deve elencare tutti gli elementi." => "criterion",
+                _ => game
+            });
+        }
         return result;
     }
 
@@ -169,17 +186,13 @@ internal static class CardValidation
         return string.Join(' ', input.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     }
 
-    private static void RequireText(string text, string message)
-    {
-        if (Normalize(text).Length == 0)
-            throw new InvalidOperationException(message);
-    }
-
-    private static List<string> CleanList(IEnumerable<string>? items, int maximum, int length, string field)
+    private static List<string> CleanList(IEnumerable<string>? items, int maximum, int length, string field, bool mergeAliases = false)
     {
         var values = (items ?? []).Select(value => Clean(value, length, field)).ToList();
         if (values.Count > maximum)
             throw new InvalidOperationException($"Il campo {field} accetta al massimo {maximum} elementi.");
+        // Enforce raw count, length and character limits before removing redundant AI synonyms.
+        if (mergeAliases) values = values.DistinctBy(Normalize).ToList();
         if (values.Any(value => Normalize(value).Length == 0) ||
             values.Select(Normalize).Distinct(StringComparer.Ordinal).Count() != values.Count)
             throw new InvalidOperationException($"Il campo {field} contiene elementi vuoti o ripetuti.");

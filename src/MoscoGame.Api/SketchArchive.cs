@@ -37,6 +37,7 @@ public sealed partial class Rooms
         g.MapPost("/batch/{id}/{action}",async (Identity auth,HttpContext c,Rooms r,string id,string action,SketchDecision? decision)=>
         {
             var actor=await auth.Authenticate(c);
+            if(action=="delete") return await r.DeleteSketchBatch(actor,id,decision?.Revision??0);
             return action is "approve-rest" or "manual"
                 ? await r.ReviewBatch(actor,id,action=="approve-rest",decision?.Revision??0)
                 : await r.SetSketchBatch(actor,id,action);
@@ -59,6 +60,22 @@ public sealed partial class Rooms
             """,id,actor.Id,Encode(options),options.Target)!=1)
             throw new Fault(409,"Completa o annulla il lotto di disegni già attivo.");
         return new {id};
+    }
+
+    private async Task<object> DeleteSketchBatch(Actor actor,string id,int revision)
+    {
+        await using var db=await pool.OpenConnectionAsync();
+        await using var tx=await db.BeginTransactionAsync();
+        if(await db.Scalar("""
+            SELECT id FROM sketch_batches WHERE id=$1 AND owner_id=$2 AND review_revision=$3
+                AND state IN ('complete','cancelled') FOR UPDATE
+            """,id,actor.Id,revision)==null) throw Changed();
+        if(await db.Exec("""
+            DELETE FROM sketch_batches WHERE id=$1 AND NOT EXISTS(
+                SELECT 1 FROM sketches WHERE batch_id=$1 AND state<>'draft')
+            """,id)!=1) throw new Fault(409,"Il lotto contiene disegni approvati o in fase di ridisegno.");
+        await CommitBatchDecision(tx,actor.Id,id,false);
+        return new {deleted=true};
     }
 
     private async Task<object> SetSketchBatch(Actor actor,string id,string action)

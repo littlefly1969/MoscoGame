@@ -176,6 +176,10 @@ Apri **Regia → Carte e archivi** (`/archivi`). Una nuova installazione ha gli 
 | [Morphing](docs/MORPHING.md) | Maschera neutra e foto attive dei Personaggi approvati | No |
 | [Indovina la canzone](docs/PROVA_MUSICALE.md) | Schede musicali approvate o brani del lettore | Sì, per scegliere un brano dal lettore o proporre titolo e artista per Echo |
 
+Ogni proposta AI passa dai controlli della prova prima della revisione e al termine. Il revisore riceve le regole da correggere, senza mostrare le soluzioni in archivio. Per i disegni con verifica visiva il riconoscimento resta alla cieca. Le varianti equivalenti vengono accorpate. Se una proposta viene scartata il server può richiedere sostituzioni al piano personale, fino a tre tentativi consecutivi senza carte nuove. Una carta salvata azzera il conteggio. Errori di accesso, rete o quota mettono subito il lotto in pausa.
+
+Per togliere un lotto fermato o concluso senza carte approvate, selezionalo nel filtro **Lotto**, premi **Elimina lotto** e controlla il numero di bozze prima di confermare. Si eliminano definitivamente anche quelle nascoste dai filtri. I lotti in corso o in pausa e quelli con carte approvate sono protetti. Per i personaggi puoi rimuovere dalla cronologia i lotti annullati rimasti vuoti.
+
 Per **Parole vietate** il server prepara gruppi di massimo sei carte. Se una carta è duplicata o non rispetta le regole, salva le altre bozze valide e chiede solo quelle mancanti alla stessa difficoltà. Dopo tre gruppi consecutivi senza nuove carte il lotto va in pausa. Anche per un lotto avviato prima dell’aggiornamento, scegli **Riprendi lotto** per proseguire con le bozze e le approvazioni già salvate. **Ferma e conserva le carte** chiude definitivamente il lotto.
 
 Per **Disegno** si genera il soggetto che il giocatore deve disegnare. Per **Indovina cosa disegno** si preparano i tratti che verranno mostrati durante la prova. Per i [lotti di personaggi](docs/MORPHING.md#preparare-un-lotto-di-personaggi), se le proposte fotografiche non sono adatte scegli **Solo senza foto → Carica una foto**. Verifica volto e diritti prima di approvare.

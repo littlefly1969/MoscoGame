@@ -114,7 +114,17 @@ public sealed partial class Rooms
         var scope=batch.scope;
         bool enable=kind=="song" && action=="approve-rest" && batch.state=="running";
         int approved=0;
-        if(action=="approve-rest")
+        if(action=="delete")
+        {
+            // Card edits and approvals acquire the same batch lock. Never let
+            // the cascading foreign key remove a playable card.
+            if(batch.state is not ("cancelled" or "complete")) throw Changed();
+            if(await db.Exec("""
+                DELETE FROM prepared_batches WHERE id=$1 AND NOT EXISTS(
+                    SELECT 1 FROM prepared_cards WHERE batch_id=$1 AND state='approved')
+                """,id)!=1) throw new Fault(409,"Il lotto contiene carte approvate.");
+        }
+        else if(action=="approve-rest")
         {
             if(await ApprovingBatch(actor.Id,id,kind)) throw Changed();
             await CheckArchiveScope(db,actor,scope,true);

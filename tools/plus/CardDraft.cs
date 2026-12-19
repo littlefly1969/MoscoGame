@@ -75,6 +75,43 @@ internal static class CardDraft
         catch (WordValidationException error) { return [error.Issue.Describe()]; }
     }
 
+    private static List<Card> Parse(PlanJob job, string raw) =>
+        PlanCards.ParseGenerated(job.Game, raw, job.Choices.Select(choice => choice.Id));
+
+    private static string[] ReviewChecks(string draft, PlanJob job, WordRequest? words)
+    {
+        if (job.People != null) return ReviewChecks(draft, job.People);
+        if (words != null) return ReviewChecks(draft, words);
+        try
+        {
+            if (job.Songbook != null)
+            {
+                using var doc = JsonDocument.Parse(draft, new JsonDocumentOptions { MaxDepth=12, AllowDuplicateProperties=false });
+                SongSheet.Read(doc.RootElement, job.Songbook, job.Difficulty);
+            }
+            else Parse(job, draft);
+            return [];
+        }
+        catch (SketchValidationException ex) { return [ex.Issue.Describe()]; }
+        catch (CardRuleException ex) { return [ex.Issue.Describe()]; }
+        catch (JsonException) { return [new CardIssue("json").Describe()]; }
+    }
+
+    // Only return a reviewed payload. Preserve the wire format, including the
+    // absence of optional fields, when removing equivalent aliases.
+    private static JsonElement Reviewed(PlanJob job, JsonElement card)
+    {
+        var parsed = Parse(job, card.GetRawText());
+        if (parsed.Count == 1 && card.TryGetProperty("variants", out var aliases) &&
+            aliases.GetArrayLength() != parsed[0].Variants.Count)
+        {
+            var clean = System.Text.Json.Nodes.JsonNode.Parse(card.GetRawText())!.AsObject();
+            clean["variants"] = JsonSerializer.SerializeToNode(parsed[0].Variants);
+            return JsonSerializer.SerializeToElement(clean);
+        }
+        return card.Clone();
+    }
+
     internal static async Task<JsonElement> GenerateAsync(OpenAiPlan openAi, OpenAiPlan.Session session, string model,
         PlanJob job, JsonSerializerOptions json, CancellationToken ct, Func<Task>? beforeReview = null, PlanTrace? trace = null)
     {
@@ -102,7 +139,7 @@ internal static class CardDraft
         {
             // The recognition request is independent. No answer, metadata, prompt or previous response.
             trace?.Begin("validate");
-            var sketch=PlanCards.Parse("sketch",candidate);
+            var sketch=Parse(job,candidate).Single();
             trace?.Begin("review");
             var guess=await openAi.CompleteAsync(session,model,
                 "Indovina il soggetto del disegno. Rispondi solo con un nome o una breve frase in italiano entro 100 caratteri. Se non è chiaro scrivi Incerto.",
@@ -115,17 +152,7 @@ internal static class CardDraft
         }
         trace?.Begin("review");
         var reviewInput = JsonSerializer.SerializeToNode(Input(candidate),json)!.AsObject();
-        if (job.People!=null)
-            reviewInput["validation"] = JsonSerializer.SerializeToNode(ReviewChecks(candidate,job.People),json);
-        if (words != null)
-            reviewInput["validation"] = JsonSerializer.SerializeToNode(ReviewChecks(candidate, words), json);
-        if (job.Sketch!=null)
-        {
-            string[] checks=[];
-            try { PlanCards.Parse("sketch",candidate); }
-            catch (SketchValidationException ex) { checks=[ex.Issue.Describe()]; }
-            reviewInput["validation"]=JsonSerializer.SerializeToNode(checks,json);
-        }
+        reviewInput["validation"] = JsonSerializer.SerializeToNode(ReviewChecks(candidate, job, words), json);
         var review = await openAi.CompleteAsync(session, model, PlanCards.ReviewPrompt(job.Game),
             reviewInput.ToJsonString(json), ct, textLimit);
         trace?.Begin("validate");
@@ -142,8 +169,7 @@ internal static class CardDraft
             if (unchanged.ValueKind!=JsonValueKind.True || root.EnumerateObject().Count()!=2)
                 throw new PlanFailure("format","Conferma del disegno ambigua.");
             // The reviewer cannot override the local checks, even by confirming an invalid draft.
-            PlanCards.Parse("sketch",candidate);
-            return JsonSerializer.Deserialize<JsonElement>(candidate);
+            return Reviewed(job, JsonSerializer.Deserialize<JsonElement>(candidate));
         }
         if (!root.TryGetProperty("card", out var card) ||
             card.ValueKind != JsonValueKind.Object || card.GetRawText().Length > textLimit)
@@ -171,9 +197,6 @@ internal static class CardDraft
                 cards = acceptedWords.Take(job.Words.Count).Select(c => new { game = "words", answer = c.Answer, forbidden = c.Forbidden })
             });
         }
-        var parsed = PlanCards.ParseDeck(job.Game, card.GetRawText());
-        if (job.Game == "music" && !job.Choices.Any(choice => choice.Id == parsed[0].Id))
-            throw new InvalidOperationException("La scelta non appartiene all'elenco autorizzato.");
-        return card.Clone();
+        return Reviewed(job, card);
     }
 }

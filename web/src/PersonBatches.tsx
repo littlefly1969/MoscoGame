@@ -1,3 +1,4 @@
+import {RemoveBatch} from './RemoveBatch';
 import { useEffect, useRef, useState } from 'react';
 import { UsersRound } from 'lucide-react';
 import { api, message } from './api';
@@ -90,6 +91,8 @@ function Setup({queue, submit, busy}: {queue: Queue; submit: Submit; busy: boole
         <p className="hint">Per ogni personaggio ricevi fino a cinque proposte. Se manca un ritratto, il lotto continua e puoi caricare la foto a mano. Le immagini restano fuori da ChatGPT.</p>
       </div>
       <p className="hint">Puoi chiudere il browser. Se usi il connettore locale, lascialo acceso e aggiornato. Ogni scarto richiede un sostituto.</p>
+      <p className="hint">Le schede valide restano salvate. Per quelle scartate il server fa nuove richieste a ChatGPT.
+        Dopo tre tentativi consecutivi senza nuovi personaggi il lotto va in pausa.</p>
       <button className="button button-primary" disabled={!chat?.online || !chat.compatible}>Prepara il lotto</button>
     </fieldset>
   </form>;
@@ -407,6 +410,12 @@ function Panel({initialCard,changed}: {initialCard?:string;changed?:()=>void}) {
         : focus && <Review key={focus.id+focus.revision} item={focus} scope={active.options.scope} submit={submit} busy={busy} />}
     </> : <>
       {queue.batches[0]?.state==='complete' && <Notice>Lotto completato · {queue.batches[0].approved} carte approvate.</Notice>}
+      {queue.batches.map((batch,i)=>batch.state==='cancelled' && !batch.approved &&
+        <div className="stack" key={batch.id}>
+          <span>Lotto annullato {i+1} · {batch.options.topic || batch.options.category || 'Tema libero'}</span>
+          <RemoveBatch batch={batch} label={(i+1)+' · '+(batch.options.topic || batch.options.category || 'Tema libero')}
+            count={0} busy={busy} remove={()=>void submit('/'+batch.id+'/state/delete',{})}/>
+        </div>)}
       <Setup queue={queue} submit={submit} busy={busy} />
     </>}
   </div>;

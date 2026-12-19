@@ -166,6 +166,7 @@ CREATE TABLE IF NOT EXISTS person_batches (
     reason text NOT NULL DEFAULT '', attempts integer NOT NULL DEFAULT 0,
     turn_at timestamptz NOT NULL DEFAULT now(), created timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE person_batches ADD COLUMN IF NOT EXISTS generation int NOT NULL DEFAULT 1;
 CREATE UNIQUE INDEX IF NOT EXISTS pending_batch ON person_batches(owner_id) WHERE state IN ('running','paused');
 CREATE TABLE IF NOT EXISTS person_drafts (
     id text PRIMARY KEY, batch_id text NOT NULL REFERENCES person_batches ON DELETE CASCADE,

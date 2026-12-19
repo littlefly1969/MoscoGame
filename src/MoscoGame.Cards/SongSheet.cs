@@ -5,11 +5,12 @@ using MoscoGame.Core;
 
 namespace MoscoGame.Cards;
 
-public sealed record SongRequest(string Model,string[] Exclude)
+public sealed record SongRequest(string Model,string[] Exclude,int Decade=0)
 {
     public void Validate()
     {
-        if (Model is not {Length: <=100} || Model.Any(c=>!char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_' and not '.') ||
+        if (Decade!=0 && (Decade is <1950 or >2020 || Decade%10!=0) ||
+            Model is not {Length: <=100} || Model.Any(c=>!char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_' and not '.') ||
             Exclude is not {Length: <=200} || Exclude.Any(v=>string.IsNullOrWhiteSpace(v) || v.Length>210 || v.Any(char.IsControl)))
             throw new InvalidOperationException("Modello o brani da escludere non validi.");
     }
@@ -34,17 +35,17 @@ public sealed record SongSheet(string Title,string Artist,string Genre,int Year,
         static bool Label(string? s) => Text(s,100) && !s!.Contains(" - ");
         if (!Label(Title) || !Label(Artist) || !Text(Genre,60) ||
             Year<1880 || Year>DateTime.UtcNow.Year || Difficulty is <1 or >3)
-            throw new InvalidOperationException("Metadati della canzone non validi.");
+            throw new CardRuleException("songMetadata");
         if (Clues is not {Length:5} || Facts is not {Length:>=1 and <=3})
-            throw new InvalidOperationException("Servono cinque indizi e da una a tre curiosità.");
+            throw new CardRuleException("songCount");
         var seen=new HashSet<string>();
         foreach (var line in Clues.Concat(Facts))
         {
             if (!Text(line,240) || line.Contains("Amazon",StringComparison.OrdinalIgnoreCase) || !seen.Add(PersonSheet.Key(line)))
-                throw new InvalidOperationException("Indizi e curiosità devono essere distinti e validi.");
+                throw new CardRuleException("songText");
         }
         if (Clues.Any(c=>PartyGameRules.RevealsPerson(c,Artist,[Title])))
-            throw new InvalidOperationException("Un indizio rivela il titolo o l’interprete.");
+            throw new CardRuleException("songReveal");
     }
 
     // Same checks for the reviewed connector output and for the API receiving it.
@@ -53,14 +54,16 @@ public sealed record SongSheet(string Title,string Artist,string Genre,int Year,
         request.Validate();
         SongSheet song;
         try { song=value.Deserialize<SongSheet>(Wire) ?? throw new JsonException(); }
-        catch (JsonException ex) { throw new InvalidOperationException("Formato della scheda canzone non valido.",ex); }
+        catch (JsonException) { throw new CardRuleException("songFormat"); }
         song.Validate();
         if (song.Difficulty!=difficulty)
-            throw new InvalidOperationException("Difficoltà della canzone diversa da quella richiesta.");
+            throw new CardRuleException("songDifficulty");
+        if (request.Decade!=0 && song.Year/10*10!=request.Decade)
+            throw new CardRuleException("songDecade");
         var title=PersonSheet.Key(song.Title);
         var track=title+PersonSheet.Key(song.Artist);
         if (request.Exclude.Select(PersonSheet.Key).Any(key=>key==title || key==track))
-            throw new InvalidOperationException("Brano già presente tra le esclusioni.");
+            throw new CardRuleException("songDuplicate");
         return song;
     }
 }

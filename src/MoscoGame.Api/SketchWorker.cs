@@ -56,8 +56,9 @@ public sealed partial class Rooms
             var prompt=o.Instructions+"\nStile richiesto: "+o.Style+
                 (o.Color?". Usa il colore per evidenziare i dettagli.":". Usa solo inchiostro 0.")+
                 (job.Redraw!=""?" Ridisegna proprio questo soggetto, mantenendo identica la soluzione: "+job.Subject:"");
-            var result=await chat.Generate(job.Owner,"sketch",new PartyProfile(o.Topic,o.Difficulty,o.Audience),
+            Task<ReviewedDeck> Generate() => chat.Generate(job.Owner,"sketch",new PartyProfile(o.Topic,o.Difficulty,o.Audience),
                 prompt,[],ct,sketch:new SketchRequest(o.Model,exclude,o.BlindReview));
+            var result=job.Redraw=="" ? await Generate() : await ReplaceInvalid(Generate,ct);
             if(o.Model!="" && o.Model!=result.Model) throw Fault.Invalid("Il modello ricevuto è diverso da quello scelto.");
             var card=result.Cards.Single();
             if(!o.Color) foreach(var line in card.Ink!) line[0]=0;
@@ -98,7 +99,7 @@ public sealed partial class Rooms
                 UPDATE sketch_batches SET produced=produced+$2,attempts=CASE WHEN $2=1 THEN 0 ELSE attempts+1 END,
                     review_revision=review_revision+CASE WHEN $2=0 AND attempts>=2 THEN 1 ELSE 0 END,
                     state=CASE WHEN produced+$2=target THEN 'complete' WHEN $2=0 AND attempts>=2 THEN 'paused' ELSE state END,
-                    reason=CASE WHEN $2=0 AND attempts>=2 THEN 'Tre duplicati consecutivi. Controlla il tema prima di riprendere.' ELSE '' END
+                    reason=CASE WHEN $2=0 AND attempts>=2 THEN 'Tre tentativi consecutivi senza nuovi disegni. Soggetto duplicato.' ELSE '' END
                 WHERE id=$1 RETURNING state
                 """,job.Batch,n);
             if(state=="complete") await CommitBatchDecision(tx,job.Owner.Id,job.Batch,false);
@@ -118,10 +119,14 @@ public sealed partial class Rooms
                 // Persist a rule ID instead of provider text so it can also be shown with solutions hidden.
                 if(ex is Fault { Report.DrawingIssue: {} issue } && issue.IsValid())
                     reason=$"sketch:{issue.Rule}:{issue.Stroke}";
+                bool retry=ex is Fault failure && failure.Report?.CanReplace()==true;
                 await db.Exec("""
-                UPDATE sketch_batches SET state='paused',reason=$3,revision=revision+1,review_revision=review_revision+1
-                WHERE id=$1 AND revision=$2 AND state='running'
-                """,job.Batch,job.Revision,reason);
+                    UPDATE sketch_batches SET reason=$3,revision=revision+1,
+                        attempts=CASE WHEN $4 THEN attempts+1 ELSE attempts END,
+                        state=CASE WHEN $4 AND attempts<2 THEN 'running' ELSE 'paused' END,
+                        review_revision=review_revision+CASE WHEN $4 AND attempts<2 THEN 0 ELSE 1 END
+                    WHERE id=$1 AND revision=$2 AND state='running'
+                    """,job.Batch,job.Revision,reason,retry);
             }
         }
     }

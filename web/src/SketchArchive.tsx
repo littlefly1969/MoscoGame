@@ -1,3 +1,4 @@
+import {RemoveBatch} from './RemoveBatch';
 import {useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import {Eye,EyeOff,Paintbrush,Play,Pause,RotateCcw} from 'lucide-react';
 import {api,message,type Sketch} from './api';
@@ -54,6 +55,7 @@ function NewBatch({data,submit,busy}:{data:Archive;submit:Submit;busy:boolean}) 
     <label>Istruzioni per il disegno<textarea name="instructions" maxLength={600} rows={3} defaultValue={data.defaults}/></label>
     <label className="sketch-check"><input type="checkbox" name="blindReview"/>Verifica visiva senza soluzione</label>
     <p className="hint">Il lotto usa il tuo piano ChatGPT. Ogni carta richiede una generazione e una revisione.
+      Il server sostituisce gli scarti con nuove richieste e si ferma dopo tre tentativi consecutivi senza disegni validi.
       Con la verifica visiva il modello riceve soltanto il disegno e prova a indovinarlo al posto della revisione dei tratti.
       Richiede un modello e un collegamento che accettano immagini.</p>
     <button className="button button-primary" disabled={busy||!chat?.online}>Prepara i disegni</button>
@@ -275,6 +277,7 @@ export function SketchArchive({view='all',initialCard='',changed}:{
       changed?.();
       if(!path || path.startsWith('/card/') || action==='bulk') setOpened('');
       if(!path){setFilter('draft');setBatch(result.id);setSelected('');}
+      if(path.endsWith('/delete')) {setFilter('all');setBatch('');setSelected('');setOpened('');}
       if(action==='next' && item){
         setBatch(item.batch);
         setSelected(data?.cards.filter(c=>c.batch===item.batch && c.state==='draft' && c.id!==item.id)
@@ -334,6 +337,10 @@ export function SketchArchive({view='all',initialCard='',changed}:{
           {data.batches.map((b,i)=><option value={b.id} key={b.id}>{i+1} · {b.options.topic} ({b.produced}/{b.options.target})</option>)}</select></label>
       </div>
       <div className="stack" ref={review}>
+        {lot && !data.cards.some(c=>c.batch===lot.id && c.state==='redraw') &&
+          <RemoveBatch batch={lot} count={data.cards.filter(c=>c.batch===lot.id).length} busy={busy}
+            label={(data.batches.indexOf(lot)+1)+' · '+lot.options.topic}
+            remove={()=>void submit('/batch/'+lot.id+'/delete',{revision:lot.revision})}/>}
         {hiddenDrafts>0 && <div className="stack">
           <p className="hint">{lot && !lot.produced?'Il lotto selezionato non ha ancora prodotto disegni. ':''}
             {hiddenDrafts===1?'Una bozza è esclusa dai filtri.':hiddenDrafts+' bozze sono escluse dai filtri.'}</p>

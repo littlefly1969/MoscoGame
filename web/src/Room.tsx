@@ -233,7 +233,7 @@ function TeamStart({room,syncedAt,live,disabled,send}: StageProps) {
             <select aria-label="Supporto per disegnare" value={choice} onChange={event=>setChoice(event.target.value)}>
               {room.trial?.paper!=='sheet' && <option value="paper">Carta e penna</option>}
               {room.trial?.paper==='sheet' && <option value="" disabled>Scegli il telefono</option>}
-              {unavailable && choice && <option value={choice} disabled>Telefono non più disponibile</option>}
+              {unavailable && choice!=='' && <option value={choice} disabled>Telefono non più disponibile</option>}
               {room.trial?.paper!=='paper' && candidates.map(person=><option key={person.id} value={person.id}>
                 {person.name} · {teamName(room,person.teamId)}
               </option>)}

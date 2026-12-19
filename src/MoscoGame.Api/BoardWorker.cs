@@ -249,6 +249,7 @@ public sealed partial class Rooms
             var failed=board.Schedule[m.Turn];
             board.Notice=GameName(failed)+" · "+(Selection(board,failed).Mode=="ai"
                 ? "Generazione non riuscita. Controlla ChatGPT e le istruzioni, poi riprova."
+                : failed=="songClues" ? "Controlla le canzoni approvate nei mazzi scelti, poi riprova."
                 : failed=="music" || UsesSongSheet(board,failed)
                     ? "Controlla brani disponibili, schede e lettore, poi riprova."
                     : failed=="morph" ? "Controlla le foto dei personaggi approvati e i filtri, poi riprova."

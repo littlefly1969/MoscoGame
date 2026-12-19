@@ -1538,7 +1538,7 @@ static void SongClues()
     var separate=new TestRoom();
     separate.Apply("owner",new Move {Type="board",Rounds=1,
         Board=new(new() {["songClues"]=1},Confirmation:"auto"),
-        Trials=new() {["songClues"]=new(40,8,7,Pace:200),["person"]=new(50,12,5)} },0);
+        Trials=new() {["songClues"]=new(40,8,7,Pace:200)} },0);
     Engine.PrepareTurn(separate.Match,separate.At(1));
     Equal("countdown",separate.Match.Phase);
     Engine.Launch(separate.Match,song,separate.At(4));

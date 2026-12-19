@@ -127,12 +127,8 @@ public sealed partial class ChatLink
         if(job.Sketch?.Model is {Length:>0} drawingModel && drawingModel!=model) throw new InvalidOperationException();
         var parsed=job.Words is {} words
             ? WordBatch.Inspect(value.GetRawText(),words).RequireCards().Take(words.Count).ToList()
-            : PlanCards.ParseDeck(game,value.GetRawText());
-        if (game=="music")
-        {
-            if (parsed.Count!=1 || !job.Choices.Any(t=>t.Id==parsed[0].Id)) throw new InvalidOperationException();
-        }
-        else foreach (var card in parsed) card.Id=Identity.Id();
+            : PlanCards.ParseGenerated(game,value.GetRawText(),job.Choices.Select(t=>t.Id));
+        if (game!="music") foreach (var card in parsed) card.Id=Identity.Id();
         return new(parsed,model);
     }
 
@@ -145,6 +141,12 @@ public sealed partial class ChatLink
         if (!result.Reviewed || await Digest(actor)!=digest)
             throw new Fault(503,"Collegamento ChatGPT cambiato o verifica non completata.");
         try { return ValidateResult(job,result.Card,result.Model) with { Report=result.Report }; }
+        catch (CardRuleException ex)
+        {
+            var report=(result.Report ?? new PlanReport(result.Model,"validate","invalid",null,null,0))
+                with {Stage="validate",Reason="invalid",CardIssue=ex.Issue};
+            throw new Fault(503,report.Describe()) { Report=report };
+        }
         catch (WordValidationException ex)
         {
             var report=(result.Report ?? new PlanReport(result.Model,"validate","invalid",null,null,0))
@@ -159,13 +161,13 @@ public sealed partial class ChatLink
         }
         catch (PersonValidationException ex)
         {
-            throw new Fault(503,$"Controllo carta · {ex.Issue.Describe()} (CHAT_VALIDATE_INVALID).")
-            { Report=result.Report is {} trace ? trace with {Stage="validate",Reason="invalid",Issue=ex.Issue} : null };
+            var report=(result.Report ?? new PlanReport(result.Model,"validate","invalid",null,null,0))
+                with {Stage="validate",Reason="invalid",Issue=ex.Issue};
+            throw new Fault(503,report.Describe()) { Report=report };
         }
         catch (Exception ex) when (ex is InvalidOperationException or JsonException or ArgumentException or FormatException)
         {
-            throw new Fault(503,"La regia ha respinto la carta dopo la revisione (CHAT_VALIDATE_INVALID).")
-            { Report=result.Report is {} trace ? trace with {Stage="validate",Reason="invalid"} : null };
+            throw new Fault(503,"Controlla il modello e il formato della risposta del connettore.");
         }
     }
 

@@ -37,6 +37,7 @@ public sealed partial class Rooms
         g.MapPost("/batch/{id}/{action}",async (Identity auth,HttpContext c,Rooms r,string id,string action,SketchDecision? decision)=>
         {
             var actor=await auth.Authenticate(c);
+            if(action=="delete") return await r.DeleteSketchBatch(actor,id,decision?.Revision??0);
             return action is "approve-rest" or "manual"
                 ? await r.ReviewBatch(actor,id,action=="approve-rest",decision?.Revision??0)
                 : await r.SetSketchBatch(actor,id,action);
@@ -59,6 +60,22 @@ public sealed partial class Rooms
             """,id,actor.Id,Encode(options),options.Target)!=1)
             throw new Fault(409,"Completa o annulla il lotto di disegni già attivo.");
         return new {id};
+    }
+
+    private async Task<object> DeleteSketchBatch(Actor actor,string id,int revision)
+    {
+        await using var db=await pool.OpenConnectionAsync();
+        await using var tx=await db.BeginTransactionAsync();
+        if(await db.Scalar("""
+            SELECT id FROM sketch_batches WHERE id=$1 AND owner_id=$2 AND review_revision=$3
+                AND state IN ('complete','cancelled') FOR UPDATE
+            """,id,actor.Id,revision)==null) throw Changed();
+        if(await db.Exec("""
+            DELETE FROM sketch_batches WHERE id=$1 AND NOT EXISTS(
+                SELECT 1 FROM sketches WHERE batch_id=$1 AND state<>'draft')
+            """,id)!=1) throw new Fault(409,"Il lotto contiene disegni approvati o in fase di ridisegno.");
+        await CommitBatchDecision(tx,actor.Id,id,false);
+        return new {deleted=true};
     }
 
     private async Task<object> SetSketchBatch(Actor actor,string id,string action)
@@ -85,19 +102,22 @@ public sealed partial class Rooms
     }
 
     private record SketchBatchSummary(string Id,string State,string Reason,SketchOptions Options,int Produced,
-        int Revision,bool AutoApprove,bool BeforeRestart,int Approved=0,int Eligible=0);
+        int Revision,bool AutoApprove,bool BeforeRestart,int Attempts,int Approved=0,int Eligible=0);
 
     private static string SketchReason(string reason,bool blind)
     {
         // Never expose arbitrary diagnostics in the masked list.
-        if(reason.StartsWith("sketch:",StringComparison.Ordinal) &&
-            reason.Split(':') is [_,var rule,var position] && int.TryParse(position,out var stroke))
+        var parts=reason.Split(':');
+        if(parts is ["sketch",var rule,var position] && int.TryParse(position,out var stroke))
         {
             var issue=new SketchIssue(rule,stroke);
             if(issue.IsValid()) return $"Controllo disegno · {issue.Describe()} (CHAT_VALIDATE_INVALID).";
         }
+        if(reason=="sketch:duplicate") return "Soggetto già presente in archivio.";
+        if(parts is ["sketch","failed",var code] && code is "format" or "json" or "rejected")
+            return new PlanReport("","validate",code,null,null,0).Describe();
         if(reason=="Controllo carta · dati incompatibili con le regole della prova (CHAT_VALIDATE_INVALID).")
-            return "Disegno non valido (CHAT_VALIDATE_INVALID). Il dettaglio non è disponibile per questo tentativo. Riprendi il lotto per riprovare.";
+            return "Disegno non valido (CHAT_VALIDATE_INVALID). Il dettaglio non è disponibile per questo tentativo.";
         return blind?"":reason;
     }
 
@@ -113,14 +133,14 @@ public sealed partial class Rooms
         {
             var active=batchApprovals.GetValueOrDefault((actor.Id,"sketch"));
             batches=await db.Rows("""
-                SELECT id,state,reason,options::text,produced,review_revision,created<$2
+                SELECT id,state,reason,options::text,produced,review_revision,created<$2,attempts
                 FROM sketch_batches WHERE owner_id=$1 ORDER BY (state IN ('running','paused')) DESC,created DESC
                 """,r=>
                 {
                     var options=Decode<SketchOptions>(r.GetString(3));
                     if(blind) options=options with {Instructions=""};
                 return new SketchBatchSummary(r.GetString(0),r.GetString(1),SketchReason(r.GetString(2),blind),
-                        options,r.GetInt32(4),r.GetInt32(5),active==r.GetString(0),r.GetBoolean(6));
+                        options,r.GetInt32(4),r.GetInt32(5),active==r.GetString(0),r.GetBoolean(6),r.GetInt32(7));
                 },actor.Id,reviewSessionStart);
         }
         finally { reviewGate.Release(); }

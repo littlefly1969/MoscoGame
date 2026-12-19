@@ -10,6 +10,11 @@ public sealed record PlanReport(string Model, string Stage, string Reason,
     public PersonIssue? Issue { get; init; }
     public SketchIssue? DrawingIssue { get; init; }
     public WordIssue? WordIssue { get; init; }
+    public CardIssue? CardIssue { get; init; }
+
+    // Only completed content checks are eligible. Never retry transport or provider failures.
+    public bool CanReplace() => Stage == "validate" && Reason is ("invalid" or "json" or "format" or "rejected") &&
+        HttpStatus == null && ProviderCode == null;
 
     public static string? KnownCode(string? code) => code switch
     {
@@ -33,6 +38,8 @@ public sealed record PlanReport(string Model, string Stage, string Reason,
         (DrawingIssue == null || Issue==null && !success && Stage=="validate" && Reason=="invalid" && DrawingIssue.IsValid()) &&
         (WordIssue == null || Issue == null && DrawingIssue == null && !success && Stage == "validate" &&
             Reason == "invalid" && WordIssue.IsValid()) &&
+        (CardIssue == null || Issue == null && DrawingIssue == null && WordIssue == null && !success &&
+            Stage == "validate" && Reason == "invalid" && CardIssue.IsValid()) &&
         Model == model && TotalMs is >= 0 and <= 120000 &&
         GenerationMs is not < 0 && ReviewMs is not < 0 &&
         (GenerationMs ?? 0) <= TotalMs && (ReviewMs ?? 0) <= TotalMs - (GenerationMs ?? 0) &&
@@ -77,6 +84,7 @@ public sealed record PlanReport(string Model, string Stage, string Reason,
             "invalid" when Issue?.IsValid()==true => Issue.Describe(),
             "invalid" when DrawingIssue?.IsValid()==true => DrawingIssue.Describe(),
             "invalid" when WordIssue?.IsValid()==true => WordIssue.Describe(),
+            "invalid" when CardIssue?.IsValid()==true => CardIssue.Describe(),
             "invalid" => "dati incompatibili con le regole della prova",
             _ => "operazione non riuscita"
         };

@@ -192,6 +192,8 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
         ReviewedDeck? deck = null;
         SketchIssue? rejectedDrawing = null;
         WordIssue? rejectedWord = null;
+        CardIssue? rejectedCard = null;
+        PersonIssue? rejectedPerson = null;
         var invalid = false;
         if (input.Card.ValueKind != JsonValueKind.Null)
         {
@@ -199,6 +201,16 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
             {
                 if (!input.Reviewed || input.Model!=pending.ClaimedModel) throw new InvalidOperationException();
                 deck=ValidateResult(pending,input.Card,pending.ClaimedModel!);
+            }
+            catch (CardRuleException ex)
+            {
+                invalid=true;
+                rejectedCard=ex.Issue;
+            }
+            catch (PersonValidationException ex)
+            {
+                invalid=true;
+                rejectedPerson=ex.Issue;
             }
             catch (WordValidationException ex)
             {
@@ -219,10 +231,11 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
         {
             if (!slots.TryGetValue(digest,out var slot) || slot.Pending != pending ||
                 pending.Completion.Task.IsCompleted) throw Expired();
-            if (rejectedDrawing!=null || rejectedWord!=null)
+            if (rejectedDrawing!=null || rejectedWord!=null || rejectedCard!=null || rejectedPerson!=null)
                 pending.Failure=new PlanReport(pending.ClaimedModel!,"validate","invalid",null,null,0)
-                    { DrawingIssue=rejectedDrawing,WordIssue=rejectedWord };
+                    { DrawingIssue=rejectedDrawing,WordIssue=rejectedWord,CardIssue=rejectedCard,Issue=rejectedPerson };
             else if (!invalid && input.Model==pending.ClaimedModel && input.Report is {} report &&
+                (report.Issue==null || pending.Game=="people") &&
                 (report.DrawingIssue==null || pending.Game=="sketch") &&
                 (report.WordIssue==null || pending.Game=="words") && report.Matches(pending.ClaimedModel!,deck!=null))
             {

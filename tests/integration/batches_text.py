@@ -74,6 +74,8 @@ def exercise(case):
         case.assertEqual(approved["state"], "approved")
         if kind != "quiz":
             continue
+        lot = get()["batches"][0]
+        post("/batch/" + lot["id"] + "/delete", dict(revision=lot["revision"]), 409)
         # A duplicate proposal must not destroy or withdraw an approved card.
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
             for replacement, status in [(body, 409), (dict(prompt="Quanto fa otto meno quattro?",
@@ -88,7 +90,45 @@ def exercise(case):
         case.assertEqual((draft["state"], draft["protected"]), ("draft", True))
         post(path + "/delete", dict(revision=draft["revision"]))
         case.assertFalse(get()["cards"])
-    print("OK: eight text archives, masked review, model, guidance, ownership and safe regeneration.")
+    # Reproduce a stopped quiz batch with three good drafts. Two invalid
+    # responses, then progress, must reset the consecutive-failure counter.
+    root = "/api/prepared/quiz"
+    batch_id = post("", {**opts, "target": 200, "difficulty": 0})["id"]
+    prefix = "/batch/" + batch_id + "/"
+
+    def failure(reason):
+        job = wait(link.poll)
+        link.call("result", dict(id=job["id"], model=MODEL, card=None, reviewed=False,
+            report=dict(model=MODEL, totalMs=50, generationMs=20, reviewMs=20,
+                        stage="validate", reason=reason)))
+        return job["difficulty"]
+
+    def good(number):
+        job = wait(link.poll)
+        link.result(job, dict(game="quiz", prompt=f"Quale numero segue il {number}?", answer=str(number+1),
+                              explanation="Si aggiunge uno.", variants=["Caffè", "CAFFE"]))
+        return job["difficulty"]
+
+    good(10)
+    good(20)
+    case.assertEqual([failure("rejected"), failure("format"), good(30)], [3, 3, 3])
+    case.assertEqual([failure("json"), failure("invalid")], [1, 1])
+    link.result(wait(link.poll), dict(game="quiz", prompt="Test?", answer="Segreta"), 400)
+    wait(lambda: get()["batches"][0]["state"] == "paused")
+    summary = get()
+    batch = summary["batches"][0]
+    case.assertEqual((batch["produced"], len(summary["cards"])), (3, 3))
+    case.assertIn("spiegazione", batch["reason"])
+    case.assertNotIn("Segreta", json.dumps(summary))
+    case.assertEqual(get("/card/" + summary["cards"][0]["id"])["card"]["variants"], ["Caffè"])
+    case.assertIsNone(link.poll())
+    post(prefix + "cancel", dict(revision=batch["revision"]))
+    current = get()["batches"][0]
+    post(prefix + "delete", dict(revision=batch["revision"]), 409)
+    post(prefix + "delete", dict(revision=current["revision"]))
+    case.assertFalse(get()["cards"])
+    case.assertFalse(any(b["id"] == batch_id for b in get()["batches"]))
+    print("OK: eight text archives, partial progress, bounded retries, protected and stopped batches.")
 
 
 if __name__ == "__main__":

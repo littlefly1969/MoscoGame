@@ -51,12 +51,9 @@ public sealed partial class Rooms
             string amazon;
             string? rejection=null;
             try { (items,amazon)=await GeneratePrepared(job,exclude,catalog,ct); }
-            catch(Fault f) when(job.Kind=="words" && f.Report is
-                {Stage:"validate",Reason:"invalid",HttpStatus:null,ProviderCode:null,Issue:null,DrawingIssue:null})
+            catch(Fault f) when(f.Report?.CanReplace()==true)
             {
-                // A completed review with no usable cards counts like a duplicate-only
-                // reply. Never repeat transport, login, quota or explicit review failures.
-                rejection=f.Report.WordIssue is { } issue ? issue.Describe()+"." : "Nessuna carta conforme alle regole.";
+                rejection=f.Report.Describe();
                 items=[];
                 amazon="{}";
             }
@@ -85,19 +82,16 @@ public sealed partial class Rooms
             }
             int added=produced-job.Produced;
             var attempts=added==0?job.Attempts+1:0;
-            string reason=attempts>=3?"Solo duplicati. Riprendi per riprovare.":"";
-            if(job.Kind=="words" && added<job.WordCount)
+            string reason="";
+            if(added==0)
             {
-                if(added>0)
-                    reason=$"Nuove carte salvate nel gruppo · {added} su {job.WordCount}. La generazione continua per quelle mancanti.";
-                else
-                {
-                    var detail=rejection ?? "Soggetti già presenti in archivio.";
-                    reason=attempts>=3
-                        ? $"Tre gruppi consecutivi senza nuove carte. {detail} Le carte già salvate restano disponibili."
-                        : $"{detail} Gruppi senza nuove carte · {attempts} su 3. Il server cerca altri soggetti.";
-                }
+                var detail=rejection ?? "Proposta già presente in archivio.";
+                reason=attempts>=3
+                    ? $"Tre tentativi consecutivi senza nuove carte. {detail} Le carte già salvate restano disponibili."
+                    : $"{detail} Tentativi senza nuove carte · {attempts} su 3. Il server riprova.";
             }
+            else if(job.Kind=="words" && added<job.WordCount)
+                reason=$"Nuove carte salvate nel gruppo · {added} su {job.WordCount}. La generazione continua per quelle mancanti.";
             await db.Exec("""
                 UPDATE prepared_batches SET produced=$2,attempts=$3,turn_at=now(),
                     revision=revision+CASE WHEN kind='song' AND $2<target AND $3<3 THEN 0 ELSE 1 END,

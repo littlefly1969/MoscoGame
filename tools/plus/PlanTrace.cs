@@ -60,6 +60,6 @@ internal sealed class PlanTrace
             "refresh_token_expired" or "refresh_token_invalidated" or "refresh_token_reused")) reason = "login";
         return new(Model, error == null ? "done" : phase, reason, generation, review, started, status, code)
         { Issue = (error as PersonValidationException)?.Issue, DrawingIssue = (error as SketchValidationException)?.Issue,
-            WordIssue = (error as WordValidationException)?.Issue };
+            WordIssue = (error as WordValidationException)?.Issue, CardIssue = (error as CardRuleException)?.Issue };
     }
 }

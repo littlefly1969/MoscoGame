@@ -55,6 +55,16 @@ def exercise(case):
         for n in range(target):
             job = wait(link.poll)
             case.assertEqual(job["game"], "songbook")
+            if n == 0 and target == 6:
+                case.assertEqual(job["songbook"]["decade"], 1990)
+                link.result(job, dict(title="Segreta", artist="Artista", genre="Pop", year=1984, difficulty=2,
+                                      clues=["Uno", "Due", "Tre", "Quattro", "Cinque"], facts=["Una curiosità"]), 400)
+                job = wait(link.poll)
+                batch, cards = snapshot(batch_id)
+                case.assertIn("decennio", batch["reason"])
+                case.assertNotIn("Segreta", batch["reason"])
+                case.assertFalse(cards)
+                case.assertEqual(job["songbook"]["decade"], 1990)
             if n < target - 1:
                 deliver(job)
         batch, cards = snapshot(batch_id)

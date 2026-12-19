@@ -27,7 +27,7 @@ internal sealed class PersonWorker(Rooms rooms,ILogger<PersonWorker> log):Backgr
 
 public sealed partial class Rooms
 {
-    private sealed record BatchTask(string Id,Actor Owner,BatchOptions Options,int Needed,int Waiting);
+    private sealed record BatchTask(string Id,Actor Owner,BatchOptions Options,int Needed,int Waiting,int Generation,int Attempts);
     private sealed record ImageTask(string Id,int Revision,string Name,int Page);
     private sealed record CandidateInfo(string Source,string License,int Score,int[][] Points,string Warning,string? Wikipedia=null,int Position=0);
     private sealed record PhotoResult(CandidateInfo Info,byte[] Jpeg);
@@ -41,7 +41,7 @@ public sealed partial class Rooms
         {
             var tasks=await db.Rows("""
                 SELECT b.id,a.id,a.name,a.can_invite,b.options::text,
-                  b.target-counts.filled,counts.waiting
+                  b.target-counts.filled,counts.waiting,b.generation,b.attempts
                 FROM person_batches b JOIN accounts a ON b.owner_id=a.id
                 CROSS JOIN LATERAL (
                     SELECT count(*) FILTER(WHERE state<>'rejected')::int AS filled,
@@ -52,7 +52,7 @@ public sealed partial class Rooms
                 ORDER BY b.turn_at LIMIT 1
                 """,r=>new BatchTask(r.GetString(0),new Actor(r.GetString(1),r.GetString(2),"user","",
                     config.GetValue("MOSCO_INVITE_ONLY",false) && r.GetBoolean(3)),Decode<BatchOptions>(r.GetString(4)),
-                    r.GetInt32(5),r.GetInt32(6)),photos);
+                    r.GetInt32(5),r.GetInt32(6),r.GetInt32(7),r.GetInt32(8)),photos);
             if (tasks.Count==0) return;
             task=tasks[0];
             await db.Exec("UPDATE person_batches SET turn_at=now() WHERE id=$1",task.Id);
@@ -80,43 +80,50 @@ public sealed partial class Rooms
                 return;
             }
             var request=new PeopleRequest(Math.Min(task.Needed,4),exclude,options.Model);
-            var result=await chat.Generate(task.Owner,"people",new PartyProfile(options.Criteria,2,options.Audience),
-                options.Instructions+"\n"+options.Topic,[],ct,request);
+            ReviewedDeck? result=null;
+            string detail="";
+            try
+            {
+                result=await chat.Generate(task.Owner,"people",new PartyProfile(options.Criteria,2,options.Audience),
+                    options.Instructions+"\n"+options.Topic,[],ct,request);
+                if(result.Skipped is {Length:>0} rejected)
+                    detail=string.Join(". ",rejected.Select(s=>s.Describe()))+".";
+            }
+            catch(Fault f) when(f.Report?.CanReplace()==true) { detail=f.Report.Describe(); }
             await using var db=await pool.OpenConnectionAsync(ct);
             await using var tx=await db.BeginTransactionAsync(ct);
-            if (await db.Scalar("SELECT id FROM person_batches WHERE state='running' AND id=$1 FOR UPDATE",task.Id)==null) return;
+            if (await db.Scalar("""
+                SELECT id FROM person_batches WHERE state='running' AND id=$1 AND generation=$2 AND attempts=$3 FOR UPDATE
+                """,task.Id,task.Generation,task.Attempts)==null) return;
             var known=await Known(db,task.Owner.Id);
             foreach (var name in await db.Rows("SELECT sheet->>'name' FROM person_drafts WHERE batch_id=$1",
                 r=>r.GetString(0),task.Id)) known.Add(PersonSheet.Key(name));
             int added=0;
-            foreach (var person in result.People!)
+            foreach (var person in result?.People ?? [])
             {
                 if (!known.Add(PersonSheet.Key(person.Name))) continue;
                 await db.Exec("""
                     INSERT INTO person_drafts(id,batch_id,sheet,model) VALUES($1,$2,$3::jsonb,$4)
-                    """,Identity.Id(),task.Id,Encode(options.Difficulty==0?person:person with {Difficulty=options.Difficulty}),result.Model);
+                    """,Identity.Id(),task.Id,Encode(options.Difficulty==0?person:person with {Difficulty=options.Difficulty}),result!.Model);
                 added++;
             }
-            if (result.Skipped is {Length:>0} rejected)
-            {
-                var details=string.Join(". ",rejected.Select(s=>s.Describe()));
-                var reason=$"Ho salvato {added} nuove bozze del gruppo. {details}. " +
-                    "Premi Riprendi per preparare solo le schede mancanti (CHAT_VALIDATE_INVALID).";
-                await db.Exec("UPDATE person_batches SET state='paused',reason=$2 WHERE id=$1",task.Id,reason);
-            }
-            else await db.Exec("""
-                UPDATE person_batches SET attempts=CASE WHEN $2 THEN 0 ELSE attempts+1 END,
-                state=CASE WHEN NOT $2 AND attempts>=2 THEN 'paused' ELSE state END,
-                reason=CASE WHEN NOT $2 AND attempts>=2 THEN 'Tre risposte con soli duplicati. Controlla i criteri prima di riprendere.' ELSE '' END
-                WHERE id=$1
-                """,task.Id,added>0);
+            int attempts=added>0 ? 0 : task.Attempts+1;
+            if(added==0 && detail=="") detail="Personaggi già presenti in archivio.";
+            var reason=added>0
+                ? (detail=="" ? "" : $"{detail} Nuove bozze salvate · {added}. Il lotto continua.")
+                : attempts>=3 ? $"Tre tentativi consecutivi senza nuovi personaggi. {detail}"
+                : $"{detail} Tentativi senza nuove schede · {attempts} su 3. Il server riprova.";
+            await db.Exec("""
+                UPDATE person_batches SET attempts=$2,state=CASE WHEN $2>=3 THEN 'paused' ELSE state END,
+                    reason=$3 WHERE id=$1
+                """,task.Id,attempts,reason);
             await tx.CommitAsync(ct);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             await using var db=await pool.OpenConnectionAsync(ct);
-            await db.Exec("UPDATE person_batches SET state='paused',reason=$2 WHERE id=$1 AND state='running'",
-                task.Id,ex is Fault f?f.Message:"Preparazione interrotta. Verifica il connettore e riprendi il lotto.");
+            await db.Exec("UPDATE person_batches SET state='paused',reason=$2 WHERE id=$1 AND generation=$3 AND state='running'",
+                task.Id,ex is Fault f?f.Message:"Preparazione interrotta. Verifica il connettore e riprendi il lotto.",task.Generation);
         }
     }
 

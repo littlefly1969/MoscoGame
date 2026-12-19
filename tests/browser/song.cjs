@@ -54,7 +54,7 @@ async function song() {
     await button(phone, 'Unisciti alla squadra Accordi').click();
     await tv.goto(origin + '/tv');
     await button(tv, 'Mostra codice TV').click();
-    await host.getByText('Dispositivi e regole', { exact: true }).click();
+    await host.getByText('Dispositivi', { exact: true }).click();
     await host.getByLabel('Codice visualizzato sulla TV').fill(await tv.locator('.tv-code').innerText());
     await button(host, 'Associa TV').click();
     await tv.locator('.tv-game .invite-qr').waitFor();

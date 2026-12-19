@@ -55,7 +55,7 @@ export type RoundSource = {
   topic?: string;
   instructions?: string;
   difficulty?: 0 | 1 | 2 | 3 | 4 | 5;
-  audience?:string; period?:string; exclusions?:string;
+  category?:string; audience?:string; period?:string; exclusions?:string;
 };
 export type RoundSources = Partial<Record<Game, RoundSource>>;
 
@@ -100,7 +100,7 @@ export type Move = {
 };
 
 export type RoomView = RoomSummary & {
-  trial?:TrialRule;
+  trial?:TrialRule; trialSettings?:Trials; sourceSettings?:RoundSources;
   voiceAvailable?: boolean;
   turnMode: 'auto' | 'team';
   controlMode: 'officials' | 'organizer';

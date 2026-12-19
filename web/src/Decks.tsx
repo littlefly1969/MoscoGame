@@ -112,12 +112,12 @@ function Prepare({game,review,changed,go,initialCard}: {
   game:Game;review:boolean;changed:()=>void;go:Go;initialCard?:string;
 }) {
   const view=review?'review':'generate';
+  if(game==='songClues') game='music';
   if(game==='morph') return <PersonBatches expanded changed={changed}/>;
   if(game==='sketch') return <SketchArchive view={view} initialCard={initialCard} changed={changed}/>;
   return <div className="stack">
     {game==='person' && <div className="button-row">
       <button className={chip} onClick={()=>go('people')}>Lotti personaggi con foto</button>
-      <button className={chip} onClick={()=>go('songs')}>Canzoni dagli indizi</button>
     </div>}
     <PreparationArchive kind={game==='music'?'song':game} view={view} onChange={changed} initialCard={initialCard}/>
   </div>;
@@ -125,7 +125,7 @@ function Prepare({game,review,changed,go,initialCard}: {
 
 export function Decks({navigate,url}:{navigate:(to:string)=>void;url:URL}) {
   const path=url.pathname.split('/')[2] as Game;
-  const game=gameIds.includes(path)?path:'quiz';
+  const game=path==='songClues'?'music':gameIds.includes(path)?path:'quiz';
   const initialPage=gameIds.includes(path)?'manage':'overview';
   const page=sections.find(([key])=>key===url.searchParams.get('view'))?.[0]??initialPage;
   const initialCard=url.searchParams.get('card')??'';

@@ -137,7 +137,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const { players, status } = usePlayers(!!room.lab);
   const labMusicConsent = room.lab && music ? labConsent : undefined;
   const [freeChoice,setFreeChoice] = useState(true);
-  const [trials,setTrials]=useState<Trials>({});
+  const [trials,setTrials]=useState<Trials>(room.trialSettings??{});
   const rule=(id:Game)=>trials[id]??defaultsFor(id);
   const {seconds,responseSeconds,passes}=rule(game);
   const [rounds, setRounds] = useState(3);
@@ -428,7 +428,7 @@ const ruleChoices = {
   audience: { all: 'Tutti', tv: 'TV', executor: 'Esecutore', turn: 'Squadra di turno', opponents: 'Avversarie', booked: 'Squadra prenotata', members: 'Partecipanti' },
 };
 
-export function OrganizerPanel({ room, send, disabled, refresh }: Controls & { refresh: () => Promise<void> }) {
+export function OrganizerPanel({ room, disabled, refresh }: Controls & { refresh: () => Promise<void> }) {
   const [pairCode, setPairCode] = useState('');
   const [teamId, setTeamId] = useState('');
   const [controllerId, setControllerId] = useState('');

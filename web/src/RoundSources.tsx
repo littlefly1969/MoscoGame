@@ -8,7 +8,7 @@ import './round-sources.css';
 
 type Choice = 'deck' | 'generate' | 'player' | 'songArchive' | 'songClues';
 type Deck = { name:string; count:number; origin:string };
-type Inventory = { games: { game:Game; decks:Deck[] }[] };
+type Inventory = { categories?:{name:string;category:string;count:number}[]; games: { game:Game; decks:Deck[] }[] };
 type GameSettings = Partial<Record<Game, {choice:Choice; source:RoundSource}>>;
 type Quota = {min:number; max:number};
 const ids = Object.keys(games) as Game[];
@@ -67,8 +67,17 @@ export function useRoundSources(room:RoomView, automatic:boolean, game:Game, boa
   const [inventory,setInventory]=useState<Inventory>();
   const [error,setError]=useState('');
   const [revision,setRevision]=useState(0);
-  const [setup,setSetup]=useState<GameSettings>(()=>room.game && room.generationResult?.requestedAI && choices(room.game).includes('generate')
-    ? {[room.game]:setting('generate')} : {});
+  const [setup,setSetup]=useState<GameSettings>(()=>{
+    const initial:GameSettings={};
+    for(const id of ids){
+      const source=room.sourceSettings?.[id];
+      if(source) initial[id]={source,choice:source.mode==='ai'?'generate':
+        id==='music' && (source.decks?.length||room.songArchive)?'songArchive':choices(id)[0]};
+      else if(room.game===id && room.generationResult?.requestedAI && choices(id).includes('generate'))
+        initial[id]=setting('generate');
+    }
+    return initial;
+  });
   const [cardId,setCardId]=useState('');
   const refresh=()=>setRevision(n=>n+1);
   useEffect(()=>{
@@ -100,6 +109,11 @@ export function useRoundSources(room:RoomView, automatic:boolean, game:Game, boa
   const inspect=(id:Game)=>{
     const {source,choice}=get(id);
     const decks=id==='morph'?archive.decks:decksFor(inventory,id,choice);
+    if(id==='person' && source.category) {
+      decks.clear();
+      for(const row of inventory?.categories??[]) if(row.category===source.category)
+        decks.set(row.name,row.count);
+    }
     const selected=source.decks??[];
     const names=selected.length?selected:[...decks.keys()];
     const count=id==='morph'?archive.count:names.reduce((acc,name)=>acc+(decks.get(name)??0),0);
@@ -197,7 +211,7 @@ function SourceRow({row,editor,automatic,onMusicChange,children}:{
   const {title,Icon}=games[id];
   const change=(value:RoundSource)=>editor.change(id,choice,value);
   const customized=!!(source.instructions || source.difficulty || source.topic);
-  const selectable=!automatic && usesDeck && id!=='sketch' && choice!=='songArchive' && choice!=='songClues' && id!=='morph';
+  const selectable=!source.category && !automatic && usesDeck && id!=='sketch' && choice!=='songArchive' && choice!=='songClues' && id!=='morph';
   const missing=editor.missing.includes(title);
   return <section className={'round-source-row'+(missing?' is-short':'')} aria-label={'Carte · '+title}>
     <div className="source-row-head">
@@ -225,6 +239,11 @@ function SourceRow({row,editor,automatic,onMusicChange,children}:{
     </div>
     {choice==='generate' && <GuideFields game={id} value={source} change={change}/>}
     {usesDeck && !editor.cardId && <Difficulty game={id} value={source} change={change}/>}
+    {id==='person' && usesDeck && !editor.cardId && <label>Categoria
+      <select value={source.category??''} onChange={e=>change({...source,category:e.target.value})}>
+        <option value="">Tutte le categorie</option>
+        {[...new Set((editor.inventory?.categories??[]).map(row=>row.category).concat(source.category??'').filter(Boolean))].map(c=><option key={c}>{c}</option>)}
+      </select></label>}
     {usesDeck && open && !editor.cardId && (
       <fieldset className="source-decks">
         <legend>Scegli uno o più mazzi</legend>

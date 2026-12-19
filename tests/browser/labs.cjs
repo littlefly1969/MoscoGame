@@ -52,7 +52,7 @@ async function run() {
     const allGames = async role=>{
       const expected=['Domande','Parole vietate','Disegno','Indovina cosa disegno','Morphing',
         'Lettura delle labbra','Scova la parola','Ghigliottina','Mimo','Indovina chi sono',
-        'Metti in ordine','Indovina la canzone'];
+        'Metti in ordine','Indovina la canzone dagli indizi','Indovina la canzone'];
       assert.equal(await host.locator('.game-choice').count(),expected.length);
       for (const name of expected) await host.getByRole(role,{name,exact:true}).waitFor();
       const order=host.locator('.game-choice').filter({hasText:'Metti in ordine'});
@@ -97,7 +97,7 @@ async function run() {
 
     // Without a local player, music stays visible but isn't selected automatically.
     await button(host,'Seleziona tutte').click();
-    assert.equal(await host.locator('.weight-row input:checked').count(),11);
+    assert.equal(await host.locator('.weight-row input:checked').count(),12);
     assert.ok(!(await host.getByRole('checkbox',{name:'Indovina la canzone',exact:true}).isChecked()));
     // Drive a real turn. Wait for each vote to reach the next phone before it votes.
     await button(host, 'Deseleziona tutte').click();
@@ -156,7 +156,7 @@ async function run() {
     await host.getByText(/Per Indovina la canzone serve un lettore/).waitFor({state:'hidden'});
     await button(host,'Seleziona tutte').click();
     await allGames('checkbox');
-    assert.equal(await host.locator('.weight-row input:checked').count(),12);
+    assert.equal(await host.locator('.weight-row input:checked').count(),13);
     assert.ok(await host.getByRole('checkbox',{name:'Indovina la canzone',exact:true}).isChecked());
     await host.getByLabel('Modalità di gioco').selectOption('manual');
     assert.equal(await host.locator('fieldset.game-select').count(),1);
@@ -177,7 +177,7 @@ async function run() {
     await audio.getByText('Pronto a suonare',{exact:true}).waitFor();
     assert.deepEqual(await read('/api/me'),identity);
     assert.deepEqual(errors, []);
-    console.log('OK: regia, TV, sei telefoni, riconnessione, punteggio e 12 giochi anche in simulazione con lettore locale.');
+    console.log('OK: regia, TV, sei telefoni, riconnessione, punteggio e 13 giochi anche in simulazione con lettore locale.');
   } finally {
     await browser.close();
   }

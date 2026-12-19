@@ -106,7 +106,7 @@ async function profile() {
     await button(phone, 'Unisciti alla squadra Sud').click();
     await tv.goto(origin + '/tv');
     await button(tv, 'Mostra codice TV').click();
-    await host.getByText('Dispositivi e regole', { exact: true }).click();
+    await host.getByText('Dispositivi', { exact: true }).click();
     await host.getByLabel('Codice visualizzato sulla TV').fill(await tv.locator('.tv-code').innerText());
     await button(host, 'Associa TV').click();
     await tv.locator('.tv-game .invite-qr').waitFor();
@@ -135,7 +135,6 @@ async function profile() {
     await start.getByText(guidance, { exact: true }).waitFor();
     await difficulty(start).selectOption('3');
     await topic(start).fill(customTopic);
-    await button(start,'Personalizza · Domande').click();
     await start.getByLabel('Istruzioni · Domande').fill(turnGuidance);
     async function attempt(card) {
       await connector.poll();

@@ -5,17 +5,18 @@ namespace MoscoGame.Api;
 
 public sealed partial class Rooms
 {
-    private static string[] AllGames=>[..Games,"songClues","morph","sketch"];
+    private static string[] AllGames=>[..Games,"morph","sketch"];
     private static bool Dynamic(string game)=>game!="words" && Games.Contains(game);
 
     private static GameSource ValidateSource(string game,GameSource? source)
     {
-        if(!AllGames.Contains(game) || source==null || source.Mode is not ("deck" or "ai") ||
+        if(game!="songClues" && !AllGames.Contains(game) || source==null || source.Mode is not ("deck" or "ai") ||
             source.Mode=="ai" && (!Dynamic(game) || source.Decks is {Length:>0}) ||
             source.Decks is {Length:>200} || source.Decks?.Any(name=>!ValidName(name))==true ||
             source.Topic is not {Length:<=150} || source.Topic.Any(char.IsControl) ||
             source.Instructions is not {Length:<=600} || source.Instructions.Any(c=>char.IsControl(c) && c is not ('\n' or '\t' or '\r')) ||
-            source.Audience is not {Length:<=100} || source.Period is not {Length:<=80} || source.Exclusions is not {Length:<=200} ||
+            source.Category is not {Length:<=100} || source.Category.Any(char.IsControl) ||
+            source.Category.Length>0 && (game!="person" || source.Mode!="deck") || source.Audience is not {Length:<=100} || source.Period is not {Length:<=80} || source.Exclusions is not {Length:<=200} ||
             (source.Audience+source.Period+source.Exclusions).Any(char.IsControl) || source.Difficulty is <0 or >5)
             throw Fault.Invalid("Controlla la fonte, i mazzi e le istruzioni della prova.");
         return source with {Decks=source.Decks?.Select(s=>s.Trim()).Distinct().ToArray()??[]};

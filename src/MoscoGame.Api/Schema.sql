@@ -271,6 +271,7 @@ ALTER TABLE prepared_cards ADD COLUMN IF NOT EXISTS needs_review boolean NOT NUL
 ALTER TABLE prepared_batches DROP CONSTRAINT IF EXISTS prepared_batches_kind_check;
 ALTER TABLE prepared_batches ADD CONSTRAINT prepared_batches_kind_check
     CHECK(kind IN ('song','words','draw','lips','quiz','discover','guillotine','mime','person','order'));
+ALTER TABLE cards ADD COLUMN IF NOT EXISTS difficulty int NOT NULL DEFAULT 0 CHECK(difficulty BETWEEN 0 AND 3);
 ALTER TABLE cards ADD COLUMN IF NOT EXISTS active boolean NOT NULL DEFAULT true;
 ALTER TABLE cards ADD COLUMN IF NOT EXISTS revision int NOT NULL DEFAULT 1;
 ALTER TABLE cards ADD COLUMN IF NOT EXISTS deck text NOT NULL DEFAULT '';
@@ -317,7 +318,7 @@ CREATE OR REPLACE VIEW deck_entries AS
 SELECT 'import'::text AS origin, id, owner_id, data->>'game' AS game,
     coalesce(nullif(deck,''),'Carte importate') AS deck, 'private'::text AS scope,
     CASE WHEN active THEN 'approved' ELSE 'withdrawn' END AS state, revision, plays,
-    0 AS difficulty, ''::text AS category, data AS body, NULL::text AS room_id
+    difficulty, ''::text AS category, data AS body, NULL::text AS room_id
 FROM cards WHERE data->>'game'<>'morph'
 UNION ALL
 SELECT CASE WHEN p.kind='song' THEN 'song' ELSE 'prepared' END, p.id, p.owner_id,

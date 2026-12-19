@@ -154,6 +154,8 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             var deck = await ReadDeck(db,m);
             if(m.Board==null && deck.Repeat==null && v.Actions.Contains("repeat"))
                 json["actions"]=JsonSerializer.SerializeToNode(v.Actions.Where(a=>a!="repeat"),Db.Json);
+            json["trialSettings"]=JsonSerializer.SerializeToNode(m.Trials,Db.Json);
+            json["sourceSettings"]=JsonSerializer.SerializeToNode(deck.Preferences,Db.Json);
             json["generationProfile"]=JsonSerializer.SerializeToNode(deck.Profile,Db.Json);
             if (deck.Result!=null)
                 json["generationResult"]=JsonSerializer.SerializeToNode(deck.Result.Public(),Db.Json);
@@ -335,6 +337,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             info=info with {Generate=Selection(info,"music").Mode=="ai"};
         if (move.Type=="start" && move.Game=="sketch" && (info.Generate || !string.IsNullOrEmpty(info.CardId)))
             throw Fault.Invalid("Indovina cosa disegno usa solo l’archivio dei disegni approvati.");
+        if(source.Category.Length>0 && !string.IsNullOrEmpty(info.CardId)) throw Fault.Invalid("Seleziona una categoria oppure una carta specifica.");
         if (info.PersonArchive && (move.Type!="start" || move.Game!="person" || info.Generate || !string.IsNullOrEmpty(info.CardId)))
             throw Fault.Invalid("Seleziona l’archivio personaggi soltanto per Indovina chi sono.");
         if(move.Type=="start" && move.Game=="songClues") info=info with {SongClues=true};
@@ -475,10 +478,13 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 }
             }
             else if(card==null && !info.Generate)
-                card=await DrawCard(db,m,move.Game,profile,names,1,info.PersonArchive,source.Difficulty);
+                card=await DrawCard(db,m,move.Game,profile,names,1,info.PersonArchive,source.Difficulty,source.Category);
             if(card==null) throw Fault.Invalid($"{GameName(move.Game)} · Nessuna carta disponibile nei mazzi scelti. Prepara altre carte.");
             if(move.Game=="music" && !info.Generate && !info.SongArchive)
                 deck=deck with {Result=new("player","Brano del lettore selezionato.","",false)};
+            var preferences=(await ReadDeck(db,m)).Preferences ?? new();
+            preferences[move.Game]=source;
+            deck=deck with {WordDifficulty=move.Game=="words"?source.Difficulty:null,Preferences=preferences};
             if(Engine.IsPublicGame(move.Game))
                 deck=deck with {Repeat=RepeatSettings(info,move.Game,source,general,names)};
             await SaveDeck(db,m.Id,deck);

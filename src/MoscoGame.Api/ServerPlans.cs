@@ -127,8 +127,8 @@ public sealed partial class ChatLink
         if(job.Sketch?.Model is {Length:>0} drawingModel && drawingModel!=model) throw new InvalidOperationException();
         var parsed=job.Words is {} words
             ? WordBatch.Inspect(value.GetRawText(),words).RequireCards().Take(words.Count).ToList()
-            : PlanCards.ParseGenerated(game,value.GetRawText(),job.Choices.Select(t=>t.Id));
-        if (game!="music") foreach (var card in parsed) card.Id=Identity.Id();
+            : PlanCards.ParseGenerated(game,value.GetRawText());
+        foreach (var card in parsed) card.Id=Identity.Id();
         return new(parsed,model);
     }
 

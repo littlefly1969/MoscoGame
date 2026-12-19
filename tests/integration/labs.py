@@ -6,7 +6,8 @@ import time
 
 from client import loopback_origin
 from run import FIXTURE_LIPS, MoscoGameIntegration, fixture_quiz, random_id, team_by_id
-from song import TRACKS
+from chatlink import Connector
+from songbook import wait
 
 
 def check_labs(case):
@@ -224,11 +225,13 @@ def check_labs(case):
 
 
 def check_music(case):
-    """Only explicit consent from the organiser can start the local player in a lab."""
+    """Only explicit consent from the organiser can start Echo in a lab."""
     expect = case.expect
     owner, device = case.register(), case.browser()
-    player = expect(owner.request("POST", "/api/players", {"name": "Lettore locale"}))
-    headers = {"Authorization": "Bearer " + player["token"], "X-Mosco-Player": random_id()}
+    echo = expect(owner.request("POST", "/api/echo", {"name": "Echo simulato"}))
+    token = expect(device.request("POST", "/api/echo/activate", {},
+                                  headers={"Authorization": "Bearer " + echo["token"]}))["token"]
+    headers = {"Authorization": "Bearer " + token, "X-Mosco-Player": random_id()}
 
     def audio(action, body):
         return expect(device.request("POST", "/api/player/" + action, body, headers=headers))
@@ -242,9 +245,22 @@ def check_music(case):
         payload = {key: command[key] for key in ("activity", "window", "trackId", "positionMs")}
         audio("ack", {**payload, "state": state})
 
-    tracks = dict(zip(audio("catalog", {"tracks": TRACKS})["ids"], TRACKS))
-    echo = expect(owner.request("POST", "/api/echo", {"name": "Echo simulato"}))
-    expect(device.request("POST", "/api/echo/activate", {}, headers={"Authorization": "Bearer " + echo["token"]}))
+    link = Connector(case, owner)
+    case.assertIsNone(link.poll())
+    root = "/api/prepared/song"
+    expect(owner.request("POST", root, dict(target=2, topic="Pop", audience="Famiglie", scope="private",
+                                            difficulty=0, genre="Pop", decade=1990)))
+    for title in ("Girasoli notturni", "Polvere di rame"):
+        job = wait(link.poll)
+        link.result(job, dict(title=title, artist="Rita Nuvola", genre="Pop", year=1993, difficulty=job["difficulty"],
+                              clues=["Un successo estivo", "Una melodia al pianoforte", "Pubblicata negli anni novanta",
+                                     "Un viaggio al tramonto", "Il video fu girato a Torino"],
+                              facts=["Incisa in una piccola sala di registrazione."]))
+    def cards():
+        return expect(owner.request("GET", root))["cards"]
+    wait(lambda: len(cards()) == 2)
+    for card in cards():
+        expect(owner.request("POST", root+"/card/"+card["id"]+"/approve", {"revision":card["revision"]}))
     setup = {"name": "Prova musica", "televisions": 1,
              "teams": [{"name": "Rossi", "players": ["Mario"]}, {"name": "Blu", "players": ["Anna"]}]}
 
@@ -272,18 +288,17 @@ def check_music(case):
             case.fail(f"Lab music expected {target}, got {view['phase']}")
 
         poll("idle")
-        allowed = {**options, "playerId": player["id"], "labMusicConsent": True}
+        allowed = {**options, "playerId": echo["id"], "labMusicConsent": True,
+                   "musicConsent": True, "echoSong": True, "songArchive": True}
         # A simulated TV has to be opened first, just like a real screen.
         case.move(owner, room, action, status=400, **allowed)
         display("lobby")
-        case.move(owner, room, action, status=403, playerId=player["id"], musicConsent=True, **options)
+        case.move(owner, room, action, status=403, playerId=echo["id"], musicConsent=True, **options)
         case.move(owner, room, action, status=403, **{**allowed, "labMusicConsent": False})
         for seat in (first, tv):
             move(seat, room, action, 403, **allowed)
         expect(owner.request("POST", f"/api/echo/{echo['id']}/assign", {"roomId": room["id"]}), 403)
-        remote = {**allowed, "playerId": echo["id"]}
-        case.move(owner, room, action, status=403, **remote)
-        case.move(owner, room, action, status=403, echoSong=True, generate=True, musicConsent=True, **remote)
+        case.move(owner, room, action, status=400, **{**allowed, "musicConsent": False})
         poll("idle")
         case.move(owner, room, action, **allowed)
         played = set()
@@ -296,7 +311,7 @@ def check_music(case):
                 move(second, partial, "confirmReady")
             display("musicStart")
             command = poll("play")
-            track = tracks[command["trackId"]]
+            track = command["song"]
             case.assertNotIn(track["title"], played)
             played.add(track["title"])
             if action == "start":
@@ -325,7 +340,6 @@ def check_music(case):
         case.assertEqual(closed["phase"], "finished" if action == "board" else "roundEnd")
 
     expect(owner.request("POST", f"/api/echo/{echo['id']}/revoke", {}))
-    expect(owner.request("POST", f"/api/players/{player['id']}/revoke", {}))
 
 
 if __name__ == "__main__":
@@ -339,4 +353,4 @@ if __name__ == "__main__":
     check_labs(fixture)
     check_music(fixture)
     print("OK: simulazione, isolamento dei posti, turni, riconnessione ed eliminazione.")
-    print("OK: musica in simulazione, consenso della regia, TV, lettore locale, ripristino e tabellone.")
+    print("OK: musica in simulazione, consenso della regia, TV, Echo, ripristino e tabellone.")

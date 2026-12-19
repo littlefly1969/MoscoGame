@@ -178,7 +178,7 @@ public static partial class Engine
     public static void DeferTurn(Match m,DateTimeOffset now)
     {
         var b=m.Board!;
-        b.Notice="Prova non disponibile. Verifica carte, collegamenti e lettore, poi riprova.";
+        b.Notice="Prova non disponibile. Verifica carte, collegamenti ed Echo, poi riprova.";
         b.Due=null;
         SetPhase(m,"boardBlocked",now);
     }

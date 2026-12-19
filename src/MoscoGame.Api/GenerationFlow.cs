@@ -13,7 +13,7 @@ public sealed record PartyProfile(string Topic = "", int Difficulty = 2, string 
     {
         if (Topic is not { Length: <=300 } || Topic.Any(char.IsControl) ||
             string.IsNullOrWhiteSpace(Audience) || Audience.Length>100 || Audience.Any(char.IsControl) ||
-            Difficulty is <1 or >3 || (ExplicitContent && !AdultsOnly))
+            Difficulty is <0 or >3 || (ExplicitContent && !AdultsOnly))
             throw Fault.Invalid("Controlla tema, pubblico e difficoltà. Il linguaggio esplicito richiede una platea di soli maggiorenni.");
         return this with { Topic = Topic.Trim(), Audience = Audience.Trim() };
     }
@@ -119,16 +119,9 @@ public sealed partial class Rooms
             chat.Generate(actor,echoSong?"echoSong":game,profile,instructions,aliases,ct),ct);
         if (echoSong)
         {
-            // A server-issued key distinguishes this round from saved tracks at restore.
             result.Cards[0].Id="ai-"+Identity.Id();
         }
-        else if (game=="music")
-        {
-            var index = aliases.FindIndex(c=>c.Id==result.Cards[0].Id);
-            if (index<0) throw new Fault(503,"La selezione musicale non è valida.");
-            result.Cards[0].Id = choices[index].Id;
-        }
-        var usable = result.Cards.Where(c=>match==null || (game=="music" && !echoSong) || Engine.CardAvailable(match,c)).ToList();
+        var usable = result.Cards.Where(c=>match==null || Engine.CardAvailable(match,c)).ToList();
         if (usable.Count==0) throw new Fault(503,"La carta è già uscita in questa partita.");
         var source = new Source("chatgpt",echoSong ? "Brano scelto e revisionato con ChatGPT per Echo." : "Carta generata e revisionata con ChatGPT.",result.Model,true,result.Report);
         return new(new(profile,source),usable[0]);
@@ -137,7 +130,7 @@ public sealed partial class Rooms
     private async Task<JsonObject> Preview(Actor actor,Generation input,CancellationToken ct)
     {
         RequireSubscription(input.Game,input.Provider);
-        if (input.Game=="music") throw Fault.Invalid("La prova musicale richiede il catalogo di un lettore in partita.");
+        if (input.Game=="music") throw Fault.Invalid("La prova musicale richiede un telecomando Echo in partita.");
         Settings settings;
         await using (var read = await pool.OpenConnectionAsync(ct)) settings = await ReadSettings(read,actor.Id);
         var profile = Resolve(input.Profile,input.Topic,input.Difficulty,settings.Profile);

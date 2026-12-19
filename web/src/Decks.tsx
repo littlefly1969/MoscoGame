@@ -34,7 +34,7 @@ const chip='button button-outline button-small';
 const gamePage=(page:Page)=>page==='manage'||page==='generate'||page==='review';
 const available=(count:number)=>count===1?'disponibile':'disponibili';
 function sources(game:Game) {
-  if (game==='music') return 'Lettore, mazzo o AI in partita';
+  if (game==='music') return 'Archivio o AI dinamica con Echo';
   if (game==='morph') return 'Personaggi approvati con foto';
   return ['sketch','words'].includes(game)?'Solo mazzo':'Mazzo o AI in partita';
 }
@@ -43,7 +43,7 @@ const subheading:Partial<Record<Game,string>>={
   sketch:'La matita riproduce solo i disegni approvati.',
   morph:'Il Morphing parte dalla maschera neutra e rivela solo foto attive di personaggi approvati. Usa gli stessi mazzi delle schede Personaggi.',
   person:'Prepara carte di indizi oppure usa i personaggi approvati con fotografia.',
-  music:'L’archivio contiene le schede dei brani. Per ascoltarli serve un lettore o un Echo.'
+  music:'L’archivio contiene le schede dei brani. Per ascoltarli serve un telecomando Echo.'
 };
 
 function Overview({data,go,activity}:{data:Summary[];go:Go;activity:boolean}) {

@@ -142,7 +142,7 @@ export function Timer({ room, syncedAt, live }: { room: RoomView; syncedAt: numb
 
 function MusicStage({ room, live }: { room: RoomView; live: boolean }) {
   const { phase } = room;
-  const status = !live ? 'Connessione persa. Se il brano continua, ferma il lettore.'
+  const status = !live ? 'Connessione persa. Se il brano continua, ferma Echo.'
     : phase === 'musicStart' ? 'Attendi l’avvio del brano'
     : phase === 'musicResume' ? 'Attendi la ripresa del brano'
     : phase === 'musicPause' ? 'Arresto audio in corso. I timer sono fermi.'
@@ -798,7 +798,7 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
               <section className="sheet suspended-sheet">
                 <CirclePause size={33} aria-hidden="true" /><h2>Partita sospesa</h2>
                 {room.game === 'music'
-                  ? <p>Se il brano continua, ferma il lettore. Verifica TV e lettore prima di riprendere. I timer sono fermi.</p>
+                  ? <p>Se il brano continua, ferma Echo. Verifica TV ed Echo prima di riprendere. I timer sono fermi.</p>
                   : <p>Timer, punteggi e consensi sono conservati.</p>}
                 {room.songArchive && <p>Se il brano è diverso, puoi riprovare o chiedere alle squadre di annullare la prova senza punti.</p>}
                 {room.actions.includes('restore') && <button className="button button-primary" disabled={disabled}

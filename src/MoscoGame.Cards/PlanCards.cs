@@ -156,13 +156,6 @@ public static class PlanCards
                 di aver controllato la disponibilità. In revisione verifica l’abbinamento e l’ortografia,
                 sostituisci i brani incerti o già giocati e rifiuta la carta se non trovi una scelta adatta.
                 """;
-        if (game == "music")
-            return """
-                La carta ha esclusivamente il formato {"choiceId":"id"} con un id copiato esattamente da
-                choices. Seleziona un solo brano tra quelli forniti. Controlla id, titolo e artista.
-                Non inventare titoli, non trascrivere testi e non produrre audio o comandi. Se nessuna scelta
-                è adatta alla platea restituisci {"valid":false}.
-                """;
         if (game is "guillotine" or "person" or "order")
         {
             var rule = game switch
@@ -274,11 +267,10 @@ public static class PlanCards
     }
 
     // Treat the reviewed result as untrusted even when the local connector already checked it.
-    public static List<Card> ParseGenerated(string game, string raw, IEnumerable<string> choices)
+    public static List<Card> ParseGenerated(string game, string raw)
     {
         if (game == "words") return ParseDeck(game, raw);
         var card = Parse(game, raw, true);
-        if (game == "music" && !choices.Contains(card.Id)) throw new CardRuleException("music");
         return [card];
     }
 
@@ -286,7 +278,7 @@ public static class PlanCards
 
     private static Card Parse(string game, string raw, bool generated)
     {
-        if (!IsTextGame(game) && game is not ("sketch" or "music" or "echoSong")) throw Invalid();
+        if (!IsTextGame(game) && game is not ("sketch" or "echoSong")) throw Invalid();
         if(game=="sketch") return ParseSketch(raw, generated);
         string rule = "json";
         try
@@ -306,15 +298,6 @@ public static class PlanCards
                 if (value.EnumerateObject().Count()!=2) throw Invalid();
                 return new Card { Game="music", Prompt="Ascolta il brano",
                     Answer=Label(value,"title"), Explanation=Label(value,"artist") };
-            }
-            if (game == "music")
-            {
-                if (value.EnumerateObject().Count() != 1) throw Invalid();
-                var id = Required(value, "choiceId");
-                if (id.Length > 128 || id.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch is not '-' and not '_'))
-                    throw Invalid();
-                // Only the player catalogue can resolve this token.
-                return new Card { Game = game, Id = id };
             }
             rule = "game";
             if (Required(value, "game") != game) throw Invalid();

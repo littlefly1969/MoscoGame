@@ -100,11 +100,11 @@ CREATE TABLE IF NOT EXISTS screens (
 CREATE INDEX IF NOT EXISTS screens_room ON screens(room_id);
 ALTER TABLE pairing ADD COLUMN IF NOT EXISTS screen_id text UNIQUE REFERENCES screens ON DELETE CASCADE;
 
--- Audio stays on the dedicated computer. Lease the output to exactly one room.
+-- Lease each Echo remote to at most one room during playback.
 CREATE TABLE IF NOT EXISTS music_players (
     id text PRIMARY KEY, owner_id text NOT NULL REFERENCES accounts ON DELETE CASCADE,
     name text NOT NULL, digest text UNIQUE NOT NULL, client text, seen timestamptz,
-    tracks jsonb NOT NULL DEFAULT '[]', room_id text UNIQUE REFERENCES rooms ON DELETE SET NULL,
+    room_id text UNIQUE REFERENCES rooms ON DELETE SET NULL,
     UNIQUE (owner_id,name)
 );
 ALTER TABLE rooms ADD COLUMN IF NOT EXISTS tv_seen timestamptz;
@@ -146,7 +146,8 @@ CREATE TABLE IF NOT EXISTS portrait_frames (
     PRIMARY KEY (room_id,frame_key)
 );
 
--- Personal Echo. Only owner-entered songs are stored in music_players. No Amazon credentials.
+-- Playback state for activated Echo remotes. Legacy catalogs are never read.
+ALTER TABLE music_players ADD COLUMN IF NOT EXISTS output_name text;
 CREATE TABLE IF NOT EXISTS echo_remotes (
     id text PRIMARY KEY, owner_id text NOT NULL REFERENCES accounts ON DELETE CASCADE,
     name text NOT NULL, digest text UNIQUE NOT NULL, expires timestamptz,

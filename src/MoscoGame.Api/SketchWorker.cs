@@ -53,6 +53,7 @@ public sealed partial class Rooms
         {
             var o=job.Options;
             o.Validate(job.Owner);
+            if(o.Difficulty==0) o=o with {Difficulty=Random.Shared.Next(1,4)};
             var prompt=o.Instructions+"\nStile richiesto: "+o.Style+
                 (o.Color?". Usa il colore per evidenziare i dettagli.":". Usa solo inchiostro 0.")+
                 (job.Redraw!=""?" Ridisegna proprio questo soggetto, mantenendo identica la soluzione: "+job.Subject:"");

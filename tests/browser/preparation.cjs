@@ -19,7 +19,6 @@ async function run() {
     assert.ok(registration.ok());
     await page.goto('/regia');
     const connector = await localConnector(page);
-    await page.getByText('Le mie risorse',{exact:true}).click();
     const button = name=>page.getByRole('button',{name,exact:true});
     const panel = page.locator('.prep-archive');
     const field = name=>panel.getByLabel(name,{exact:true});
@@ -41,7 +40,8 @@ async function run() {
       await fits();
     }
 
-    await button('Archivio parole vietate').click();
+    await page.goto('/archivi?view=overview');
+    await button('Prepara · Parole vietate').click();
     await field('Numero di carte').fill('6');
     await select('Difficoltà').selectOption('2');
     const cards = [
@@ -73,7 +73,7 @@ async function run() {
     await masked();
     assert.equal(new Set(requests.filter(([method,url])=>method==='GET' && url.startsWith('/api/prepared/words/card/')).map(([,url])=>url)).size,1);
 
-    await button('Archivio canzoni').click();
+    await page.goto('/archivi?view=songs');
     await field('Genere').fill('Pop');
     await select('Decennio').selectOption('1990');
     await field('Numero di carte').fill('4');
@@ -128,7 +128,7 @@ async function run() {
     // Generate, approve and move a quiz card on a narrow phone. The collection
     // itself must remain blind, even when used for bulk operations.
     await connector.poll();
-    await page.getByRole('link',{name:'Carte e archivi',exact:true}).click();
+    await page.goto('/archivi');
     await button('Prepara · Domande').waitFor();
     await fits();
     await button('Prepara · Domande').click();

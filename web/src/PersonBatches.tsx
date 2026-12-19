@@ -67,7 +67,7 @@ function Setup({queue, submit, busy}: {queue: Queue; submit: Submit; busy: boole
           <option value="private">Solo le mie partite</option>
         </select></label>
         <label>Pubblico<input name="audience" maxLength={100} defaultValue={last?.audience || 'Famiglie italiane'} required /></label>
-        <label>Difficoltà<select name="difficulty" defaultValue="0"><option value="0">Mista</option>
+        <label>Difficoltà<select name="difficulty" defaultValue="0"><option value="0">Tutte</option>
           {[1,2,3,4,5].map(i => <option key={i} value={i}>{i} di 5</option>)}</select></label>
         <label>Categoria<input maxLength={60} name="category" placeholder="Tutte" /></label>
         <label>Nazionalità<input maxLength={60} name="nationality" placeholder="Tutte" /></label>

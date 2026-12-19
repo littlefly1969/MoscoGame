@@ -116,8 +116,7 @@ export function BoardEditor({ board, change, rounds, setRounds, room, musicAvail
     {((uneven && (!board.weights.mime || !board.weights.draw)) || (!musicAvailable && !board.weights.music)) && <p className="hint">
       «Seleziona tutte» lascia fuori le prove senza requisiti.
       {uneven && (!board.weights.mime || !board.weights.draw) && ' Per Mimo e Disegno servono almeno due persone in ogni squadra, anche senza telefono.'}
-      {!musicAvailable && !board.weights.music && <> Per Indovina la canzone serve un lettore {room.lab?'locale ':''}attivo con brani.
-        {' '}<a href="/audio" target="_blank" rel="noopener noreferrer">Apri il lettore ↗</a></>}
+      {!musicAvailable && !board.weights.music && <> Per Indovina la canzone serve un telecomando Echo libero e online.</>}
     </p>}
     <div className="weight-list">{gameIds.map(id => {
       const n = board.weights[id] || 0;

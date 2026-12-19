@@ -41,7 +41,7 @@ for _ in {1..100}; do if [[ -S "$MOSCO_PLAN_SOCKET" ]]; then break; fi; sleep .1
 export MOSCO_KNOWN_PROXIES='' MOSCO_MORPH_CPUS='' MOSCO_FACES_SOCKET="$tmp/photos-test.sock"
 start_api
 suite
-for check in echo guests screens chatlink song portraits management labs words_prepare prepared_control song_bulk songbook batches_text decks repeat drawing roster; do
+for check in echo guests screens chatlink portraits management labs words_prepare prepared_control song_bulk songbook batches_text decks repeat drawing roster; do
   python3 -B "tests/integration/$check.py" --ca-file "$tmp/localhost.pem"
 done
 python3 -B tests/integration/people.py --ca-file "$tmp/localhost.pem" --mock-photo-socket "$MOSCO_FACES_SOCKET"

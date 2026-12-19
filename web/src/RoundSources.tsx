@@ -6,19 +6,19 @@ import { ProfileFields } from './Generation';
 import { games } from './visuals';
 import './round-sources.css';
 
-type Choice = 'deck' | 'generate' | 'player' | 'songArchive' | 'songClues';
+type Choice = 'deck' | 'generate' | 'songArchive' | 'songClues';
 type Deck = { name:string; count:number; origin:string };
 type Inventory = { games: { game:Game; decks:Deck[] }[] };
 type GameSettings = Partial<Record<Game, {choice:Choice; source:RoundSource}>>;
 type Quota = {min:number; max:number};
 const ids = Object.keys(games) as Game[];
 const labels:Record<Choice,string> = {
-  deck:'Mazzo', generate:'AI dinamica · ChatGPT', player:'Catalogo del lettore',
+  deck:'Mazzo', generate:'AI dinamica · ChatGPT',
   songArchive:'Archivio canzoni approvate', songClues:'Canzoni dagli indizi · senza audio',
 };
 function choices(game:Game):Choice[] {
   switch(game) {
-    case 'music': return ['player','songArchive','generate'];
+    case 'music': return ['songArchive','generate'];
     case 'person': return ['deck','songClues','generate'];
     case 'morph': case 'sketch': case 'words': return ['deck'];
     default: return ['deck','generate'];
@@ -104,7 +104,7 @@ export function useRoundSources(room:RoomView, automatic:boolean, game:Game, boa
     const names=selected.length?selected:[...decks.keys()];
     const count=id==='morph'?archive.count:names.reduce((acc,name)=>acc+(decks.get(name)??0),0);
     const quota=quotas.get(id)??{min:1,max:1};
-    const usesDeck=choice!=='player' && choice!=='generate';
+    const usesDeck=choice!=='generate';
     const loaded=!!(id==='morph'?archive.items:inventory);
     return {id,choice,source,decks,count,quota,usesDeck,loaded};
   };
@@ -128,7 +128,7 @@ function GuideFields({game,value,change}:{game:Game; value:RoundSource; change:(
       </label>
       <label>Difficoltà · {title}
         <select value={value.difficulty??0} onChange={event=>change({...value,difficulty:Number(event.target.value) as RoundSource['difficulty']})}>
-          <option value="0">Come la partita</option>
+          <option value="0">Come la partita</option><option value="-1">Tutte</option>
           <option value="1">Facile</option><option value="2">Media</option><option value="3">Difficile</option>
         </select>
       </label>
@@ -194,7 +194,7 @@ function SourceRow({row,editor,automatic,onMusicChange,children}:{
         <strong><Icon aria-hidden="true" size={17}/>{title}</strong>
         <span className="source-caption">{automatic && quotaLabel(quota)+' · '}
           {choice==='generate' ? (customized?'AI personalizzata':'Profilo della partita') :
-          choice==='player'?'Dal lettore':editor.cardId?'Carta specifica':
+          editor.cardId?'Carta specifica':
           id==='morph'?'Maschera neutra':
           !editor.inventory?'Conteggio in corso…':count+(count===1?' carta':' carte')+(selected.length?' nei mazzi scelti':' in archivio')}</span>
       </div>

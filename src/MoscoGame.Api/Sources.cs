@@ -15,7 +15,7 @@ public sealed partial class Rooms
             source.Decks is {Length:>200} || source.Decks?.Any(name=>!ValidName(name))==true ||
             source.Topic is not {Length:<=150} || source.Topic.Any(char.IsControl) ||
             source.Instructions is not {Length:<=600} || source.Instructions.Any(c=>char.IsControl(c) && c is not ('\n' or '\t' or '\r')) ||
-            source.Difficulty is <0 or >3)
+            source.Difficulty is < -1 or >3)
             throw Fault.Invalid("Controlla la fonte, i mazzi e le istruzioni della prova.");
         return source with {Decks=source.Decks?.Select(s=>s.Trim()).Distinct().ToArray()??[]};
     }
@@ -37,7 +37,7 @@ public sealed partial class Rooms
     {
         var topic=string.Join(" · ",new[]{profile.Topic,source.Topic}.Where(v=>!string.IsNullOrWhiteSpace(v)));
         if(topic.Length>300) throw Fault.Invalid("Riduci il tema generale o quello della prova a 300 caratteri complessivi.");
-        return (profile with {Topic=topic,Difficulty=source.Difficulty==0 ? profile.Difficulty : source.Difficulty}).Checked();
+        return (profile with {Topic=topic,Difficulty=source.Difficulty switch { -1=>0, 0=>profile.Difficulty, var level=>level }}).Checked();
     }
 
     private static string Instructions(Settings settings,string game,GameSource source)

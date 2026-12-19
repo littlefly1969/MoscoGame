@@ -49,17 +49,6 @@ export function snapshot(response, personalAmazon = false) {
 const same = (a, b) => a.id === b.id && a.provider === b.provider && a.queue === b.queue &&
   a.title === b.title && a.artist === b.artist && a.durationMs === b.durationMs;
 
-export function includeTrack(list, item) {
-  if (item.state !== 'PAUSED' || item.muted)
-    throw new Notice('Metti in pausa il brano e verifica il volume.');
-  if (list.length && (!item.queue || list[0].queue !== item.queue || list[0].provider !== item.provider))
-    throw new Notice('Per più tracce serve una sola coda identificabile sullo stesso lettore.');
-  if (list.length >= 100 || list.some(t => t.id === item.id ||
-      (t.title.toLowerCase() === item.title.toLowerCase() && t.artist.toLowerCase() === item.artist.toLowerCase())))
-    throw new Notice('Traccia già presente o limite di 100 brani raggiunto.');
-  list.push(item);
-}
-
 // Only locally observed media IDs can reach the device. No search phrases or commands from the web.
 export class Echo {
   constructor(remote, serial) {

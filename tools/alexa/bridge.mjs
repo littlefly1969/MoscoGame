@@ -11,7 +11,7 @@ export function originOf(input) {
 
 export function client(url, token, request = fetch) {
   const origin = originOf(url);
-  if (!/^[\w-]{43}$/.test(token)) throw new Notice('Codice lettore non valido.');
+  if (!/^[\w-]{43}$/.test(token)) throw new Notice('Codice telecomando non valido.');
   const id = randomUUID();
   return async (path, body = {}) => {
     const res = await request(origin + '/api/player/' + path, {
@@ -22,24 +22,13 @@ export function client(url, token, request = fetch) {
     });
     if (res.status === 409 && path === 'ack') return false;
     if (res.status === 401 || res.status === 403) throw new Notice('Codice rifiutato, revocato o in uso.');
-    if (res.status === 409) throw new Notice('Lettore occupato. Verifica la regia.');
+    if (res.status === 409) throw new Notice('Telecomando occupato. Verifica la regia.');
     if (!res.ok) throw new Notice('La regia ha respinto la richiesta.');
     return res.json();
   };
 }
 
-export async function connect(post, tracks) {
-  const { ids } = await post('catalog', {
-    tracks: tracks.map(({ title, artist, durationMs }) => ({ title, artist, durationMs })),
-  });
-  if (!Array.isArray(ids) || !tracks.length || ids.length !== tracks.length ||
-      ids.some(id => typeof id !== 'string' || !id) || new Set(ids).size !== ids.length)
-    throw new Notice('Catalogo non sincronizzato.');
-  return new Map(ids.map((id, i) => [id, tracks[i]]));
-}
-
-export async function run(post, echo, tracks, signal, report = console.log) {
-  const catalog = tracks===null ? null : await connect(post, tracks);
+export async function run(post, echo, signal, report = console.log) {
   report('Echo disponibile. Avvia la prova dalla regia. Ctrl+C per scollegare.');
   let previous, observedAt = -Infinity;
   let lastPoll = performance.now();
@@ -52,14 +41,13 @@ export async function run(post, echo, tracks, signal, report = console.log) {
       lastPoll = now;
       const { command, window, activity, trackId, positionMs } = cmd;
       if (command === 'idle') {
-        if (echo.active) throw new Notice('La regia ha perso il controllo del lettore.');
+        if (echo.active) throw new Notice('La regia ha perso il controllo del telecomando.');
         previous = undefined;
         await sleep(600);
         continue;
       }
-      const track = catalog===null ? cmd.song : catalog.get(trackId);
-      if (!track || !activity || !window || !Number.isSafeInteger(positionMs) || positionMs < 0 ||
-          catalog!==null && positionMs > track.durationMs && command !== 'stop') throw new Notice('Comando non valido.');
+      const track = cmd.song;
+      if (!track || !trackId || !activity || !window || !Number.isSafeInteger(positionMs) || positionMs < 0) throw new Notice('Comando non valido.');
       const key = JSON.stringify([command, activity, window, trackId]);
       const watching = command === 'listen' || command === 'paused';
       const repeated = previous?.key === key;
@@ -86,7 +74,7 @@ export async function run(post, echo, tracks, signal, report = console.log) {
           report('Conferma scaduta. Verifica la regia.');
         } else if (!repeated) {
           report(({ playing: 'Avvio verificato.', paused: 'Pausa verificata.',
-            stopped: 'Lettore libero.', failed: 'Prova sospesa.' })[outcome.state]);
+            stopped: 'Telecomando libero.', failed: 'Prova sospesa.' })[outcome.state]);
         }
       }
       await sleep(175);

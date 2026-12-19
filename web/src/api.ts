@@ -39,7 +39,7 @@ export type VisibilityRule = {
 };
 
 export type GenerationProfile = {
-  topic: string; audience: string; difficulty: 1 | 2 | 3;
+  topic: string; audience: string; difficulty: 0 | 1 | 2 | 3;
   adultsOnly: boolean; explicitContent: boolean;
 };
 
@@ -48,7 +48,7 @@ export type RoundSource = {
   decks?: string[];
   topic?: string;
   instructions?: string;
-  difficulty?: 0 | 1 | 2 | 3;
+  difficulty?: -1 | 0 | 1 | 2 | 3;
 };
 export type RoundSources = Partial<Record<Game, RoundSource>>;
 
@@ -60,7 +60,7 @@ export type PlanReport = {
 
 export type GenerationResult = {
   report?: PlanReport | null;
-  source: 'chatgpt' | 'deck' | 'player' | 'manual' | 'archive';
+  source: 'chatgpt' | 'deck' | 'manual' | 'archive';
   model: string; message: string; requestedAI?: boolean;
 };
 
@@ -137,10 +137,7 @@ export async function api<T>(path: string, body?: unknown, signal?: AbortSignal,
   const generating = (path.startsWith('/api/prepared/') && path.endsWith('/regenerate')) ||
     path === '/api/generate' || path === '/api/chat/test' || (typeof body === 'object' && body !== null &&
     (('type' in body && body.type === 'repeat') || ('generate' in body && body.generate === true) || ('game' in body && body.game === 'morph')));
-  const echoSong = path.startsWith('/api/echo/') && path.endsWith('/command') &&
-    typeof body === 'object' && body !== null && 'action' in body &&
-    (body.action === 'track' || body.action === 'advance');
-  const timeout = window.setTimeout(close, generating ? 110000 : echoSong ? 32000 : 15000);
+  const timeout = window.setTimeout(close, generating ? 110000 : 15000);
   try {
     const response = await fetch(path, {
       method: method ?? (body === undefined ? 'GET' : 'POST'),

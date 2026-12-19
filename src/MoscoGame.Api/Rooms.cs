@@ -40,11 +40,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         var check = now.AddSeconds(1);
         if (m.MusicPendingSince is {} pending)
         {
-            // Check the earlier local deadline once. Advance resolves the player type.
-            // Avoid requeuing an expired local deadline for a still-pending Echo.
-            var deadline = pending.AddSeconds(MusicDeadlineSeconds(m.Phase,false));
-            if (deadline<=now && m.Phase=="musicStart")
-                deadline=pending.AddSeconds(MusicDeadlineSeconds(m.Phase,true));
+            var deadline=pending.AddSeconds(MusicDeadlineSeconds(m.Phase));
             if (deadline<check) check=deadline;
         }
         return due<check ? due : check;
@@ -299,9 +295,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 move=new Move {Type=command};
             }
         }
-        // A simulated TV has an authenticated, room-scoped seat. Only the
-        // organiser can opt into a local player for this launch or schedule.
-        // Echo remotes remain restricted to actual rooms.
+        // Only the owner may launch real Echo audio from a simulation.
         if (ChangesRoster(move.Type) || move.Type=="start" && move.Game=="music" ||
             move.Type=="board" && move.Board?.Weights?.ContainsKey("music")==true)
         {
@@ -309,11 +303,8 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             if(labSeat!=null) throw Fault.Denied();
             if(await read.Scalar("SELECT id FROM rooms WHERE id=$1 AND lab",id)!=null)
             {
-                if(ChangesRoster(move.Type) || !info.LabMusicConsent || info.EchoSong)
-                    throw Fault.Denied();
+                if(ChangesRoster(move.Type) || !info.LabMusicConsent) throw Fault.Denied();
                 await Identity.RequireOwner(read,id,actor);
-                if(await read.Scalar("SELECT id FROM echo_remotes WHERE id=$1",info.PlayerId??"")!=null)
-                    throw Fault.Denied();
             }
         }
         var morph=move.Type=="start" && move.Game=="morph";
@@ -338,9 +329,11 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         if (info.PersonArchive && (move.Type!="start" || move.Game!="person" || info.Generate || !string.IsNullOrEmpty(info.CardId)))
             throw Fault.Invalid("Seleziona l’archivio personaggi soltanto per Indovina chi sono.");
         info=ValidateSongSource(info,move);
-        if (info.EchoSong && (!info.Generate && !info.SongArchive || !info.MusicConsent ||
-            !(move.Type=="start" && move.Game=="music" || move.Type=="board" && move.Board?.Weights?.ContainsKey("music")==true)))
-            throw Fault.Invalid("Autorizza la scelta automatica di un brano su Echo per la prova musicale.");
+        var audio=move.Type=="start" && move.Game=="music" ||
+            move.Type=="board" && move.Board?.Weights?.ContainsKey("music")==true;
+        if (audio && (!info.MusicConsent || !info.EchoSong || (!info.Generate && !info.SongArchive)
+                || string.IsNullOrWhiteSpace(info.PlayerId)) || !audio && info.EchoSong)
+            throw Fault.Invalid("Scegli archivio o ChatGPT e autorizza la riproduzione su Echo.");
         if (info.Generate && !string.IsNullOrEmpty(info.CardId))
             throw Fault.Invalid("Seleziona una sola sorgente per la carta.");
         Card? card = null;
@@ -385,7 +378,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 else if (move.Game=="music")
                 {
                     if (!info.MusicConsent) throw Fault.Invalid("Autorizza l’invio dei metadati dei brani a ChatGPT.");
-                    choices = await Choices(read,before,info.PlayerId ?? "",move.Seconds,info.EchoSong);
+                    choices = await Choices(read,before,info.PlayerId ?? "");
                 }
             }
             if (cast!=null)
@@ -450,15 +443,15 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             }
             else if (info.SongClues || info.SongArchive)
             {
-                card=await PickSong(db,m,profile,move.Game,info.PlayerId ?? "",info.EchoSong,move.Seconds,info.MusicConsent,names)
+                card=await PickSong(db,m,profile,move.Game,info.PlayerId ?? "",move.Seconds,info.MusicConsent,names)
                     ?? throw Fault.Invalid("Nessuna canzone disponibile.");
                 deck=deck with {Result=SongSource()};
             }
             else if (move.Game=="music")
             {
                 if (!string.IsNullOrEmpty(info.CardId))
-                    throw Fault.Invalid("Seleziona unicamente il lettore audio.");
-                card = await Acquire(db,m,info.PlayerId ?? "",move.Seconds,false,card,info.EchoSong);
+                    throw Fault.Invalid("Scegli un telecomando Echo.");
+                card = await Acquire(db,m,info.PlayerId ?? "",move.Seconds,false,card);
             }
             else if (info.CardId is {Length: > 0})
             {
@@ -476,8 +469,6 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             else if(card==null && !info.Generate)
                 card=await DrawCard(db,m,move.Game,profile,names,1,info.PersonArchive);
             if(card==null) throw Fault.Invalid($"{GameName(move.Game)} · Nessuna carta disponibile nei mazzi scelti. Prepara altre carte.");
-            if(move.Game=="music" && !info.Generate && !info.SongArchive)
-                deck=deck with {Result=new("player","Brano del lettore selezionato.","",false)};
             if(Engine.IsPublicGame(move.Game))
                 deck=deck with {Repeat=RepeatSettings(info,move.Game,source,general,names)};
             await SaveDeck(db,m.Id,deck);

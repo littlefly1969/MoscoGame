@@ -55,15 +55,6 @@ internal static class SelfTest
             var key=menu.List(outputs,profile)[1].Key;
             Check(menu.Take(key,outputs)==outputs[1]);
             Reject(()=>menu.Take(key,outputs));
-            var correct=new Song("Cafe","Artist",1);
-            Audition.Verify(correct,s,200);
-            Reject(()=>Audition.Verify(correct,s with {Title="Other"},200));
-            Reject(()=>Audition.Verify(correct,s with {Artist="Other"},200));
-            Reject(()=>Audition.Verify(correct,s with {Muted=true},200));
-            Reject(()=>Audition.Verify(correct,s with {State="PAUSED"},200));
-            Reject(()=>Audition.Verify(correct,s with {Position=45000},200));
-            Check(Audition.Diagnostic(new AlexaFailure("private reason",403))=="auth");
-            Check(Audition.Diagnostic(new AlexaFailure("ricerca musicale non validata"))=="search");
             var selected=profile with { DeviceSerial=outputs[1].Serial,Group=true };
             storage.Save(selected);
             Check(storage.Read()==selected && storage.Read().Registration==profile.Registration);
@@ -185,32 +176,13 @@ internal static class SelfTest
         Assert(commands==2);
         Assert((await player.Apply("play","next",song,0,ct))?.state=="playing");
         Assert((await player.Apply("stop","next",song,0,ct))?.state=="stopped" && !player.Active);
-        var audition=new Audition(amazon,device);
         var before=sequenceCalls;
-        Assert(await audition.Start("first",song,null,ct)==("verified",179000));
-        Assert(!player.Active && sequenceCalls==before+1);
-        Assert(await audition.Start("later",song,"first",ct)==("waiting",179000));
-        Assert(sequenceCalls==before+1);
-        paused=true;
-        try{await audition.Start("late",song,"first",ct);throw new Exception("Playing while paused");}
-        catch(AlexaFailure ex){Assert(Audition.Diagnostic(ex)=="changed");}
-        paused=false;seconds=180;
-        Assert(await audition.Start("second",song,"first",ct)==("verified",179000));
-        try{await audition.Start("third",song,"first",ct);throw new Exception("Replayed advance");}
-        catch(AlexaFailure ex){Assert(Audition.Diagnostic(ex)=="changed");}
-        Assert(sequenceCalls==before+2 && !player.Active);
-
-        // Alexa reports the previous title longer than either old retry window.
-        staleUntil=Environment.TickCount64+6200;
-        TrackLabel? mismatch=null;
-        Assert(await audition.Start("slow",song,null,ct,label=>mismatch=label)==("verified",179000));
-        Assert(mismatch==null && sequenceCalls==before+3);
         staleUntil=Environment.TickCount64+6200;
         int heartbeats=0;
         var started=await Program.StartWithHeartbeat(
             token=>player.Apply("play","slow-round",song,0,token),
             _=>Task.FromResult(++heartbeats>0),ct);
-        Assert(started?.state=="playing" && heartbeats>=2 && sequenceCalls==before+4);
+        Assert(started?.state=="playing" && heartbeats>=2 && sequenceCalls==before+1);
         await player.ReleaseIdle(ct);
 
         var same=J.Parse("""{"command":"play","activity":"a","window":"w","trackId":"t"}""");
@@ -234,14 +206,12 @@ internal static class SelfTest
         staleUntil=long.MaxValue;
         try
         {
-            await audition.Start("different",song,null,ct,label=>mismatch=label);
+            await player.Apply("play","different",song,0,ct);
             throw new Exception("Wrong song accepted");
         }
-        catch(AlexaFailure ex)
-        {
-            Assert(Audition.Diagnostic(ex)=="different" && mismatch==new TrackLabel("Last song","Artist"));
-        }
-        Assert(sequenceCalls==before+5);
+        catch(AlexaFailure ex){Assert(ex.Stage=="brano non confermato");}
+        Assert(sequenceCalls==before+2);
+        player=new Player(amazon,device);
         staleUntil=0;
         startPosition=3;
         try

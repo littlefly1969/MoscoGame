@@ -28,11 +28,10 @@ public sealed partial class Rooms
         var source=Selection(b,game);
         var profile=(await ReadDeck(db,m)).Profile;
         if(UsesSongSheet(b,game))
-            await PickSong(db,m,profile,"",b.Player,b.EchoSong,0,b.MusicConsent);
+            await PickSong(db,m,profile,"",b.Player,0,b.MusicConsent);
         else if(game=="music")
         {
-            if(!b.EchoSong && (await Choices(db,m,b.Player,0)).Count<remaining)
-                throw Fault.Invalid("Servono altri brani per ripetere la prova e completare il tabellone.");
+            await RequireEcho(db,b.Player,m);
         }
         else if(source.Mode!="ai")
         {

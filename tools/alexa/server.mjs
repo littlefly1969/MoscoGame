@@ -70,7 +70,7 @@ async function serve(origin) {
   const player=client(origin,profile.token);
   const automatic=(async()=>{
     while (!abort.signal.aborted) {
-      try { await run(player,echo,null,abort.signal,msg=>{
+      try { await run(player,echo,abort.signal,msg=>{
         if (!msg.startsWith('Echo disponibile')) console.log(msg);
       }); }
       catch { if (!abort.signal.aborted) await sleep(1800); }

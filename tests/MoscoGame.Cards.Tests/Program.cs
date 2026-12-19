@@ -140,7 +140,6 @@ var fixtures = new Dictionary<string, string>
     ["words"] = Batch(objectOne, objectTwo),
     ["lips"] = """{"game":"lips","answer":"La mamma balla"}""",
     ["discover"] = """{"game":"discover","prompt":"Spuntino","answer":"Il pane è in forno"}""",
-    ["music"] = """{"choiceId":"track_42"}""",
     ["guillotine"] = """{"game":"guillotine","answer":"Bianco","items":["Neve","Vino","Bandiera","Capelli","Foglio"],"explanation":"Neve bianca, vino bianco, bandiera bianca, capelli bianchi e foglio bianco."}""",
     ["mime"] = """{"game":"mime","answer":"Fare la pizza","explanation":"Mimare senza parole."}""",
     ["person"] = """{"game":"person","answer":"Marie Curie","variants":["Curie"],"items":["Nacqui a Varsavia","Studiai a Parigi","Studiai la radioattività","Contribuii a isolare il radio","Ricevetti due Nobel"],"explanation":"Nobel 1903 e 1911."}""",
@@ -155,11 +154,6 @@ foreach (var (game, payload) in fixtures)
     Assert(PlanCards.ReviewPrompt(game).Contains("\"valid\":true,\"card\":"), "revisione con risultato corretto");
     var planned = PlanCards.ParseDeck(game, payload);
     Assert(planned.Count == (game == "words" ? 2 : 1) && planned.All(c => c.Game == game), "profilo " + game);
-    if (game == "music")
-    {
-        Assert(planned[0].Id == "track_42" && planned[0].Answer == "", "solo id opaco per la musica");
-        continue;
-    }
     foreach (var playable in planned)
     {
         var imported = CardService.ParseImport(JsonSerializer.Serialize(playable, jsonOptions));

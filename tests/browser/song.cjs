@@ -2,10 +2,10 @@
 const { chromium } = require('playwright');
 const { randomUUID } = require('node:crypto');
 const assert = require('node:assert/strict');
-const {submitCorrect,submitWrong} = require('./verdict.cjs');
+const {submitCorrect} = require('./verdict.cjs');
 
 const origin = 'https://localhost:8443';
-const {title,wav,registerPlayer} = require('./song-fixture.cjs');
+const {title,registerEcho} = require('./song-fixture.cjs');
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 
 async function song() {
@@ -18,14 +18,6 @@ async function song() {
     p.on('console', msg => {
       if (msg.type() === 'error' && /Content Security Policy/i.test(msg.text())) errors.push(msg.text());
     });
-    // Observe even detached new Audio() instances without replacing playback or its events.
-    await p.addInitScript(() => {
-      const play = HTMLMediaElement.prototype.play;
-      HTMLMediaElement.prototype.play = function (...args) {
-        window.lastMedia = this;
-        return play.apply(this, args);
-      };
-    });
     return p;
   };
 
@@ -37,7 +29,7 @@ async function song() {
     await host.getByLabel('Nome utente').fill('Music-' + randomUUID().slice(0, 8));
     await host.getByLabel('Password').fill(randomUUID());
     await button(host, 'Registrati').click();
-    const token = await registerPlayer(host,audio);
+    const echo = await registerEcho(host,audio);
     await host.getByLabel('Nome della partita').fill('Note in sala');
     await button(host, 'Crea partita').click();
     const code = await host.locator('.invite-code').innerText();
@@ -60,13 +52,13 @@ async function song() {
     await tv.locator('.tv-game .invite-qr').waitFor();
     await host.getByLabel('Modalità di gioco').selectOption('manual');
     await host.getByRole('radio',{name:'Indovina la canzone',exact:true}).check();
-    await host.getByLabel('Lettore audio').selectOption({ label: 'Salotto · 1 brano' });
-    await button(host, 'Avvia la partita').click();
-    await audio.getByText('In ascolto', { exact: true }).waitFor();
-    await audio.waitForFunction(() => {
-      const el = window.lastMedia;
-      return el && el.duration === 35 && !el.paused && !el.muted && el.currentTime > 0.15 && el.currentSrc.startsWith('blob:');
-    });
+    await host.getByText('Uscita audio · Salotto').waitFor();
+    assert.equal(await host.getByLabel('Telecomando Echo').inputValue(),echo.id);
+    await host.getByLabel('Difficoltà delle canzoni').selectOption({label:'Tutte'});
+    assert.ok(await button(host,'Avvia la partita').isDisabled());
+    await host.getByLabel(/Autorizzo la riproduzione automatica/).check();
+    await button(host,'Avvia la partita').click();
+    await echo.wait('playing');
     await tv.locator('.music-stage.listening').waitFor();
     await button(phone, 'Prenota').waitFor();
 
@@ -80,74 +72,16 @@ async function song() {
     };
     await privateTrack('playing');
 
-    // Reloading loses the in-memory token and the file. The five seconds
-    // spent detecting the outage must not skip five seconds of the song.
-    const stopped = res => res.url().endsWith('/api/player/ack') && res.ok()
-      && res.request().postDataJSON().state === 'stopped';
-    const before = await audio.evaluate(() => window.lastMedia.currentTime);
-    await audio.reload();
-    await button(host, 'Riprendi partita').waitFor();
-    await privateTrack('suspended');
-    await audio.getByLabel('Codice del lettore').fill(token);
-    await audio.getByLabel('Brani locali').setInputFiles(wav());
-    await Promise.all([audio.waitForResponse(stopped), button(audio, 'Attiva lettore').click()]);
-    const [restart] = await Promise.all([
-      audio.waitForRequest(req => req.url().endsWith('/api/player/ack') && req.postDataJSON().state === 'playing'),
-      button(host, 'Riprendi partita').click(),
-    ]);
-    assert.ok(Math.abs(restart.postDataJSON().positionMs / 1000 - before) < 2);
-    await tv.locator('.music-stage.listening').waitFor();
-    await audio.waitForFunction(() => window.lastMedia.currentTime > 0.1 && !window.lastMedia.paused);
-    await privateTrack('playing');
-
-    // The failed team's window closes and the music restarts automatically.
-    await button(host,'Prenota').click();
-    await host.getByLabel('Soluzione').waitFor();
-    const position = await audio.evaluate(()=>window.lastMedia.currentTime);
-    const [playing] = await Promise.all([
-      audio.waitForRequest(req=>req.url().endsWith('/api/player/ack') && req.postDataJSON().state==='playing'),
-      submitWrong(host,'Fiori di carta')
-    ]);
-    assert.ok(Math.abs(playing.postDataJSON().positionMs/1000-position)<2);
-    await button(phone,'Prenota').waitFor();
-    await privateTrack('playing');
-
-    // Hold the real pause acknowledgement briefly, leaving enough time for the
-    // browser's 2.2 s request deadline. No response is fabricated by the test.
-    let release;
-    const gate = new Promise(resolve => { release = resolve; });
-    const pause = req => req.url().endsWith('/api/player/ack') && req.postDataJSON().state === 'paused';
-    await audio.route('**/api/player/ack', async route => {
-      if (pause(route.request())) await gate;
-      await route.continue();
-    });
-    try {
-      const [request] = await Promise.all([audio.waitForRequest(pause), button(phone, 'Prenota').click()]);
-      assert.ok(request.postDataJSON().positionMs > 0);
-      assert.equal(await audio.evaluate(() => window.lastMedia.paused), true);
-      await phone.getByText(/Arresto audio in corso/).waitFor({ timeout: 1400 });
-      assert.equal(await button(phone, 'Conferma risposta').count(), 0);
-    } finally { release(); }
-
-    await phone.getByLabel('Soluzione').waitFor();
-    assert.equal(await button(host, 'Conferma risposta').count(), 0);
-    await privateTrack('answering');
-    await Promise.all([audio.waitForResponse(stopped), button(host, 'Fermo tecnico').click()]);
-    await button(host, 'Riprendi partita').click();
+    await button(phone,'Prenota').click();
+    await echo.wait('paused');
     await phone.getByLabel('Soluzione').waitFor();
     await privateTrack('answering');
-    assert.equal(await audio.evaluate(() => window.lastMedia.paused), true);
     await submitCorrect(phone,title);
     await tv.locator('.score-num').filter({ hasText: /^2$/ }).waitFor();
     await tv.locator('.solution').filter({ hasText: title }).waitFor();
-    await audio.getByText('Pronto a suonare', { exact: true }).waitFor();
-    assert.equal(await audio.evaluate(() => window.lastMedia.paused && !window.lastMedia.getAttribute('src')), true);
-    for (const p of publicPages) {
-      assert.equal(await p.locator('audio,video,.audio-page').count(), 0);
-      assert.equal(await p.evaluate(() => !!window.lastMedia), false);
-    }
+    await echo.wait('stopped');
     assert.deepEqual(errors, []);
-    console.log('OK: local WAV playback, music-only device, hidden title, pause before answer, guest +2 and stop.');
+    console.log('OK: Echo playback, automatic selection, hidden title, pause before answer, guest +2 and stop.');
   } finally { await browser.close(); }
 }
 

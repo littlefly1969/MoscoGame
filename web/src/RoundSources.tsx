@@ -72,7 +72,7 @@ export function useRoundSources(room:RoomView, automatic:boolean, game:Game, boa
     for(const id of ids){
       const source=room.sourceSettings?.[id];
       if(source) initial[id]={source,choice:source.mode==='ai'?'generate':
-        id==='music' && (source.decks?.length||room.songArchive)?'songArchive':choices(id)[0]};
+        id==='music' && source.songArchive?'songArchive':choices(id)[0]};
       else if(room.game===id && room.generationResult?.requestedAI && choices(id).includes('generate'))
         initial[id]=setting('generate');
     }
@@ -284,7 +284,7 @@ export function RoundSourcesPanel({editor,automatic,onMusicChange,render,summary
     if(!automatic) return <div key={id}>{body}</div>;
     return <details key={id} className="trial-panel" open={editor.rows.length===1 && !!editor.sources[id] || undefined}>
       <summary><strong>{games[id].title}</strong>
-        <span>{summary(id)} · {labels[choice]}{choice!=='player' && ' · '+levels[source.difficulty??0]}</span>
+        <span>{summary(id)} · {labels[choice]}{choice!=='player' && ' · '+(source.mode==='ai'&&!source.difficulty?'Come la partita':levels[source.difficulty??0])}</span>
         <small>Configura prova</small>
       </summary>
       <p className="hint">{games[id].description}</p>

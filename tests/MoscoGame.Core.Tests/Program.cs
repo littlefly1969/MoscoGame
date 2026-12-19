@@ -922,6 +922,27 @@ static void SecretPrompt()
 
 static void BoardTests()
 {
+    var word=new TestRoom();
+    word.Apply("owner",new Move {Type="start",Game="words",Trials=new() {
+        ["words"]=new(75,10,4,Passes:0,Confirm:false,Opponents:false)
+    }},0);
+    word.Send("p0","beginTeam",0);
+    Equal(75000,word.View("p0",0).RemainingMs);
+    Equal("",word.View("p1",0).Card!.Answer);
+    word.Illegal("p0","pass",1);
+    word.Send("p0","propose",2,"correct");
+    Equal(4,word.Score(0));
+
+    var spoken=new TestRoom();
+    spoken.Apply("owner",new Move {Type="start",Game="lips",Trials=new() {
+        ["lips"]=new(30,10,6,Spoken:true)
+    }},0);
+    spoken.Send("p0","beginTeam",0);
+    spoken.Illegal("p0","submit",1,"Buona mattina");
+    spoken.Send("p0","answered",2);
+    spoken.Send("p1","accept",3);
+    Equal(6,spoken.Score(0));
+
     var random=new Random(3041);
     string[] ids=["quiz","draw","words","morph","person","lips","guillotine","order","mime","music","discover","sketch"];
     for(int count=0;count<5000;count++)

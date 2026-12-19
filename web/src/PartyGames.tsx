@@ -9,7 +9,8 @@ export function SimultaneousResults({ room }: { room: RoomView }) {
     <h3>Risultati</h3>
     <ul className="party-results">{results.map(result => <li key={result.teamId}>
       <strong>{room.teams.find(team => team.id === result.teamId)?.name ?? 'Squadra'}</strong>
-      <span>{result.correct ? '+3 punti · Ordine esatto' : result.submitted ? 'Ordine non esatto' : 'Non consegnato'}</span>
+      <span>{result.correct ? '+'+(room.trial?.points??3)+' punti · Ordine esatto' :
+        result.submitted ? (room.moves.find(m=>m.turn===room.turn&&m.teamId===result.teamId&&m.reason==='Posizioni corrette')?.amount??0)+' pt · Ordine non esatto' : 'Non consegnato'}</span>
     </li>)}</ul>
   </section>;
 }

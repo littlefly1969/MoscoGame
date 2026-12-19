@@ -564,7 +564,7 @@ function VisibilityEditor({game,room,send,disabled:blocked}:Controls & {game:Gam
   const [rules, setRules] = useState<VisibilityRule[]>([]);
   const [rule, setRule] = useState<VisibilityRule>({ content: 'forbidden', phase: 'playing', audience: 'opponents' });
   const profile = room.visibilityProfiles?.find(item => item.game === game);
-  const executorOnly = (candidate:VisibilityRule) => (game==='mime' || game==='draw')
+  const executorOnly = (candidate:VisibilityRule) => (game==='mime' || game==='lips' || game==='draw')
     && candidate.phase!=='closed' && (candidate.content==='answer' || candidate.content==='prompt');
   const updateRule = (next:VisibilityRule) => setRule(executorOnly(next) ? {...next,audience:'executor'} : next);
   useEffect(() => {
@@ -572,7 +572,7 @@ function VisibilityEditor({game,room,send,disabled:blocked}:Controls & {game:Gam
     setRules(current.filter(item=>game==='words' ? item.phase==='closed' : !executorOnly(item) || item.audience==='executor'));
     if (game === 'words') setRule({ content: 'answer', phase: 'closed', audience: 'all' });
     else if (game==='draw') setRule({content:'drawing',phase:'playing',audience:'all'});
-    else if (game==='mime') setRule({content:'answer',phase:'playing',audience:'executor'});
+    else if (game==='mime'||game==='lips') setRule({content:'answer',phase:'playing',audience:'executor'});
   }, [game, profile?.version]);
   return <details>
     <summary>Visibilità avanzata</summary>
@@ -580,8 +580,8 @@ function VisibilityEditor({game,room,send,disabled:blocked}:Controls & {game:Gam
         {room.actions.includes('visibility') && <div className="stack">
           <h3>Visibilità dalla prossima prova</h3>
           <p className="hint">Profilo v{profile?.version ?? 1}. Se togli tutte le regole di un contenuto, tornano quelle predefinite. Per le prove pubbliche la soluzione resta segreta fino alla chiusura.</p>
-          {game === 'words' && <p className="hint">Durante la prova la carta è riservata a chi descrive e agli avversari. Puoi cambiare la visibilità a carta chiusa.</p>}
-          {(game==='draw' || game==='mime') && <p className="hint">Prima della chiusura solo l’esecutore vede il soggetto.
+          {game === 'words' && <p className="hint">Durante la prova la soluzione resta nascosta ai compagni. Qui puoi cambiare la visibilità a carta chiusa.</p>}
+          {(game==='draw' || game==='mime' || game==='lips') && <p className="hint">Prima della chiusura solo l’esecutore vede il soggetto.
             {game==='draw' && ' Se si usa un foglio digitale, i tratti sono sempre visibili sulla TV e sul telefono scelto.'}</p>}
           <div className="start-settings">
             {(Object.keys(ruleChoices) as (keyof VisibilityRule)[]).map((field, index) =>

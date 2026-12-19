@@ -244,7 +244,7 @@ public static partial class Engine
         else if (match.Game is "mime" or "lips" && match.Phase is "verdict" or "playing")
         {
             if (subject && match.Phase == "playing") actions.Add("submit");
-            AddVerdictActions(match.Proposal, subject, teamId, actions);
+            if(match.ActiveTrial?.Confirm!=false) AddVerdictActions(match.Proposal, subject, teamId, actions);
         }
         else if (subject && match.Phase == "answering")
         {
@@ -371,7 +371,7 @@ public static partial class Engine
             && IsPublic(match) && match.Game!="order" && content is "frame" or "prompt" or "drawing") return false;
         if (match.Game == "morph" && content == "frame" && phase != "closed") return true;
         if (match.Game == "order" && content == "prompt") return true;
-        if (match.Game is "mime" or "draw" && phase != "closed" && (content is "answer" or "prompt"))
+        if (match.Game is "mime" or "draw" or "lips" && phase != "closed" && (content is "answer" or "prompt"))
             return actorId.Length > 0 && actorId == Controller(match);
         if (content == "answer" && phase != "closed" && IsPublic(match))
         {
@@ -408,8 +408,8 @@ public static partial class Engine
             "In Parole vietate puoi personalizzare solo la visibilità a carta chiusa.");
         Require(!module.Public || move.Rules.All(rule => rule.Content != "answer" || rule.Phase == "closed"),
             "Nelle prove pubbliche la soluzione è disponibile solo dopo la chiusura.");
-        Require(module.Key is not ("mime" or "draw") || move.Rules.All(rule => (rule.Content is not ("answer" or "prompt")) || rule.Phase == "closed" || rule.Audience == "executor"),
-            "Nel Mimo e nel Disegno il soggetto è visibile soltanto all’esecutore prima della chiusura.");
+        Require(module.Key is not ("mime" or "draw" or "lips") || move.Rules.All(rule => (rule.Content is not ("answer" or "prompt")) || rule.Phase == "closed" || rule.Audience == "executor"),
+            "Nel Mimo, nella Lettura delle labbra e nel Disegno il soggetto è visibile soltanto all’esecutore prima della chiusura.");
         var current = match.VisibilityProfiles.Find(profile => profile.Game == module.Key);
         var updated = new GameVisibility { Game = module.Key, Version = (current?.Version ?? 1) + 1, Rules = move.Rules };
         match.VisibilityProfiles.RemoveAll(profile => profile.Game == module.Key);

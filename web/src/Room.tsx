@@ -522,7 +522,7 @@ function GameControls(controls: Controls) {
 
 function WordConsole({ room, send, disabled,summary=true }: Controls & {summary?:boolean}) {
   const { actions, proposal } = room;
-  if (!room.card?.answer || !['playing', 'verdict'].includes(room.phase)) return null;
+  if (!['playing', 'verdict'].includes(room.phase) || !room.card?.answer && !actions.some(a=>['accept','propose','withdraw'].includes(a))) return null;
   const executor = room.controlMode==='organizer' ? room.teamId===room.currentTeamId : controlsCard(room);
   const canAccept = actions.includes('accept');
   const canPropose = actions.includes('propose');

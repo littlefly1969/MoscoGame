@@ -51,6 +51,9 @@ async function run() {
     await button(host,'Deseleziona tutte').click();
     await host.getByRole('checkbox',{name:'Parole vietate',exact:true}).check();
     await host.getByLabel('Giri per squadra').fill('1');
+    assert.equal(await limit.inputValue(),'0');
+    await button(host,'Ripristina valori predefiniti').click();
+    assert.equal(await limit.inputValue(),'3');
     await limit.selectOption('1');
     await host.getByLabel('Conto alla rovescia (s)').fill('1');
     await button(host,'Avvia il tabellone').click();

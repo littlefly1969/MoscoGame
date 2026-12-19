@@ -6,7 +6,7 @@ public sealed record PlayedTurn(int Turn,string TeamId,string Game,string Execut
 public sealed record SketchFilter(string Scope="all",string Category="",string Audience="",int Difficulty=0);
 // Source selection and AI guidance are private to the organiser, never part of BoardView.
 public sealed record GameSource(string Mode="deck",string[]? Decks=null,string Instructions="",string Topic="",int Difficulty=0,
-    string Audience="",string Period="",string Exclusions="",string Category="");
+    string Audience="",string Period="",string Exclusions="",string Category="",bool SongArchive=false);
 public sealed class BoardState
 {
     public SketchFilter? SketchFilter { get; set; }
@@ -91,10 +91,12 @@ public static partial class Engine
         foreach(var (game,r) in rules)
         {
             var module=Module(game);
+            Require(move.Type=="board" ? move.Board!.Weights.ContainsKey(game) : move.Game==game,
+                "Configura solo le prove selezionate.");
             Require(r is { Seconds: >=1 and <=600, ResponseSeconds: >=1 and <=180,
                 Points: >=1 and <=20, OtherPoints: >=1 and <=20, Passes: >=0 and <=10,
                 Violation: >=0 and <=10, Pace: 100 or 125 or 150 or 200,
-                Paper: "choose" or "paper" or "sheet" }, "Controlla le regole della prova.");
+                Paper: "choose" or "paper" or "sheet" } && (!r.Spoken || game is "mime" or "lips"), "Controlla le regole della prova.");
             var timing=ResolveTiming(match,new Move { Seconds=r.Seconds,ResponseSeconds=r.ResponseSeconds,
                 Passes=game=="words" ? r.Passes : null },module);
             match.Timings.RemoveAll(t=>t.Game==game);

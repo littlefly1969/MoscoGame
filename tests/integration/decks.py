@@ -76,6 +76,9 @@ def archive(case):
     case.assertEqual(cards(True, other), [])
     first = next(c for c in cards(True) if c["answer"] == quiz["answer"])
     case.assertEqual(first["card"]["prompt"], quiz["prompt"])
+    case.assertEqual(first["difficulty"], 3)
+    # Accept the preferred interval but never widen the selected deck.
+    source["quiz"]["difficulty"] = 4
     case.assertEqual(first["origin"], "import")
     case.assertEqual(first["deck"], "Calcolo")
     selected_ids = {"ids": [first["id"]]}
@@ -98,13 +101,13 @@ def archive(case):
     first = next(c for c in cards() if c["deck"] == "Serata")
     case.assertEqual(first["state"], "withdrawn")
     quiz = fixture_quiz(13)
-    post("edit", {**metadata(first), "card": quiz})
+    post("edit", {**metadata(first), "card": quiz, "difficulty": 3})
     first = next(c for c in cards(True) if c["deck"] == "Serata")
     case.assertEqual(first["card"]["prompt"], quiz["prompt"])
     post("approve", metadata(first))
     case.move(owner, room, "start", game="quiz", cardId=card_id, sources={"quiz": mode("Calcolo")}, status=403)
     for invalid in [{"mode": "unknown"}, {"mode": "ai", "decks": ["Calcolo"]},
-                    mode(" "), {"mode": "ai", "topic": "T" * 151}, {"mode": "ai", "difficulty": 4}]:
+                    mode(" "), {"mode": "ai", "topic": "T" * 151}, {"mode": "ai", "difficulty": 6}]:
         case.move(owner, room, "start", game="quiz", sources={"quiz": invalid}, status=400)
     # A full first page is insufficient. Capacity must include the next
     # page, and the same 39 cards must not satisfy a 40-turn schedule.

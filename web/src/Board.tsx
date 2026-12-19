@@ -171,7 +171,7 @@ export function BoardStage({ room, syncedAt, live, send, disabled }: {
   if (room.phase==='roundEnd') return <div className="board-recap" role="status">
     <strong>{room.roundOutcome==='cancelled' ? 'Prova annullata' : 'Prova conclusa'}</strong>
     <TurnScores room={room}/>
-    <p>{board.notice || (room.cancelVote ? 'Votazione in corso' : left ? 'Conferma delle squadre tra '+left+' s' : 'Preparazione in corso…')}</p>
+    <p>{board.notice || (room.cancelVote ? 'Votazione in corso' : left ? 'Prossima prova tra '+left+' s' : 'Preparazione in corso…')}</p>
   </div>;
   if (!isPreparing(room)) return null;
   return <section className="round-stage board-stage" aria-live="polite">

@@ -483,7 +483,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             if(move.Game=="music" && !info.Generate && !info.SongArchive)
                 deck=deck with {Result=new("player","Brano del lettore selezionato.","",false)};
             var preferences=(await ReadDeck(db,m)).Preferences ?? new();
-            preferences[move.Game]=source;
+            preferences[move.Game]=source with { SongArchive=move.Game=="music" && info.SongArchive };
             deck=deck with {WordDifficulty=move.Game=="words"?source.Difficulty:null,Preferences=preferences};
             if(Engine.IsPublicGame(move.Game))
                 deck=deck with {Repeat=RepeatSettings(info,move.Game,source,general,names)};

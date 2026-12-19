@@ -132,7 +132,8 @@ public sealed partial class Rooms
         {
             bool dedicated=game=="music" && info.SongArchive || game=="person" && info.SongClues;
             var selection=info.Sources==null
-                ? new GameSource(info.Generate && Dynamic(game) && !dedicated ? "ai":"deck",[])
+                // Legacy clients supplied just the general profile. An explicit per-game 0 now means all levels.
+                ? new GameSource(info.Generate && Dynamic(game) && !dedicated ? "ai":"deck",[],Difficulty:profile.Difficulty)
                 : Selection(info,game);
             if(selection.Mode=="ai")
             {

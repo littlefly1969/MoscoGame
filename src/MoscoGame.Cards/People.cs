@@ -63,7 +63,7 @@ public sealed record PersonSheet(string Name,string[] Aliases,string Category,st
 
     public void Validate() => Validate(1);
 
-    private void Validate(int position)
+    private void Validate(int position, bool generated=false)
     {
         static bool Text(string? s,int max=80) => !string.IsNullOrWhiteSpace(s) && s.Length<=max &&
             !s.Any(char.IsControl) && !s.Contains("://") && s.Any(char.IsLetterOrDigit);
@@ -72,7 +72,8 @@ public sealed record PersonSheet(string Name,string[] Aliases,string Category,st
             list.Select(Key).Distinct().Count()==list.Length;
         PersonValidationException Invalid(string rule, int item=0) => new(new(position,rule,item));
         if (!Text(Name)) throw Invalid("name");
-        if (!ListOk(Aliases,0,8,80) || Aliases.Any(a=>a.Contains(';'))) throw Invalid("aliases");
+        if (Aliases is not {Length: <=8} || Aliases.Any(a=>!Text(a) || a.Contains(';')) ||
+            !generated && Aliases.DistinctBy(Key).Count()!=Aliases.Length) throw Invalid("aliases");
         if (!Text(Category)) throw Invalid("category");
         if (!Text(Nationality)) throw Invalid("nationality");
         if (!Text(Era)) throw Invalid("era");
@@ -107,8 +108,9 @@ public sealed record PersonSheet(string Name,string[] Aliases,string Category,st
             try
             {
                 var sheet=entry.Deserialize<PersonSheet>(JsonSerializerOptions.Web) ?? throw new JsonException();
-                sheet.Validate(position);
-                valid.Add(sheet);
+                // Check all aliases (including clue leakage) before removing repeats.
+                sheet.Validate(position, generated:true);
+                valid.Add(sheet with { Aliases=sheet.Aliases.DistinctBy(Key).ToArray() });
             }
             catch (PersonValidationException error) { issues.Add(error.Issue); }
             catch (JsonException) { issues.Add(new(position,"format")); }

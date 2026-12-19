@@ -96,6 +96,18 @@ public sealed partial class Rooms
             throw Fault.Invalid("Seleziona un gioco supportato e il tuo abbonamento ChatGPT.");
     }
 
+    // Batch workers persist their own counter. Interactive requests have no
+    // batch, so bound the entire operation to three reviewed proposals here.
+    private static async Task<T> ReplaceInvalid<T>(Func<Task<T>> generate,CancellationToken ct)
+    {
+        for(int attempt=1;;attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            try { return await generate(); }
+            catch(Fault f) when(attempt<3 && f.Report?.CanReplace()==true) { }
+        }
+    }
+
     private async Task<Preparation> Prepare(Actor actor,Match? match,string game,PartyProfile profile,
         string instructions,List<MusicChoice> choices,CancellationToken ct,bool echoSong=false)
     {
@@ -104,7 +116,8 @@ public sealed partial class Rooms
         // The model only sees ephemeral positions in this request, never stable player keys.
         var aliases = choices.Select((choice,i)=>choice with { Id=$"t{i+1}" }).ToList();
         if(profile.Difficulty==0) profile=profile with {Difficulty=Random.Shared.Next(1,4)};
-        var result = await chat.Generate(actor,echoSong?"echoSong":game,profile,instructions,aliases,ct);
+        var result = await ReplaceInvalid(() =>
+            chat.Generate(actor,echoSong?"echoSong":game,profile,instructions,aliases,ct),ct);
         if (echoSong)
         {
             // A server-issued key distinguishes this round from saved tracks at restore.

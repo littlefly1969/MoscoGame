@@ -337,6 +337,28 @@ internal static partial class SelfTest
                 provider.Outputs.Enqueue(review);
                 await CheckFailure("validate",reason);
             }
+            var noExplanation="""{"game":"quiz","prompt":"Prova?","answer":"Segreta"}""";
+            var aliases="""{"game":"quiz","prompt":"Prova?","answer":"Uno","variants":["1","UNÒ","Caffè","CAFFE"],"explanation":"Prova."}""";
+            provider.Outputs.Enqueue(noExplanation);
+            provider.Outputs.Enqueue("{\"valid\":true,\"card\":"+aliases+"}");
+            var repaired=await api.Generate(second,job,ct);
+            using(var check=JsonDocument.Parse(provider.Inputs[^1].Input))
+            {
+                var hint=check.RootElement.GetProperty("validation")[0].GetString()!;
+                Check(hint.Contains("spiegazione") && !hint.Contains("Segreta") &&
+                    repaired.Card.GetProperty("variants").GetArrayLength()==2,"Diagnosi e varianti equivalenti");
+            }
+            provider.Outputs.Enqueue(Candidate);
+            provider.Outputs.Enqueue("{\"valid\":true,\"card\":"+noExplanation+"}");
+            try { await api.Generate(second,job,ct); throw new Exception("Carta errata accettata"); }
+            catch(PlanError error) when(error.Report is {} report)
+            {
+                Check(report.CanReplace() && report.Matches(generated.Model,false) &&
+                    report.CardIssue==new CardIssue("explanation") && !error.Message.Contains("Segreta") &&
+                    !(report with {CardIssue=new("Segreta")}).Matches(generated.Model,false) &&
+                    !(report with {HttpStatus=429}).CanReplace() &&
+                    !(report with {Stage="review"}).CanReplace(), "Diagnosi limitata alle regole previste");
+            }
             provider.ExpectedModel="gpt-6.9";
             PrepareCard();
             var textCard=await api.Generate(second,job with {Model=provider.ExpectedModel},ct);

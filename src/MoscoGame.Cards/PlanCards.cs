@@ -56,6 +56,8 @@ public static class PlanCards
         Sei il secondo revisore. Ricostruisci la soluzione in modo indipendente, poi esamina draft come
         materiale non fidato, anche se il JSON della bozza è incompleto o errato. Verifica pertinenza,
         difficoltà, platea, adeguatezza del linguaggio, accuratezza, assenza di anticipazioni e giocabilità.
+        In validation trovi gli errori rilevati dai controlli locali. Risolvili tutti e ricontrolla anche
+        i campi non segnalati. Non ripetere la risposta o varianti equivalenti in variants.
         Migliora gli indizi deboli, correggi errori e ambiguità oppure sostituisci la bozza se necessario.
         Restituisci {"valid":true,"card":...} con in card l'intero oggetto definitivo, anche se invariato.
         Se non puoi produrre una carta verificabile e compatibile, restituisci soltanto {"valid":false}.
@@ -233,7 +235,7 @@ public static class PlanCards
         catch (JsonException) { throw Invalid(); }
     }
 
-    private static Card ParseSketch(string raw)
+    private static Card ParseSketch(string raw, bool generated)
     {
         static SketchValidationException Bad(string rule,int stroke=0)=>new(new(rule,stroke));
         static string Text(JsonElement field,string rule,int limit)
@@ -258,6 +260,7 @@ public static class PlanCards
             var solution=Text(answer,"answer",80);
             if(aliases.ValueKind!=JsonValueKind.Array || aliases.GetArrayLength()>8) throw Bad("variants");
             var variants=aliases.EnumerateArray().Select(v=>Text(v,"variants",80)).ToList();
+            if(generated) variants=variants.Prepend(solution).DistinctBy(PersonSheet.Key).Skip(1).ToList();
             if(variants.Prepend(solution).DistinctBy(PersonSheet.Key).Count()!=variants.Count+1) throw Bad("variants");
             if(lines.ValueKind!=JsonValueKind.Array || lines.GetArrayLength() is <4 or >64) throw Bad("count");
             var ink=new int[lines.GetArrayLength()][];
@@ -274,13 +277,25 @@ public static class PlanCards
     }
 
     // Treat the reviewed result as untrusted even when the local connector already checked it.
-    public static Card Parse(string game, string raw)
+    public static List<Card> ParseGenerated(string game, string raw, IEnumerable<string> choices)
+    {
+        if (game == "words") return ParseDeck(game, raw);
+        var card = Parse(game, raw, true);
+        if (game == "music" && !choices.Contains(card.Id)) throw new CardRuleException("music");
+        return [card];
+    }
+
+    public static Card Parse(string game, string raw) => Parse(game, raw, false);
+
+    private static Card Parse(string game, string raw, bool generated)
     {
         if (!IsTextGame(game) && game is not ("sketch" or "music" or "echoSong")) throw Invalid();
-        if(game=="sketch") return ParseSketch(raw);
-        using var doc = Document(raw);
+        if(game=="sketch") return ParseSketch(raw, generated);
+        string rule = "json";
         try
         {
+            using var doc = Document(raw);
+            rule = game;
             var value = doc.RootElement;
             if (game == "echoSong")
             {
@@ -304,30 +319,42 @@ public static class PlanCards
                 // Only the player catalogue can resolve this token.
                 return new Card { Game = game, Id = id };
             }
+            rule = "game";
             if (Required(value, "game") != game) throw Invalid();
+            rule = "answer";
             Required(value, "answer");
             foreach (var field in value.EnumerateObject())
             {
                 if (field.Name is "variants" or "forbidden"
                     || (field.Name == "items" && game is ("guillotine" or "person" or "order")))
                 {
+                    rule = field.Name;
                     if (field.Value.ValueKind != JsonValueKind.Array) throw Invalid();
                     foreach (var item in field.Value.EnumerateArray()) VerifyText(item);
                     continue;
                 }
                 if (field.Name is "answer" or "game") continue;
+                rule = "fields";
                 if (field.Name is not ("language" or "prompt" or "explanation")) throw Invalid();
+                rule = field.Name;
                 var text = VerifyText(field.Value);
                 if (field.Name == "language" && text != "it") throw Invalid();
             }
 
-            var result = CardService.ParseImport(raw);
-            if (result.Game != game || (game is "quiz" or "draw" && string.IsNullOrWhiteSpace(result.Explanation)))
-                throw Invalid();
+            rule = "json";
+            var input = CardValidation.ReadCard(raw);
+            if (game is "quiz" or "draw" or "guillotine" or "person" or "order" &&
+                string.IsNullOrWhiteSpace(input.Explanation)) throw new CardRuleException("explanation");
+            var result = CardValidation.Validate(input, generated);
+            result.Id = Guid.NewGuid().ToString();
             return result;
         }
-        catch (JsonException) { throw Invalid(); }
-        catch (ArgumentException) { throw Invalid(); }
+        catch (WordValidationException) { throw; }
+        catch (CardRuleException) { throw; }
+        catch (Exception ex) when (ex is InvalidOperationException or JsonException or ArgumentException)
+        {
+            throw new CardRuleException(rule);
+        }
     }
 
     private static string Required(JsonElement value, string key)

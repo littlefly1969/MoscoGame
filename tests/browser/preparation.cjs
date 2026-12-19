@@ -136,6 +136,18 @@ async function run() {
     await field('Numero di carte').fill('1');
     await select('Difficoltà').selectOption('2');
     await field('Tema facoltativo').fill('Astronomia');
+    await generate('quiz',quiz[0]);
+    page.once('dialog',dialog=>dialog.dismiss());
+    await button('Elimina lotto').click();
+    await button('Esamina carta').waitFor();
+    page.once('dialog',dialog=>dialog.accept());
+    await button('Elimina lotto').click();
+    await panel.getByText('Lotto eliminato.',{exact:true}).waitFor();
+    await button('Esamina carta').waitFor({state:'hidden'});
+    await field('Nome del mazzo').fill('Scienze');
+    await field('Numero di carte').fill('1');
+    await select('Difficoltà').selectOption('2');
+    await field('Tema facoltativo').fill('Astronomia');
     await generate('quiz',quiz[1]);
     assert.ok(!(await panel.innerHTML()).includes(quiz[1].answer));
     await button('Esamina carta').click();
@@ -144,6 +156,7 @@ async function run() {
     await fits();
     await button('Approva carta').click();
     await panel.getByText('1 approvata',{exact:true}).waitFor();
+    assert.equal(await button('Elimina lotto').count(),0);
     const quizDecks = async () => {
       const {games} = await (await page.request.get('/api/decks')).json();
       return games.find(row=>row.game==='quiz').decks;

@@ -39,10 +39,12 @@ def exercise(case):
     prefix = "/batch/" + batch_id + "/"
     pending = claim()
     initial = {"revision": batch()["revision"]}
+    post(prefix + "delete", initial, 409)
     post(prefix + "pause", initial, 403, 409, user=other)
     post(prefix + "pause", initial)
     paused = batch()
     case.assertEqual(paused["state"], "paused")
+    post(prefix + "delete", {"revision": paused["revision"]}, 409)
     post(prefix + "pause", {"revision": paused["revision"]}, 409)
     post(prefix + "resume", initial, 409)
     # A provider may finish after a pause or cancellation. Neither response
@@ -56,8 +58,12 @@ def exercise(case):
     link.result(pending, result)
     cancelled = batch()
     case.assertEqual(cancelled["state"], "cancelled")
+    post(prefix + "delete", initial, 409)
     for action in ("resume", "approve-rest"):
         post(prefix + action, {"revision": cancelled["revision"]}, 409)
+    post(prefix + "delete", {"revision": cancelled["revision"]}, 409, user=other)
+    post(prefix + "delete", {"revision": cancelled["revision"]})
+    case.assertFalse(get()["batches"])
 
     batch_id = post("", setup)["id"]
     prefix = "/batch/" + batch_id + "/"

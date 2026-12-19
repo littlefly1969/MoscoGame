@@ -188,6 +188,7 @@ export function GenerationPanel({ game, profile, change, instructions, echoSong,
       : game === 'music'
       ? 'ChatGPT sceglie e verifica un brano del lettore. Controlla tu che la selezione musicale sia adatta al pubblico.'
       : 'Il tuo piano ChatGPT genera una carta. Una seconda richiesta la verifica e può correggerla.'}</p>
+    <p className="hint">Se il controllo scarta la proposta, il server può richiedere fino a due sostituzioni al tuo piano.</p>
     {status && (!status.linked || !status.online || status.compatible === false) &&
       <p className="gen-alert">Verifica il collegamento in Regia → Le mie risorse → ChatGPT personale.</p>}
     <ProfileFields profile={profile} change={change} />

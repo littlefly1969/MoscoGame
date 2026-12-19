@@ -45,7 +45,8 @@ def exercise(case, checkpoint=None):
         link.result(job, dict(game="sketch",answer=answer,variants=[],ink=lines,review="Indizi graduali."),code)
         return job
 
-    propose("Fuori",ink+[[1,8,900,20,225,222]],400)
+    for _ in range(3):
+        propose("Fuori",ink+[[1,8,900,20,225,222]],400)
     wait(lambda:get()["batches"][0]["state"]=="paused")
     failure=get("?blind=true")["batches"][0]["reason"]
     case.assertIn("tratto 5",failure)
@@ -257,6 +258,7 @@ def exercise(case, checkpoint=None):
     case.assertEqual(drawings()["Radura"]["state"],"approved")
     case.assertEqual(drawings()["Castagna"]["state"],"draft")
     post(approve,revision(),409)
+    post(prefix+"delete",revision(),409)
     fresh=post("",{**options,"target":2})["id"]
     case.assertFalse(next(b for b in get()["batches"] if b["id"]==fresh)["autoApprove"])
     if checkpoint:

@@ -46,7 +46,7 @@ public sealed partial class Rooms
     {
         var o=job.Options;
         o.Validate(job.Owner,job.Kind);
-        var position=job.Produced+job.Attempts;
+        var position=job.Produced;
         var song=job.Kind=="song";
         // Fill a partial group at the same difficulty before moving to the next.
         var words=job.Kind=="words" ? new WordRequest(replacing ? 1 : job.WordCount,exclude) : null;
@@ -63,12 +63,11 @@ public sealed partial class Rooms
         }
         var result=await chat.Generate(job.Owner,song?"songbook":job.Kind,
             new PartyProfile(topic,difficulty,o.Audience).Checked(),instructions,[],ct,
-            songbook:song?new SongRequest(o.Model,exclude):null,model:song?"":o.Model,words:words);
+            songbook:song?new SongRequest(o.Model,exclude,decade):null,model:song?"":o.Model,words:words);
         if(o.Model!="" && o.Model!=result.Model) throw Fault.Invalid("Il modello ricevuto è diverso da quello scelto.");
         if(song)
         {
             var sheet=result.Song??throw Fault.Invalid("Nessuna scheda canzone ricevuta.");
-            if(sheet.Year/10*10!=decade) throw Fault.Invalid("Brano fuori dal decennio richiesto. Riprova.");
             var item=ParsePrepared(job.Kind,Encode(sheet),difficulty);
             return ([item],Encode(await catalog.Check(sheet.Title,sheet.Artist,ct)));
         }
@@ -96,7 +95,7 @@ public sealed partial class Rooms
                 .SingleOrDefault()??throw Changed();
             exclude=await RecentTopics(db,job);
         }
-        var (items,amazon)=await GeneratePrepared(job,exclude,catalog,ct,replacing:true);
+        var (items,amazon)=await ReplaceInvalid(()=>GeneratePrepared(job,exclude,catalog,ct,replacing:true),ct);
         await using var verify=await pool.OpenConnectionAsync(ct);
         foreach(var item in items)
             if(item.Key!=oldKey && await verify.Scalar("""

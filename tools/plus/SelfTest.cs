@@ -174,6 +174,8 @@ internal static partial class SelfTest
                     "Vincoli di generazione e revisione separati");
                 using var payload = JsonDocument.Parse(user);
                 var p = payload.RootElement;
+                if (index != initial)
+                    Check(p.GetProperty("validation").GetArrayLength()>0, "Diagnosi bozza malformata per "+game);
                 if (game == "songbook")
                     Check(p.GetProperty("exclude")[0].GetString()=="Brezza" && !p.TryGetProperty("model",out _) &&
                         instructions.Contains("clues") && instructions.Contains("facts") && !instructions.Contains(job.Instructions),

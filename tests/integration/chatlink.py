@@ -201,7 +201,10 @@ def run(case):
         for card, reviewed in (({"game": "draw", "answer": "Casa", "explanation": "Un edificio."}, True),
                                (QUIZ, False)):
             future = pool.submit(generate, profile=PROFILE)
-            connector.result(connector.claim(future, "quiz"), card, 400, reviewed=reviewed)
+            # A reviewed content failure gets at most two replacements. A
+            # connector that skipped review fails immediately.
+            for _ in range(3 if reviewed else 1):
+                connector.result(connector.claim(future, "quiz"), card, 400, reviewed=reviewed)
             expect(future.result(), 503)
 
         # Send a legacy flag with a valid local card present. An AI failure must remain a failure.

@@ -102,12 +102,22 @@ public sealed partial class Rooms
 
     private async Task<object> BatchState(Actor actor,string id,string action)
     {
+        if(action=="delete")
+        {
+            await using var connection=await pool.OpenConnectionAsync();
+            // Cancel already removes pending sheets. Only remove empty history.
+            if(await connection.Exec("""
+                DELETE FROM person_batches b WHERE b.id=$1 AND b.owner_id=$2 AND b.state='cancelled'
+                AND NOT EXISTS(SELECT 1 FROM person_drafts d WHERE d.batch_id=b.id)
+                """,id,actor.Id)!=1) throw Changed();
+            return new {deleted=true};
+        }
         string state=action switch {"pause"=>"paused","resume"=>"running","cancel"=>"cancelled",
             _=>throw Fault.Invalid("Comando non valido.")};
         await using var db=await pool.OpenConnectionAsync();
         await using var tx=await db.BeginTransactionAsync();
         if (await db.Exec("""
-            UPDATE person_batches SET state=$3,reason='',attempts=0 WHERE id=$1 AND owner_id=$2
+            UPDATE person_batches SET state=$3,reason='',attempts=0,generation=generation+1 WHERE id=$1 AND owner_id=$2
             AND state IN ('running','paused') AND state<>$3
             """,id,actor.Id,state)!=1) throw Changed();
         if (state=="cancelled")
@@ -121,7 +131,7 @@ public sealed partial class Rooms
         await using var db=await pool.OpenConnectionAsync();
         await using var tx=await db.BeginTransactionAsync();
         if (await db.Exec("""
-            UPDATE person_batches SET state='running',reason='',attempts=0
+            UPDATE person_batches SET state='running',reason='',attempts=0,generation=generation+1
             WHERE id=$1 AND owner_id=$2 AND state='paused'
             """,id,actor.Id)!=1) throw Changed();
         // Invalidate a request that was already in flight when the owner paused.

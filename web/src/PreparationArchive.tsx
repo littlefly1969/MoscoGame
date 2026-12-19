@@ -1,3 +1,4 @@
+import {RemoveBatch} from './RemoveBatch';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Disc3, Eye, Layers, RefreshCw, VolumeX } from 'lucide-react';
 import { api, message } from './api';
@@ -123,8 +124,9 @@ function Setup({ kind, archive, busy, submit }: {
       <p className="hint">Il lotto usa il tuo piano ChatGPT. Per limitare i duplicati, il modello riceve anche
         {song?' i titoli e gli artisti recenti.':kind==='quiz'?' le domande recenti.':' i soggetti recenti.'} Puoi chiudere la regia dopo l’avvio.
         {!chat?.online && ' Se il connettore è offline, controlla il lotto dopo aver collegato ChatGPT personale.'}</p>
-      {kind==='words' && <p className="hint">Il server chiede fino a sei carte per volta e conserva quelle valide.
-        Per completare i gruppi può fare altre richieste al tuo piano. Dopo tre gruppi consecutivi senza nuove carte il lotto va in pausa.</p>}
+      <p className="hint">{kind==='words' && 'Il server chiede fino a sei carte per volta e conserva quelle valide. '}
+        Il server richiede altre proposte al tuo piano per sostituire scarti e duplicati.
+        Dopo tre tentativi consecutivi senza nuove carte il lotto va in pausa.</p>
       <button className="button button-primary">Prepara il lotto</button>
     </fieldset>
   </form>;
@@ -365,7 +367,9 @@ function ArchivePanel({kind,view='all',initialCard='',onChange}: Props) {
         if (path.endsWith('/approve') || path.endsWith('/delete') || path.endsWith('/regenerate')) {
           setOpened(''); setSelected('');
         }
-        if (path.endsWith('/manual')) setNotice('Le prossime carte resteranno da approvare.');
+        if (path.startsWith('/batch/') && path.endsWith('/delete')) {
+          reset(); setLot(''); setSubmitted(undefined); setNotice('Lotto eliminato.');
+        } else if (path.endsWith('/manual')) setNotice('Le prossime carte resteranno da approvare.');
         else if (path.endsWith('/regenerate')) setNotice('Nuova bozza pronta per la revisione individuale.');
         else if (result.approving && !result.approved) setNotice('Le prossime canzoni del lotto saranno approvate appena pronte.');
         else if (path.endsWith('/approve-rest')) setNotice('Carte approvate ora nel lotto · '+result.approved);
@@ -413,7 +417,7 @@ function ArchivePanel({kind,view='all',initialCard='',onChange}: Props) {
         {active.options.deck && <p>Mazzo · {active.options.deck}</p>}
         {active.state==='running' && <p className="hint">Puoi chiudere la regia. Il server continua a preparare il lotto.</p>}
         {active.reason && <p role="status">{active.reason}</p>}
-        {kind==='words' && active.state==='paused' && <p className="hint">Con «Riprendi lotto» il server
+        {active.state==='paused' && <p className="hint">Con «Riprendi lotto» il server
           chiede solo le carte mancanti. Le bozze e le approvazioni restano salvate.</p>}
         {song && active.beforeRestart && !active.approving && active.approved>0 &&
           <p role="status">Il server si è riavviato dopo l’avvio del lotto. Le carte già approvate restano in gioco.
@@ -467,6 +471,9 @@ function ArchivePanel({kind,view='all',initialCard='',onChange}: Props) {
             </select></label>
           </>}
         </fieldset>
+        {batch && <RemoveBatch batch={batch} count={items.length} busy={busy}
+          label={(data.batches.indexOf(batch)+1)+' · '+(batch.options.deck || batch.options.topic || 'Tema libero')}
+          remove={()=>void submit('/batch/'+batch.id+'/delete',{revision:batch.revision})}/>}
         {drafts>cards.filter(c=>c.state==='draft').length && <div className="button-row">
           <button type="button" className={btn} disabled={busy} onClick={()=>{reset();setLot('');setFilter('draft');}}>
             Mostra tutte le bozze ({drafts})</button>

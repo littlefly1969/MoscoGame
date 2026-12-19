@@ -28,7 +28,7 @@ public sealed partial class Rooms
         if(o.Language!="") text+="\nContesto linguistico: "+o.Language;
         if(kind=="song")
             text+=$"\nRispetta genere ed epoca richiesti. Preferisci un brano {(position%2==0?"italiano":"internazionale")} se compatibile.";
-        else
+        else if(kind!="words")
         {
             var sep="\nEvita soggetti o domande già usati: ";
             foreach(var value in exclude.Take(40))
@@ -42,14 +42,15 @@ public sealed partial class Rooms
     }
 
     private async Task<(List<PreparedItem> Items,string Amazon)> GeneratePrepared(
-        PrepJob job,string[] exclude,AmazonCatalog catalog,CancellationToken ct)
+        PrepJob job,string[] exclude,AmazonCatalog catalog,CancellationToken ct,bool replacing=false)
     {
         var o=job.Options;
         o.Validate(job.Owner,job.Kind);
         var position=job.Produced+job.Attempts;
         var song=job.Kind=="song";
-        // Parole vietate is the only multi-card reply (six subjects per request).
-        int index=job.Kind=="words"?job.Produced/6:position;
+        // Fill a partial group at the same difficulty before moving to the next.
+        var words=job.Kind=="words" ? new WordRequest(replacing ? 1 : job.WordCount,exclude) : null;
+        int index=words!=null ? job.Produced/WordRequest.GroupSize : position;
         int difficulty=o.Difficulty==0?1+(index+index/9)%3:o.Difficulty;
         var topic=o.Topic;
         var instructions=PrepInstructions(o,job.Kind,exclude,position);
@@ -62,7 +63,7 @@ public sealed partial class Rooms
         }
         var result=await chat.Generate(job.Owner,song?"songbook":job.Kind,
             new PartyProfile(topic,difficulty,o.Audience).Checked(),instructions,[],ct,
-            songbook:song?new SongRequest(o.Model,exclude):null,model:song?"":o.Model);
+            songbook:song?new SongRequest(o.Model,exclude):null,model:song?"":o.Model,words:words);
         if(o.Model!="" && o.Model!=result.Model) throw Fault.Invalid("Il modello ricevuto è diverso da quello scelto.");
         if(song)
         {
@@ -95,7 +96,7 @@ public sealed partial class Rooms
                 .SingleOrDefault()??throw Changed();
             exclude=await RecentTopics(db,job);
         }
-        var (items,amazon)=await GeneratePrepared(job,exclude,catalog,ct);
+        var (items,amazon)=await GeneratePrepared(job,exclude,catalog,ct,replacing:true);
         await using var verify=await pool.OpenConnectionAsync(ct);
         foreach(var item in items)
             if(item.Key!=oldKey && await verify.Scalar("""

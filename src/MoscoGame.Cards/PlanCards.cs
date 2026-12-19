@@ -22,7 +22,7 @@ public static class PlanCards
         "mime" => "Scegli un’azione concreta, una professione o un animale riconoscibile con il corpo, senza parole, oggetti o azioni pericolose.",
         "order" => "Scegli quattro elementi con un ordine oggettivo, un solo criterio e nessuna parità. Verifica valori o date e spiegali.",
         "quiz" => "Proponi una domanda breve che si possa discutere in squadra. Alterna cultura generale e ragionamento. Preferisci fatti verificabili senza conoscere la data di oggi. Spiega perché la risposta è corretta.",
-        "words" => "Scegli una parola concreta che la platea conosca bene. Vieta i cinque suggerimenti più spontanei, variando tra funzione, forma, luogo e associazioni. Deve restare almeno una strada per descriverla.",
+        "words" => "Rispetta il tema, anche per nomi propri e personaggi. A tema libero varia oggetti, luoghi, animali e attività familiari al pubblico. Vieta i cinque suggerimenti più spontanei. Deve restare almeno una strada per descriverla.",
         "draw" => "Scegli una scena o un oggetto riconoscibile in pochi tratti sul telefono. Evita concetti astratti e soggetti che richiedono lettere o numeri. Indica al revisore quali dettagli distinguono il soggetto.",
         "lips" => "Scrivi una frase naturale che si possa articolare in silenzio. Combina vocali diverse con consonanti ben visibili, come p, b, m e f. Evita scioglilingua e ambiguità fonetiche.",
         "discover" => "Crea una breve frase con un'immagine mentale nitida e un indizio suggestivo. Alterna espressioni quotidiane e piccole scene inattese. L'indizio deve aiutare senza rendere la soluzione ovvia.",
@@ -71,6 +71,18 @@ public static class PlanCards
 
     private static string Format(string game)
     {
+        if (game == "words")
+            return """
+                Restituisci {"game":"words","cards":[...]} con esattamente count carte (sei se count è assente).
+                Per ciascuna usa solo {"game":"words","answer":"...","forbidden":["...","...","...","...","..."]}.
+                Soggetti diversi tra loro, assenti da exclude, anche cambiando accenti, maiuscole o punteggiatura.
+                Segui il tema richiesto anche quando è un nome proprio, per esempio un personaggio storico.
+                In answer scrivi il soggetto completo (massimo 160 caratteri). Ogni carta deve restare giocabile.
+                Usa cinque termini pertinenti, distinti e non vuoti (massimo 64 caratteri ciascuno).
+                Non includere il soggetto, sue componenti, nomi, cognomi o flessioni fra i termini vietati.
+                In revisione verifica ogni elemento, correggi le anomalie indicate in validation, sostituisci
+                duplicati e carte errate e restituisci l'intero gruppo in card con la quantità richiesta.
+                """;
         if (game == "songbook")
             return """
                 Crea una sola scheda di una canzone reale rispettando genere ed epoca richiesti in topic
@@ -163,20 +175,16 @@ public static class PlanCards
         {
             "mime" => "Scrivi lo stesso soggetto in prompt e answer. Scegli un’azione, mestiere o animale facile da mimare senza suoni, parole, oggetti o gesti rischiosi. In explanation indica la regola del mimo. Lascia forbidden vuoto.",
             "quiz" => "In prompt poni una sola domanda univoca senza suggerire la risposta. In explanation fornisci una giustificazione verificabile. Verifica dati e calcoli. Se la risposta è un numero considera anche la grafia in lettere tra le varianti.",
-            "words" => "Scrivi lo stesso soggetto in prompt e answer. Fornisci in forbidden esattamente cinque parole distinte e pertinenti (massimo 64 caratteri ciascuna). Escludi il soggetto, sue componenti e flessioni. Lascia explanation vuota.",
             "draw" => "Scrivi lo stesso soggetto in prompt e answer. In explanation indica due elementi riconoscibili del disegno. Verifica che il soggetto si possa disegnare senza lettere e senza cifre.",
             "lips" => "Lascia prompt ed explanation vuoti. In answer scrivi da 1 a 6 parole da leggere sulle labbra, massimo 48 caratteri, solo lettere italiane, apostrofi e spazi. Verifica articolazione e naturalezza. Lascia variants vuoto.",
             "discover" => "Scrivi in prompt un indizio di massimo 60 caratteri e in answer una sola frase naturale di 3–9 parole, ciascuna di 1–12 caratteri, massimo 55 caratteri inclusi gli spazi. Usa solo lettere italiane, spazi e apostrofi. Non rivelare le parole chiave della frase nell'indizio. Controlla accenti e ortografia, la soluzione è esatta. Lascia variants ed explanation vuoti.",
             _ => throw Invalid()
         };
-        var batch = game == "words"
-            ? """Restituisci {"game":"words","cards":[...]} con sei carte COMPLETE, tutte diverse e ciascuna nel formato seguente. In revisione verifica ogni elemento e restituisci tutto il mazzo in card."""
-            : "Restituisci una sola carta.";
         return $"""
-            {batch}
+            Restituisci una sola carta.
             Usa esattamente i campi game ("{game}"), prompt (testo, massimo 500 caratteri), answer (soluzione
             non vuota, massimo 160 caratteri), variants (array di massimo 12 varianti equivalenti e distinte
-            di massimo 160 caratteri ciascuna), forbidden (array vuoto salvo nel gioco words), explanation
+            di massimo 160 caratteri ciascuna), forbidden (array vuoto), explanation
             (testo, massimo 1000 caratteri). Usa "" o [] per i campi da lasciare vuoti.
             {specific}
             """;
@@ -187,15 +195,24 @@ public static class PlanCards
     public static List<Card> ParseDeck(string game, string raw)
     {
         if (game != "words") return [Parse(game, raw)];
-        using var doc = Document(raw);
-        var root = doc.RootElement;
-        if (!root.TryGetProperty("cards", out var items)) return [Parse(game, raw)];
-        if (root.EnumerateObject().Count() != 2 || Required(root, "game") != game ||
-            items.ValueKind != JsonValueKind.Array || items.GetArrayLength() is < 1 or > 8)
-            throw Invalid();
-        var cards = items.EnumerateArray().Select(c => Parse(game, c.GetRawText())).ToList();
+        var cards = WordItems(raw).Select(item => Parse(game, item)).ToList();
         if (cards.Select(CardService.Fingerprint).Distinct().Count() != cards.Count) throw Invalid();
         return cards;
+    }
+
+    internal static string[] WordItems(string raw)
+    {
+        try
+        {
+            using var doc = Document(raw);
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("cards", out var items)) return [raw];
+            if (root.EnumerateObject().Count() != 2 || Required(root, "game") != "words" ||
+                items.ValueKind != JsonValueKind.Array || items.GetArrayLength() is < 1 or > 8)
+                throw Invalid();
+            return items.EnumerateArray().Select(c => c.GetRawText()).ToArray();
+        }
+        catch (InvalidOperationException) { throw new WordValidationException(new(0, "group")); }
     }
 
     private static JsonDocument Document(string raw)

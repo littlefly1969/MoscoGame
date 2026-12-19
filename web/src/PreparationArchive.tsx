@@ -123,6 +123,8 @@ function Setup({ kind, archive, busy, submit }: {
       <p className="hint">Il lotto usa il tuo piano ChatGPT. Per limitare i duplicati, il modello riceve anche
         {song?' i titoli e gli artisti recenti.':kind==='quiz'?' le domande recenti.':' i soggetti recenti.'} Puoi chiudere la regia dopo l’avvio.
         {!chat?.online && ' Se il connettore è offline, controlla il lotto dopo aver collegato ChatGPT personale.'}</p>
+      {kind==='words' && <p className="hint">Il server chiede fino a sei carte per volta e conserva quelle valide.
+        Per completare i gruppi può fare altre richieste al tuo piano. Dopo tre gruppi consecutivi senza nuove carte il lotto va in pausa.</p>}
       <button className="button button-primary">Prepara il lotto</button>
     </fieldset>
   </form>;
@@ -367,6 +369,7 @@ function ArchivePanel({kind,view='all',initialCard='',onChange}: Props) {
         else if (path.endsWith('/regenerate')) setNotice('Nuova bozza pronta per la revisione individuale.');
         else if (result.approving && !result.approved) setNotice('Le prossime canzoni del lotto saranno approvate appena pronte.');
         else if (path.endsWith('/approve-rest')) setNotice('Carte approvate ora nel lotto · '+result.approved);
+        else if (path.endsWith('/resume') || path.endsWith('/pause')) setNotice('');
         else setNotice('Archivio aggiornato.');
       }
       const fresh = await load();
@@ -409,7 +412,9 @@ function ArchivePanel({kind,view='all',initialCard='',onChange}: Props) {
         <progress value={active.produced} max={active.options.target} aria-label="Carte preparate"/>
         {active.options.deck && <p>Mazzo · {active.options.deck}</p>}
         {active.state==='running' && <p className="hint">Puoi chiudere la regia. Il server continua a preparare il lotto.</p>}
-        {active.reason && <p>{active.reason}</p>}
+        {active.reason && <p role="status">{active.reason}</p>}
+        {kind==='words' && active.state==='paused' && <p className="hint">Con «Riprendi lotto» il server
+          chiede solo le carte mancanti. Le bozze e le approvazioni restano salvate.</p>}
         {song && active.beforeRestart && !active.approving && active.approved>0 &&
           <p role="status">Il server si è riavviato dopo l’avvio del lotto. Le carte già approvate restano in gioco.
             Per approvare anche le altre in blocco, scegli «Approva le restanti».</p>}

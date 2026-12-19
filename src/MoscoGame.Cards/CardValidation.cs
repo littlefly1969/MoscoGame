@@ -38,7 +38,10 @@ internal static class CardValidation
         var prompt = Clean(input.Prompt, 500, "testo");
         var answer = Clean(input.Answer, 160, "risposta");
         var explanation = Clean(input.Explanation, 1000, "spiegazione");
-        var forbidden = CleanList(input.Forbidden, 5, 64, "parole vietate");
+        List<string> forbidden;
+        try { forbidden = CleanList(input.Forbidden, 5, 64, "parole vietate"); }
+        catch (InvalidOperationException ex) when (game == "words")
+        { throw new WordValidationException(new(1, "terms"), ex.Message); }
         var variants = CleanList(input.Variants, 12, 160, "varianti");
         if (input.Frames is { Count: > 0 })
             throw new InvalidOperationException("Non è possibile importare fotogrammi nelle carte.");
@@ -98,11 +101,11 @@ internal static class CardValidation
         if (game == "words")
         {
             if (forbidden.Count != 5)
-                throw new InvalidOperationException("Servono cinque parole vietate distinte.");
+                throw new WordValidationException(new(1, "terms"), "Servono cinque parole vietate distinte.");
             var target = Normalize(answer);
             if (forbidden.Select(Normalize).Any(word =>
                     ContainsPhrase(word, target) || ContainsPhrase(target, word) || SameInflection(word, target)))
-                throw new InvalidOperationException("Il soggetto non può comparire fra le parole vietate.");
+                throw new WordValidationException(new(1, "reveal"), "Il soggetto non può comparire fra le parole vietate.");
         }
         else if (forbidden.Count != 0)
         {

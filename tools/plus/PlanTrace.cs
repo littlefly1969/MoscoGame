@@ -59,6 +59,7 @@ internal sealed class PlanTrace
         if (phase == "renew" && code is ("invalid_grant" or "invalid_refresh_token" or "token_expired" or
             "refresh_token_expired" or "refresh_token_invalidated" or "refresh_token_reused")) reason = "login";
         return new(Model, error == null ? "done" : phase, reason, generation, review, started, status, code)
-        { Issue = (error as PersonValidationException)?.Issue, DrawingIssue = (error as SketchValidationException)?.Issue };
+        { Issue = (error as PersonValidationException)?.Issue, DrawingIssue = (error as SketchValidationException)?.Issue,
+            WordIssue = (error as WordValidationException)?.Issue };
     }
 }

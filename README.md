@@ -46,7 +46,7 @@ Per fermare e riavviare i contenitori usare `docker compose stop` e `docker comp
 
 **Per TV e pulsanti ESP32** usare un nome DNS con certificato pubblico riconosciuto da entrambi. L'APK standard usa le CA di sistema e l'ESP32 il bundle ESP-IDF. Installare una CA sul telefono non estende la fiducia agli altri dispositivi. Per reti private sono disponibili le procedure di compilazione [TV](tv/README.md) e [ESP32](firmware/README.md) con una CA dedicata.
 
-**Regia → Le mie risorse** raccoglie TV, ESP32 e collegamento ChatGPT dell’organizzatore. Apri **Le mie TV** per registrare lo schermo col primo codice, poi assegnalo alle tue partite in **Dispositivi**. Puoi scollegare e riutilizzare i dispositivi oppure revocarli. Per una TV di passaggio usa l’associazione temporanea da browser.
+**Regia → Le mie risorse** raccoglie TV, pulsanti ESP32, telecomando Echo, lettori audio e ChatGPT personale. Per creare, rivedere e gestire le carte apri **Carte e archivi**. Apri **Le mie TV** per registrare lo schermo col primo codice, poi assegnalo alle tue partite in **Dispositivi**. Puoi scollegare e riutilizzare i dispositivi oppure revocarli. Per una TV di passaggio usa l’associazione temporanea da browser.
 
 In **Dispositivi**, registra ogni pulsante una volta e scrivi la credenziale sulla scheda. Selezionalo per assegnarlo alla squadra. Con un pulsante registrato online la prenotazione dal telefono ufficiale è disabilitata. Dopo 25 secondi senza segnale torna disponibile automaticamente. Per le associazioni temporanee precedenti scollega manualmente il pulsante se è scarico o per spostarlo. La chiusura della partita libera automaticamente le schede. La sospensione mantiene le assegnazioni.
 

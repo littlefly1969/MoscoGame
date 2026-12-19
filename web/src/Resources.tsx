@@ -1,6 +1,3 @@
-import { SketchArchive } from './SketchArchive';
-import { PreparationArchive } from './PreparationArchive';
-import { PersonBatches } from './PersonBatches';
 import { EchoRemote } from './EchoRemote';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Cable, CircuitBoard, Sparkles } from 'lucide-react';
@@ -270,12 +267,10 @@ const resourceSections = [
   { id: 'tv', label: 'TV' }, { id: 'buttons', label: 'Pulsanti ESP32' },
   { id: 'echo', label: 'Telecomando Echo' }, { id: 'audio', label: 'Lettori audio' },
   { id: 'chat', label: 'ChatGPT personale' },
-  { id: 'people', label: 'Lotti personaggi' }, { id: 'sketches', label: 'Archivio disegni AI' },
-  { id: 'words', label: 'Archivio parole vietate' }, { id: 'song', label: 'Archivio canzoni' }
 ] as const;
 type ResourceSection = typeof resourceSections[number]['id'];
 
-export function Resources({rooms,owner}: {rooms: RoomSummary[]; owner: string}) {
+export function Resources({rooms}: {rooms: RoomSummary[]}) {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<ResourceSection>('tv');
   return <details className="sheet resources" onToggle={event => setOpen(event.currentTarget.open)}>
@@ -283,7 +278,6 @@ export function Resources({rooms,owner}: {rooms: RoomSummary[]; owner: string}) 
     {open && <div className="resource-layout-review">
       <nav className="resource-menu-review" aria-label="Risorse della regia">
         {resourceSections.map(item => <div key={item.id} className="resource-link">
-          {item.id==='people' && <p className="hint">Accesso rapido agli archivi</p>}
           <button type="button" className={'button button-small ' + (selected === item.id ? 'button-primary' : 'button-outline')}
             aria-pressed={selected === item.id} onClick={() => setSelected(item.id)}>{item.label}</button>
         </div>)}
@@ -294,9 +288,7 @@ export function Resources({rooms,owner}: {rooms: RoomSummary[]; owner: string}) 
         {selected === 'echo' && <EchoRemote rooms={rooms} />}
         {selected === 'audio' && <Players />}
         {selected === 'chat' && <PersonalChat />}
-        {selected === 'sketches' && <SketchArchive />}
-        {selected === 'people' && <PersonBatches />}
-        {(selected === 'words' || selected === 'song') && <PreparationArchive key={owner+selected} kind={selected} />}
+
       </section>
     </div>}
   </details>;

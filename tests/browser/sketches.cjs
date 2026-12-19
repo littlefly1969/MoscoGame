@@ -31,9 +31,7 @@ async function run(){
     const poll=()=>post('/api/chat/poll',{protocol:2,model},token);
     const newBatch=async count=>{
       await poll();
-      await host.goto('/regia');
-      await host.getByText('Le mie risorse',{exact:true}).click();
-      await button(host,'Archivio disegni AI').click();
+      await host.goto('/archivi/sketch?view=generate');
       const summary=host.getByText('Nuovo lotto di disegni',{exact:true});
       await summary.waitFor();
       if(!await host.getByLabel('Numero di disegni').isVisible()) await summary.click();

@@ -2,7 +2,13 @@ import { roomEndpoint, simulated } from './labClient';
 import { HubConnectionBuilder } from '@microsoft/signalr';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-export type Game = 'quiz' | 'words' | 'draw' | 'sketch' | 'morph' | 'lips' | 'discover' | 'music' | 'guillotine' | 'mime' | 'person' | 'order';
+export type Game = 'quiz' | 'words' | 'draw' | 'sketch' | 'morph' | 'lips' | 'discover' | 'music' | 'guillotine' | 'mime' | 'person' | 'songClues' | 'order';
+export type TrialRule = {
+  seconds:number; responseSeconds:number; points:number; otherPoints:number; passes:number;
+  violation:number; confirm:boolean; opponents:boolean; declining:boolean; partialCredit:boolean;
+  spoken:boolean; paper:string; pace:number; sequential:boolean; phones:boolean;
+};
+export type Trials = Partial<Record<Game,TrialRule>>;
 export type BoardOptions = {
   weights: Partial<Record<Game, number>>; interval: number; countdown: number;
   confirmation: 'auto' | 'executor' | 'all'; rotate: boolean; variety: boolean; wordPasses?: number; sketchSeconds?: number;
@@ -48,7 +54,8 @@ export type RoundSource = {
   decks?: string[];
   topic?: string;
   instructions?: string;
-  difficulty?: 0 | 1 | 2 | 3;
+  difficulty?: 0 | 1 | 2 | 3 | 4 | 5;
+  audience?:string; period?:string; exclusions?:string;
 };
 export type RoundSources = Partial<Record<Game, RoundSource>>;
 
@@ -71,6 +78,7 @@ export type GamePolicies = { defaults: GamePolicy; overrides: Partial<Record<Gam
 export type PortraitScope = 'mine' | 'all' | 'global' | 'private';
 
 export type Move = {
+  trials?:Trials;
   type: Action; board?: BoardOptions; sources?: RoundSources;
   teamId?: string;
   memberId?: string;
@@ -92,6 +100,7 @@ export type Move = {
 };
 
 export type RoomView = RoomSummary & {
+  trial?:TrialRule;
   voiceAvailable?: boolean;
   turnMode: 'auto' | 'team';
   controlMode: 'officials' | 'organizer';
@@ -230,7 +239,7 @@ export function useRoom(id: string, television = false) {
       fetching = false;
       if (scope.signal.aborted) return;
       const view = current.current;
-      const progressive = !!view && ['morph', 'discover', 'person', 'sketch'].includes(view.game) && view.phase === 'playing';
+      const progressive = !!view && ['morph', 'discover', 'person', 'songClues', 'guillotine', 'sketch'].includes(view.game) && view.phase === 'playing';
       const interval = view?.phase==='feedback' ? 350
         : view?.game==='draw' && view.drawingMemberId && view.phase==='playing' ? 1000
         : view?.board?.delayMs != null ? Math.min(1000, Math.max(300, view.board.delayMs + 40))

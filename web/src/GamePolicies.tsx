@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { type Game, type GamePolicies, type GamePolicy } from './api';
+import type { Game, GamePolicies, GamePolicy, TrialRule } from './api';
 import { games } from './visuals';
+import { WordPasses } from './Board';
 import './policies.css';
 
 export const initialPolicies: GamePolicies = {
@@ -8,79 +8,63 @@ export const initialPolicies: GamePolicies = {
   overrides: {},
 };
 
-const publicGames = (Object.keys(games) as Game[]).filter(id => games[id].public && id !== 'order');
-
-function Setting({ label, max, value, change }: {
-  label: string; max: number; value: number; change: (value: number) => void;
-}) {
-  return <label>{label}
-    <select value={value} onChange={event => change(Number(event.target.value))}>
-      {Array.from({ length: max + 1 }, (_, n) => <option key={n} value={n}>{n}</option>)}
-    </select>
-  </label>;
+export function defaultsFor(id:Game):TrialRule {
+  return {seconds:games[id].seconds,responseSeconds:games[id].response,
+    points:id==='words'?1:id==='person'||id==='songClues'?5:3,
+    otherPoints:2,passes:3,violation:1,confirm:true,opponents:true,declining:true,
+    partialCredit:false,spoken:false,paper:'choose',pace:100,sequential:false,phones:true};
 }
 
-export function PolicyEditor({ game, seconds, value, change, overview }: {
-  overview?: boolean;
-  game: Game; seconds: number; value: GamePolicies; change: (next: GamePolicies) => void;
+export function TrialEditor({id,rule:r,change,policies,update,reset}:{
+  id:Game; rule:TrialRule; change:(value:TrialRule)=>void; policies:GamePolicies;
+  update:(value:GamePolicies)=>void; reset:()=>void;
 }) {
-  const [target, setTarget] = useState<Game | ''>('');
-  if (!overview && (!games[game].public || game==='order')) return null;
-  const custom = target ? value.overrides[target] : undefined;
-  const fields = custom ?? value.defaults;
-  const current = value.overrides[game] ?? value.defaults;
-  const edit = (patch: Partial<GamePolicy>) => {
-    const next = { ...fields, ...patch };
-    change(target ? { ...value, overrides: { ...value.overrides, [target]: next } }
-      : { ...value, defaults: next });
-  };
-  const effective = game === 'morph' ? current.finalSeconds : Math.min(current.finalSeconds, seconds);
-  return <div className="game-policies">
-    <details>
-      <summary>Regole delle prove pubbliche</summary>
-      <div className="stack">
-        <p className="hint">Queste regole valgono solo per le prove al pulsante.</p>
-        <label>Modifica regole
-          <select value={target} onChange={event => setTarget(event.target.value as Game | '')}>
-            <option value="">Predefinite per tutte le prove pubbliche</option>
-            {publicGames.map(id => <option key={id} value={id}>
-              {games[id].title}{value.overrides[id] ? ' · personalizzate' : ''}
-            </option>)}
-          </select>
-        </label>
-        {target && <label className="check-label">
-          <input type="checkbox" checked={!!custom} onChange={event => {
-            if (event.target.checked) edit({});
-            else {
-              const overrides = { ...value.overrides };
-              delete overrides[target];
-              change({ ...value, overrides });
-            }
-          }} />Regole specifiche per {games[target].title}
-        </label>}
-        <fieldset className="stack" disabled={!!target && !custom}>
-          <div className="start-settings">
-            <Setting label="Punti persi" max={10} value={fields.penaltyPoints} change={penaltyPoints => edit({ penaltyPoints })} />
-            <Setting label="Finestre da saltare" max={10} value={fields.skipWindows} change={skipWindows => edit({ skipWindows })} />
-            <Setting label="Finale (s)" max={60} value={fields.finalSeconds} change={finalSeconds => edit({ finalSeconds })} />
-          </div>
-          <label className="check-label">
-            <input type="checkbox" disabled={!fields.finalSeconds} checked={fields.readmitFinal}
-              onChange={event => edit({ readmitFinal: event.target.checked })} />
-            Riammetti tutte le squadre nel finale
-          </label>
-        </fieldset>
-        <p className="hint">Il gioco verifica ogni risposta. Dopo un errore o alla scadenza del tempo per rispondere, applica le penalità e riapre le prenotazioni in automatico. Imposta a zero le penalità da disattivare. Le modifiche si salvano all’avvio della prova.</p>
-      </div>
-    </details>
-    {!overview && <p className="hint policy-status">
-      <strong>{games[game].title}</strong> · {current.penaltyPoints ? '−' + current.penaltyPoints + ' pt' : 'Nessuna penalità in punti'} · {current.skipWindows
-        ? 'Salta ' + current.skipWindows + (current.skipWindows === 1 ? ' finestra' : ' finestre') : 'Nessun salto'}
-      {Number.isFinite(seconds) && <><br />{game === 'morph'
-        ? <>{seconds} fotogrammi, uno al secondo{effective > 0 && <> + {effective} s di finale</>} · Totale {seconds + effective} s</>
-        : effective > 0 ? <>Finale negli ultimi {effective} s della prova</> : 'Finale disattivato'}
-        {effective > 0 && current.readmitFinal && ' · Rientrano tutti'}
-      </>}
-    </p>}
+  const buzz=games[id].public && id!=='order';
+  const hints=id==='person'||id==='songClues';
+  const morph=id==='morph';
+  const policy=policies.overrides[id]??policies.defaults;
+  const edit=(patch:Partial<GamePolicy>)=>update({...policies,overrides:{...policies.overrides,[id]:{...policy,...patch}}});
+  const number=(label:string,key:'seconds'|'responseSeconds'|'points'|'otherPoints'|'violation',min:number,max:number)=>
+    <label>{label}<input type="number" min={min} max={max} required value={Number.isFinite(r[key])?r[key]:''}
+      onChange={e=>change({...r,[key]:e.target.valueAsNumber})}/></label>;
+  const toggle=(label:string,key:'confirm'|'opponents'|'declining'|'partialCredit'|'spoken'|'sequential'|'phones')=>
+    <label className="check-label"><input type="checkbox" checked={r[key]}
+      onChange={e=>change({...r,[key]:e.target.checked})}/>{label}</label>;
+  return <div className="stack">
+    <div className="start-settings">
+      {number(morph?'Fotogrammi (s)':'Durata (s)','seconds',morph?4:hints||id==='sketch'?10:1,morph?60:hints||id==='sketch'?180:600)}
+      {buzz && number('Risposta (s)','responseSeconds',1,180)}
+      {id==='words' && <WordPasses value={r.passes} change={passes=>change({...r,passes})}/>}
+      {id==='draw' && <label>Supporto<select value={r.paper} onChange={e=>change({...r,paper:e.target.value})}>
+        <option value="choose">Scegli al via</option><option value="paper">Carta e penna</option>
+        <option value="sheet">Foglio digitale su telefono</option></select></label>}
+      {(hints||id==='sketch'||id==='discover'||id==='guillotine'&&r.sequential) &&
+        <label>Velocità di rivelazione<select value={r.pace} onChange={e=>change({...r,pace:Number(e.target.value)})}>
+          {[100,125,150,200].map(n=><option key={n} value={n}>{n/100}×</option>)}</select></label>}
+    </div>
+    {id==='guillotine' && toggle('Mostra i cinque indizi uno alla volta','sequential')}
+    {(id==='lips'||id==='mime') && toggle('Risposta a voce con pulsante «Risposto»','spoken')}
+    {!games[id].public && toggle('Richiedi conferma avversaria','confirm')}
+    {id==='words' && toggle('Mostra la carta agli avversari. I compagni non vedono la soluzione.','opponents')}
+    {buzz && id!=='music' && toggle('Mostra la prova anche sui telefoni dei giocatori','phones')}
+    {hints && toggle('Riduci il punteggio di un punto per indizio, fino a 1','declining')}
+    {id==='order' && toggle('Assegna punti in proporzione alle posizioni corrette, arrotondando per difetto','partialCredit')}
+    <div className="start-settings">
+      {number(id==='words'?'Punti per carta':hints&&r.declining?'Punti al primo indizio':buzz?'Punti squadra di turno':'Punti per prova','points',1,20)}
+      {buzz && !(hints&&r.declining) && number('Punti altre squadre','otherPoints',1,20)}
+      {id==='words' && number('Punti persi per violazione','violation',0,10)}
+      {buzz && (['penaltyPoints','skipWindows','finalSeconds'] as const).map((key,i)=>
+        <label key={key}>{['Punti persi per errore','Finestre di prenotazione da saltare','Finale (s)'][i]}
+          <select value={policy[key]} onChange={e=>edit({[key]:Number(e.target.value)})}>
+            {Array.from({length:i===2?61:11},(_,n)=><option key={n}>{n}</option>)}
+          </select></label>)}
+    </div>
+    {buzz && <>
+      <label className="check-label"><input type="checkbox" disabled={!policy.finalSeconds} checked={policy.readmitFinal}
+        onChange={e=>edit({readmitFinal:e.target.checked})}/>Riammetti tutte le squadre nel finale</label>
+      <p className="hint">{morph?'Finale aggiunto alla trasformazione · totale '+(r.seconds+policy.finalSeconds)+' s':
+        'Finale incluso nella durata · '+Math.min(policy.finalSeconds,r.seconds)+' s'}</p>
+    </>}
+    <button type="button" className="button button-outline button-small" onClick={reset}>Ripristina valori predefiniti</button>
   </div>;
 }

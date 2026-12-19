@@ -20,7 +20,11 @@ public sealed partial class Rooms
 {
     private record PrepJob(string Batch,Actor Owner,string Kind,PrepOptions Options,int Generation,int Produced,int Attempts)
     {
-        internal int WordCount => Math.Min(Options.Target-Produced,WordRequest.GroupSize-Produced%WordRequest.GroupSize);
+        // Keep six-card groups for large batches. Split short mixed batches
+        // across the levels, including when a partial group has to be retried.
+        internal int WordGroupSize => Options.Difficulty==0
+            ? Math.Clamp(Options.Target/3,1,WordRequest.GroupSize) : WordRequest.GroupSize;
+        internal int WordCount => Math.Min(Options.Target-Produced,WordGroupSize-Produced%WordGroupSize);
     }
     private static readonly string[] Genres=["Pop","Rock","Soul e R&B","Cantautorato","Dance","Jazz","Hip hop","Folk","Disco"];
     private static readonly string[] EarlyGenres=["Rock","Jazz","Canzone italiana","Soul","Folk"];

@@ -44,7 +44,7 @@ function NewBatch({data,submit,busy}:{data:Archive;submit:Submit;busy:boolean}) 
         {models.map(m=><option key={m}>{m}</option>)}</select></label>
       <label>Tema<input name="topic" required maxLength={80} defaultValue="Oggetti quotidiani"/></label>
       <label>Pubblico<input name="audience" required maxLength={80} defaultValue="Famiglie"/></label>
-      <label>Difficoltà<select name="difficulty" defaultValue="2">{difficulty.slice(1).map((v,i)=>
+      <label>Difficoltà<select name="difficulty" defaultValue="0"><option value="0">Mista</option>{difficulty.slice(1).map((v,i)=>
         <option key={v} value={i+1}>{v}</option>)}</select></label>
       <label>Stile<input name="style" required maxLength={80} defaultValue="Schizzo a mano libera"/></label>
       <label>Colori<select name="color"><option value="yes">A colori</option><option value="no">Solo inchiostro</option></select></label>

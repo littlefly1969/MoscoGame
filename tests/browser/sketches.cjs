@@ -37,6 +37,9 @@ async function run(){
       const summary=host.getByText('Nuovo lotto di disegni',{exact:true});
       await summary.waitFor();
       if(!await host.getByLabel('Numero di disegni').isVisible()) await summary.click();
+      const level=host.locator('form').filter({has:host.getByLabel('Numero di disegni')}).locator('select[name="difficulty"]');
+      assert.deepEqual(await level.locator('option').allTextContents(),['Mista','Facile','Media','Difficile']);
+      await level.selectOption(count===1?'3':'0');
       await host.getByLabel('Numero di disegni').fill(String(count));
       await button(host,'Prepara i disegni').click();
     };
@@ -49,8 +52,10 @@ async function run(){
       assert.equal(job?.game,'sketch');
       return job;
     };
+    let firstDrawing=true;
     const generate=async card=>{
       const job=await claim();
+      if(firstDrawing){assert.equal(job.difficulty,3);firstDrawing=false;}
       await post('/api/chat/result',{id:job.id,reviewed:true,model,card},token);
     };
     await newBatch(1);

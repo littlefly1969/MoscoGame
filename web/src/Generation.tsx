@@ -64,7 +64,7 @@ export function ProfileFields({ profile, change }: Fields) {
       <label>Difficoltà
         <select name="difficulty" value={profile.difficulty} onChange={event =>
           change({ ...profile, difficulty: Number(event.target.value) as GenerationProfile['difficulty'] })}>
-          <option value="1">Facile</option><option value="2">Media</option><option value="3">Difficile</option>
+          <option value="0">Mista</option><option value="1">Facile</option><option value="2">Media</option><option value="3">Difficile</option>
         </select>
       </label>
       <label>Pubblico e generazione

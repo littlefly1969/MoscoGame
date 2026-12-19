@@ -14,7 +14,7 @@ public sealed partial class Rooms
         {
             if(Scope=="global" && !actor.CanInvite) throw Fault.Denied();
             if(Target is <1 or >200 || Scope is not ("private" or "global") ||
-                !SketchLabel(Topic) || !SketchLabel(Audience) || !SketchLabel(Style) || Difficulty is <1 or >3 ||
+                !SketchLabel(Topic) || !SketchLabel(Audience) || !SketchLabel(Style) || Difficulty is <0 or >3 ||
                 Instructions is not {Length: <=600} ||
                 Instructions.Any(c=>char.IsControl(c) && c is not ('\r' or '\n' or '\t')))
                 throw Fault.Invalid("Controlla quantità, tema, pubblico, stile e istruzioni.");

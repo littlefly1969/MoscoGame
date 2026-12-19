@@ -50,8 +50,8 @@ public sealed partial class Rooms
         var song=job.Kind=="song";
         // Fill a partial group at the same difficulty before moving to the next.
         var words=job.Kind=="words" ? new WordRequest(replacing ? 1 : job.WordCount,exclude) : null;
-        int index=words!=null ? job.Produced/WordRequest.GroupSize : position;
-        int difficulty=o.Difficulty==0?1+(index+index/9)%3:o.Difficulty;
+        int index=words!=null ? job.Produced/job.WordGroupSize : job.Produced;
+        int difficulty=o.Difficulty==0?1+index%3:o.Difficulty;
         var topic=o.Topic;
         var instructions=PrepInstructions(o,job.Kind,exclude,position);
         var decade=o.Decade==0?Eras[position%Eras.Length]:o.Decade;

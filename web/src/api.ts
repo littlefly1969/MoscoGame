@@ -45,7 +45,7 @@ export type VisibilityRule = {
 };
 
 export type GenerationProfile = {
-  topic: string; audience: string; difficulty: 1 | 2 | 3;
+  topic: string; audience: string; difficulty: 0 | 1 | 2 | 3;
   adultsOnly: boolean; explicitContent: boolean;
 };
 
@@ -54,7 +54,7 @@ export type RoundSource = {
   decks?: string[];
   topic?: string;
   instructions?: string;
-  difficulty?: 0 | 1 | 2 | 3 | 4 | 5;
+  difficulty?: 0 | 1 | 2 | 3 | 4 | 5 | 6;
   songArchive?:boolean; category?:string; audience?:string; period?:string; exclusions?:string;
 };
 export type RoundSources = Partial<Record<Game, RoundSource>>;

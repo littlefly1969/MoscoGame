@@ -108,7 +108,8 @@ In **Regole delle prove**, apri un gioco per scegliere fonte, filtri, durata, pu
 
 - **Conferma disponibilità** permette di attendere tutte le squadre, solo quella di turno o di iniziare automaticamente il conto alla rovescia a preparazione conclusa. L’esecutore deve comunque avviare le prove con carta segreta.
 - **Difficoltà** è una preferenza per ciascuna prova. Per esempio, con Facile – Media le carte difficili vengono dopo quelle facili e medie. A parità di livello la scelta è casuale. I filtri su mazzi, categoria e pubblico restano attivi. Puoi classificare le carte importate da Gestisci mazzi.
-- Per la **generazione AI** puoi ereditare la difficoltà e il pubblico della partita oppure personalizzarli, indicando tema, periodo, esclusioni e istruzioni. Il tema della prova si aggiunge a quello generale.
+- In **Carte e archivi** scegli una difficoltà specifica oppure **Mista** per i lotti. Disegni, carte testuali e canzoni alternano i tre livelli. Parole vietate alterna gruppi di massimo sei carte e usa gruppi più piccoli per i lotti brevi. Per i personaggi resta la scala da 1 a 5, con varietà affidata al generatore. Una carta da ridisegnare mantiene il proprio livello.
+- Per la **generazione AI** puoi ereditare la difficoltà e il pubblico della partita oppure personalizzarli, indicando tema, periodo, esclusioni e istruzioni. Il tema della prova si aggiunge a quello generale. **Mista** estrae un livello per ogni nuova richiesta. **Come la partita** eredita la preferenza generale.
 - I salti di **Parole vietate** cambiano carta. Le finestre di prenotazione da saltare sono una penalità dopo un errore. Nel Morphing il finale si aggiunge alla trasformazione. Nelle altre prove è compreso nella durata.
 - **Indovina la canzone dagli indizi** usa le schede musicali approvate senza accendere il lettore. Le due prove musicali condividono l’archivio e lo storico dei brani.
 

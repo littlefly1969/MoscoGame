@@ -132,11 +132,11 @@ export function useRoundSources(room:RoomView, automatic:boolean, game:Game, boa
     inventory,error,refresh,hasDeck:rows.some(row=>row.usesDeck)};
 }
 
-const levels=['Tutte','Facile','Media','Difficile','Facile – Media','Media – Difficile'];
+const levels=['Tutte','Facile','Media','Difficile','Facile – Media','Media – Difficile','Mista'];
 function Difficulty({game,value,change}:{game:Game;value:RoundSource;change:(s:RoundSource)=>void}) {
   return <label>Difficoltà · {games[game].title}
     <select value={value.difficulty??0} onChange={e=>change({...value,difficulty:Number(e.target.value) as RoundSource['difficulty']})}>
-      {value.mode==='ai' && <option value="0">Come la partita</option>}
+      {value.mode==='ai' && <><option value="0">Come la partita</option><option value="6">Mista</option></>}
       {[0,1,4,2,5,3].filter(n=>n || value.mode!=='ai').map(n=><option key={n} value={n}>{levels[n]}</option>)}
     </select>
   </label>;

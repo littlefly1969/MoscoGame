@@ -35,14 +35,14 @@ public sealed partial class Rooms
         throw new InvalidOperationException("Lotto già completato.");
     }
 
-    // Solutions can support several sets of clues. Ask for the most
-    // underrepresented level after the next group, rotating on empty groups.
+    // Compare the fraction still missing in each band. On a resumed 40/7/0
+    // batch the hard band is entirely missing, even though medium needs more cards.
     internal static int NextGuillotineLevel(int target,int[]? mix,int[] remaining,int attempts)
     {
         var goals=LevelTargets(target,mix);
-        int next=Math.Min(target,target-remaining.Sum()+4);
         var open=Enumerable.Range(0,3).Where(i=>remaining[i]>0)
-            .OrderByDescending(i=>next*goals[i]-target*(goals[i]-remaining[i])).ToArray();
+            .OrderByDescending(i=>(decimal)remaining[i]/goals[i])
+            .ThenByDescending(i=>goals[i]).ToArray();
         return open[attempts%open.Length]+1;
     }
 

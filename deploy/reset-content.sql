@@ -57,7 +57,7 @@ BEGIN
         RAISE EXCEPTION 'Server MoscoGame ancora attivo.';
     END IF;
     -- The v7 installation has none of these tables.
-    FOREACH tbl IN ARRAY ARRAY['generation_controls','editorial_plans','card_statistics'] LOOP
+    FOREACH tbl IN ARRAY ARRAY['generation_controls','editorial_plans','generation_stats','card_statistics'] LOOP
         IF to_regclass('public.'||tbl) IS NOT NULL THEN
             content := array_prepend(tbl,content);
         END IF;

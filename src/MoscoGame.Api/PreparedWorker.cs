@@ -20,17 +20,17 @@ public sealed partial class Rooms
 {
     private record PrepJob(string Batch,Actor Owner,string Kind,PrepOptions Options,int Generation,int Produced,int Attempts)
     {
+        internal bool Direct {get;init;}
         internal int[]? Remaining {get;init;}
         internal (int Level,int Left) Current
         {
             get
             {
                 if(Remaining==null) return Segment(Options.Target,Produced,Options.Difficulty,Options.Mix);
-                var level=NextGuillotineLevel(Options.Target,Options.Mix,Remaining,Attempts);
+                var level=NextOpenLevel(Options.Target,Options.Mix,Remaining,Attempts);
                 return (level,Remaining[level-1]);
             }
         }
-        internal int WordCount => Math.Min(Current.Left,WordRequest.GroupSize);
     }
     private static readonly string[] Genres=["Pop","Rock","Soul e R&B","Cantautorato","Dance","Jazz","Hip hop","Folk","Disco"];
     private static readonly string[] EarlyGenres=["Rock","Jazz","Canzone italiana","Soul","Folk"];
@@ -53,7 +53,8 @@ public sealed partial class Rooms
                     config.GetValue("MOSCO_INVITE_ONLY",false) && r.GetBoolean(3)),r.GetString(4),
                     Decode<PrepOptions>(r.GetString(5)),r.GetInt32(6),r.GetInt32(7),r.GetInt32(8)))).SingleOrDefault();
             if(job==null) return;
-            if(job.Kind=="guillotine" && job.Options.Difficulty==0)
+            job=job with {Direct=await chat.SupportsDirect(job.Owner)};
+            if((job.Direct || job.Kind=="guillotine") && job.Options.Difficulty==0)
             {
                 // Both drafts and approved cards count, including old sequential batches.
                 var remaining=LevelTargets(job.Options.Target,job.Options.Mix);
@@ -71,10 +72,20 @@ public sealed partial class Rooms
             List<PreparedItem> items;
             string amazon;
             string? rejection=null;
-            try { (items,amazon)=await GeneratePrepared(job,exclude,catalog,ct); }
+            PlanReport? report=null;
+            string model=o.Model;
+            try
+            {
+                ReviewedDeck result;
+                (items,amazon,result)=await GeneratePrepared(job,exclude,catalog,ct);
+                report=result.Report;
+                model=result.Model;
+            }
             catch(Fault f) when(f.Report?.CanReplace()==true)
             {
-                rejection=f.Report.Describe();
+                report=f.Report;
+                model=report.Model;
+                rejection=report.Describe();
                 items=[];
                 amazon="{}";
             }
@@ -91,9 +102,10 @@ public sealed partial class Rooms
             await CheckArchiveScope(db,job.Owner,o.Scope,false);
             int produced=job.Produced;
             var (level,left)=job.Current;
+            int wordCount=Math.Min(job.Direct?o.Target-produced:left,WordRequest.GroupSize);
             var limit=job.Remaining!=null ? o.Target : produced+left;
             // Provider failures still go through the separate queue controls.
-            var retryLimit=job.Kind=="guillotine" || job.Kind=="quiz" && produced>0 && o.Target-produced<=EditorialRequest.MaxCount ? 5 : 3;
+            var retryLimit=job.Direct || job.Kind=="guillotine" || job.Kind=="quiz" && produced>0 && o.Target-produced<=EditorialRequest.MaxCount ? 5 : 3;
             // Imported cards do not share the prepared_cards unique index.
             // Recheck them at write time even with an older PC connector.
             var imported=items.Count==0 || job.Kind=="song" ? new HashSet<string>() :
@@ -108,7 +120,12 @@ public sealed partial class Rooms
             int duplicates=0;
             foreach(var item in items)
             {
-                if(produced>=limit) break;
+                if(produced>=limit)
+                {
+                    if(!job.Direct) break;
+                    full[item.Difficulty-1]++;
+                    continue;
+                }
                 if(job.Remaining!=null && job.Remaining[item.Difficulty-1]==0)
                 {
                     full[item.Difficulty-1]++;
@@ -130,18 +147,20 @@ public sealed partial class Rooms
             var attempts=added==0?job.Attempts+1:0;
             string reason="";
             string last="";
-            if(job.Kind=="guillotine")
+            if(job.Direct || job.Kind=="guillotine")
             {
                 var details=new List<string>();
                 if(rejection!=null) details.Add(rejection);
+                else if(report?.Counts is {} counts && counts.Valid(12,items.Count) && counts.Reasons.Count>0)
+                    details.Add(counts.Describe());
                 if(full.Sum()>0) details.Add($"Quote già complete (facili {full[0]}, medie {full[1]}, difficili {full[2]}).");
                 if(duplicates>0) details.Add($"Soluzioni già in archivio · {duplicates}.");
                 if(details.Count>0)
                 {
                     var band=level==1?"facile":level==2?"media":"difficile";
-                    last=$"Livello richiesto {band} · "+string.Join(" ",details);
+                    last=(job.Direct && job.Remaining!=null ? "" : $"Difficoltà richiesta {band} · ")+string.Join(" ",details);
                     if(job.Remaining is {} slots)
-                        last+=$" Posti liberi in quel momento · {slots[0]} facili, {slots[1]} medie, {slots[2]} difficili.";
+                        last+=$" · Posti liberi in quel momento · {slots[0]} facili, {slots[1]} medie, {slots[2]} difficili.";
                 }
             }
             if(added==0)
@@ -154,14 +173,17 @@ public sealed partial class Rooms
                     ? $"{attempts} tentativi consecutivi senza nuove carte. {detail}{missing} Le carte già salvate restano disponibili."
                     : $"{detail}{missing} Tentativi senza nuove carte · {attempts} su {retryLimit}. Il server riprova.";
             }
-            else if(job.Kind=="words" && added<job.WordCount)
-                reason=$"Nuove carte salvate nel gruppo · {added} su {job.WordCount}. La generazione continua per quelle mancanti.";
+            else if(job.Kind=="words" && added<wordCount)
+                reason=$"Nuove carte salvate nel gruppo · {added} su {wordCount}. La generazione continua per quelle mancanti.";
             await db.Exec("""
                 UPDATE prepared_batches SET produced=$2,attempts=$3,turn_at=now(),
                     revision=revision+CASE WHEN kind='song' AND $2<target AND $3<$5 THEN 0 ELSE 1 END,
                     state=CASE WHEN $2=target THEN 'complete' WHEN $3>=$5 THEN 'partial' ELSE 'running' END,
                     reason=$4,last_rejection=coalesce(nullif($6,''),last_rejection) WHERE id=$1
                 """,job.Batch,produced,attempts,reason,retryLimit,last);
+            if(job.Direct)
+                await RecordGroup(db,job.Batch,model,report,items.Count,added,full.Sum(),last,
+                    EditorialRequest.GroupSize(job.Kind=="song"?"songbook":job.Kind));
             await QueueProgress(db,job.Owner.Id,produced==o.Target || attempts>=retryLimit);
             await tx.CommitAsync(ct);
         }

@@ -60,11 +60,16 @@ public sealed partial class Rooms
                 (o.Color?". Usa il colore per evidenziare i dettagli.":". Usa solo inchiostro 0.")+
                 (job.Redraw!=""?" Ridisegna proprio questo soggetto, mantenendo identica la soluzione: "+job.Subject:"");
             var (difficulty,left)=job.Redraw==""?Segment(o.Target,job.Produced,o.Difficulty,o.Mix):(o.Difficulty,1);
+            bool direct=job.Redraw=="" && await chat.SupportsDirect(job.Owner);
+            int[]? open=direct && o.Difficulty==0 ? await OpenBands(job.Batch,o.Target,o.Mix,false) : null;
+            if(open!=null) difficulty=NextOpenLevel(o.Target,o.Mix,open,job.Attempts);
             Task<ReviewedDeck> Generate(EditorialRequest? step) =>
                 chat.Generate(job.Owner,"sketch",new PartyProfile(o.Topic,difficulty,o.Audience),
                     prompt,[],ct,sketch:new SketchRequest(o.Model,step==null?exclude:[],o.BlindReview),
                     editorial:step,background:job.Redraw=="");
-            var assignment=job.Redraw=="" && await chat.SupportsEditorial(job.Owner)
+            var assignment=direct
+                ? await DirectRequest(job.Owner,job.Batch,"sketch",o.Target-job.Produced,job.Attempts,open,exclude)
+                : job.Redraw=="" && await chat.SupportsEditorial(job.Owner)
                 ? await Reserve(job.Owner,job.Batch,job.Revision,"sketch",difficulty,left,1,job.Attempts,Generate,ct) : null;
             var result=job.Redraw=="" ? await Generate(assignment) : await ReplaceInvalid(()=>Generate(null),ct);
             if(o.Model!="" && o.Model!=result.Model) throw Fault.Invalid("Il modello ricevuto è diverso da quello scelto.");
@@ -92,7 +97,9 @@ public sealed partial class Rooms
             await CheckArchiveScope(db,job.Owner,o.Scope,false);
             var json=Encode(card);
             var key=PersonSheet.Key(card.Answer);
-            int n=await db.Exec("""
+            difficulty=result.Ratings?[0]??difficulty;
+            bool full=open!=null && open[difficulty-1]==0;
+            int n=full?0:await db.Exec("""
                 INSERT INTO sketches(id,owner_id,batch_id,scope,card,answer_key,category,difficulty,audience,model)
                 SELECT $1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10
                 WHERE NOT EXISTS(SELECT 1 FROM sketches WHERE scope='global' AND state='approved' AND answer_key=$6)
@@ -103,9 +110,11 @@ public sealed partial class Rooms
                 UPDATE sketch_batches SET produced=produced+$2,attempts=CASE WHEN $2=1 THEN 0 ELSE attempts+1 END,
                     review_revision=review_revision+CASE WHEN produced+$2=target OR $2=0 AND attempts>=2 THEN 1 ELSE 0 END,
                     state=CASE WHEN produced+$2=target THEN 'complete' WHEN $2=0 AND attempts>=2 THEN 'partial' ELSE state END,
-                    reason=CASE WHEN $2=0 THEN 'sketch:duplicate' ELSE '' END
+                    reason=CASE WHEN $3 THEN 'Quota di difficoltà già completa.' WHEN $2=0 THEN 'sketch:duplicate' ELSE '' END
                 WHERE id=$1 RETURNING state
-                """,job.Batch,n);
+                """,job.Batch,n,full);
+            if(direct) await RecordGroup(db,job.Batch,result.Model,result.Report,1,n,full?1:0,
+                n==1?"":full?"Quota di difficoltà già completa.":"Disegno già in archivio.",1);
             await QueueProgress(db,job.Owner.Id,state!="running");
             await tx.CommitAsync(ct);
         }

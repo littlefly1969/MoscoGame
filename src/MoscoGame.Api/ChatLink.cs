@@ -31,6 +31,7 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
     {
         internal long LastPoll;
         internal bool Editorial;
+        internal bool Direct;
         internal Job? Pending;
         internal string Model = "";
         internal bool Online => Environment.TickCount64 - LastPoll < 12000;
@@ -178,6 +179,7 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
             slot.LastPoll=Environment.TickCount64;
             slot.Model=input.Model;
             slot.Editorial=ctx.Request.Query["editorial"]=="true";
+            slot.Direct=slot.Editorial && ctx.Request.Query["individual"]=="true";
             if (job==null || job.ClaimedModel!=null) return new { job=(object?)null };
             job.ClaimedModel=input.Model;
             var p=job.Profile;

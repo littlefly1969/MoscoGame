@@ -42,7 +42,7 @@ internal static partial class SelfTest
         internal bool Polled;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            if (request.RequestUri!.PathAndQuery == "/api/chat/poll?editorial=true") Polled = true;
+            if (request.RequestUri!.PathAndQuery == "/api/chat/poll?editorial=true&individual=true") Polled = true;
             else if (request.RequestUri.AbsolutePath == "/api/chat/result")
             {
                 using var data = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
@@ -56,6 +56,7 @@ internal static partial class SelfTest
     private static async Task TestEditorialAsync(OpenAiPlan plan, OpenAiPlan.Session session, string model,
         SimulatedOpenAi provider, JsonSerializerOptions json, Dictionary<string, string> samples, CancellationToken ct)
     {
+        await TestIndividualAsync(plan,session,model,provider,json,samples,ct);
         var receiver = new EditorialReceiver();
         using var server = new HttpClient(receiver) { BaseAddress = new Uri("https://example.invalid") };
         await PlanConnector.PerformAsync(server, plan, session, model, EditorialBurst(provider), ct);

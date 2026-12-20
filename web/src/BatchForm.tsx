@@ -35,7 +35,9 @@ export function BatchForm({kind,canPublish,busy,decks,defaults,initial,save,canc
   const [instructions,setInstructions]=useState(initial?.instructions);
   const guidance=instructions??defaults??(kind==='song'||kind==='people'||kind==='sketch'?'':settings?.instructions[kind])??'';
   const [chat,setChat]=useState<LinkStatus>();
-  const [models,setModels]=useState<string[]>([]);
+  const [models,setModels]=useState<{slug:string; label:string; efforts:string[]}[]>([]);
+  const [selectedModel,setSelectedModel]=useState(initial?.model??'');
+  const currentModel=models.find(m=>m.slug===(selectedModel||chat?.model));
   const [retry,setRetry]=useState(0);
   const [error,setError]=useState('');
   const [difficulty,setDifficulty]=useState(initial?.difficulty??0);
@@ -51,7 +53,7 @@ export function BatchForm({kind,canPublish,busy,decks,defaults,initial,save,canc
       if(signal.aborted) return;
       setChat(status);
       if(status.online && status.server) {
-        const list=await api<string[]>('/api/chat/models',undefined,signal);
+        const list=await api<typeof models>('/api/chat/models?details=true',undefined,signal);
         if(!signal.aborted)setModels(list);
       }
     }).catch(issue=>{if(!signal.aborted)setError(message(issue));});
@@ -87,11 +89,15 @@ export function BatchForm({kind,canPublish,busy,decks,defaults,initial,save,canc
         </select></label>
         <label>Paese di riferimento<input name="country" value="Italia" readOnly /></label>
         <label>Pubblico<input name="audience" required maxLength={people?100:80} defaultValue={initial?.audience??'Famiglie italiane'} /></label>
-        <label>Modello del piano<select name="model" defaultValue={initial?.model??''}>
+        <label>Modello del piano<select name="model" value={selectedModel} onChange={e=>setSelectedModel(e.target.value)}>
           <option value="">Automatico {chat?.model && '· '+chat.model}</option>
-          {initial?.model && !models.includes(initial.model) && <option>{initial.model}</option>}
-          {models.map(m=><option key={m}>{m}</option>)}
-        </select></label>
+          {initial?.model && !models.some(m=>m.slug===initial.model) && <option>{initial.model}</option>}
+          {models.map(m=><option key={m.slug} value={m.slug}>{m.label===m.slug?m.slug:m.label+' · '+m.slug}</option>)}
+        </select>
+          {currentModel && <small className="hint">{currentModel.efforts.length
+            ? 'Livelli di ragionamento disponibili · '+currentModel.efforts.join(', ')
+            : 'Il catalogo non indica i livelli di ragionamento.'}</small>}
+        </label>
         <label>Difficoltà<select name="difficulty" value={difficulty} onChange={e=>setDifficulty(Number(e.target.value))}>
           {(people?['Mista','1 di 5','2 di 5','3 di 5','4 di 5','5 di 5']:levels)
             .map((label,i)=><option value={i} key={label}>{label}</option>)}

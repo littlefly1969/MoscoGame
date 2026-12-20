@@ -11,6 +11,15 @@ public sealed record EditorialRequest(string[] Memory, string[] Topics, int Plan
     // Only the updated API can consume independently rated groups. Older servers
     // still require every returned card to match the one requested difficulty.
     public bool ReturnRatings { get; init; }
+    // Direct requests have no assigned solutions. Targets are guidance for the
+    // writer only. The reviewer never receives them, even on a retry.
+    public bool Direct { get; init; }
+    public int[]? Targets { get; init; }
+    public static int GroupSize(string game) => game switch
+    {
+        "guillotine"=>12, "person" or "order" or "people"=>4, "words"=>WordRequest.GroupSize,
+        "songbook" or "sketch"=>1, _=>MaxCount
+    };
     public const int MaxMemory = 2000, MaxSummary = 240, MaxCount = 8, MaxPlan = 120;
     // Allow JSON escaping of the complete history, plus existing per-game metadata.
     public const int MaxJobBytes = 4 * 1024 * 1024;
@@ -31,11 +40,13 @@ public sealed record EditorialRequest(string[] Memory, string[] Topics, int Plan
 
     public void Validate(string game)
     {
-        if (ReturnRatings && (game!="guillotine" || Count<=1 || Topics?.Length!=Count) ||
+        if (Direct && (PlanCount!=0 || Topics?.Length!=0 || Count>GroupSize(game) || ReturnRatings) ||
+            Targets!=null && (!Direct || Targets.Length!=3 || Targets.Any(n=>n<0 || n>Count) || Targets.Sum()!=Count) ||
+            ReturnRatings && (game!="guillotine" || Count<=1 || Topics?.Length!=Count) ||
             Country != "Italia" || Attempt is < 0 or > 10000 ||
             Memory is not { Length: <= MaxMemory } || !Memory.All(Text) ||
             Topics is not { Length: <= MaxCount } || Topics.Any(t => Parts(t) == null) ||
-            Count is < 1 or > MaxCount || PlanCount is < 0 or > MaxPlan ||
+            Count < 1 || !Direct && Count > MaxCount || PlanCount is < 0 or > MaxPlan ||
             PlanCount > 0 && (Topics.Length != 0 || Count != 1) ||
             FaceDifficulty is < 0 or > 5 || game != "people" && FaceDifficulty != 0 ||
             !PlanCards.IsTextGame(game) && game is not ("people" or "sketch" or "songbook") ||

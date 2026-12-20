@@ -37,7 +37,7 @@ public sealed partial class Rooms
 
     // Compare the fraction still missing in each band. On a resumed 40/7/0
     // batch the hard band is entirely missing, even though medium needs more cards.
-    internal static int NextGuillotineLevel(int target,int[]? mix,int[] remaining,int attempts)
+    internal static int NextOpenLevel(int target,int[]? mix,int[] remaining,int attempts)
     {
         var goals=LevelTargets(target,mix);
         var open=Enumerable.Range(0,3).Where(i=>remaining[i]>0)

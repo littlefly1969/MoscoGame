@@ -56,7 +56,7 @@ public sealed record SongSheet(string Title,string Artist,string Genre,int Year,
         try { song=value.Deserialize<SongSheet>(Wire) ?? throw new JsonException(); }
         catch (JsonException) { throw new CardRuleException("songFormat"); }
         song.Validate();
-        if (song.Difficulty!=difficulty)
+        if (difficulty!=0 && song.Difficulty!=difficulty)
             throw new CardRuleException("songDifficulty");
         if (request.Decade!=0 && song.Year/10*10!=request.Decade)
             throw new CardRuleException("songDecade");

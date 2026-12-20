@@ -7,10 +7,32 @@ import { Loading, Notice } from './ui';
 import { games } from './visuals';
 import './queue.css';
 
+type GenerationStats = {
+  proposed:number; saved:number; corrected:number; groups:number; reasons:Record<string,number>;
+  model:string; responseModel?:string; effort?:string; lastRejection:string;
+};
+const rejectionNames:Record<string,string> = {
+  weak:'Collegamenti deboli', ambiguous:'Risposte ambigue', theme:'Fuori tema o pubblico',
+  reveal:'Soluzione svelata', fact:'Fatti incerti', invalid:'Formato non valido', duplicate:'Duplicati',
+  rating:'Valutazione assente o non valida', level:'Difficoltà diversa', review:'Senza motivo specifico',
+  full:'Quota già completa'
+};
+function GroupStats({stats}:{stats:GenerationStats}) {
+  const dropped=stats.proposed-stats.saved;
+  return <details className="group-stats">
+    <summary>{stats.proposed} proposte · {stats.saved} salvate · {stats.corrected} corrette · {dropped} scartate</summary>
+    <p>{stats.groups} gruppi analizzati · Modello {stats.responseModel||stats.model||'non comunicato'}
+      {stats.responseModel && stats.model!==stats.responseModel && stats.model && ' (richiesto '+stats.model+')'}
+      {' · Ragionamento '+(stats.effort||'non comunicato')}</p>
+    {dropped>0 && <ul>{Object.entries(stats.reasons).map(([key,n])=>
+      <li key={key}>{rejectionNames[key]||'Altro'} · {n}</li>)}</ul>}
+    <p className="hint">Le correzioni sono incluse nelle proposte. I conteggi partono dal primo gruppo analizzato con il nuovo connettore.</p>
+  </details>;
+}
 type Job = {
   id:string; kind:BatchKind; wave:string; state:BatchState; ready:boolean; editable:boolean;
   created:string; reason:string; lastRejection?:string; options:BatchOptions; attempts:number; revision:number;
-  produced:number; approved:number; target:number;
+  produced:number; approved:number; target:number; stats?:GenerationStats;
 };
 type Queue = {paused:boolean; reason:string; retryAt?:string; canPublish:boolean; batches:Job[]};
 type Counts = {requested:number; generated:number; approved:number; drafts:number; flagged:number; automatic:number; selective:number};
@@ -203,6 +225,7 @@ export function GenerationQueue({initialBatch,generate}:{initialBatch:string;gen
     const paused=state==='paused';
     const live=pending(state);
     const mixed=options.mix??[40,45,15];
+    const last=job.stats?.lastRejection||job.lastRejection;
     return <article className={'stack queue-job'+(job.id===initialBatch?' queue-selected':'')} key={job.id} aria-label={name(job)+' · '+topic(job)}>
       <div className="section-heading">
         <div className="deck-game-title">
@@ -221,8 +244,8 @@ export function GenerationQueue({initialBatch,generate}:{initialBatch:string;gen
         ?(job.kind==='people'?options.difficulty+' di 5':levels[options.difficulty]):'Mista '+mixed.join(' / ')+' %'}</p>
       {options.deck && options.topic && <p className="hint">Tema · {options.topic}</p>}
       {job.reason && <p className="job-reason">{job.reason}</p>}
-      {job.lastRejection && !job.reason.includes(job.lastRejection) &&
-        <p className="hint">Ultimo scarto · {job.lastRejection}</p>}
+      {job.stats && <GroupStats stats={job.stats}/>}
+      {last && !job.reason.includes(last) && <p className="hint">Ultimo scarto · {last}</p>}
       {job.attempts>0 && <p className="hint">Tentativi senza nuove carte · {job.attempts}</p>}
       <div className="button-row">
         {job.editable && <>

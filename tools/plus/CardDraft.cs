@@ -16,6 +16,7 @@ internal sealed record PlanJob(string Id, string Game, string Topic, int Difficu
     internal string RequestedModel => People?.Model ?? Sketch?.Model ?? Songbook?.Model ?? Model;
 
     internal bool Planning => Editorial is { PlanCount: > 0 };
+    internal bool Individual => Editorial?.Direct==true && (PlanCards.IsTextGame(Game) || Game=="people");
     internal bool Multiple => Editorial is { Count: > 1 } && Game != "words" && PlanCards.IsTextGame(Game);
     internal int Count => People?.Count ?? Words?.Count ?? Editorial?.Count ?? 1;
 
@@ -140,7 +141,7 @@ internal static partial class CardDraft
         var candidate = await openAi.CompleteAsync(session, model,
             job.Editorial == null ? PlanCards.GenerationPrompt(job.Game) : Prompt(job, false),
             job.Editorial == null ? JsonSerializer.Serialize(Input(null), json) : EditorialInput(job, null),
-            ct, textLimit);
+            ct, textLimit,trace:trace);
 
         // A malformed draft can still be repaired. Only the complete second response can leave the connector.
         ct.ThrowIfCancellationRequested();
@@ -158,13 +159,15 @@ internal static partial class CardDraft
                     "Indovina il soggetto del disegno. Rispondi solo con un nome o una breve frase in italiano entro 100 caratteri. Se non è chiaro scrivi Incerto."
                     : PlanCards.BlindSketchPrompt,
                 job.Editorial == null ? "Cosa vedi?" : JsonSerializer.Serialize(new { job.Audience }, json),
-                ct,512,SketchRequest.Render(sketch.Ink!));
+                ct,512,SketchRequest.Render(sketch.Ink!),trace);
             trace?.Begin("validate");
-            if (job.Editorial != null) guess = ReadGuess(guess, job.Difficulty);
+            int rating=job.Difficulty;
+            bool mixed=job.Editorial?.Targets!=null;
+            if (job.Editorial != null) (guess,rating)=ReadGuess(guess,mixed?0:job.Difficulty);
             var checkedCard=JsonSerializer.SerializeToElement(new {game="sketch",answer=sketch.Answer,
                 variants=sketch.Variants,ink=sketch.Ink,review="Riconoscimento senza soluzione · "+guess.Trim()});
             PlanCards.Parse("sketch",checkedCard.GetRawText());
-            return checkedCard;
+            return mixed ? JsonSerializer.SerializeToElement(new {card=checkedCard,rating}) : checkedCard;
         }
         trace?.Begin("review");
         string ReviewInput()
@@ -176,10 +179,12 @@ internal static partial class CardDraft
         }
         var review = await openAi.CompleteAsync(session, model,
             job.Editorial == null ? PlanCards.ReviewPrompt(job.Game) : Prompt(job, true),
-            ReviewInput(), ct, textLimit);
+            ReviewInput(), ct, textLimit,trace:trace);
         trace?.Begin("validate");
         using var result = JsonDocument.Parse(review, new JsonDocumentOptions { MaxDepth = 12, AllowDuplicateProperties = false });
         var root = result.RootElement;
+        if (job.Individual)
+            return ReadDecisions(job,candidate,root,trace);
         if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("valid", out var decision) &&
             decision.ValueKind == JsonValueKind.False)
         {

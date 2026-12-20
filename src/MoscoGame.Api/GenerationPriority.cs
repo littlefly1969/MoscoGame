@@ -62,6 +62,15 @@ public sealed partial class ChatLink
         catch { Signal(false); throw; }
     }
 
+    // Embedded connector ships with this server. PCs explicitly advertise
+    // support so a previous installation can still finish legacy batches.
+    internal async Task<bool> SupportsDirect(Actor actor)
+    {
+        var digest=await Digest(actor);
+        if(IsServer(digest)) return true;
+        lock(gate) return digest!=null && slots.TryGetValue(digest,out var slot) && slot.Direct;
+    }
+
     internal async Task<bool> SupportsEditorial(Actor actor)
     {
         var digest=await Digest(actor);

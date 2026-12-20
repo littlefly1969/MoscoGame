@@ -480,9 +480,13 @@ CREATE TABLE IF NOT EXISTS editorial_plans (
     batch_id text PRIMARY KEY, level int NOT NULL DEFAULT 0,
     remaining text[] NOT NULL DEFAULT '{}', spent text[] NOT NULL DEFAULT '{}'
 );
+CREATE TABLE IF NOT EXISTS generation_stats (
+    batch_id text PRIMARY KEY, stats jsonb NOT NULL
+);
 CREATE OR REPLACE FUNCTION delete_editorial_plan() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     DELETE FROM editorial_plans WHERE batch_id=OLD.id;
+    DELETE FROM generation_stats WHERE batch_id=OLD.id;
     RETURN OLD;
 END $$;
 CREATE OR REPLACE TRIGGER clear_editorial_plan AFTER DELETE ON prepared_batches

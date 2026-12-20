@@ -17,7 +17,9 @@ internal static partial class CardDraft
     };
     private static readonly JsonDocumentOptions DraftOptions = new() { MaxDepth = 12, AllowDuplicateProperties = false };
 
-    private static string Prompt(PlanJob job, bool review) => job.Planning
+    private static string Prompt(PlanJob job, bool review) => job.Individual
+        ? PlanCards.IndividualPrompt(job.Game,review)
+        : job.Planning
         ? PlanCards.PlanningPrompt(job.Game, review)
         : PlanCards.EditorialPrompt(job.Game, job.Multiple, review);
 
@@ -56,8 +58,10 @@ internal static partial class CardDraft
         }, ModelJson)!.AsObject();
         if (!review)
         {
+            if (request.Targets!=null && job.Individual) input["targets"]=JsonSerializer.SerializeToNode(request.Targets);
             if (job.Game == "people") input["faceDifficulty"] = request.FaceDifficulty;
-            else if (!job.Planning || job.Game!="guillotine") input["difficulty"] = job.Difficulty;
+            else if ((!job.Individual || request.Targets==null) && (!job.Planning || job.Game!="guillotine"))
+                input["difficulty"] = job.Difficulty;
         }
         else
         {
@@ -74,7 +78,8 @@ internal static partial class CardDraft
             {
                 // A malformed draft could contain arbitrary instructions or the
                 // requested rating. Allow reconstruction from the assigned topics.
-                checks = ["Bozza non leggibile. Ricostruisci il contenuto richiesto."];
+                checks = job.Individual ? ["Bozza non leggibile. Ricostruisci le carte con correct."]
+                    : ["Bozza non leggibile. Ricostruisci il contenuto richiesto."];
             }
             input["validation"] = JsonSerializer.SerializeToNode(checks, ModelJson);
         }
@@ -89,6 +94,7 @@ internal static partial class CardDraft
             return valid.Length == draft.GetProperty("topics").GetArrayLength()
                 ? [] : ["Scarta ripetizioni, esclusioni e sintesi incomplete."];
         }
+        if (job.Individual) return IndividualChecks(job,draft);
         if (!job.Multiple) return ReviewChecks(draft.GetRawText(), job, job.Words);
         var issues = new List<string>();
         var cards = Group(draft, job.Count);
@@ -157,16 +163,16 @@ internal static partial class CardDraft
             : JsonSerializer.SerializeToElement(new { cards });
     }
 
-    private static string ReadGuess(string reply, int target)
+    private static (string,int) ReadGuess(string reply, int target)
     {
         using var doc = JsonDocument.Parse(reply, DraftOptions);
         var root = doc.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("rating", out var rating) ||
-            rating.ValueKind != JsonValueKind.Number || !rating.TryGetInt32(out int level) || level != target ||
+            rating.ValueKind != JsonValueKind.Number || !rating.TryGetInt32(out int level) || level is <1 or >3 || target!=0 && level!=target ||
             !root.TryGetProperty("guess", out var guess) || guess.ValueKind != JsonValueKind.String ||
             guess.GetString() is not { Length: > 0 and <= 100 } text || string.IsNullOrWhiteSpace(text))
             throw Rejected();
-        return text;
+        return (text,level);
     }
 
     private static JsonElement Group(JsonElement card, int count)
@@ -205,7 +211,7 @@ internal static partial class CardDraft
         if (job.Songbook != null)
         {
             // The reviewer assigned difficulty independently inside the sheet.
-            var song = SongSheet.Read(card, job.Songbook, job.Difficulty);
+            var song = SongSheet.Read(card, job.Songbook, request.Targets!=null ? 0 : job.Difficulty);
             if (!request.Allows(job.Game, song.Title, song.Artist)) throw Rejected();
             return JsonSerializer.SerializeToElement(song, JsonSerializerOptions.Web);
         }
@@ -221,7 +227,7 @@ internal static partial class CardDraft
             {
                 if (group.Skipped.Any(s => s.Sheet == position)) continue;
                 var person = group.People[next++];
-                if (request.FaceDifficulty > 0 && person.Difficulty != request.FaceDifficulty)
+                if (request.Targets==null && request.FaceDifficulty > 0 && person.Difficulty != request.FaceDifficulty)
                     skipped.Add(new(position, "level"));
                 else if (!request.Allows(job.Game, person.Name) || !seen.Add(PersonSheet.Key(person.Name)))
                     skipped.Add(new(position, "subject"));
@@ -246,6 +252,13 @@ internal static partial class CardDraft
         }
         if(job.Game=="guillotine") return Guillotine(job,root,card);
         bool quiz=job.Game=="quiz";
+        if (job.Sketch!=null && request.Targets!=null)
+        {
+            if(!root.TryGetProperty("ratings",out var values) || values.ValueKind!=JsonValueKind.Array ||
+                values.GetArrayLength()!=1 || values[0].ValueKind!=JsonValueKind.Number ||
+                !values[0].TryGetInt32(out int rating) || rating is <1 or >3) throw Rejected();
+            return JsonSerializer.SerializeToElement(new {card=Reviewed(job,card),rating});
+        }
         if (!job.Multiple)
         {
             if (!Matches(root, 1, job.Difficulty,quiz)[0])

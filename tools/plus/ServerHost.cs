@@ -49,6 +49,7 @@ internal static class ServerHost
                 await ctx.Response.WriteAsJsonAsync(new {error=problem.Message,report=problem.Report});
             }
         });
+        app.MapPost("/catalog",(Binding body,CancellationToken ct)=>plans.Catalog(body.Id,ct));
         app.MapPost("/models",(Binding body,CancellationToken ct)=>plans.Models(body.Id,ct));
         app.MapPost("/status",(Binding body)=>plans.GetStatus(body.Id));
         app.MapPost("/issue",(Issue body)=>new {token=plans.Issue(body.Id,body.Name)});

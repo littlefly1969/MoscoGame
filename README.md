@@ -207,6 +207,8 @@ Apri **Regia → Carte e archivi** (`/archivi`). Una nuova installazione ha gli 
 
 ### Coda di generazione
 
+Per **Indovina chi sono** e **Morphing** crea un solo lotto in **Personaggi**. Controlla gli indizi, verifica l’immagine e conferma i diritti. La scheda approvata con foto attiva vale per entrambi i giochi. Le carte con soli indizi restano utilizzabili e puoi ancora rivedere i vecchi lotti. Per i brani scegli **Generazione → Canzoni**.
+
 1. Scegli da **1 a 1.000 carte** per lotto, con 100 come valore iniziale. Il paese di riferimento è l’Italia. Indica pubblico, tema e visibilità dopo l’approvazione. I gestori abilitati possono condividere le carte con tutte le regie.
 2. Scegli una difficoltà fissa oppure **Mista**. Le percentuali iniziali sono 40% facile, 45% media e 15% difficile. Puoi cambiarle purché sommino a 100. Per 20 carte corrispondono a 8 facili, 9 medie e 3 difficili. Per le quantità frazionarie il server assegna i posti residui ai resti maggiori.
 3. Premi **Aggiungi alla coda**. Puoi inserire altri lotti dello stesso gioco o di giochi diversi. In **Coda di generazione** il server ne prepara uno alla volta per organizzatore. Puoi chiudere la regia. Con il connettore locale, lascia il PC acceso e il programma aperto.
@@ -232,9 +234,15 @@ In **Coda di generazione → Cronologia** scegli la **Coda conclusa**. Con **App
 | Automatica | Approva tutte le bozze idonee, comprese quelle con espressioni di incertezza o senza conferma del brano su Amazon Music. |
 | Selettiva | Approva le bozze idonee prive di segnalazioni e lascia le altre alla revisione manuale. |
 
+In modalità manuale o selettiva usa **Verifica su Amazon Music** nel lotto musicale. Si apre la revisione dei brani da verificare. Puoi controllarli senza avviare l’audio se il catalogo è configurato, oppure cercarli su Amazon Music e confermare personalmente il risultato. La conferma del brano lascia la carta in bozza fino all’approvazione. Dopo la verifica aggiorna il riepilogo.
+
 La scelta vale solo per i risultati esaminati. Se cambiano, premi **Aggiorna riepilogo**. Le carte modificate in bozza, ritirate o rigenerate e i disegni dei lotti fermati richiedono una decisione individuale. I controlli di validità, duplicati e permessi restano attivi. Per i [personaggi con foto](docs/MORPHING.md#preparare-un-lotto-di-personaggi) scegli e verifica sempre il ritratto e conferma i diritti. La ricerca di espressioni dubbie non verifica i fatti. Controlla le risposte prima di usare il mazzo.
 
 Per rimuovere un lotto testuale, musicale o di disegni concluso, parziale o fermato senza approvazioni, selezionalo nel filtro **Lotto** e premi **Elimina lotto**. La conferma elimina definitivamente anche le bozze escluse dai filtri. Termina prima gli eventuali ridisegni.
+
+### Griglia delle carte
+
+In **Gestione mazzi** cerca e filtra le carte, ordina le colonne dal PC e scegli 25, 50 o 100 righe per pagina. Un clic seleziona la riga, Maiusc e clic estende la selezione a un intervallo. Puoi selezionare la pagina o tutte le carte filtrate. La selezione resta cambiando pagina e si azzera cambiando filtro. In **Revisione** scegli la riga da aprire o scorri con **Precedente** e **Successiva**.
 
 ### Statistiche delle carte
 

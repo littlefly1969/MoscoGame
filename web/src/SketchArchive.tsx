@@ -1,3 +1,4 @@
+import { CardGrid } from './CardGrid';
 import {RemoveBatch} from './RemoveBatch';
 import {useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import {Paintbrush,Play,Pause,RotateCcw} from 'lucide-react';
@@ -210,12 +211,11 @@ export function SketchArchive({view='all',initialCard='',initialBatch,changed}:{
         </div>}
         <label>Cerca<input type="search" value={search} placeholder="Soggetto, tema o pubblico"
           onChange={e=>{setSearch(e.target.value);setSelected('');}}/></label>
-        {item?<><label>Carte trovate · {cards.length}<select value={item.id} disabled={busy}
-          onChange={e=>setSelected(e.target.value)}>
-          {cards.map(c=><option key={c.id} value={c.id}>
-            {c.answer} · {c.category} · {!lot?'Lotto '+(data.batches.findIndex(b=>b.id===c.batch)+1)+' · ':''}
-            Carta n. {c.ordinal} · {states[c.state]}
-          </option>)}</select></label>
+        {item?<><strong>Carte trovate · {cards.length}</strong>
+          <CardGrid label="Disegni da rivedere" rows={cards} active={item.id} busy={busy} choose={c=>setSelected(c.id)}
+            columns={[{label:'Soggetto',value:c=>c.answer,render:c=><>{c.answer}<small>{c.category} · N. {c.ordinal}</small></>},
+              {label:'Livello',value:c=>c.difficulty,render:c=>difficulty[c.difficulty]},
+              {label:'Stato',value:c=>states[c.state]}]}/>
           <Review key={key} item={item} submit={submit} busy={busy}/>
         </>:!hiddenDrafts && <p className="hint">{watching?'Le nuove bozze compariranno qui.':
           data.cards.length?'Nessuna carta con questi filtri.':'Prepara un lotto e verifica i primi disegni prima di usarli in partita.'}</p>}

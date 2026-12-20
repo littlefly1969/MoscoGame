@@ -65,7 +65,16 @@ async function run() {
     ].map(([answer,...forbidden])=>({game:'words',prompt:answer,answer,forbidden}));
     await button('Aggiungi alla coda').click();
     await panel.getByText('Lotto aggiunto alla coda.',{exact:true}).waitFor();
-    await page.goto('/archivi?view=songs');
+    for(const game of ['person','morph']) {
+      await page.goto('/archivi/'+game+'?view=generate');
+      await page.getByLabel('Carte da approvare').waitFor();
+      assert.equal(await panel.count(),0);
+    }
+    await page.goto('/archivi/music?view=generate');
+    const picker=page.getByRole('combobox',{name:'Gioco',exact:true});
+    assert.equal(await picker.inputValue(),'music');
+    assert.equal(await picker.locator('option[value="morph"],option[value="person"]').count(),0);
+    assert.equal(await page.locator('.deck-nav option[value="songs"]').count(),0);
     await field('Genere').fill('Pop');
     await select('Decennio').selectOption('1990');
     await field('Numero di carte').fill('4');
@@ -152,7 +161,19 @@ async function run() {
     await mode('Manuale').waitFor();
     assert.equal(await approval.locator('input:checked').count(),0);
     assert.deepEqual((await snapshot()).batches.map(job=>job.approved),[0,1]);
+    const checkMusic=approval.getByRole('link',{name:'Verifica su Amazon Music (3)'});
+    await checkMusic.waitFor();
+    await mode('Automatica').check();
+    await checkMusic.waitFor({state:'hidden'});
     await mode('Manuale').check();
+    const verification=await checkMusic.getAttribute('href');
+    assert.ok(verification.includes('batch='+queued[1].id+'&amazon=pending'));
+    const reviewPage=await page.context().newPage();
+    await reviewPage.goto(verification);
+    await reviewPage.locator('.prep-amazon[open] a').waitFor();
+    assert.equal(await reviewPage.getByRole('combobox',{name:'Amazon Music',exact:true}).inputValue(),'pending');
+    assert.equal(await reviewPage.locator('.cg-data').count(),3);
+    await reviewPage.close();
     await button('Conferma revisione manuale').click();
     await approval.getByText(/Revisione manuale/).waitFor();
     await mode('Selettiva').check();
@@ -204,7 +225,7 @@ async function run() {
     };
     assert.ok((await quizDecks()).some(d=>d.name==='Scienze' && d.count===1));
     await button('Gestisci mazzi').click();
-    await page.getByRole('checkbox',{name:'Carta 1',exact:true}).check();
+    await page.locator('.cg-primary').filter({hasText:quiz[1].answer}).click();
     await page.getByLabel('Mazzo di destinazione').fill('Le stelle');
     await button('Sposta selezione').click();
     await page.getByText('Carte spostate · Le stelle',{exact:true}).waitFor();
@@ -235,6 +256,35 @@ async function run() {
     assert.deepEqual(exported.map(c=>c.prompt),[quiz[0].prompt]);
     assert.equal(exported[0].answer,quiz[0].answer);
     await fits();
+    // Desktop with a large archive. Supply labels only, no extra card bodies or database writes.
+    const entries=Array.from({length:1000},(_,i)=>({id:'prepared:'+i,answer:'Risposta '+i,prompt:'Domanda '+i,
+      state:'draft',deck:'Scuola',origin:'prepared',scope:'private',difficulty:1+i%3,revision:1,uses:i}));
+    await page.route('**/api/decks/quiz?reveal=true&labelsOnly=true',route=>route.fulfill({json:{cards:entries}}));
+    await page.setViewportSize({width:1440,height:900});
+    await page.goto('/archivi/quiz?view=manage');
+    const table=page.locator('.card-grid-manage');
+    const rows=table.locator('.cg-data');
+    await rows.first().waitFor();
+    assert.equal(await rows.count(),25);
+    await table.getByRole('button',{name:'Ordina per Usi'}).click();
+    await table.getByRole('button',{name:'Ordina per Usi'}).click();
+    assert.ok((await rows.first().innerText()).includes('Risposta 999'));
+    await rows.first().locator('.cg-primary').click();
+    await rows.nth(4).locator('.cg-primary').click({modifiers:['Shift']});
+    await page.getByText('Selezionate · 5',{exact:true}).waitFor();
+    await button('Pagina successiva').click();
+    await button('Seleziona pagina').click();
+    await page.getByText('Selezionate · 30',{exact:true}).waitFor();
+    await table.getByLabel('Righe').selectOption('100');
+    assert.equal(await rows.count(),100);
+    await button('Seleziona tutte le filtrate').click();
+    await page.getByText('Selezionate · 1000',{exact:true}).waitFor();
+    assert.ok(await button('Esporta JSON').isDisabled());
+    await page.getByLabel('Cerca per soggetto').fill('Risposta 987');
+    assert.equal(await rows.count(),1);
+    assert.equal(await table.locator('[aria-pressed=true]').count(),0);
+    await fits();
+    console.log('OK: desktop grid, 1000 summaries, sort, filter, range and cross-page selection.');
     assert.deepEqual(errors,[]);
     console.log('OK: lotti parole, canzoni e domande, verifica manuale, coda mista, soluzioni in chiaro, importazione, ritiro, riapprovazione ed export filtrato.');
   } finally { await browser.close(); }

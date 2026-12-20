@@ -48,6 +48,16 @@ def exercise(case):
 
     for kind, body in SAMPLES.items():
         root = "/api/prepared/" + kind
+        if kind == "person":
+            # A second text-only generator would create unlinked subjects.
+            post("", opts, 400)
+            case.assertFalse(get()["batches"])
+            case.expect(owner.request("POST", "/api/decks/person/import",
+                                      dict(deck="Solo indizi", cards=[dict(game=kind, **body)])))
+            text, = case.expect(owner.request("GET", "/api/decks/person"))["cards"]
+            case.assertEqual(text["origin"], "import")
+            case.assertFalse(case.expect(owner.request("GET", "/api/decks/morph"))["cards"])
+            continue
         post("", opts)
         job = wait(link.poll)
         case.assertEqual(job["game"], kind)
@@ -127,7 +137,7 @@ def exercise(case):
     post(prefix + "delete", dict(revision=current["revision"]))
     case.assertFalse(get()["cards"])
     case.assertFalse(any(b["id"] == batch_id for b in get()["batches"]))
-    print("OK: eight text archives, partial progress, bounded retries, protected and stopped batches.")
+    print("OK: seven text generators, clue-only imports, partial progress, bounded retries, protected and stopped batches.")
 
 
 if __name__ == "__main__":

@@ -3,7 +3,9 @@ import { games } from './visuals';
 
 export const gameIds = Object.keys(games) as Game[];
 
-export function GameOptions() {
-  return <>{gameIds.filter(id=>id!=='songClues').map(game =>
-    <option key={game} value={game}>{games[game].title}</option>)}</>;
+export const isCharacter=(id:Game)=>id==='person'||id==='morph';
+
+export function GameOptions({generation=false}:{generation?:boolean}) {
+  return <>{gameIds.filter(id=>id!=='songClues' && !(generation && isCharacter(id))).map(game =>
+    <option key={game} value={game}>{generation && game==='music'?'Canzoni · '+games.music.title:games[game].title}</option>)}</>;
 }

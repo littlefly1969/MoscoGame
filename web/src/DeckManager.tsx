@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Download, FolderInput, RefreshCw } from 'lucide-react';
 import { api, ApiError, message, type Card, type Game } from './api';
 import { Loading, Notice } from './ui';
+import { CardGrid } from './CardGrid';
 
 export const origins = {
   import:'Importazione', prepared:'Lotti AI', sketch:'Disegni AI',
@@ -16,7 +17,6 @@ type Entry = {
 };
 type Listing = {cards:Entry[]};
 const endpoint = (game:Game)=>'/api/decks/'+game;
-const pageSize = 25;
 
 function ImportEditor({card,difficulty,busy,save,cancel}: {
   difficulty:number;card:Card;busy:boolean;save:(value:Card,level:number)=>void;cancel:()=>void;
@@ -65,7 +65,7 @@ export function DeckManager({game,review,changed}:{
   const [query,setQuery]=useState('');
   const [state,setState]=useState('');
   const [origin,setOrigin]=useState('');
-  const [page,setPage]=useState(0);
+  const [level,setLevel]=useState('');
   const [selected,setSelected]=useState<string[]>([]);
   const [dest,setDest]=useState('');
   const [edit,setEdit]=useState<Entry>();
@@ -92,10 +92,17 @@ export function DeckManager({game,review,changed}:{
   const names=[...new Set(all.map(c=>c.deck))].sort((a,b)=>a.localeCompare(b,'it'));
   const search=query.toLocaleLowerCase('it').trim();
   const matches=all.filter(c=>(!deck||c.deck===deck)&&(!origin||c.origin===origin)&&(!state||c.state===state)&&
+    (!level||String(c.difficulty)===level)&&
     (!search||[c.answer,c.category,c.prompt,c.card?.prompt].join(' ').toLocaleLowerCase('it').includes(search)));
-  const visible=matches.slice(page*pageSize,(page+1)*pageSize);
   const checked=new Set(selected);
-  function reset() {setPage(0);setSelected([]);setEdit(undefined);setError('');setNotice('');}
+  function selectMany(ids:string[],add:boolean) {
+    setSelected(previous=>{
+      const next=new Set(previous);
+      for(const id of ids) { if(add)next.add(id);else next.delete(id); }
+      return [...next];
+    });
+  }
+  function reset() {setSelected([]);setEdit(undefined);setError('');setNotice('');}
   function reload() {reset();setQuery('');setRefresh(n=>n+1);changed();}
   function openArchive(c:Entry) {
     review(c.origin,c.id.slice(c.origin.length+1));
@@ -149,7 +156,7 @@ export function DeckManager({game,review,changed}:{
     <div className="button-row">
       <button className={small} disabled={busy} onClick={reload}><RefreshCw size={16}/>Aggiorna elenco</button>
     </div>
-    <p className="hint">Gestisci le tue carte. Selezionale e indica un nome per creare un mazzo o spostarle in un mazzo esistente.
+    <p className="hint">Seleziona le carte con un clic. Usa Maiusc e clic per un intervallo. La selezione resta cambiando pagina e si azzera cambiando filtro.
       Per rinominare un mazzo, spostane tutte le carte. Un mazzo vuoto scompare dall’elenco.</p>
     {notice && <Notice>{notice}</Notice>}
     {error && <Notice error>{error}</Notice>}
@@ -169,6 +176,11 @@ export function DeckManager({game,review,changed}:{
           <option value="">Tutte le origini</option>
           {Object.entries(origins).filter(([v])=>all.some(c=>c.origin===v)).map(([v,label])=>
             <option key={v} value={v}>{label}</option>)}
+        </select></label>
+        <label>Difficoltà<select value={level} onChange={e=>{reset();setLevel(e.target.value);}}>
+          <option value="">Tutte</option>
+          {[...new Set(all.map(c=>c.difficulty))].sort((a,b)=>a-b).map(n=>
+            <option key={n} value={n}>{n||'Non classificata'}</option>)}
         </select></label>
       </div>
       <label>Cerca per soggetto<input type="search" value={query} placeholder={game==='quiz'?'Domanda, risposta o categoria':'Soluzione o categoria'}
@@ -195,36 +207,27 @@ export function DeckManager({game,review,changed}:{
           Le fotografie restano nell’archivio e non sono esportabili.</p>}
       </div>}
       {!matches.length && <p className="hint">Nessuna carta con questi filtri.</p>}
-      <ul className="deck-entries">{visible.map((c,index)=>{
-        const title='Carta '+(pageSize*page+index+1);
-        return <li key={c.id}>
-          <div className="deck-entry">
-            <label className="deck-select">
-              <input type="checkbox" aria-label={title} checked={checked.has(c.id)}
-                onChange={e=>setSelected(e.target.checked?[...selected,c.id]:selected.filter(id=>id!==c.id))}/>
-              <span>{c.prompt && <span className="deck-question">{c.prompt}</span>}<strong>{c.answer||title}</strong>
-                <small>{c.deck} · {origins[c.origin]} · {c.scope==='global'?'Condivisa':c.scope==='room'?'Solo per la partita':'Privata'}</small>
-                <small>{states[c.state]} · Utilizzi {c.uses}{c.difficulty>0?' · Difficoltà '+c.difficulty:' · Non classificata'}</small>
-              </span>
-            </label>
-            <div className="button-row">
-              {c.origin==='import'?<>
-                <button className={small} onClick={()=>inspect(c)}>Modifica</button>
-                <button className={small} onClick={()=>change(c,c.state==='approved'?'withdraw':'approve')}>
-                  {c.state==='approved'?'Ritira':'Approva'}</button>
-                <button className="button button-plain button-small" onClick={()=>change(c,'delete')}>Elimina</button>
-              </>:<button className={small} onClick={()=>openArchive(c)}>Apri archivio</button>}
-            </div>
-          </div>
-          {c.origin==='import' && edit?.card && c.id===edit.id &&
-            <ImportEditor card={edit.card} difficulty={c.difficulty} save={(card,level)=>change(c,'edit',card,level)} busy={busy} cancel={()=>setEdit(undefined)}/>}
-        </li>;
-      })}</ul>
-      {matches.length>pageSize && <div className="button-row">
-        <button className={small} disabled={!page} onClick={()=>setPage(page-1)}>Precedente</button>
-        <span>{page+1} / {Math.ceil(matches.length/pageSize)}</span>
-        <button className={small} disabled={(page+1)*pageSize>=matches.length} onClick={()=>setPage(page+1)}>Successiva</button>
-      </div>}
+      <CardGrid key={JSON.stringify([deck,origin,state,query,level])}
+        label="Carte del mazzo" rows={matches} selected={checked} busy={busy} selectMany={selectMany}
+        choose={c=>selectMany([c.id],!checked.has(c.id))}
+        columns={[
+          {label:game==='quiz'?'Domanda e risposta':'Carta',value:c=>c.prompt||c.answer||'',
+            render:c=><>{c.prompt && <span className="cg-question">{c.prompt}</span>}<strong>{c.answer||'Carta'}</strong></>},
+          {label:'Mazzo',width:'18%',value:c=>c.deck,render:c=><>{c.deck}
+            <small>{origins[c.origin]} · {c.scope==='global'?'Condivisa':c.scope==='room'?'Partita':'Privata'}</small></>},
+          {label:'Stato',width:'15%',value:c=>states[c.state],render:c=>
+            <span className={c.state==='approved'?'cg-good':c.state==='draft'?'cg-pending':''}>{states[c.state]}</span>},
+          {label:'Livello',width:'5.1rem',value:c=>c.difficulty,render:c=>c.difficulty||'—'},
+          {label:'Usi',width:'4rem',value:c=>c.uses},
+        ]}
+        actions={c=>c.origin==='import'?<>
+          <button type="button" onClick={()=>inspect(c)}>Modifica</button>
+          <button type="button" onClick={()=>change(c,c.state==='approved'?'withdraw':'approve')}>
+            {c.state==='approved'?'Ritira':'Approva'}</button>
+          <button type="button" onClick={()=>change(c,'delete')}>Elimina</button>
+        </>:<button type="button" onClick={()=>openArchive(c)}>Apri archivio</button>}
+        editor={c=>c.origin==='import' && edit?.card && c.id===edit.id &&
+          <ImportEditor card={edit.card} difficulty={c.difficulty} save={(card,level)=>change(c,'edit',card,level)} busy={busy} cancel={()=>setEdit(undefined)}/>}/>
     </fieldset>}
   </section>;
 }

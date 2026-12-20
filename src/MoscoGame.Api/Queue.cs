@@ -76,6 +76,9 @@ public sealed partial class Rooms
 
     private static async Task<object> Enqueue(NpgsqlConnection db,string owner,string kind,string options,int target)
     {
+        // Old text-only batches remain readable, editable and resumable.
+        // Creating or duplicating a person batch now requires photo review.
+        if(kind=="person") throw Fault.Invalid("Per Indovina chi sono e Morphing crea un lotto in Personaggi con foto.");
         var id=Identity.Id();
         var wave=await db.Scalar("""
             SELECT wave FROM generation_queue WHERE owner_id=$1 AND state IN ('running','queued','paused')

@@ -10,8 +10,8 @@
   font-size:.96rem; font-weight:690; text-align:left; color:var(--muted); background:transparent; border:0; border-radius:.72rem; }
 .deck-links button:hover { color:var(--cream); background:var(--surface); }
 .deck-links button[aria-current] { color:var(--ink); background:var(--lemon); }
-.deck-links button:is(:nth-child(7),:nth-child(9)) { margin-top:.92rem; position:relative; }
-.deck-links button:is(:nth-child(7),:nth-child(9))::before { content:''; position:absolute; top:-.6rem; height:1px;
+.deck-links button:nth-child(7) { margin-top:.92rem; position:relative; }
+.deck-links button:nth-child(7)::before { content:''; position:absolute; top:-.6rem; height:1px;
   background:var(--line); left:.5rem; right:.5rem; }
 .deck-content { grid-template-columns:minmax(0,1fr); }
 .deck-content :where(.stack, .compact-form, section, article, li, label, .button-row) { min-width:0; }
@@ -32,7 +32,7 @@
 .deck-game-title { display:flex; align-items:center; gap:.8rem; }
 .deck-game-title h3 { font-size:1.08rem; margin-bottom:.2rem; }
 .deck-icon { display:grid; width:2.7rem; height:2.7rem; flex:none; place-items:center; border-radius:.82rem; color:var(--ink); }
-.deck-game-title small, .deck-counts span, .deck-context small, .deck-select small { color:var(--muted); font-size:.88rem; }
+.deck-game-title small, .deck-counts span, .deck-context small { color:var(--muted); font-size:.88rem; }
 .deck-counts { display:grid; }
 .deck-counts b { color:var(--cream); }
 .deck-counts .deck-highlight, .deck-counts .deck-highlight b { color:var(--lemon); }
@@ -46,12 +46,6 @@
 .deck-context .button-row { margin-top:.35rem; }
 .deck-context .button-outline,.deck-tools .button-outline { border-color:#65587a; }
 .deck-found { justify-content:space-between; }
-.deck-entries li { padding:.85rem 0; border-top:1px solid var(--line); }
-.deck-entry { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.8rem; }
-.deck-entry .deck-select { display:flex; align-items:center; gap:.9rem; cursor:pointer; font-size:1rem; flex:1 1 11rem; }
-.deck-select input { width:1.25rem; height:1.25rem; flex:none; }
-.deck-select span { min-width:0; }
-.deck-select small { display:block; font-weight:550; }
 .deck-edit { margin-top:.7rem; }
 .deck-content .portrait-archive.sheet { padding:0; border:0; margin-bottom:0; }
 .deck-content .portrait-archive[open] > summary { margin-bottom:.7rem; }
@@ -86,7 +80,6 @@
   .deck-buttons { grid-column:auto; grid-row:auto; margin-top:.15rem; }
   .deck-buttons .button { flex:1; }
   .deck-context,.deck-tools,.deck-edit { padding:.75rem; }
-  .deck-select input { margin-left:0; }
 }
 
-.deck-select .deck-question { display:block; font-size:.94rem; margin-bottom:.2rem; }
+.cg-question { display:block; font-weight:500; margin-bottom:.2rem; }

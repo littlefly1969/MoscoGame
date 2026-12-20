@@ -30,11 +30,11 @@ export function CardLibrary({initial,manage,generate}: {
 }) {
   const [preview,setPreview]=useState<Preview>();
   const [draft,setDraft]=useState<GenerationProfile>();
-  const [game,setGame]=useState<Game>(initial);
+  const [game,setGame]=useState<Game>(initial==='person'||initial==='morph'?'quiz':initial);
   const [target,setTarget]=useState<Game>(initial);
   const [deck,setDeck]=useState('Personale');
   const [mode,setMode]=useState<'import'|'generate'|'export'>('import');
-  const dedicated=game==='music'||game==='sketch'||game==='morph';
+  const dedicated=game==='music'||game==='sketch';
   const {settings,error:settingsError,retry}=useChatSettings(mode==='generate'&&!dedicated);
   const profile=draft??settings?.profile;
   const [error,setError]=useState('');
@@ -81,7 +81,7 @@ export function CardLibrary({initial,manage,generate}: {
       });
     }}>
       <p>Carica una carta o un elenco JSON dello stesso gioco. Le carte entrano subito nel tuo mazzo privato dopo la verifica.</p>
-      <p className="hint">Fino a 100 carte e 900 KiB per volta. Usa gli archivi dedicati per i disegni AI, le canzoni e i personaggi con foto del Morphing.</p>
+      <p className="hint">Fino a 100 carte e 900 KiB per volta. Usa Generazione per i disegni AI e le canzoni, Personaggi per le schede con foto.</p>
       <fieldset className="stack" disabled={busy}>
         {deckName}
         <label>File JSON<input type="file" name="file" accept=".json,application/json"/></label>
@@ -100,13 +100,13 @@ export function CardLibrary({initial,manage,generate}: {
     {mode==='generate' && <>
       <label>Gioco<select value={game} disabled={busy} onChange={e=>{
         setGame(e.target.value as Game);setPreview(undefined);setError('');setSuccess('');
-      }}><GameOptions/></select></label>
+      }}><GameOptions generation/></select></label>
+      <button type="button" className="button button-outline button-small" onClick={()=>generate('morph')}>Personaggi con foto · Indovina chi sono e Morphing</button>
       {dedicated?<div className="stack">
-        <p>{game==='music'?'Prepara le schede dei brani e gli indizi nell’archivio canzoni.':
-          game==='sketch'?'Prepara e controlla i disegni nell’archivio disegni AI.':
-          'Per il Morphing prepara schede Personaggi con foto. La maschera iniziale è sempre neutra.'}</p>
+        <p>{game==='music'?'Prepara le schede dei brani e gli indizi in Generazione.':
+          'Prepara e controlla i disegni nell’archivio disegni AI.'}</p>
         <button className="button button-primary" onClick={()=>generate(game)}>
-          {game==='music'?'Prepara canzoni':game==='sketch'?'Prepara disegni':'Prepara il Morphing'}
+          {game==='music'?'Prepara canzoni':'Prepara disegni'}
         </button>
       </div>:<>
         {settingsError && <div className="button-row"><Notice error>{settingsError}</Notice>

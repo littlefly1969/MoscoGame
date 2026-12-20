@@ -23,6 +23,7 @@ public sealed partial class Rooms
     {
         public List<string> Reasons {get;}=[];
         public bool Blocked {get;private set;}
+        public bool AmazonPending {get;set;}
         public bool Eligible=>State=="draft" && !Blocked;
         public void Block(string reason)
         {
@@ -52,7 +53,7 @@ public sealed partial class Rooms
                     .Select(c=>new {c.Id,c.Answer,c.Blocked,c.Reasons}).ToList();
                 var approved=b.Cards.Count(c=>c.State=="approved");
                 return new {b.Id,b.Kind,b.State,b.Requested,b.Generated,approved,drafts=b.Cards.Count-approved,
-                    flags,flagged=flags.Count,automatic=ready?b.Cards.Count(c=>c.Eligible):0,
+                    flags,amazonPending=b.Cards.Count(c=>c.AmazonPending),flagged=flags.Count,automatic=ready?b.Cards.Count(c=>c.Eligible):0,
                     selective=ready?b.Cards.Count(c=>c.Eligible && c.Reasons.Count==0):0};
             }).ToList();
             return new {wave,ready,Revision,batches,requested=batches.Sum(b=>b.Requested),
@@ -121,7 +122,10 @@ public sealed partial class Rooms
                     CheckReviewCard(actor,batch,card,r.GetString(5),r.GetBoolean(11),raw);
                     if(r.GetBoolean(6)) card.Block("Carta modificata, rigenerata o ritirata");
                     if(batch.Kind=="song" && r.GetString(10) is not ("matched" or "manual"))
+                    {
+                        card.AmazonPending=true;
                         card.Reasons.Add("Titolo e artista da confermare nel catalogo musicale");
+                    }
                     try
                     {
                         var parsed=ParsePrepared(batch.Kind,raw,r.GetInt32(9));

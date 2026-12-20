@@ -32,6 +32,8 @@ jobs:
           cache: npm
           cache-dependency-path: tools/alexa/package-lock.json
       - run: bash -n deploy/echo-native.sh
+      - name: Test the persistent server updater without network or Docker
+        run: python3 scripts/test-updater.py
       - name: Test native .NET Echo protocol and storage (offline)
         run: dotnet run -c Release --project tools/alexa-dotnet -- self-test
       - name: Test Echo remote with simulated device and real command serialization
@@ -112,7 +114,7 @@ jobs:
         run: bash scripts/test-release.sh
       - name: Package server files without local secrets
         run: |
-          tar -czf "$RUNNER_TEMP/moscogame-server.tar.gz" deploy/{prepare.py,run.sh,echo.sh,echo-native.sh,invite.sh,compose.yaml,transport-http.yaml,transport-tls.yaml,version.env,nginx.conf.in,apache.conf.in,README.md} scripts/init-postgres.sql
+          tar -czf "$RUNNER_TEMP/moscogame-server.tar.gz" deploy/{prepare.py,aggiorna.sh,run.sh,echo.sh,echo-native.sh,invite.sh,compose.yaml,transport-http.yaml,transport-tls.yaml,version.env,nginx.conf.in,apache.conf.in,README.md} scripts/init-postgres.sql
           tar -tzf "$RUNNER_TEMP/moscogame-server.tar.gz"
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -226,6 +228,7 @@ jobs:
         with:
           name: MoscoGame-Ubuntu-amd64
       - name: Publish the tested image and record its digest
+        id: registry
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -243,13 +246,29 @@ jobs:
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           echo "DIGEST=$digest" >> deploy/version.env
           docker pull "ghcr.io/littlefly1969/moscogame@$digest"
-          grep -Fx "IMAGE_ID=$(docker image inspect "ghcr.io/littlefly1969/moscogame@$digest" --format '{{.Id}}')" deploy/version.env
+          id=$(docker image inspect "ghcr.io/littlefly1969/moscogame@$digest" --format '{{.Id}}')
+          [[ "$id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          grep -Fx "IMAGE_ID=$id" deploy/version.env
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "image_id=$id" >> "$GITHUB_OUTPUT"
+          echo "receipt=${digest#sha256:}-${id#sha256:}" >> "$GITHUB_OUTPUT"
           tar -czf moscogame-ghcr.tar.gz deploy scripts/init-postgres.sql
           echo "Ubuntu amd64 · ghcr.io/littlefly1969/moscogame@$digest" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      # Public, machine-readable receipt for deploy/aggiorna.sh. No write token
+      # on the repo, no access to private runner logs or artifact downloads.
+      - name: MoscoGame release ${{ steps.registry.outputs.digest }} ${{ steps.registry.outputs.image_id }}
+        uses: actions/upload-artifact@v4
         with:
           name: MoscoGame-GHCR
           path: moscogame-ghcr.tar.gz
           if-no-files-found: error
           retention-days: 30
+      # Also expose the receipt on clients where step names remain unexpanded.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mosco-release-${{ steps.registry.outputs.receipt }}
+          path: deploy/version.env
+          if-no-files-found: error
+          retention-days: 90
+          overwrite: true
 

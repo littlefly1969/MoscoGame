@@ -41,6 +41,33 @@ sha256sum deploy/.env > "$tmp/credentials"
 sha256sum -c "$tmp/credentials"
 test ! -e deploy/certs
 bash deploy/run.sh "$archive"
+# Real Compose discovery and no-op against the deployed image. Only the public
+# release registry is simulated, since this commit has not been published yet.
+mkdir "$tmp/metadata"
+cat > "$tmp/metadata/curl" <<'STUB'
+#!/usr/bin/env bash
+case "${!#}" in
+    */actions/runs\?*) cat "$META/runs" ;;
+    */actions/runs/10/jobs\?*) cat "$META/jobs" ;;
+    *) exit 92 ;;
+esac
+STUB
+chmod 700 "$tmp/metadata/curl"
+python3 - "$tmp/metadata" <<'PYMETA'
+import json, sys
+from pathlib import Path
+out = Path(sys.argv[1])
+env = dict(line.split("=", 1) for line in Path("deploy/version.env").read_text().splitlines())
+run = dict(id=10, path=".github/workflows/verify.yml", head_branch="main", event="push",
+           status="completed", conclusion="success", head_sha=env["REVISION"], run_number=10,
+           head_repository={"full_name": "littlefly1969/MoscoGame"})
+jobs = [dict(name=name, run_id=10, head_sha=env["REVISION"], status="completed", conclusion="success", steps=[])
+        for name in ("platform", "tv", "controller", "echo", "publish")]
+jobs[-1]["steps"].append(dict(name="MoscoGame release sha256:" + "1"*64 + " " + env["IMAGE_ID"], conclusion="success"))
+(out/"runs").write_text(json.dumps({"workflow_runs": [run]}))
+(out/"jobs").write_text(json.dumps({"jobs": jobs}))
+PYMETA
+META="$tmp/metadata" PATH="$tmp/metadata:$PATH" bash deploy/aggiorna.sh --verifica | grep 'già aggiornato'
 # game.test is deliberately different from the origin built into the release.
 # Publish into the disposable volume and prove two runs use one signing identity.
 (cd deploy && docker compose exec -T game sh -ec '

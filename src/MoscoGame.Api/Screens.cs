@@ -47,10 +47,11 @@ public sealed partial class Identity
         return screen;
     }
 
-    private static async Task CheckTarget(NpgsqlConnection db, Actor owner, string room)
+    // Both kinds of TV can watch a lab. Input devices still require a non-lab room.
+    private static async Task CheckScreenTarget(NpgsqlConnection db, Actor owner, string room)
     {
         if (await db.Scalar("""
-            SELECT id FROM rooms WHERE id=$1 AND owner_id=$2 AND NOT lab AND state->>'phase'<>'finished' FOR SHARE
+            SELECT id FROM rooms WHERE id=$1 AND owner_id=$2 AND state->>'phase'<>'finished' FOR SHARE
             """,room,owner.Id) == null) throw Fault.Denied();
     }
 
@@ -81,7 +82,7 @@ public sealed partial class Identity
             await using var db = await pool.OpenConnectionAsync();
             await using var tx = await db.BeginTransactionAsync();
             await db.Exec("SELECT id FROM accounts WHERE id=$1 FOR UPDATE",owner.Id);
-            if (!string.IsNullOrEmpty(input.RoomId)) await CheckTarget(db,owner,input.RoomId);
+            if (!string.IsNullOrEmpty(input.RoomId)) await CheckScreenTarget(db,owner,input.RoomId);
             await db.Exec("""
                 DELETE FROM screens s WHERE s.owner_id=$1 AND s.digest IS NULL AND
                 NOT EXISTS (SELECT 1 FROM pairing WHERE screen_id=s.id AND expires>now())
@@ -107,7 +108,7 @@ public sealed partial class Identity
             var owner = await auth.Authenticate(ctx);
             await using var db = await pool.OpenConnectionAsync();
             await using var tx = await db.BeginTransactionAsync();
-            await CheckTarget(db,owner,input.RoomId ?? "");
+            await CheckScreenTarget(db,owner,input.RoomId ?? "");
             // Keep the final score on TV until detached or assigned to the next party.
             if (await db.Exec("""
                 UPDATE screens s SET room_id=$1 WHERE id=$2 AND owner_id=$3 AND

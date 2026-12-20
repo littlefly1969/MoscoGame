@@ -133,13 +133,13 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         await ResolveFrame(db,id,v.LastCard);
         var lab=labSeat!=null;
         var code="";
-        if (!lab && (actor.Id==m.OwnerId || actor.Role=="tv" && m.Phase=="lobby"))
+        if (!lab && (actor.Id==m.OwnerId || actor.Role=="tv"))
             (lab,code)=(await db.Rows("SELECT lab,code FROM rooms WHERE id=$1",
                 r=>(r.GetBoolean(0),r.GetString(1)),id)).SingleOrDefault();
         if (lab) v.Actions.RemoveAll(ChangesRoster);
         var json = JsonSerializer.SerializeToNode(v,Db.Json)!.AsObject();
         json["isOwner"] = m.OwnerId == actor.Id;
-        json["code"] = lab ? "" : code;
+        json["code"] = lab || (actor.Role=="tv" && m.Phase!="lobby") ? "" : code;
         if (lab) json["lab"]=true;
         var respondent=v.AnswerTeamId.Length>0?v.AnswerTeamId:v.CurrentTeamId;
         if(!lab && AlexaSkill.Allowed(v,respondent) && AlexaRequests.ValidId(config["MOSCO_ALEXA_SKILL_ID"])

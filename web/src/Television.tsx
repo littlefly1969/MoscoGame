@@ -214,7 +214,7 @@ function TvRoom({ roomId, unlink, persistent }: { roomId: string; unlink: () => 
   return (
     <main className="tv-game">
       <div className="tv-room-heading">
-        <div><h1>{room.name}</h1>
+        <div><h1>{room.lab && 'Collaudo · '}{room.name}</h1>
           <span><Radio size={20} aria-hidden="true" />{phaseLabel[room.phase]}{!isPreparing(room) && room.turn > 0 && ` · Giro ${room.round}/${room.rounds}`}</span>
         </div>
         <div className="button-row">
@@ -261,7 +261,7 @@ function ReadyScreen({ name, unlink }: { name: string; unlink: () => void }) {
     <Monitor size={48} aria-hidden="true" />
     <h1>{name}</h1>
     <h2>TV registrata</h2>
-    <p>In regia, apri la partita e scegli Dispositivi e regole → Le mie TV → Assegna TV.</p>
+    <p>In partita apri Dispositivi, in collaudo apri TV reale. Scegli Le mie TV → Assegna TV.</p>
     <button className="button button-outline" aria-expanded={confirm} onClick={() => setConfirm(!confirm)}>Revoca TV</button>
     {confirm && <button className="button button-danger" onClick={unlink}>Conferma revoca</button>}
   </main>;

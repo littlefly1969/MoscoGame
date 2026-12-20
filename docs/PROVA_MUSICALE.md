@@ -35,4 +35,4 @@ In caso di errore o disconnessione controlla l’audio direttamente su Echo, fer
 
 ## Musica in simulazione
 
-Tieni aperta una TV simulata. Seleziona un telecomando libero e spunta **Autorizzo la riproduzione reale su Echo in simulazione**. Solo la regia può autorizzare l’avvio. Anche in simulazione la musica si sente davvero sull’uscita selezionata e la generazione può usare il piano ChatGPT.
+Tieni aperta una TV simulata oppure collega il televisore con **TV reale** nel pannello del collaudo. Seleziona un telecomando libero e spunta **Autorizzo la riproduzione reale su Echo in simulazione**. Solo la regia può autorizzare l’avvio. Anche in simulazione la musica si sente davvero sull’uscita selezionata e la generazione può usare il piano ChatGPT.

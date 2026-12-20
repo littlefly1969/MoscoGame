@@ -2,6 +2,7 @@ import { ArrowLeft, ChevronUp, ExternalLink, LayoutGrid, Maximize2, Minimize2, M
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError, message } from './api';
 import { Loading, Notice } from './ui';
+import { RoomScreens } from './Screens';
 import './lab.css';
 
 type Seat = {
@@ -74,7 +75,7 @@ export function LabSetup({ onCreated, ownerName = '' }: { onCreated: (id: string
     <div className="lab-setup-summary">
       <div>
         <h2><MonitorSmartphone size={23} aria-hidden="true" />Collaudo multigiocatore</h2>
-        <p className="hint">Prova regia, telefoni e TV su questo PC. Ogni giocatore ha la sua identità.</p>
+        <p className="hint">Simula i telefoni sul PC e usa una TV reale, una TV simulata o entrambe.</p>
       </div>
       <button className="button button-outline" disabled={busy} aria-expanded={expanded}
         aria-controls="lab-form" onClick={() => setExpanded(!expanded)}>
@@ -90,8 +91,9 @@ export function LabSetup({ onCreated, ownerName = '' }: { onCreated: (id: string
           <Quantity label="Squadre" options={[2, 3, 4, 5, 6]} value={count} change={setCount} />
           <Quantity label="Giocatori per squadra" options={[1, 2, 3, 4]} value={uniform ? sizes[0] : ''}
             change={size => setSizes(samples.map(() => size))} />
-          <Quantity label="Televisioni" options={[0, 1, 2]} value={televisions} change={setTelevisions} />
+          <Quantity label="TV simulate" options={[0, 1, 2]} value={televisions} change={setTelevisions} />
         </div>
+        <p className="hint">Per usare solo il televisore scegli 0 TV simulate. Dopo l’avvio premi <strong>TV reale</strong> per collegarlo.</p>
         <div className="lab-teams">
           {names.slice(0, count).map((row, i) => <fieldset key={i}>
             <legend className={'team-color-' + i}>Squadra {i + 1}</legend>
@@ -121,7 +123,7 @@ export function LabSetup({ onCreated, ownerName = '' }: { onCreated: (id: string
         <p className="hint">Usa nomi diversi per tutti, incluso l’organizzatore. Il primo giocatore di ogni squadra parte con il telefono ufficiale.</p>
         {error && <Notice error>{error}</Notice>}
         <div className="lab-setup-summary">
-          <p className="hint">Puoi provare tutti e 12 i giochi. Per la musica serve un telecomando Echo e la tua autorizzazione all’audio reale. I pulsanti fisici restano esclusi. La generazione con IA può consumare credito reale.</p>
+          <p className="hint">Puoi provare tutti i giochi. Per la musica serve un telecomando Echo e la tua autorizzazione all’audio reale. I pulsanti fisici restano esclusi. La generazione con IA può consumare credito reale.</p>
           <button type="submit" className="button button-primary">
             <Play size={17} aria-hidden="true" />{busy ? 'Preparazione…' : 'Avvia simulazione'}
           </button>
@@ -216,6 +218,7 @@ export function Lab({ id, back }: { id: string; back: () => void }) {
   const [busy, setBusy] = useState(false);
   const [focus, setFocus] = useState('');
   const [wide, setWide] = useState(false);
+  const [showTv, setShowTv] = useState(false);
   const endpoint = '/api/labs/' + encodeURIComponent(id);
   const path = '/collaudo/' + encodeURIComponent(id);
 
@@ -281,9 +284,13 @@ export function Lab({ id, back }: { id: string; back: () => void }) {
       </button>
       <div className="lab-title">
         <h1>{lab && <span>Collaudo</span>}{lab?.name ?? 'Collaudo multigiocatore'}</h1>
-        {lab && <p>{teams.length} squadre · {phones.length} telefoni · {televisions.length} TV · {seats.filter(s => s.online).length}/{seats.length} connessi</p>}
+        {lab && <p>{teams.length} squadre · {phones.length} telefoni · {televisions.length} TV {televisions.length === 1 ? 'simulata' : 'simulate'} · {seats.filter(s => s.online).length}/{seats.length} connessi</p>}
       </div>
       {lab && <span className="lab-key"><Smartphone aria-hidden="true" size={15} /> Telefono ufficiale</span>}
+      {lab && <button className="button button-small button-outline" aria-expanded={showTv}
+        aria-controls="lab-tv" onClick={() => setShowTv(!showTv)}>
+        <Tv aria-hidden="true" size={17} />TV reale
+      </button>}
       {lab && <button className="button button-small button-outline lab-layout" onClick={() => setWide(!wide)}>
         <LayoutGrid aria-hidden="true" size={17} />{wide ? 'Vista compatta' : 'Vista ampia'}
       </button>}
@@ -291,6 +298,15 @@ export function Lab({ id, back }: { id: string; back: () => void }) {
     {(problem || error) && <div className={focus ? 'lab-overlay-error' : ''}><Notice error>{problem || error}</Notice></div>}
     {!lab && !error && <Loading label="Preparazione degli schermi…" />}
     {lab?.id === id && <>
+      <div id="lab-tv" hidden={!showTv} inert={!!focus}>
+        {showTv && <section key={id} className="sheet stack organizer-controls" aria-label="TV reale">
+          <h2>Collega il televisore al collaudo</h2>
+          <p>Apri <strong>{location.origin}/tv</strong> in Silk o avvia MoscoGame TV.
+            Se la TV è già registrata, scegli <strong>Le mie TV → Assegna TV</strong>.
+            Altrimenti premi <strong>Mostra codice TV</strong> sul televisore e inserisci il codice qui sotto per questo test.</p>
+          <RoomScreens roomId={id} disabled={busy} />
+        </section>}
+      </div>
       <div className="lab-monitors">
         <Device {...controls} />
         {televisions.map(seat => <Device key={seat.id} seat={seat} {...controls} />)}

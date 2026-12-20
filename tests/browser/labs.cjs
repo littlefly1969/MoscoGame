@@ -140,17 +140,29 @@ async function run() {
     assert.deepEqual(await read('/api/me'), identity);
     await popup.close();
 
-    // The Echo simulator has its own context. The simulation still runs
-    // entirely inside the organizer's single authenticated browser context.
+    // Echo and a standalone /tv session each run outside the organizer's context.
+    // No simulated television can supply the heartbeat for the music test.
     const audio = await browser.newPage({ignoreHTTPSErrors:true});
     audio.on('pageerror',error=>errors.push(error.message));
     const echo = await registerEcho(page,audio);
     await button(page,'Simula una partita').click();
     await page.getByLabel('Nome della simulazione').fill('Prova con Echo');
+    await page.getByLabel('TV simulate').selectOption('0');
     await button(page,'Avvia simulazione').click();
     await page.waitForURL(/\/collaudo\/[a-f0-9]+$/);
     const musicLab = await read('/api/labs/'+new URL(page.url()).pathname.split('/').pop());
-    const display = frame(musicLab.seats.find(s=>s.role==='tv').id);
+    assert.ok(!musicLab.seats.some(s=>s.role==='tv'));
+    const display = await browser.newPage({ignoreHTTPSErrors:true,viewport:{width:1280,height:720}});
+    display.on('pageerror',error=>errors.push(error.message));
+    await display.goto(new URL('/tv',page.url()).href);
+    await button(display,'Mostra codice TV').click();
+    await button(page,'TV reale').click();
+    await page.getByLabel('Codice visualizzato sulla TV').fill(await display.locator('.tv-code').innerText());
+    await button(page,'Associa TV').click();
+    await display.getByRole('heading',{name:'Collaudo · Prova con Echo'}).waitFor();
+    await display.getByText('Squadre al completo').waitFor();
+    assert.equal(await display.locator('.invite-qr').count(),0);
+    await button(page,'TV reale').click();
     const official = frame(musicLab.seats.find(s=>s.role==='guest' && s.official).id);
     await button(host,'Deseleziona tutte').click();
     await host.getByText(/Per Indovina la canzone serve un telecomando Echo/).waitFor({state:'hidden'});

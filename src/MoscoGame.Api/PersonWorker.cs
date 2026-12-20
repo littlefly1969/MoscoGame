@@ -86,7 +86,9 @@ public sealed partial class Rooms
             var upgraded=await chat.SupportsEditorial(task.Owner);
             var (band,left)=Segment(options.Target,options.Target-task.Needed,0,options.Mix);
             var difficulty=options.Difficulty;
-            if(difficulty==0)
+            // Older clients sent a mixed portrait group without a distribution
+            // and assigned each face its own rating. Preserve those existing jobs.
+            if(difficulty==0 && (upgraded || options.Mix!=null))
             {
                 // Both extremes of the 1–5 portrait scale participate in mixed lots.
                 var start=options.Target-task.Needed;
@@ -132,7 +134,7 @@ public sealed partial class Rooms
                 if (!known.Add(PersonSheet.Key(person.Name))) continue;
                 await db.Exec("""
                     INSERT INTO person_drafts(id,batch_id,sheet,model) VALUES($1,$2,$3::jsonb,$4)
-                    """,Identity.Id(),task.Id,Encode(person with {Difficulty=difficulty}),result!.Model);
+                    """,Identity.Id(),task.Id,Encode(difficulty==0 ? person : person with {Difficulty=difficulty}),result!.Model);
                 added++;
             }
             int attempts=added>0 ? 0 : task.Attempts+1;

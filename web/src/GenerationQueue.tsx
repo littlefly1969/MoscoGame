@@ -20,8 +20,11 @@ const rejectionNames:Record<string,string> = {
 function GroupStats({stats}:{stats:GenerationStats}) {
   const dropped=stats.proposed-stats.saved;
   return <details className="group-stats">
-    <summary>{stats.proposed} proposte · {stats.saved} salvate · {stats.corrected} corrette · {dropped} scartate</summary>
-    <p>{stats.groups} gruppi analizzati · Modello {stats.responseModel||stats.model||'non comunicato'}
+    <summary>
+      {stats.proposed} {stats.proposed===1?'proposta':'proposte'} · {stats.saved} {stats.saved===1?'salvata':'salvate'}
+      {' · '}{stats.corrected} {stats.corrected===1?'corretta':'corrette'} · {dropped} {dropped===1?'scartata':'scartate'}
+    </summary>
+    <p>{stats.groups} {stats.groups===1?'gruppo analizzato':'gruppi analizzati'} · Modello {stats.responseModel||stats.model||'non comunicato'}
       {stats.responseModel && stats.model!==stats.responseModel && stats.model && ' (richiesto '+stats.model+')'}
       {' · Ragionamento '+(stats.effort||'non comunicato')}</p>
     {dropped>0 && <ul>{Object.entries(stats.reasons).map(([key,n])=>

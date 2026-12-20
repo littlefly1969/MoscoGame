@@ -192,7 +192,7 @@ public static partial class PlanCards
         }
         var specific = game switch
         {
-            "mime" => "Scrivi lo stesso soggetto in prompt e answer. Scegli un’azione, mestiere o animale facile da mimare senza suoni, parole, oggetti o gesti rischiosi. In explanation indica la regola del mimo. Lascia forbidden vuoto.",
+            "mime" => "Scrivi lo stesso soggetto in prompt e answer. Scegli un’azione, mestiere o animale rappresentabile senza suoni, parole, oggetti o gesti rischiosi. In explanation indica la regola del mimo. Lascia forbidden vuoto.",
             "quiz" => "In prompt poni una sola domanda univoca senza suggerire la risposta. In explanation fornisci una giustificazione verificabile. Verifica dati e calcoli. Se la risposta è un numero considera anche la grafia in lettere tra le varianti.",
             "draw" => "Scrivi lo stesso soggetto in prompt e answer. In explanation indica due elementi riconoscibili del disegno. Verifica che il soggetto si possa disegnare senza lettere e senza cifre.",
             "lips" => "Lascia prompt ed explanation vuoti. In answer scrivi da 1 a 6 parole da leggere sulle labbra, massimo 48 caratteri, solo lettere italiane, apostrofi e spazi. Verifica articolazione e naturalezza. Lascia variants vuoto.",

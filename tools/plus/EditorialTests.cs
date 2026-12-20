@@ -187,5 +187,32 @@ internal static partial class SelfTest
         var drawing = await CardDraft.GenerateAsync(plan, session, model, sketch, json, ct);
         Check(drawing.GetProperty("review").GetString()!.Contains("Mela"),
             "Disegno valutato senza indicare la soluzione");
+        var hard=sketch with {Difficulty=3,Editorial=new([],[],Attempt:1){Direct=true}};
+        foreach(bool blind in new[]{true,false})
+        {
+            var trace=new PlanTrace{Model=model};
+            provider.Outputs.Enqueue(samples["sketch"]);
+            provider.Outputs.Enqueue(blind ? """{"guess":"Mela","rating":1}""" :
+                "{\"valid\":true,\"card\":"+samples["sketch"]+",\"ratings\":[1]}");
+            try
+            {
+                await CardDraft.GenerateAsync(plan,session,model,hard with {Sketch=new("",[],blind)},json,ct,trace:trace);
+                throw new Exception("Un disegno facile ha occupato un posto difficile");
+            }
+            catch(PlanFailure e) when(e.Reason=="rejected")
+            {
+                var report=trace.Finish(e);
+                Check(report.Matches(model,false) && report.Counts?.Reasons.GetValueOrDefault("level")==1 &&
+                    provider.Inputs[^2].Instructions.Contains("ultimo terzo"),"Livello errato distinto da formato errato");
+            }
+        }
+        provider.Outputs.Enqueue(samples["sketch"]);
+        provider.Outputs.Enqueue("""{"guess":"Incerto","rating":3}""");
+        try
+        {
+            await CardDraft.GenerateAsync(plan,session,model,hard,json,ct);
+            throw new Exception("Disegno illeggibile accettato come difficile");
+        }
+        catch(PlanFailure e) when(e.Reason=="rejected") { }
     }
 }

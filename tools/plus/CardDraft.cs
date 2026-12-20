@@ -159,11 +159,15 @@ internal static partial class CardDraft
                     "Indovina il soggetto del disegno. Rispondi solo con un nome o una breve frase in italiano entro 100 caratteri. Se non è chiaro scrivi Incerto."
                     : PlanCards.BlindSketchPrompt,
                 job.Editorial == null ? "Cosa vedi?" : JsonSerializer.Serialize(new { job.Audience }, json),
-                ct,512,SketchRequest.Render(sketch.Ink!),trace);
+                ct,512,SketchRequest.Render(sketch.Ink!,progressive:job.Editorial!=null),trace);
             trace?.Begin("validate");
             int rating=job.Difficulty;
             bool mixed=job.Editorial?.Targets!=null;
-            if (job.Editorial != null) (guess,rating)=ReadGuess(guess,mixed?0:job.Difficulty);
+            if (job.Editorial != null)
+            {
+                (guess,rating)=ReadGuess(guess);
+                CheckSketchLevel(job,rating,trace);
+            }
             var checkedCard=JsonSerializer.SerializeToElement(new {game="sketch",answer=sketch.Answer,
                 variants=sketch.Variants,ink=sketch.Ink,review="Riconoscimento senza soluzione · "+guess.Trim()});
             PlanCards.Parse("sketch",checkedCard.GetRawText());
@@ -211,7 +215,7 @@ internal static partial class CardDraft
             card.ValueKind != JsonValueKind.Object || card.GetRawText().Length > textLimit)
             throw new PlanFailure("format", "La revisione automatica ha respinto la carta o non ha restituito una carta completa.");
 
-        if (job.Editorial != null) return DeliverEditorial(job, root, card);
+        if (job.Editorial != null) return DeliverEditorial(job, root, card, trace);
         if (job.People!=null)
         {
             // Forward only validated fields, independent of extra payload or whitespace.

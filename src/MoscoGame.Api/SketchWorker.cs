@@ -21,6 +21,7 @@ internal sealed class SketchWorker(Rooms rooms,ILogger<SketchWorker> log):Backgr
 
 public sealed partial class Rooms
 {
+    private const int SketchLevelAttempts=5;
     private sealed record SketchTask(string Batch,Actor Owner,SketchOptions Options,int Revision,
         string Redraw,string Subject,int CardRevision,int Produced,int Attempts);
 
@@ -62,7 +63,7 @@ public sealed partial class Rooms
             var (difficulty,left)=job.Redraw==""?Segment(o.Target,job.Produced,o.Difficulty,o.Mix):(o.Difficulty,1);
             bool direct=job.Redraw=="" && await chat.SupportsDirect(job.Owner);
             int[]? open=direct && o.Difficulty==0 ? await OpenBands(job.Batch,o.Target,o.Mix,false) : null;
-            if(open!=null) difficulty=NextOpenLevel(o.Target,o.Mix,open,job.Attempts);
+            if(open!=null) difficulty=SingleTarget(open,job.Attempts);
             Task<ReviewedDeck> Generate(EditorialRequest? step) =>
                 chat.Generate(job.Owner,"sketch",new PartyProfile(o.Topic,difficulty,o.Audience),
                     prompt,[],ct,sketch:new SketchRequest(o.Model,step==null?exclude:[],o.BlindReview),
@@ -99,6 +100,7 @@ public sealed partial class Rooms
             var key=PersonSheet.Key(card.Answer);
             difficulty=result.Ratings?[0]??difficulty;
             bool full=open!=null && open[difficulty-1]==0;
+            if(full) await RememberFull(db,job.Batch,[card.Answer]);
             int n=full?0:await db.Exec("""
                 INSERT INTO sketches(id,owner_id,batch_id,scope,card,answer_key,category,difficulty,audience,model)
                 SELECT $1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10
@@ -108,11 +110,11 @@ public sealed partial class Rooms
                 o.Topic.Trim(),difficulty,o.Audience.Trim(),result.Model);
             var state=await db.Scalar("""
                 UPDATE sketch_batches SET produced=produced+$2,attempts=CASE WHEN $2=1 THEN 0 ELSE attempts+1 END,
-                    review_revision=review_revision+CASE WHEN produced+$2=target OR $2=0 AND attempts>=2 THEN 1 ELSE 0 END,
-                    state=CASE WHEN produced+$2=target THEN 'complete' WHEN $2=0 AND attempts>=2 THEN 'partial' ELSE state END,
+                    review_revision=review_revision+CASE WHEN produced+$2=target OR $2=0 AND attempts+1>=$4 THEN 1 ELSE 0 END,
+                    state=CASE WHEN produced+$2=target THEN 'complete' WHEN $2=0 AND attempts+1>=$4 THEN 'partial' ELSE state END,
                     reason=CASE WHEN $3 THEN 'Quota di difficoltà già completa.' WHEN $2=0 THEN 'sketch:duplicate' ELSE '' END
                 WHERE id=$1 RETURNING state
-                """,job.Batch,n,full);
+                """,job.Batch,n,full,full?SketchLevelAttempts:3);
             if(direct) await RecordGroup(db,job.Batch,result.Model,result.Report,1,n,full?1:0,
                 n==1?"":full?"Quota di difficoltà già completa.":"Disegno già in archivio.",1);
             await QueueProgress(db,job.Owner.Id,state!="running");

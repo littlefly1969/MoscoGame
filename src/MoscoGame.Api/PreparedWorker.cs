@@ -27,7 +27,8 @@ public sealed partial class Rooms
             get
             {
                 if(Remaining==null) return Segment(Options.Target,Produced,Options.Difficulty,Options.Mix);
-                var level=NextOpenLevel(Options.Target,Options.Mix,Remaining,Attempts);
+                var level=Direct && Kind=="song" ? SingleTarget(Remaining,Attempts)
+                    : NextOpenLevel(Options.Target,Options.Mix,Remaining,Attempts);
                 return (level,Remaining[level-1]);
             }
         }
@@ -117,6 +118,7 @@ public sealed partial class Rooms
                         return job.Kind=="words"?PersonSheet.Key(card.Answer):CardService.Fingerprint(card);
                     },job.Owner.Id,job.Kind)).ToHashSet();
             int[] full=new int[3];
+            var closed=new List<string>();
             int duplicates=0;
             foreach(var item in items)
             {
@@ -129,6 +131,15 @@ public sealed partial class Rooms
                 if(job.Remaining!=null && job.Remaining[item.Difficulty-1]==0)
                 {
                     full[item.Difficulty-1]++;
+                    if(job.Direct)
+                    {
+                        if(item.Song is {} song) closed.Add(song.Artist+" | brano | "+song.Title);
+                        else
+                        {
+                            var card=Decode<MoscoGame.Core.Card>(item.Json);
+                            closed.Add(job.Kind=="quiz" ? card.Prompt+" | "+card.Answer : card.Answer);
+                        }
+                    }
                     continue;
                 }
                 if(imported.Contains(item.Key)) { duplicates++; continue; }
@@ -144,6 +155,7 @@ public sealed partial class Rooms
                 if(job.Remaining!=null) job.Remaining[item.Difficulty-1]--;
             }
             int added=produced-job.Produced;
+            if(produced<o.Target) await RememberFull(db,job.Batch,closed);
             var attempts=added==0?job.Attempts+1:0;
             string reason="";
             string last="";

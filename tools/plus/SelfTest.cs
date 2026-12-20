@@ -384,11 +384,17 @@ internal static partial class SelfTest
                             input.TryGetProperty("instructions", out _), "Contratto Responses");
                         var content=input.GetProperty("input")[0].GetProperty("content");
                         if(content.ValueKind==JsonValueKind.Array)
+                        {
                             Check(content.GetArrayLength()==2 &&
                                 (content[0].GetProperty("text").GetString()=="Cosa vedi?" ||
                                     content[0].GetProperty("text").GetString()=="""{"audience":"Famiglie"}""") &&
                                 content[1].GetProperty("image_url").GetString()!.StartsWith("data:image/png;base64,iVBOR") &&
                                 !body.RootElement.GetRawText().Contains("Tema privato"),"Solo PNG generato e domanda neutra");
+                            var bytes=Convert.FromBase64String(content[1].GetProperty("image_url").GetString()!.Split(',')[1]);
+                            var height=System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20,4));
+                            Check(height==(content[0].GetProperty("text").GetString()=="Cosa vedi?"?480:1456),
+                                "In revisione editoriale tre istanti del disegno in un solo PNG");
+                        }
                         Inputs.Add((input.GetProperty("instructions").GetString()!,
                             content.ValueKind==JsonValueKind.String ? content.GetString()! : "Immagine"));
                     }

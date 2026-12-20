@@ -90,6 +90,8 @@ public sealed partial class Rooms
             if(issue.IsValid()) return $"Controllo disegno · {issue.Describe()} (CHAT_VALIDATE_INVALID).";
         }
         if(reason=="sketch:duplicate") return "Soggetto già presente in archivio.";
+        if(reason=="sketch:level") return "Il livello stimato del disegno è diverso da quello richiesto.";
+        if(reason=="Quota di difficoltà già completa.") return reason;
         if(parts is ["sketch","failed",var code] && code is "format" or "json" or "rejected")
             return new PlanReport("","validate",code,null,null,0).Describe();
         if(reason=="Controllo carta · dati incompatibili con le regole della prova (CHAT_VALIDATE_INVALID).")

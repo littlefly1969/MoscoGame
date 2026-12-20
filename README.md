@@ -52,6 +52,8 @@ Per rinnovare il certificato di **localhost** eseguire `bash scripts/prepare-loc
 
 Per fermare e riavviare i contenitori usare `docker compose stop` e `docker compose start`. I dati risiedono nel volume PostgreSQL. Evitare di cancellare il volume se si vogliono conservare partite e account.
 
+Per [installare MoscoGame TV sul Fire TV Stick e aggiornarlo con il telecomando](tv/README.md#fire-tv-stick-via-internet) bastano Fire OS compatibile e Internet.
+
 **Per TV e pulsanti ESP32** usare un nome DNS con certificato pubblico riconosciuto da entrambi. L'APK standard usa le CA di sistema e l'ESP32 il bundle ESP-IDF. Installare una CA sul telefono non estende la fiducia agli altri dispositivi. Per reti private sono disponibili le procedure di compilazione [TV](tv/README.md) e [ESP32](firmware/README.md) con una CA dedicata.
 
 **Regia → Le mie risorse** raccoglie TV, pulsanti ESP32, telecomando Echo, lettori audio e ChatGPT personale. Per creare, rivedere e gestire le carte apri **Carte e archivi**. Apri **Le mie TV** per registrare lo schermo col primo codice, poi assegnalo alle tue partite in **Dispositivi**. Puoi scollegare e riutilizzare i dispositivi oppure revocarli. Per una TV di passaggio usa l’associazione temporanea da browser.

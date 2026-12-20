@@ -28,6 +28,7 @@ fi
 [[ $(docker image inspect "$MOSCO_IMAGE" --format '{{.Id}}') == "$id" ]] ||
     { echo 'ID immagine inatteso.' >&2; exit 2; }
 docker compose config --quiet
+docker compose run --rm --no-deps -T tv-sign
 docker compose up --no-build --pull missing -d --wait --wait-timeout 120
 host=$(sed -n 's/^GAME_HOST=//p' .env)
 probe=(curl --noproxy '*' --fail --silent --show-error --retry 30 --retry-all-errors --retry-delay 1

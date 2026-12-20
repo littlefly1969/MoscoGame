@@ -41,6 +41,22 @@ sha256sum deploy/.env > "$tmp/credentials"
 sha256sum -c "$tmp/credentials"
 test ! -e deploy/certs
 bash deploy/run.sh "$archive"
+# game.test is deliberately different from the origin built into the release.
+# Publish into the disposable volume and prove two runs use one signing identity.
+(cd deploy && docker compose exec -T game sh -ec '
+    test ! -f /var/lib/mosco-tv/tv.apk
+    test ! -d /var/lib/mosco-tv-key/signing')
+tv_host=$(cat tv/release/host)
+for attempt in 1 2; do
+    (cd deploy && docker compose run --rm --no-deps -T -e "GAME_HOST=$tv_host" tv-sign)
+    (cd deploy && docker compose exec -T game cat /var/lib/mosco-tv/certificate) > "$tmp/cert$attempt"
+done
+cmp "$tmp/cert1" "$tmp/cert2"
+if docker run --rm --network none --entrypoint bash -v moscogame-server_tv-public:/var/lib/mosco-tv \
+    -e "GAME_HOST=$tv_host" "$image" /opt/mosco-tv/sign-release.sh; then
+    echo "Missing signing key was silently replaced." >&2
+    exit 1
+fi
 # Exercise the read-only inventory against the disposable deployment with the game running.
 bash deploy/reset-content.sh
 # SSH upgrades must be possible from the tested image alone. No .env,
@@ -96,6 +112,14 @@ docker run -d --name mosco-ci-apache --network host -e "EDGE_PORT=$edge_port" \
 play() {
     curl --noproxy '*' --resolve "game.test:$edge_port:127.0.0.1" --cacert "$tmp/edge/fullchain.pem" \
         --fail --retry 8 --retry-all-errors --retry-delay 1 "https://game.test:$edge_port/health"
+    local tv=(curl --noproxy '*' --resolve "game.test:$edge_port:127.0.0.1" --cacert "$tmp/edge/fullchain.pem" --fail -sS)
+    "${tv[@]}" "https://game.test:$edge_port/tv.apk" -D "$tmp/headers" -o "$tmp/tv.apk"
+    grep -i '^content-type: application/vnd.android.package-archive' "$tmp/headers"
+    grep -i '^cache-control: no-store' "$tmp/headers"
+    "${tv[@]}" "https://game.test:$edge_port/tv.txt" -o "$tmp/tv.txt"
+    grep -Fx "$(cat tv/release/version.txt) $(sha256sum "$tmp/tv.apk" | cut -d' ' -f1)" "$tmp/tv.txt"
+    "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$tmp/tv.apk" > "$tmp/signed"
+    grep -F "certificate SHA-256 digest: $(cat "$tmp/cert1")" "$tmp/signed"
     MOSCO_MANAGER_INVITE=$(bash deploy/invite.sh) MOSCO_PROXY_TEST=1 MOSCO_PROXY_PORT="$edge_port" node tests/browser/smoke.cjs
 }
 echo 'Public HTTPS on Apache, HTTP on the private network'

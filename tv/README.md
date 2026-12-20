@@ -9,6 +9,18 @@ Le TV hanno accesso in sola lettura. Il codice iniziale è monouso. La credenzia
 
 L'SDK minimo è Android API 26. I modelli Android TV e Fire TV con Fire OS 7 o successivo sono candidati al collaudo, previa verifica del modello, della versione del sistema operativo e del WebView. Fire OS 5 e 6 hanno un livello SDK inferiore. Vega OS usa un formato applicativo diverso. L'APK non richiede Google Play Services.
 
+## Fire TV Stick via Internet
+
+Per Fire OS 7 e 8 con installazione da fonti esterne disponibile. Controlla **Impostazioni → La mia Fire TV → Informazioni**. Vega OS richiede un altro formato e Fire OS 5 e 6 sono sotto il requisito minimo. Per usare solo il browser, dove disponibile, apri [la modalità TV](https://moscogame.littlefly.it/tv) e salvala tra i preferiti.
+
+1. Dopo il rilascio del server, installa **Downloader by AFTVnews** dallo store della Fire TV. In **La mia Fire TV → Opzioni sviluppatore → Installa app sconosciute**, abilita Downloader. Se le opzioni sono nascoste, in **Informazioni** premi sette volte il tasto centrale sul nome della Fire TV e torna indietro. Lascia disattivato il debug ADB.
+2. In Downloader digita **https://moscogame.littlefly.it/tv.apk**, poi scegli **Installa → Apri**. A questo punto puoi togliere il permesso a Downloader.
+3. Premi **Mostra codice TV**, poi **Le mie risorse → Le mie TV → Salva TV** nella regia. Usa la registrazione permanente per riutilizzare lo schermo in altre partite.
+4. Per le novità del gioco riapri la TV o premi **☰ → Ricarica la TV**. Per l’app, fuori partita, premi **☰ → Aggiorna o reinstalla**. Se c’è una versione nuova appare **Aggiorna**, altrimenti **Reinstalla**. Abilita MoscoGame TV come sorgente quando richiesto e conferma l’operazione di sistema. Se necessario, torna nel menu e ripeti. Si può revocare il permesso alla fine.
+5. Se l’app non si apre più, riscarica lo stesso indirizzo con Downloader e installa sopra la versione esistente. Disinstallare l’app o cancellarne i dati elimina l’abbinamento locale.
+
+La build di produzione incorpora il dominio indicato nel workflow. Il server pubblica solo sul dominio configurato. La chiave viene creata al primo avvio nel volume Docker dedicato `tv-key`. Conservalo anche quando sposti il server. Il servizio di firma opera senza rete, il gioco legge solo il volume di distribuzione. L’app scarica esclusivamente da due percorsi HTTPS fissi, verifica integrità, identificativo, versione e certificato. Un ritorno a una versione precedente viene rifiutato. La pagina web non può avviare l’installazione.
+
 ## Compilazione
 
 Servono un JDK 17 completo, Gradle 8.9, Android SDK Platform 35 e Build Tools 34.0.0. I plugin del progetto sono AGP 8.7.3 e Kotlin 2.0.21. Android Studio può usare la stessa installazione del SDK. Per l'installazione di prova aggiungere Android SDK Platform Tools (`adb`).

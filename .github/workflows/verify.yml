@@ -151,7 +151,7 @@ jobs:
           "$tools/zipalign" -f 4 tv/app/build/outputs/apk/release/app-release-unsigned.apk tv/release/tv.apk
           "$tools/aapt" dump badging tv/release/tv.apk > "$RUNNER_TEMP/tv.txt"
           grep -F "package: name='io.github.littlefly1969.moscogame.tv'" "$RUNNER_TEMP/tv.txt"
-          ! grep -q '^application-debuggable' "$RUNNER_TEMP/tv.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/tv.txt"; then exit 1; fi
           sed -nE "s/^package: .*versionCode='([0-9]+)'.*/\1/p" "$RUNNER_TEMP/tv.txt" > tv/release/version.txt
           grep -xE '[1-9][0-9]*' tv/release/version.txt
           echo "${MOSCOGAME_TV_ORIGIN#https://}" > tv/release/host

@@ -25,7 +25,7 @@ require(origin.rawPath in listOf("", "/") && origin.rawQuery == null && origin.r
 }
 val tvVersionCode = providers.gradleProperty("moscoGameTvVersionCode")
     .map { it.toInt() }
-    .orElse(1)
+    .orElse(2)
     .get()
 require(tvVersionCode in 1..2100000000) { "Codice versione TV fuori intervallo." }
 
@@ -39,7 +39,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = tvVersionCode
-        versionName = providers.gradleProperty("moscoGameTvVersionName").orElse("0.1.0").get()
+        versionName = providers.gradleProperty("moscoGameTvVersionName").orElse("0.2.0").get()
         buildConfigField("String", "TV_ORIGIN", "\"https://${origin.rawAuthority}\"")
     }
 
@@ -60,5 +60,6 @@ kotlin {
 }
 
 dependencies {
+    implementation("androidx.core:core:1.15.0")
     testImplementation("junit:junit:4.13.2")
 }

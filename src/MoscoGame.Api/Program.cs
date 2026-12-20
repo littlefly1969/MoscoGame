@@ -186,6 +186,16 @@ app.UseWhen(c=>c.Request.Path.StartsWithSegments("/hub"),branch=>branch.Use(asyn
 }));
 app.UseDefaultFiles();
 app.UseStaticFiles();
+// Two fixed public paths. Signing material is never mounted into this container.
+app.MapMethods("/tv.apk", ["GET", "HEAD"], () =>
+    File.Exists("/var/lib/mosco-tv/tv.apk")
+        ? Results.File("/var/lib/mosco-tv/tv.apk", "application/vnd.android.package-archive",
+            fileDownloadName: "MoscoGame-TV.apk", enableRangeProcessing: true)
+        : Results.NotFound());
+app.MapGet("/tv.txt", () =>
+    File.Exists("/var/lib/mosco-tv/tv.txt")
+        ? Results.File("/var/lib/mosco-tv/tv.txt", "text/plain")
+        : Results.NotFound());
 app.MapGet("/health",()=>Results.Ok(new {status="ok"}));
 app.MapHub<GameHub>("/hub");
 Rooms.MapEchoPlayback(app);

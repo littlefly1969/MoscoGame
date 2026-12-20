@@ -7,4 +7,19 @@
     <string name="web_tls_error">Impossibile stabilire una connessione sicura con MoscoGame.</string>
     <string name="web_unavailable">Il componente web della TV non è disponibile. Riprova o aggiorna il dispositivo.</string>
     <string name="web_retry">Riprova</string>
+    <string name="tv_menu">MoscoGame TV · %1$s</string>
+    <string name="tv_update_available">Aggiornamento TV disponibile. Premi Menu ☰ sul telecomando.</string>
+    <string name="tv_reload">Ricarica la TV</string>
+    <string name="tv_check">Aggiorna o reinstalla</string>
+    <string name="tv_checking">Verifica della versione e del pacchetto in corso…</string>
+    <string name="tv_older">La versione installata è più recente di quella sul server. Puoi ricaricare la TV dal menu.</string>
+    <string name="tv_newer">È disponibile una nuova versione. La TV resterà abbinata. Conferma anche nella schermata di sistema.</string>
+    <string name="tv_same">Hai già la versione più recente. Puoi reinstallarla senza cancellare i dati della TV.</string>
+    <string name="tv_install">Aggiorna</string>
+    <string name="tv_reinstall">Reinstalla</string>
+    <string name="tv_permission">Per continuare, consenti a MoscoGame TV di installare app, poi premi Indietro per tornare qui.</string>
+    <string name="tv_settings">Apri impostazioni</string>
+    <string name="tv_permission_help">Apri Impostazioni → La mia Fire TV → Opzioni sviluppatore → Installa app sconosciute. Abilita MoscoGame TV e riprova dal menu ☰.</string>
+    <string name="tv_update_error">Impossibile scaricare o verificare la versione del server. Controlla la rete e riprova. La versione installata è rimasta invariata.</string>
+    <string name="tv_installer_error">Impossibile aprire il programma di installazione. Controlla le autorizzazioni della Fire TV.</string>
 </resources>

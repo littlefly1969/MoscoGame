@@ -31,6 +31,17 @@ Esegui questi controlli su una base dati di prova. Per la migrazione usa una cop
 4. Per **Parole vietate** prova sia il salto sia la conferma di un esito sull'ultima carta disponibile per il turno. Verifica che il turno termini, che il punteggio sia registrato una sola volta e che resti almeno una parola per ciascun turno successivo.
 5. Confronta gli archivi prima e dopo l'[aggiornamento](ESERCIZIO.md#aggiornare-gli-archivi). Verifica importazioni, lotti, approvazioni e bozze. Ripeti l'avvio sullo stesso database e controlla che nessun mazzo si ripopoli automaticamente.
 
+## Coda, approvazioni e statistiche
+
+1. Con il [connettore aggiornato](../tools/plus/README.md#pianificazione-dei-lotti) avvia un lotto, metti in pausa la coda e aggiungi lotti di giochi diversi. Per 20 domande al 40%, 45% e 15% verifica 8 facili, 9 medie e 3 difficili. Prova anche percentuali che non sommano a 100 e una quantità di 1.001 carte. Entrambe devono essere rifiutate.
+2. Sposta, modifica, duplica ed elimina lavori in attesa. Riavvia il server e verifica ordine e pausa. Riprendi la coda, controlla che proceda un lotto per volta e simula tre tentativi senza nuove carte. Verifica che il lotto diventi parziale e il successivo parta. Ferma un lotto e controlla che le bozze restino disponibili.
+3. Controlla che le soluzioni siano leggibili in generazione, revisione e gestione mazzi. Tieni un lotto in pausa e verifica che impedisca l’approvazione in blocco. A coda conclusa confronta il [riepilogo](../README.md#approvazione-a-fine-coda) con i risultati. Modifica una bozza dopo averlo aperto e verifica che la conferma richieda un aggiornamento.
+4. Prova **Manuale** senza cambiamenti alle bozze. Applica **Selettiva** a un lotto, verifica le segnalazioni e controlla che gli altri lotti siano invariati. Con **Automatica** sull’intera coda controlla che restino da verificare i ritratti e le carte che richiedono una decisione individuale. Accoda un altro lotto e verifica che nasca in bozza.
+5. In **Solo regia** avvia Disegno dal [telefono in prestito](../README.md#passare-il-telefono-per-una-prova-di-squadra). La vista di regia e la TV devono restare prive di soluzione. Premi **Nascondi** e verifica che la carta non si riapra. In Parole vietate prova un salto e una conferma avversaria.
+6. Controlla le [statistiche](ESERCIZIO.md#statistiche-delle-carte) per ciascuna carta del turno reale. Annullalo e verifica che i totali tornino ai valori precedenti. Ripeti in laboratorio e verifica che i totali restino invariati.
+
+I casi automatici sono in [tests/integration](../tests/integration) (`generation_queue.py`, `editorial.py`, `queue_review.py`, `song_bulk.py`, `sketches.py`, `people.py`, `roster.py`) e [tests/browser](../tests/browser) (`preparation.cjs`, `sketches.cjs`, `organizer.cjs`). Per la [pulizia globale](RESET-CONTENUTI.md) usa [il collaudo isolato](../tests/integration/reset-content.sh) su Docker locale con dati sacrificabili.
+
 ## Verdetto automatico e ripetizione
 
 1. Prenota una domanda e invia una risposta errata. Controlla che l’avviso su TV e telefoni nasconda sia la risposta inviata sia la soluzione e che il tempo di gioco resti fermo. Dopo 1,5 secondi la prova riparte. Ripeti lasciando scadere il tempo di risposta.
@@ -44,7 +55,7 @@ Prima della simulazione prepara e approva più parole del numero di turni previs
 
 Le prove automatiche in `tests/integration/labs.py` e `tests/browser/labs.cjs` controllano identità, permessi, azioni, punteggi e isolamento dalle partite normali. Gli indirizzi di collaudo richiedono la sessione dell’organizzatore. Se il proxy aggiunge una politica di sicurezza propria, verifica che consenta al solo pannello di incorporare i suoi schermi della stessa origine.
 
-Verifica che **Indovina la canzone** compaia sia in regia manuale sia nel tabellone. Segui [Musica in simulazione](PROVA_MUSICALE.md#musica-in-simulazione) con file di prova e volume basso. Controlla che l’avvio resti bloccato senza consenso esplicito, che la lista escluda i lettori Echo e che il brano parta soltanto sul lettore locale scelto. Dopo una risposta corretta prova **Ripeti prova** con un secondo brano disponibile e verifica che la rotazione passi alla squadra successiva.
+Segui [Musica in simulazione](PROVA_MUSICALE.md#musica-in-simulazione) a volume basso. Verifica sia la modalità manuale sia il tabellone. Con un solo telecomando disponibile controlla la preselezione e il nome dell’uscita. Con due telecomandi liberi verifica che la regia chieda quale usare. Controlla che l’avvio resti bloccato senza consenso e che il brano parta soltanto sull’uscita scelta.
 
 `tests/browser/wake.cjs` simula il comportamento della Screen Wake Lock API. Per il controllo fisico usa un telefono con blocco automatico breve e HTTPS attendibile. Resta in sala d’attesa oltre il tempo di blocco, passa a un’altra app e torna alla partita. Controlla lo stato nel menu anche dopo una pausa. Disattiva la funzione, ricarica e verifica che la scelta persista. Riattivala, termina la partita e verifica che lo schermo torni a seguire le impostazioni del dispositivo.
 
@@ -66,13 +77,13 @@ Prima del rilascio pubblico restano da eseguire una valutazione ASVS con evidenz
 
 ## ChatGPT personale
 
-Il collaudo del connettore usa OAuth e risposte simulate, senza consumare un piano reale. Controlla la scelta del modello per lotto, la seconda chiamata, la riparazione di una bozza malformata e il rifiuto di risposte prive di revisione. Il server esegue nuovamente le verifiche di struttura e di gioco. Il test locale verifica anche il rifiuto di richieste di generazione diretta per Morphing.
+Il collaudo del connettore usa OAuth e risposte simulate, senza consumare un piano reale. Controlla la scelta del modello per lotto, la pianificazione dei soggetti, la generazione e la revisione separate, la riparazione di una bozza malformata e il rifiuto di risposte prive di revisione. Il server esegue nuovamente le verifiche di struttura e di gioco. Il test locale verifica anche il rifiuto di richieste di generazione diretta per Morphing.
 
 Per il collaudo reale segui la [guida al connettore](../tools/plus/README.md). Prepara una domanda nel mazzo e scegli **AI dinamica · ChatGPT** per la stessa prova. Scollega il connettore prima della generazione e verifica che la prova non parta e che la domanda del mazzo resti disponibile. Ricollega il piano, modifica il tema e riprova. Controlla il modello e il risultato della verifica. Sul tabellone modifica **Guida le prossime prove AI** e verifica che le istruzioni si applichino alla prossima generazione, lasciando invariata la carta corrente. Controlla che TV e telefoni ospiti non ricevano le preferenze dell'organizzatore.
 
 ## Prova musicale
 
-I test in `tests/integration/song.py` simulano il lettore, la contesa tra partite, la conferma in ritardo, il ripristino dello stesso brano e la revoca. In Chromium `tests/browser/song.cjs` usa un WAV sintetico e quattro viste distinte. Controlla l'avanzamento effettivo del file e trattiene la conferma della pausa per verificare il blocco della risposta. Ricarica anche la pagina del lettore e controlla che il rilevamento della disconnessione non faccia saltare cinque secondi di brano. Le prove automatiche non misurano il silenzio udibile da una cassa Bluetooth. Per il collaudo fisico segui la [guida al lettore](PROVA_MUSICALE.md).
+I test in `tests/integration/echo.py`, `songbook.py` e `labs.py` coprono il collegamento, le fonti e il consenso. In Chromium `tests/browser/song.cjs` controlla la preselezione, la riservatezza del titolo, la prenotazione e lo stop con un telecomando simulato. Verifica separatamente volume e ritardo sulla [postazione reale](PROVA_MUSICALE.md).
 
 ## Riproduzione
 

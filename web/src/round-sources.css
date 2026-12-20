@@ -63,3 +63,12 @@
 .portrait-source .start-settings {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:.7rem;}
 .morph-counts {display:flex; flex-wrap:wrap; gap:.3rem 1rem; font-size:.9rem; color:var(--muted);}
 .morph-counts strong {display:block; width:100%; font-size:1.08rem; color:var(--mint);}
+
+.trial-panel { margin-block:.65rem; padding:.85rem; border:1px solid var(--line); border-radius:1rem; background:var(--surface-raised); }
+.trial-panel summary { cursor:pointer; overflow-wrap:anywhere; }
+.trial-panel summary span { display:block; font-size:.9rem; margin:.4rem 0; line-height:1.45; }
+.trial-panel summary small { font-weight:700; text-decoration:underline; }
+.trial-panel[open] summary { padding-bottom:.75rem; border-bottom:1px solid var(--line); }
+.trial-panel .round-source-row { border:0; padding:0; }
+.round-source-row > .stack { margin-top:1rem; }
+.round-source-row > label { display:grid; gap:.3rem; margin-block:.6rem; }

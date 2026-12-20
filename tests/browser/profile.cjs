@@ -37,7 +37,12 @@ async function profile() {
     await host.getByText('Le mie risorse', { exact: true }).click();
     const settings = host.locator('.resources');
     assert.equal(await settings.getByRole('button',{name:/volti e maschere/i}).count(),0);
-    await settings.getByRole('navigation', {name:'Risorse della regia'}).getByRole('button',{name:'ChatGPT personale',exact:true}).click();
+    const resourcesMenu=settings.getByRole('navigation', {name:'Risorse della regia'});
+    await resourcesMenu.waitFor();
+    const resources=await resourcesMenu.getByRole('button').allTextContents();
+    assert.deepEqual(resources.filter(name=>name!=='Lettori audio'),
+      ['TV','Pulsanti ESP32','Telecomando Echo','ChatGPT personale']);
+    await resourcesMenu.getByRole('button',{name:'ChatGPT personale',exact:true}).click();
     // Simulate only the remote account. No real OAuth exchange or usage.
     let probes = 0, checks = 0;
     await host.route('**/api/chat', route => route.fulfill({ json: {
@@ -106,7 +111,7 @@ async function profile() {
     await button(phone, 'Unisciti alla squadra Sud').click();
     await tv.goto(origin + '/tv');
     await button(tv, 'Mostra codice TV').click();
-    await host.getByText('Dispositivi e regole', { exact: true }).click();
+    await host.getByText('Dispositivi', { exact: true }).click();
     await host.getByLabel('Codice visualizzato sulla TV').fill(await tv.locator('.tv-code').innerText());
     await button(host, 'Associa TV').click();
     await tv.locator('.tv-game .invite-qr').waitFor();
@@ -115,18 +120,35 @@ async function profile() {
     await host.getByLabel('Modalità di gioco').selectOption('manual');
     const start = host.locator('.start-panel');
     const roomId=await host.evaluate(async()=> (await (await fetch('/api/rooms')).json())[0].id);
-    await host.route('**/api/players',route=>route.fulfill({json:[
-      {id:'echo',name:'Echo Studio',online:true,tracks:0,roomId:'',echoRoom:roomId}
-    ]}));
+    const remotes = [
+      {id:'echo',name:'Echo Studio',online:true,audioOnline:true,playing:false,output:'Salotto'},
+      {id:'second',name:'Echo B',online:true,audioOnline:true,playing:true,output:'Cucina'},
+      {id:'pending',name:'Echo C',pending:true}
+    ];
+    await host.route('**/api/echo',route=>route.fulfill({json:remotes}));
+    await start.getByLabel('Difficoltà · Domande').selectOption({label:'Tutte'});
+    await start.getByLabel('Difficoltà · Domande').selectOption('1');
     await start.locator('input[value="music"]').check();
     await selectSource(start).selectOption('generate');
-    await start.getByLabel('Lettore audio').selectOption('echo');
-    assert.equal(await start.getByLabel('Scelta dei brani').inputValue(),'free');
+    await start.getByText('Uscita audio · Salotto').waitFor();
+    assert.equal(await start.getByLabel('Telecomando Echo').inputValue(),'echo');
+    const picker = start.getByLabel('Telecomando Echo');
+    assert.equal(await picker.locator('option[value="pending"]').count(),0);
+    assert.ok(await picker.locator('option[value="second"]').isDisabled());
+    await difficulty(start).selectOption({label:'Tutte'});
+    await difficulty(start).selectOption('1');
     assert.ok(await button(host,'Avvia la partita').isDisabled());
     await start.getByLabel(/Autorizzo la riproduzione automatica/).check();
     assert.ok(await button(host,'Avvia la partita').isEnabled());
+    remotes[1].playing=false;
+    await picker.locator('option[value="second"]:enabled').waitFor({state:'attached'});
+    assert.equal(await picker.inputValue(),'');
+    assert.ok(await button(host,'Avvia la partita').isDisabled());
+    await picker.selectOption('second');
+    await start.getByText('Uscita audio · Cucina').waitFor();
+    assert.ok(!(await start.getByLabel(/Autorizzo la riproduzione automatica/).isChecked()));
     await start.locator('input[value="quiz"]').check();
-    await host.unroute('**/api/players');
+    await host.unroute('**/api/echo');
     await selectSource(start).selectOption('generate');
     assert.equal(await audience(start).inputValue(), family);
     assert.equal(await difficulty(start).inputValue(), '1');
@@ -135,7 +157,6 @@ async function profile() {
     await start.getByText(guidance, { exact: true }).waitFor();
     await difficulty(start).selectOption('3');
     await topic(start).fill(customTopic);
-    await button(start,'Personalizza · Domande').click();
     await start.getByLabel('Istruzioni · Domande').fill(turnGuidance);
     async function attempt(card) {
       await connector.poll();

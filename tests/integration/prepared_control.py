@@ -34,7 +34,7 @@ def exercise(case):
     case.assertIsNone(link.poll())
     post("", setup, 401, user=case.browser())
     post("", {**setup, "target": 0}, 400)
-    post("", {**setup, "target": 201}, 400)
+    post("", {**setup, "target": 1001}, 400)
     batch_id = post("", setup)["id"]
     prefix = "/batch/" + batch_id + "/"
     pending = claim()
@@ -128,7 +128,7 @@ def exercise(case):
     def group(*cards):
         return dict(game="words", cards=cards)
 
-    batch_id = post("", {**setup, "target": 24, "topic": "Personaggi storici", "difficulty": 0})["id"]
+    batch_id = post("", {**setup, "target": 24, "topic": "Personaggi storici", "difficulty": 0, "mix": [25,25,50]})["id"]
     prefix = "/batch/" + batch_id + "/"
     first = claim()
     case.assertEqual((first["words"]["count"], first["difficulty"]), (6, 1))
@@ -155,7 +155,7 @@ def exercise(case):
     fail(pending, stage="validate", reason="invalid")
     link.result(claim(), group(word(11)))
     fail(claim(), stage="validate", reason="invalid", wordIssue=dict(position=3, rule="terms"))
-    wait(lambda: batch()["state"] == "paused")
+    wait(lambda: batch()["state"] == "partial")
     paused = batch()
     case.assertEqual((paused["produced"], paused["approved"]), (12, 1))
     case.assertIn("Carta 3", paused["reason"])
@@ -174,10 +174,18 @@ def exercise(case):
     wait(lambda: batch()["state"] == "complete")
     saved = [c for c in get()["cards"] if c["batch"] == batch_id]
     case.assertEqual([c["ordinal"] for c in saved], list(range(1, 25)))
-    case.assertEqual([c["difficulty"] for c in saved], [1]*6 + [2]*6 + [3]*6 + [1]*6)
+    case.assertEqual([c["difficulty"] for c in saved], [1]*6 + [2]*6 + [3]*12)
     case.assertEqual([c["id"] for c in saved if c["state"] == "approved"], [sample["id"]])
     case.assertFalse(get(user=other)["cards"])
     case.assertIsNone(link.poll())
+    # A short mixed batch must not be sent as six easy words.
+    batch_id = post("", {**setup, "target": 6, "difficulty": 0})["id"]
+    for level,count in [(1,2), (2,3), (3,1)]:
+        task = claim()
+        case.assertEqual((task["difficulty"],task["words"]["count"]), (level,count))
+        link.result(task,group(*(word(40+level*3+i) for i in range(count))))
+    wait(lambda: batch()["state"]=="complete")
+    case.assertEqual([c["difficulty"] for c in get()["cards"] if c["batch"]==batch_id], [1,1,2,2,2,3])
     print("OK: partial word batches, bounded retries, pause, resume, cancellation, ownership, word edits, stale and concurrent approvals.")
 
 

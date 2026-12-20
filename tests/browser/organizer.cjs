@@ -119,10 +119,15 @@ async function run(){
     assert.ok(await button('Avvia').isDisabled());
     await host.getByRole('checkbox',{name:/Ho ricevuto il telefono/}).check();
     const live=await move('Avvia','beginTeam');
-    assert.equal(live.card.answer,drawing.answer);
+    assert.ok(!JSON.stringify(live).includes(drawing.answer));
+    assert.ok(!live.performerKey);
     await host.getByText(drawing.answer,{exact:true}).waitFor();
     await button('Nascondi').click();
     assert.equal(await host.getByText(drawing.answer,{exact:true}).count(),0);
+    await host.reload();
+    await button('Risposto').waitFor();
+    assert.ok(!(await host.locator('body').innerText()).includes(drawing.answer));
+    assert.equal(await button('Mostra il soggetto').count(),0);
     await tv.locator('.round-stage [role=timer]').waitFor();
     assert.ok(!(await tv.locator('body').innerText()).includes(drawing.answer));
     await move('Risposto','answered',green);

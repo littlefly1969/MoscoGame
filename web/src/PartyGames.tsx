@@ -9,7 +9,8 @@ export function SimultaneousResults({ room }: { room: RoomView }) {
     <h3>Risultati</h3>
     <ul className="party-results">{results.map(result => <li key={result.teamId}>
       <strong>{room.teams.find(team => team.id === result.teamId)?.name ?? 'Squadra'}</strong>
-      <span>{result.correct ? '+3 punti · Ordine esatto' : result.submitted ? 'Ordine non esatto' : 'Non consegnato'}</span>
+      <span>{result.correct ? '+'+(room.trial?.points??3)+' punti · Ordine esatto' :
+        result.submitted ? (room.moves.find(m=>m.turn===room.turn&&m.teamId===result.teamId&&m.reason==='Posizioni corrette')?.amount??0)+' pt · Ordine non esatto' : 'Non consegnato'}</span>
     </li>)}</ul>
   </section>;
 }
@@ -28,14 +29,14 @@ export function PartyStage({ room, closed }: { room: RoomView; closed: boolean }
     </>}
     {closed && <SimultaneousResults room={room} />}
   </div>;
-  if (room.game !== 'guillotine' && room.game !== 'person') return null;
+  if (room.game !== 'guillotine' && room.game !== 'person' && room.game !== 'songClues') return null;
   return <div className="stack">
     <h3 className="quiz-question">{card?.prompt || 'Indizi non disponibili per il tuo ruolo.'}</h3>
-    <ol className={room.game === 'person' ? 'party-clues person-clues' : 'party-clues'} aria-label="Indizi visibili">
-      {items.map((item, i) => <li key={item} className={item.length > 100 ? 'long-clue' : undefined}>{room.game === 'person' && <strong>{i + 1}. </strong>}{item}</li>)}
+    <ol className={(room.game === 'person' || room.game === 'songClues') ? 'party-clues person-clues' : 'party-clues'} aria-label="Indizi visibili">
+      {items.map((item, i) => <li key={item} className={item.length > 100 ? 'long-clue' : undefined}>{(room.game === 'person' || room.game === 'songClues') && <strong>{i + 1}. </strong>}{item}</li>)}
     </ol>
-    {room.game === 'person' && !closed && items.length > 0 &&
-      <p className="party-progress" role="status">Indizio {items.length}/5 · {6 - items.length} {items.length === 5 ? 'punto' : 'punti'}</p>}
+    {(room.game === 'person' || room.game === 'songClues') && !closed && items.length > 0 &&
+      <p className="party-progress" role="status">Indizio {items.length}/5{room.trial?.declining!==false && ' · '+Math.max(1,(room.trial?.points??5)+1-items.length)+' pt'}</p>}
   </div>;
 }
 

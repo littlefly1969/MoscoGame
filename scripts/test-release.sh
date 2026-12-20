@@ -41,12 +41,14 @@ sha256sum deploy/.env > "$tmp/credentials"
 sha256sum -c "$tmp/credentials"
 test ! -e deploy/certs
 bash deploy/run.sh "$archive"
+# Exercise the read-only inventory against the disposable deployment with the game running.
+bash deploy/reset-content.sh
 # SSH upgrades must be possible from the tested image alone. No .env,
 # key material or generated files may be part of the deploy directory.
 container=$(docker create "$image")
 docker cp "$container:/opt/mosco-deploy" "$tmp/bundle"
 docker rm "$container" >/dev/null
-files=(compose.yaml transport-http.yaml transport-tls.yaml run.sh echo.sh echo-native.sh upgrade.sh)
+files=(compose.yaml transport-http.yaml transport-tls.yaml run.sh echo.sh echo-native.sh upgrade.sh reset-content.sh reset-content.sql)
 [[ $(find "$tmp/bundle" -mindepth 1 | wc -l) == "${#files[@]}" ]]
 for file in "${files[@]}"; do cmp "deploy/$file" "$tmp/bundle/$file"; done
 bash -n "$tmp/bundle/upgrade.sh"

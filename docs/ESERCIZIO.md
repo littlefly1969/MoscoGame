@@ -16,7 +16,7 @@ Il [servizio personale](../tools/plus/README.md) del profilo Ubuntu accetta chia
 
 Il [connettore locale](../tools/plus/README.md) usa Sign in with ChatGPT per l’account dell’organizzatore. L’accesso e la chiamata al modello avvengono sul computer che avvia il connettore. La regia riceve solo il nome del modello e il risultato rivisto. I token OpenAI rimangono in memoria sul computer locale. Il server conserva l’impronta del codice di collegamento. Verificare sempre dominio e utente prima di consentire l'uso del piano.
 
-Il gioco usa il piano personale per generare e verificare una carta. Se la verifica fallisce, il connettore scarta la bozza. Il server rifiuta il provider `api`. Le vecchie impostazioni `MOSCO_AI_*` non sono più utilizzate. Non inserire dati personali o credenziali nei campi di gioco.
+Il piano personale copre [pianificazione dei lotti](../tools/plus/README.md#pianificazione-dei-lotti), generazione, revisione e sostituzioni. Aggiorna il gioco e il servizio AI insieme. Se usi il PC, aggiorna e riavvia anche il connettore locale. Un connettore precedente può ancora funzionare con il protocollo 2 senza offrire la pianificazione. Il server rifiuta il provider `api`. Le vecchie impostazioni `MOSCO_AI_*` non sono più utilizzate. Non inserire dati personali o credenziali nei campi di gioco.
 
 ## Aggiornare gli archivi
 
@@ -26,6 +26,20 @@ Il gioco usa il piano personale per generare e verificare una carta. Se la verif
 4. Su una nuova installazione gli archivi sono vuoti. Importa una [carta di prova](../README.md#importare-una-carta) o genera e approva un lotto. In una partita già avviata la carta corrente rimane nel salvataggio. Per i turni successivi controlla la disponibilità nei mazzi scelti. Se il tabellone si blocca per mancanza di carte, aggiungile alla fonte indicata e premi **Riprova**.
 
 Le carte importate per prove ritirate rimangono in PostgreSQL. Il server le esclude dai conteggi, dagli elenchi e dalle nuove estrazioni. Per tornare alla versione precedente con il suo vecchio archivio di sistema usa il backup precedente alla migrazione. Limita l'accesso ai backup che contengono soluzioni, immagini e dati degli organizzatori.
+
+La [pulizia dei contenuti](RESET-CONTENUTI.md) è un’operazione separata e facoltativa. Richiede conferma esplicita e cancella archivi, statistiche e partite di **tutti gli account**, compresi i laboratori. Conserva account, configurazioni e registrazioni dei dispositivi.
+
+### Continuità della coda
+
+La vista `generation_queue` riunisce i lotti di tutti i giochi per organizzatore. Alla prima migrazione i lavori aperti entrano nella stessa coda in ordine di creazione. Le pause manuali restano valide e prosegue un solo lotto per volta. Al riavvio il server ritrova le bozze, le pause e i tentativi programmati (`generation_controls`), i soggetti già usati e quelli di riserva (`editorial_plans`).
+
+Un problema di rete sospende la coda con un primo tentativo dopo un minuto. Per un limite di quota il primo tentativo arriva dopo 15 minuti. L’attesa raddoppia fino a sei ore. Se manca l’accesso, ripristina il collegamento e premi **Riprendi coda**. Un errore circoscritto al lotto può lasciarlo **Parziale** e permette di passare al successivo. Consulta la [guida ai comandi e all’approvazione](../README.md#coda-di-generazione).
+
+### Statistiche delle carte
+
+A turno concluso il server aggiorna `card_statistics` per origine, carta e gioco. Registra utilizzi, esiti finali corretti o errati, salti, scadenze, millisecondi di gioco e indizi mostrati. Conta ogni carta di **Parole vietate** separatamente. Una risposta errata seguita da una riapertura non costituisce un nuovo utilizzo. Annullare la prova sottrae i dati del turno.
+
+Sono escluse simulazioni e carte estranee agli archivi, comprese le generazioni estemporanee. La tabella aggregata non contiene giocatori, stanze o risposte. Il conteggio **Utilizzi** dei mazzi resta distinto. La raccolta dei dati non cambia la difficoltà.
 
 ### Aggiornamento del catalogo
 
@@ -44,6 +58,7 @@ I POST usano JSON. Per le operazioni web che modificano lo stato inviare `X-Mosc
 | `GET /api/rooms`, `POST /api/rooms` | Elencare le proprie partite o crearne una con `name` |
 | `POST /api/enter` | Entrare con `code` durante la formazione delle squadre |
 | `GET /api/rooms/{id}` | Vista per il ruolo corrente, azioni consentite, versione e orologi |
+| `POST /api/rooms/{id}/performer` | [Telefono della regia in prestito](../README.md#passare-il-telefono-per-una-prova-di-squadra). La scheda che avvia la prova con `performerKey` conserva la chiave in memoria e invia `key` e `window` per ottenere la carta. `hide: true` revoca la chiave |
 | `POST /api/rooms/{id}/moves` | Comando con `type`, `revision`, `requestId` univoco e parametri indicati in [Move](../src/MoscoGame.Core/Models.cs) |
 | `POST /api/guest` | Codice di una partita in attesa e soprannome. Sessione di 24 ore limitata a quella partita, senza privilegi di regia |
 | `GET /api/controllers` | Elenco pulsanti del proprietario, senza credenziali |
@@ -52,7 +67,7 @@ I POST usano JSON. Per le operazioni web che modificano lo stato inviare `X-Mosc
 | `GET /api/chat/settings`, `POST /api/chat/settings` | Preferenze dell’organizzatore. Il campo `instructions` contiene solo le chiavi dei giochi da modificare. Una stringa vuota ripristina le istruzioni iniziali |
 | `POST /api/chat/server/link`, `GET /chatgpt-pair.py` | L’organizzatore autenticato richiede un codice monouso e scarica il programma di associazione |
 | `POST /api/chat/server/{start,finish}` | Il programma presenta il codice come Bearer, avvia e conclude l’autorizzazione OAuth |
-| `POST /api/chat/poll`, `POST /api/chat/result` | Il connettore usa il protocollo 2. La consegna richiede il riferimento alla richiesta, il modello e la revisione completata |
+| `POST /api/chat/poll`, `POST /api/chat/result` | Il connettore usa il protocollo 2 e con `poll?editorial=true` dichiara il supporto alla pianificazione. La consegna richiede il riferimento alla richiesta, il modello e la revisione completata |
 | `POST /api/tv/pair`, `POST /api/tv/check`, `POST /api/rooms/{id}/pair` | Codice TV temporaneo, verifica con segreto monouso, approvazione da parte del proprietario |
 | `POST /api/controllers` e `POST /api/controllers/{id}/revoke` | Registrare una scheda con `name` univoco per organizzatore o invalidarne definitivamente il token. Massimo 32 schede per account |
 | `POST /api/rooms/{id}/device` e suffisso `/revoke` | Assegnare o liberare una scheda con `teamId` e `controllerId`. Il percorso precedente con solo `teamId` resta temporaneo per 12 ore |
@@ -60,14 +75,17 @@ I POST usano JSON. Per le operazioni web che modificano lo stato inviare `X-Mosc
 | `GET /api/cards`, `POST /api/cards`, `DELETE /api/cards/{id}` | Archivio personale. I dati della carta già in partita restano nel checkpoint |
 | `GET /api/decks`, `GET /api/decks/{game}` | Conteggi per gioco e mazzo, poi elenco delle carte accessibili. Il parametro facoltativo `roomId` sulla panoramica include le risorse della partita del proprietario |
 | `POST /api/decks/{game}/{import,export,move}` | Importare carte, esportare la selezione o spostarla in un mazzo. L'importazione usa `deck` e `cards` per un solo gioco |
-| `POST /api/prepared/{kind}` | Avviare un lotto per una prova testuale o per le schede musicali (`song`). Disegni e personaggi con foto hanno i propri archivi |
+| `POST /api/prepared/{kind}`, `POST /api/sketches`, `POST /api/people` | Accodare un lotto testuale o musicale (`song`), di disegni o di personaggi con foto. Oltre alle opzioni specifiche, `target` da 1 a 1.000 (predefinito 100), `country` Italia, `difficulty: 0` per il misto e `mix: [40,45,15]` con tre percentuali intere che sommano a 100. Restituisce `id` e `wave` |
+| `GET /api/queue` | Stato generale, eventuale `retryAt` e lotti ordinati. `wave` raggruppa i lotti della stessa coda. `ready` diventa vero quando tutti sono `complete`, `partial` o `cancelled` |
+| `POST /api/queue/{action}`, `POST /api/queue/{id}/{action}` | `pause`, `resume`, `cancel` per tutta la coda o per un lotto. Per il lotto inviare la `revision` numerica. Sono disponibili anche `duplicate` e, se `editable`, `up`, `down`, `delete`, `edit` con `options` complete |
+| `GET/POST /api/queue/{wave}/review` | Il GET restituisce riepilogo, segnalazioni e quantità approvabili. A coda conclusa inviare la stringa `revision` del riepilogo e `mode` tra `manual`, `automatic`, `selective`. Specificare `batch` per un solo lotto. Con errore 409 rileggere il riepilogo prima di confermare |
 | `POST /api/generate` | Anteprima testuale per `game`, `profile` e `provider=chatgpt`. Permette l’anteprima di Parole vietate, che in partita usa solo carte già pronte |
 | `GET/POST /api/rooms/{id}/guidance` | Consultare o modificare le indicazioni per le prossime generazioni AI del tabellone. Accesso riservato al proprietario |
 | `/hub` | SignalR. Dopo `Watch(id)`, il messaggio `Changed(revision)` invita a richiedere la vista aggiornata |
 
-Nei comandi `start` e `board` la mappa `sources` specifica una fonte per gioco. Per esempio, `{"quiz":{"mode":"ai","topic":"Geografia","instructions":"Domande sui fiumi"},"words":{"mode":"deck","decks":["Natura"]}}`. Un elenco `decks` vuoto comprende tutti i mazzi disponibili della fonte. Per la musica occorrono il lettore e, per la selezione AI, il consenso all'invio dei metadati. I campi di guida valgono solo per la partita in questione.
+Nei comandi `start` e `board` la mappa `sources` specifica una fonte per gioco. Per esempio, `{"quiz":{"mode":"ai","topic":"Geografia","instructions":"Domande sui fiumi"},"words":{"mode":"deck","decks":["Natura"]}}`. Un elenco `decks` vuoto comprende tutti i mazzi disponibili della fonte. Per la musica servono il telecomando Echo del proprietario, la TV e il consenso. Per la difficoltà, il profilo generale usa 0 per Tutte. La singola prova usa 0 per ereditare il profilo e -1 per Tutte. I livelli specifici vanno da 1 a 3. I campi di guida valgono solo per la partita in questione.
 
-In simulazione il comando `start` per `music` e il comando `board` con musica richiedono un lettore locale e il consenso esplicito `labMusicConsent: true`. La riproduzione è reale. Il consenso copre anche la ripetizione dalla stessa fonte sullo stesso lettore e si aggiunge a `musicConsent` quando richiesto per le schede approvate o la selezione AI. I lettori Echo sono esclusi.
+I comandi `start` e `board` con musica richiedono `playerId`, `echoSong: true`, `musicConsent: true` e la fonte AI o `songArchive: true`. In simulazione serve anche `labMusicConsent: true`. Solo il proprietario può avviare l’audio reale.
 
 Con un codice 409 ricaricare la stanza. Ritentare una richiesta di esito incerto con lo stesso identificativo e non eseguire automaticamente nella finestra successiva una pressione rimasta in sospeso. I comandi di gioco vengono serializzati per stanza con un blocco di riga PostgreSQL. Stato, registro dei punti e ricevuta sono persistiti prima della notifica. Il browser rilegge periodicamente la vista anche in caso di mancata notifica.
 

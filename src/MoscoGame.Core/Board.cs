@@ -5,7 +5,8 @@ public sealed record BoardOptions(Dictionary<string,int> Weights, int Interval=8
 public sealed record PlayedTurn(int Turn,string TeamId,string Game,string ExecutorId,string? ForcedBy=null,string[]? MissingTeams=null);
 public sealed record SketchFilter(string Scope="all",string Category="",string Audience="",int Difficulty=0);
 // Source selection and AI guidance are private to the organiser, never part of BoardView.
-public sealed record GameSource(string Mode="deck",string[]? Decks=null,string Instructions="",string Topic="",int Difficulty=0);
+public sealed record GameSource(string Mode="deck",string[]? Decks=null,string Instructions="",string Topic="",int Difficulty=0,
+    string Audience="",string Period="",string Exclusions="",string Category="",bool SongArchive=false);
 public sealed class BoardState
 {
     public SketchFilter? SketchFilter { get; set; }
@@ -84,6 +85,26 @@ public static partial class Engine
         return plan;
     }
 
+    private static void SetTrials(Match match, Move move)
+    {
+        if(move.Trials is not {} rules) return;
+        foreach(var (game,r) in rules)
+        {
+            var module=Module(game);
+            Require(move.Type=="board" ? move.Board!.Weights.ContainsKey(game) : move.Game==game,
+                "Configura solo le prove selezionate.");
+            Require(r is { Seconds: >=1 and <=600, ResponseSeconds: >=1 and <=180,
+                Points: >=1 and <=20, OtherPoints: >=1 and <=20, Passes: >=0 and <=10,
+                Violation: >=0 and <=10, Pace: 100 or 125 or 150 or 200,
+                Paper: "choose" or "paper" or "sheet" } && (!r.Spoken || game is "mime" or "lips"), "Controlla le regole della prova.");
+            var timing=ResolveTiming(match,new Move { Seconds=r.Seconds,ResponseSeconds=r.ResponseSeconds,
+                Passes=game=="words" ? r.Passes : null },module);
+            match.Timings.RemoveAll(t=>t.Game==game);
+            match.Timings.Add(timing);
+            match.Trials[game]=r;
+        }
+    }
+
     private static void ConfigureBoard(Match m,Move move,DateTimeOffset now)
     {
         var options=move.Board ?? throw new InvalidOperationException("Imposta il tabellone.");
@@ -91,15 +112,17 @@ public static partial class Engine
         Require(!options.Weights.Keys.Any(game=>game is "mime" or "draw") || m.Teams.All(t=>m.Members.Count(p=>p.TeamId==t.Id)>=2),
             "Per il Mimo e il Disegno servono due giocatori per squadra. Aggiungi i compagni o disattiva le prove.");
         if(move.Policies!=null) ConfigurePolicies(m,ValidatePolicies(move.Policies));
+        SetTrials(m,move);
         m.Rounds=move.Rounds;
-        m.Board=new BoardState { Options=options with { Confirmation="all" },Schedule=plan,Due=now };
+        m.Board=new BoardState { Options=move.Trials==null ? options with { Confirmation="all" } : options,Schedule=plan,Due=now };
         SetPhase(m,"preparing",now);
     }
 
     public static bool BetweenTurns(string phase) => phase is "preparing" or "boardReady" or "countdown" or "boardBlocked";
 
     public static bool BoardReady(Match m) => m.Board is {} b &&
-        (b.ForcedBy==m.OwnerId || m.Teams.All(t=>b.ReadyTeamIds.Contains(t.Id)));
+        (b.ForcedBy==m.OwnerId || b.Options.Confirmation=="auto" ||
+         b.Options.Confirmation=="executor" && b.ReadyTeamIds.Contains(m.CurrentTeamId) || m.Teams.All(t=>b.ReadyTeamIds.Contains(t.Id)));
 
     public static void PrepareTurn(Match m,DateTimeOffset now)
     {
@@ -130,6 +153,7 @@ public static partial class Engine
         board.Due=null;
         SetPhase(m,"boardReady",now);
         if(m.Turn==0) RotateWindow(m);
+        if(board.Options.Confirmation=="auto") BeginCountdown(m,now);
     }
 
     private static void ChangeExecutor(Match m,string memberId)
@@ -145,7 +169,7 @@ public static partial class Engine
     {
         var board=m.Board!;
         board.ReadyTeamIds.Add(teamId);
-        if(board.ReadyTeamIds.Count<m.Teams.Count) return;
+        if(!BoardReady(m)) return;
         BeginCountdown(m,now);
     }
 
@@ -165,8 +189,8 @@ public static partial class Engine
             && BoardReady(m),
             "Attendi la partenza del turno.");
         Start(m,new Move {Game=m.Game,MemberId=m.ExecutorId,
-            Seconds=m.Game=="sketch" ? board.Options.SketchSeconds : 0,
-            Passes=m.Game=="words" ? board.Options.WordPasses : null},now,card);
+            Seconds=m.ActiveTrial?.Seconds ?? (m.Game=="sketch" ? board.Options.SketchSeconds : 0),
+            Passes=m.Game=="words" ? m.ActiveTrial?.Passes ?? board.Options.WordPasses : null},now,card);
         var missing=board.ForcedBy==null ? null : m.Teams.Where(t=>!board.ReadyTeamIds.Contains(t.Id)).Select(t=>t.Id).ToArray();
         board.History.Add(new(m.Turn,m.CurrentTeamId,m.Game,m.ExecutorId,board.ForcedBy,missing));
         board.ReadyTeamIds.Clear();
@@ -178,7 +202,7 @@ public static partial class Engine
     public static void DeferTurn(Match m,DateTimeOffset now)
     {
         var b=m.Board!;
-        b.Notice="Prova non disponibile. Verifica carte, collegamenti e lettore, poi riprova.";
+        b.Notice="Prova non disponibile. Verifica carte, collegamenti ed Echo, poi riprova.";
         b.Due=null;
         SetPhase(m,"boardBlocked",now);
     }

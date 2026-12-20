@@ -1,4 +1,4 @@
-"""Approve ready songs and exercise live consent while a connector reply is pending."""
+"""Only an explicit end-of-queue decision can approve a batch of songs."""
 import argparse
 import json
 
@@ -48,8 +48,9 @@ def exercise(case):
         ))
 
     def prepare(target):
-        batch_id = post("", dict(target=target, topic="Pop", audience="Famiglie", scope="private",
-                                 difficulty=2, genre="Pop", decade=1990))["id"]
+        result = post("", dict(target=target, topic="Pop", audience="Famiglie", scope="private",
+                                 difficulty=2, genre="Pop", decade=1990))
+        batch_id = result["id"]
         # Claiming the next request proves the preceding reply has committed.
         # Hold the last one until the owner has made the review decision.
         for n in range(target):
@@ -71,7 +72,7 @@ def exercise(case):
         case.assertEqual(batch["state"], "running")
         case.assertFalse(batch["approving"])
         case.assertEqual([c["state"] for c in cards], ["draft"] * (target - 1))
-        return batch_id, cards, job
+        return batch_id, cards, job, "/api/queue/" + result["wave"] + "/review"
 
     def approve(card):
         post("/card/" + card["id"] + "/approve", {"revision": card["revision"]})
@@ -86,53 +87,47 @@ def exercise(case):
             return cards
         return None
 
-    first, ready, last = prepare(6)
+    first, ready, last, path = prepare(6)
     for card in ready[:3]:
         approve(card)
     sampled, _ = snapshot(first)
     case.assertEqual(sampled["approved"], 3)
-    case.assertFalse(sampled["approving"])
-    decision(first, "approve-rest", sampled["revision"])
-    active, current = snapshot(first)
-    case.assertTrue(active["approving"])
-    case.assertEqual([c["state"] for c in current], ["approved"] * 5)
+    decision(first, "approve-rest", sampled["revision"], 409)
     deliver(last)
     finished = wait(lambda: completed(first))
-    case.assertEqual([c["state"] for c in finished], ["approved"] * 6)
-    case.assertEqual({c["revision"] for c in finished}, {2})
+    case.assertEqual([c["state"] for c in finished], ["approved"] * 3 + ["draft"] * 3)
+    labels = case.expect(owner.request("GET", root + "?reveal=true"))["cards"]
+    case.assertEqual(labels[0]["answer"], TITLES[0] + " · Lidia Fontana")
+    flagged = case.expect(owner.request("GET", path))
+    case.assertEqual((flagged["automatic"], flagged["selective"], flagged["flagged"]), (3, 0, 3))
+    result = case.expect(owner.request("POST", path, {"mode": "automatic", "revision": flagged["revision"]}))
+    case.assertEqual(result["approved"], 3)
+    case.assertEqual(snapshot(first)[0]["approved"], 6)
 
-    # A new batch is manual again. Turning future approval off while waiting
-    # preserves the previously approved cards and does not lose the late reply.
-    second, ready, last = prepare(3)
+    # A subsequent batch is manual again. A verified track becomes eligible
+    # for selective review, but withdrawals stay protected in both modes.
+    second, ready, last, path = prepare(3)
     approve(ready[0])
-    sampled, _ = snapshot(second)
-    decision(second, "approve-rest", sampled["revision"])
-    active, _ = snapshot(second)
-    case.assertTrue(active["approving"])
-    case.assertEqual(active["approved"], 2)
-    decision(second, "manual", sampled["revision"], 409)
-    decision(second, "manual", active["revision"])
-    manual, _ = snapshot(second)
-    case.assertFalse(manual["approving"])
     deliver(last)
     finished = wait(lambda: completed(second))
-    case.assertEqual([c["state"] for c in finished], ["approved", "approved", "draft"])
-    case.assertEqual(snapshot(first)[0]["approved"], 6)
-    # Verifying a title remains optional. Withdrawing a reviewed card must
-    # not let a later bulk decision reinstate it.
-    post("/card/" + finished[1]["id"] + "/withdraw", {"revision": finished[1]["revision"]})
+    case.assertEqual([c["state"] for c in finished], ["approved", "draft", "draft"])
+    post("/card/" + finished[0]["id"] + "/withdraw", {"revision": finished[0]["revision"]})
     post("/card/" + finished[2]["id"] + "/confirm", {"revision": finished[2]["revision"]})
-    archive = case.expect(owner.request("GET", root))
-    batch = next(b for b in archive["batches"] if b["id"] == second)
-    decision(second, "approve-rest", batch["revision"])
+    data = case.expect(owner.request("GET", path))
+    case.assertEqual((data["flagged"], data["automatic"], data["selective"]), (2, 2, 1))
+    result = case.expect(owner.request("POST", path, {"mode": "selective", "revision": data["revision"]}))
+    case.assertEqual(result["approved"], 1)
     archive = case.expect(owner.request("GET", root))
     final = {c["id"]: c for c in archive["cards"]}
-    case.assertEqual(final[finished[1]["id"]]["state"], "draft")
-    case.assertTrue(final[finished[1]["id"]]["protected"])
-    case.assertEqual(final[finished[2]["id"]]["state"], "approved")
+    case.assertTrue(final[finished[0]["id"]]["protected"])
+    case.assertEqual([final[c["id"]]["state"] for c in finished], ["draft", "draft", "approved"])
     case.assertEqual(final[finished[2]["id"]]["amazonStatus"], "manual")
+    batch = next(b for b in archive["batches"] if b["id"] == second)
+    decision(second, "approve-rest", batch["revision"])
+    final = {c["id"]: c for c in case.expect(owner.request("GET", root))["cards"]}
+    case.assertEqual([final[c["id"]]["state"] for c in finished], ["draft", "approved", "approved"])
     case.assertIsNone(link.poll())
-    print("OK: song samples, in-flight approval, optional Amazon metadata, reset and manual review.")
+    print("OK: song approvals, selective metadata checks and protected withdrawals.")
 
 
 if __name__ == "__main__":

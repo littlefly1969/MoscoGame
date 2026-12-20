@@ -1,16 +1,15 @@
 import { useEffect, useState } from 'react';
-import { EchoControls, type SavedTrack } from './EchoControls';
+import { EchoControls } from './EchoControls';
 import { Radio } from 'lucide-react';
 import { api, message, type RoomSummary } from './api';
 import { Notice } from './ui';
 
-type Device = { skillEnabled?: boolean; voicePaired?: boolean; voiceReady?: boolean; id: string; name: string; songs: string; tracks: SavedTrack[]; playing: boolean; pending: boolean; expired: boolean; online: boolean; roomId: string };
+type Device = { skillEnabled?: boolean; voicePaired?: boolean; voiceReady?: boolean; id: string; name: string; output: string | null; audioOnline: boolean; playing: boolean; pending: boolean; expired: boolean; online: boolean; roomId: string };
 type Ticket = { id: string; token: string };
 
 export function EchoRemote({rooms,roomId}: {rooms?: RoomSummary[]; roomId?: string}) {
   const [devices,setDevices] = useState<Device[]>([]);
   const [code,setCode] = useState<Ticket>();
-  const [draft,setDraft] = useState<Record<string,string>>({});
   const [pins,setPins] = useState<Record<string,string>>({});
   const [name,setName] = useState('');
   const [error,setError] = useState('');
@@ -43,17 +42,13 @@ export function EchoRemote({rooms,roomId}: {rooms?: RoomSummary[]; roomId?: stri
         setPins({});
         setNotice('paired' in result && result.paired ? 'Voce collegata. Assegna questo Echo alla partita.' : 'Voce scollegata.');
       }
-      if (path.endsWith('/songs')) {
-        setDraft(old=>{const next={...old}; delete next[path.split('/')[1]]; return next;});
-        setNotice('Elenco salvato. Usa Ascolta per verificare il brano su Amazon Music.');
-      }
     } catch (issue) { setError(message(issue)); }
     finally { setBusy(false); setRevision(value => value + 1); }
   };
   if (roomId && !devices.length) return null;
   const content = <div className="stack">
-    <p className="hint">{roomId ? 'I pulsanti della coda agiscono sull’audio di Alexa. Usa Le mie risorse per provare i brani.' :
-      'Assegna l’Echo alla partita. Con ChatGPT personale puoi giocare senza preparare la lista. Per scegliere tu i brani, salvali e ascoltali qui.'}</p>
+    <p className="hint">{roomId ? 'I pulsanti della coda agiscono sull’audio di Alexa.' :
+      'Per la musica scegli il telecomando nella prova. Cambia uscita qui per usare un altro Echo o gruppo. L’assegnazione alla partita serve solo per le risposte vocali.'}</p>
     {!roomId && <>
       <form className="stack" onSubmit={event => {event.preventDefault(); void send('',{name});}}>
         <label>Nome Echo<input required maxLength={32} placeholder="Echo salotto" value={name} onChange={event => setName(event.target.value)} /></label>
@@ -64,11 +59,11 @@ export function EchoRemote({rooms,roomId}: {rooms?: RoomSummary[]; roomId?: stri
         <small>Scade dopo dieci minuti. Inseriscilo solo nel terminale del tuo server. Non condividerlo.</small>
         <button className="button button-plain button-small" onClick={()=>setCode(undefined)}>Nascondi codice</button>
       </div>}
-      <p className="hint">Il proprietario del telecomando può vedere e selezionare gli Echo e i gruppi online dell’account collegato. La credenziale Amazon è ampia e non limitata all’Echo: un amministratore dell’host può accedervi. Il protocollo non ufficiale può diventare incompatibile o essere bloccato. Revoca anche il dispositivo in Amazon. <a className="inline-link" href="https://github.com/littlefly1969/MoscoGame/blob/main/tools/alexa/SERVER.md" target="_blank" rel="noopener noreferrer">Configurazione e rischi</a></p>
+      <p className="hint">Il proprietario del telecomando può vedere e selezionare gli Echo e i gruppi online dell’account collegato. La credenziale Amazon è ampia e non limitata all’Echo: un amministratore dell’host può accedervi. Il connettore .NET usa un protocollo non ufficiale che si presenta come l’app Alexa per iPhone. Amazon può bloccare la registrazione o limitare l’account. Revoca anche il dispositivo in Amazon. <a className="inline-link" href="https://github.com/littlefly1969/MoscoGame/blob/main/tools/alexa/SERVER.md" target="_blank" rel="noopener noreferrer">Configurazione e rischi</a></p>
     </>}
     {devices.map(d=><div className="stack" key={d.id}>
       <strong>{d.name} · {d.expired ? 'Codice scaduto' : d.pending ? 'In attesa' : d.online ? 'Online' : 'Offline'}</strong>
-      {!d.pending && rooms && <label>Partita assegnata
+      {!d.pending && rooms && (d.skillEnabled || d.voicePaired) && <label>Partita assegnata per le risposte vocali
         <select disabled={busy || d.playing} value={d.roomId} onChange={e=>void send('/'+d.id+'/assign',{roomId:e.target.value})}>
           <option value="">Nessuna · solo telecomando</option>
           {rooms.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}
@@ -93,23 +88,9 @@ export function EchoRemote({rooms,roomId}: {rooms?: RoomSummary[]; roomId?: stri
           </form> : <p className="hint">Avvia il connettore .NET aggiornato con un Echo singolo e premi Aggiorna Echo.</p>}
         </div>
       </details>}
-      {!d.pending && !roomId && <details className="sheet">
-        <summary>Brani per la prova · {d.songs ? d.songs.split('\n').length : 0}</summary>
-        <div className="stack">
-          <p>Uso personale sperimentale. Il server conserva una credenziale Amazon ampia, non limitata ai comandi Echo. Chi amministra l’host può accedervi; Amazon può interrompere o bloccare il protocollo non ufficiale. Revocare anche presso Amazon. Alexa può annunciare il titolo o non trovare la versione esatta.</p>
-          <label>Un brano per riga, fino a 100
-            <textarea rows={6} placeholder="Titolo - Artista" disabled={busy || d.playing}
-              value={draft[d.id] ?? d.songs} onChange={event=>setDraft({...draft,[d.id]:event.target.value})} />
-          </label>
-          <p className="hint">Salvando autorizzi i comandi musicali automatici sull’Echo dedicato. L’elenco è privato. Verifica il volume e lascia libero il dispositivo.</p>
-          <button className="button button-outline button-small" disabled={busy || d.playing}
-            onClick={()=>void send('/'+d.id+'/songs',{songs:draft[d.id] ?? d.songs})}>Salva brani</button>
-        </div>
-      </details>}
       {d.playing && <p role="status">Prova in corso · controllo automatico</p>}
-      {!d.pending && !d.playing && <EchoControls key={d.id+d.songs}
-        id={d.id} online={d.online} disabled={busy} tracks={roomId ? [] : d.tracks}
-        dirty={draft[d.id]!==undefined && draft[d.id]!==d.songs}/>}
+      {!d.pending && !d.playing && <EchoControls
+        id={d.id} online={d.online} disabled={busy} output={d.output}/>}
       {!roomId && <button className="button button-small button-plain" disabled={busy}
         onClick={()=>void send('/'+d.id+'/revoke',{})}>Revoca Echo</button>}
     </div>)}

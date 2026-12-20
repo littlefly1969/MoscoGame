@@ -48,22 +48,47 @@ public sealed partial class Rooms
         o.Validate(job.Owner,job.Kind);
         var position=job.Produced;
         var song=job.Kind=="song";
-        // Fill a partial group at the same difficulty before moving to the next.
-        var words=job.Kind=="words" ? new WordRequest(replacing ? 1 : job.WordCount,exclude) : null;
-        int index=words!=null ? job.Produced/WordRequest.GroupSize : position;
-        int difficulty=o.Difficulty==0?1+(index+index/9)%3:o.Difficulty;
+        var game=song?"songbook":job.Kind;
+        var upgraded=await chat.SupportsEditorial(job.Owner);
         var topic=o.Topic;
-        var instructions=PrepInstructions(o,job.Kind,exclude,position);
-        var decade=o.Decade==0?Eras[position%Eras.Length]:o.Decade;
+        var instructions=PrepInstructions(o,job.Kind,upgraded?[]:exclude,position);
+        var decade=o.Decade;
         if(song)
         {
-            var genre=!string.IsNullOrWhiteSpace(o.Genre)?o.Genre:
-                decade<1980?EarlyGenres[position%EarlyGenres.Length]:Genres[position%Genres.Length];
-            topic=$"{topic} · {genre} · {decade}–{Math.Min(DateTime.UtcNow.Year,decade+9)}".Trim(' ','·');
+            var genre=o.Genre;
+            if(!upgraded)
+            {
+                if(decade==0) decade=Eras[(position+job.Attempts)%Eras.Length];
+                if(genre=="") genre=decade<1980?EarlyGenres[position%EarlyGenres.Length]:Genres[position%Genres.Length];
+            }
+            if(genre!="") topic=(topic+" · "+genre).Trim(' ','·');
+            if(decade!=0) topic=(topic+$" · {decade}–{Math.Min(DateTime.UtcNow.Year,decade+9)}").Trim(' ','·');
         }
-        var result=await chat.Generate(job.Owner,song?"songbook":job.Kind,
-            new PartyProfile(topic,difficulty,o.Audience).Checked(),instructions,[],ct,
-            songbook:song?new SongRequest(o.Model,exclude,decade):null,model:song?"":o.Model,words:words);
+        // A replacement keeps its original level. All connectors share the same batch allocation.
+        var (difficulty,left)=replacing ? (o.Difficulty,1) : job.Current;
+        var profile=new PartyProfile(topic,difficulty,o.Audience).Checked();
+        Task<ReviewedDeck> Generate(EditorialRequest? step)
+        {
+            var words=job.Kind=="words" ? new WordRequest(step?.Count ?? (replacing?1:Math.Min(left,WordRequest.GroupSize)),
+                step==null?exclude:[]) : null;
+            return chat.Generate(job.Owner,game,profile,instructions,[],ct,
+                songbook:song?new SongRequest(o.Model,step==null?exclude:[],decade):null,
+                model:song?"":o.Model,words:words,editorial:step,background:!replacing);
+        }
+        EditorialRequest? assignment=null;
+        if(upgraded && !replacing)
+        {
+            int group=job.Kind switch {"song"=>1,"guillotine" or "order" or "person"=>4,
+                "words"=>WordRequest.GroupSize,_=>EditorialRequest.MaxCount};
+            assignment=await Reserve(job.Owner,job.Batch,job.Generation,game,difficulty,left,group,job.Attempts,Generate,ct);
+        }
+        else if(upgraded)
+        {
+            await using var memoryDb=await pool.OpenConnectionAsync(ct);
+            var memory=await ArchiveMemory(memoryDb,job.Owner.Id,game);
+            assignment=new EditorialRequest(memory.Take(EditorialRequest.MaxMemory).ToArray(),[]);
+        }
+        var result=await Generate(assignment);
         if(o.Model!="" && o.Model!=result.Model) throw Fault.Invalid("Il modello ricevuto è diverso da quello scelto.");
         if(song)
         {
@@ -72,7 +97,14 @@ public sealed partial class Rooms
             return ([item],Encode(await catalog.Check(sheet.Title,sheet.Artist,ct)));
         }
         if(result.Cards.Count==0) throw Fault.Invalid("Nessuna carta ricevuta.");
-        return (result.Cards.Select(card=>ParsePrepared(job.Kind,Encode(card),difficulty)).ToList(),"{}");
+        return (result.Cards.Select(card=>
+        {
+            var item=ParsePrepared(job.Kind,Encode(card),difficulty);
+            if(job.Kind!="quiz" || assignment==null) return item;
+            var summary=assignment.Topics.FirstOrDefault(topic=>
+                PersonSheet.Key(topic.Split('|')[2])==PersonSheet.Key(card.Answer));
+            return item with {Summary=summary??""};
+        }).ToList(),"{}");
     }
 
     // A replacement is generated outside the transaction. Until it has passed

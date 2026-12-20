@@ -373,6 +373,9 @@ internal static partial class SelfTest
             Check(song.Model==provider.ExpectedModel && song.Report.Matches(song.Model,true) &&
                 song.Card.GetProperty("title").GetString()=="Luna piena","Scheda canzone con il modello scelto");
             provider.ExpectedModel=generated.Model;
+            var burst = await api.Generate(second, EditorialBurst(provider), ct);
+            CheckBurst(burst.Card, provider);
+            Check(burst.Report.Matches(generated.Model, true), "Consegna del gruppo dal server personale");
             await TestPeopleStreamAsync(api, second, provider, ct);
             await TestPersonChecks(api, second, provider, ct);
             await TestSketchChecks(api, second, provider, ct);

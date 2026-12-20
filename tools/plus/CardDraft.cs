@@ -8,12 +8,16 @@ internal sealed record PlanChoice(string Id, string Title, string Artist);
 
 internal sealed record PlanJob(string Id, string Game, string Topic, int Difficulty, string Audience,
     bool AdultsOnly, bool ExplicitContent, string Instructions, PlanChoice[] Choices, PeopleRequest? People = null, SketchRequest? Sketch = null,
-    SongRequest? Songbook = null, string Model = "", WordRequest? Words = null)
+    SongRequest? Songbook = null, string Model = "", WordRequest? Words = null, EditorialRequest? Editorial = null)
 {
     internal static PlanJob Local(string game, string topic) =>
         new(Guid.NewGuid().ToString("N"), game, topic, 2, "Famiglie", false, false, PlanCards.DefaultInstructions(game), []);
 
     internal string RequestedModel => People?.Model ?? Sketch?.Model ?? Songbook?.Model ?? Model;
+
+    internal bool Planning => Editorial is { PlanCount: > 0 };
+    internal bool Multiple => Editorial is { Count: > 1 } && Game != "words" && PlanCards.IsTextGame(Game);
+    internal int Count => People?.Count ?? Words?.Count ?? Editorial?.Count ?? 1;
 
     internal void Validate()
     {
@@ -27,6 +31,11 @@ internal sealed record PlanJob(string Id, string Game, string Topic, int Difficu
         Sketch?.Validate();
         Songbook?.Validate();
         Words?.Validate();
+        Editorial?.Validate(Game);
+        if (Editorial is {} request && !Planning &&
+            (request.Topics.Length > 0 && request.Topics.Length != Count ||
+             request.Count > 1 && request.Count != Count || Game == "words" && Words == null))
+            throw new InvalidOperationException("Quantità del piano editoriale non valida.");
         if (Words != null && Game != "words") throw new InvalidOperationException("Lotto di parole non valido.");
         if ((Game=="songbook")!=(Songbook!=null)) throw new InvalidOperationException("Richiesta canzone non valida.");
         if ((Game=="sketch")!=(Sketch!=null)) throw new InvalidOperationException("Richiesta disegno non valida.");
@@ -35,12 +44,12 @@ internal sealed record PlanJob(string Id, string Game, string Topic, int Difficu
             Model.Length>0 && (People!=null || Sketch!=null || Songbook!=null))
             throw new InvalidOperationException("Modello del lotto non valido.");
         if (!Guid.TryParseExact(Id, "N", out _) ||
-            (!PlanCards.IsTextGame(Game) && Game is not ("music" or "echoSong" or "people" or "sketch" or "songbook")) ||
+            (!PlanCards.IsTextGame(Game) && Game is not ("echoSong" or "people" or "sketch" or "songbook")) ||
             Topic is not { Length: <= 300 } || Topic.Any(char.IsControl) ||
             Difficulty is < 1 or > 3 || !Text(Audience, 100) || (ExplicitContent && !AdultsOnly) ||
             Instructions is not { Length: <= 1200 } ||
             Instructions.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')) ||
-            Choices is null || (Game == "music" ? Choices.Length is < 1 or > 100 : Game=="echoSong" ? Choices.Length>100 : Choices.Length != 0) ||
+            Choices is null || (Game=="echoSong" ? Choices.Length>100 : Choices.Length != 0) ||
             Choices.Any(c => c is null || !Text(c.Id, 128) || !Text(c.Title, 100) || !Text(c.Artist, 100)) ||
             (Game == "echoSong" && Choices.Any(c => !Metadata(c.Title) || !Metadata(c.Artist) ||
                 c.Id.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch is not '-' and not '_'))) ||
@@ -49,7 +58,7 @@ internal sealed record PlanJob(string Id, string Game, string Topic, int Difficu
     }
 }
 
-internal static class CardDraft
+internal static partial class CardDraft
 {
     private static string[] ReviewChecks(string draft, PeopleRequest request)
     {
@@ -76,7 +85,7 @@ internal static class CardDraft
     }
 
     private static List<Card> Parse(PlanJob job, string raw) =>
-        PlanCards.ParseGenerated(job.Game, raw, job.Choices.Select(choice => choice.Id));
+        PlanCards.ParseGenerated(job.Game, raw);
 
     private static string[] ReviewChecks(string draft, PlanJob job, WordRequest? words)
     {
@@ -126,35 +135,48 @@ internal static class CardDraft
             job.Instructions, job.Choices, count=job.People?.Count ?? words?.Count,
             exclude=job.People?.Exclude ?? job.Sketch?.Exclude ?? job.Songbook?.Exclude ?? words?.Exclude, draft
         };
-        var textLimit = PlanCards.MaxOutputChars(job.People);
+        var textLimit = PlanCards.MaxOutputChars(job.People, job.Editorial);
         trace?.Begin("generate");
-        var candidate = await openAi.CompleteAsync(session, model, PlanCards.GenerationPrompt(job.Game),
-            JsonSerializer.Serialize(Input(null), json), ct, textLimit);
+        var candidate = await openAi.CompleteAsync(session, model,
+            job.Editorial == null ? PlanCards.GenerationPrompt(job.Game) : Prompt(job, false),
+            job.Editorial == null ? JsonSerializer.Serialize(Input(null), json) : EditorialInput(job, null),
+            ct, textLimit);
 
         // A malformed draft can still be repaired. Only the complete second response can leave the connector.
         ct.ThrowIfCancellationRequested();
         trace?.Begin("delivery");
         if (beforeReview != null) await beforeReview();
-        if (job.Sketch?.BlindReview==true)
+        if (!job.Planning && job.Sketch?.BlindReview==true)
         {
             // The recognition request is independent. No answer, metadata, prompt or previous response.
             trace?.Begin("validate");
             var sketch=Parse(job,candidate).Single();
+            if (job.Editorial?.Allows(job.Game, sketch.Answer) == false) throw Rejected();
             trace?.Begin("review");
             var guess=await openAi.CompleteAsync(session,model,
-                "Indovina il soggetto del disegno. Rispondi solo con un nome o una breve frase in italiano entro 100 caratteri. Se non è chiaro scrivi Incerto.",
-                "Cosa vedi?",ct,512,SketchRequest.Render(sketch.Ink!));
+                job.Editorial == null ?
+                    "Indovina il soggetto del disegno. Rispondi solo con un nome o una breve frase in italiano entro 100 caratteri. Se non è chiaro scrivi Incerto."
+                    : PlanCards.BlindSketchPrompt,
+                job.Editorial == null ? "Cosa vedi?" : JsonSerializer.Serialize(new { job.Audience }, json),
+                ct,512,SketchRequest.Render(sketch.Ink!));
             trace?.Begin("validate");
+            if (job.Editorial != null) guess = ReadGuess(guess, job.Difficulty);
             var checkedCard=JsonSerializer.SerializeToElement(new {game="sketch",answer=sketch.Answer,
                 variants=sketch.Variants,ink=sketch.Ink,review="Riconoscimento senza soluzione · "+guess.Trim()});
             PlanCards.Parse("sketch",checkedCard.GetRawText());
             return checkedCard;
         }
         trace?.Begin("review");
-        var reviewInput = JsonSerializer.SerializeToNode(Input(candidate),json)!.AsObject();
-        reviewInput["validation"] = JsonSerializer.SerializeToNode(ReviewChecks(candidate, job, words), json);
-        var review = await openAi.CompleteAsync(session, model, PlanCards.ReviewPrompt(job.Game),
-            reviewInput.ToJsonString(json), ct, textLimit);
+        string ReviewInput()
+        {
+            if (job.Editorial != null) return EditorialInput(job, candidate);
+            var input = JsonSerializer.SerializeToNode(Input(candidate),json)!.AsObject();
+            input["validation"] = JsonSerializer.SerializeToNode(ReviewChecks(candidate, job, words), json);
+            return input.ToJsonString(json);
+        }
+        var review = await openAi.CompleteAsync(session, model,
+            job.Editorial == null ? PlanCards.ReviewPrompt(job.Game) : Prompt(job, true),
+            ReviewInput(), ct, textLimit);
         trace?.Begin("validate");
         using var result = JsonDocument.Parse(review, new JsonDocumentOptions { MaxDepth = 12, AllowDuplicateProperties = false });
         var root = result.RootElement;
@@ -164,7 +186,7 @@ internal static class CardDraft
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("valid", out var accepted) ||
             accepted.ValueKind != JsonValueKind.True)
             throw new PlanFailure("format", "La revisione automatica non contiene una decisione valida.");
-        if (job.Sketch!=null && root.TryGetProperty("unchanged",out var unchanged))
+        if (job.Editorial == null && job.Sketch!=null && root.TryGetProperty("unchanged",out var unchanged))
         {
             if (unchanged.ValueKind!=JsonValueKind.True || root.EnumerateObject().Count()!=2)
                 throw new PlanFailure("format","Conferma del disegno ambigua.");
@@ -175,6 +197,7 @@ internal static class CardDraft
             card.ValueKind != JsonValueKind.Object || card.GetRawText().Length > textLimit)
             throw new PlanFailure("format", "La revisione automatica ha respinto la carta o non ha restituito una carta completa.");
 
+        if (job.Editorial != null) return DeliverEditorial(job, root, card);
         if (job.People!=null)
         {
             // Forward only validated fields, independent of extra payload or whitespace.

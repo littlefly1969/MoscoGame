@@ -1,24 +1,7 @@
 .echo-controls { overflow-wrap: anywhere; }
 .echo-controls h4 { display: flex; align-items: center; gap: .55rem; margin: 0; font-size: 1.05rem; }
 .echo-controls .stack { gap: .75rem; }
-.echo-outputs, .echo-list { border: 1px solid var(--line); border-radius: 1rem; padding: clamp(.65rem, 2vw, 1.2rem); }
+.echo-outputs { border: 1px solid var(--line); border-radius: 1rem; padding: clamp(.65rem, 2vw, 1.2rem); }
 .echo-outputs { background: var(--surface-raised); }
 .echo-outputs select { width: 100%; min-width: 0; }
-.echo-list ol { max-height: 20rem; overflow: auto; overscroll-behavior: contain; }
-.echo-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
-  gap: .75rem; border-top: 1px solid var(--line); padding: .6rem .25rem; }
-.echo-list li[aria-current] { background: var(--surface-raised); color: var(--lemon); }
-.echo-list small, .echo-number { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
-.echo-list li button { padding-inline: .62rem; }
 .echo-result { color: var(--mint); font-weight: 700; }
-@media (max-width: 480px) {
-  .echo-list li { grid-template-columns: minmax(0, 1fr) auto; gap: .35rem; }
-  .echo-number { display: none; }
-}
-.echo-compare { min-width: 0; border-left: .2rem solid var(--coral); padding-left: .75rem; }
-.echo-compare table { width: 100%; table-layout: fixed; border-collapse: collapse; margin: .6rem 0; }
-.echo-compare th, .echo-compare td { padding: .5rem .3rem; text-align: left; vertical-align: top;
-  overflow-wrap: anywhere; border-bottom: 1px solid var(--line); }
-.echo-compare th { font-size: .88rem; color: var(--muted); }
-.echo-compare thead th:first-child { width: 23%; }
-.echo-compare td:last-child { color: var(--lemon); }

@@ -3,7 +3,7 @@ const { chromium } = require('playwright');
 const { randomUUID } = require('node:crypto');
 const assert = require('node:assert/strict');
 const {importDeck,words} = require('./deck-fixtures.cjs');
-const {title,registerPlayer} = require('./song-fixture.cjs');
+const {title,registerEcho} = require('./song-fixture.cjs');
 
 async function run() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
@@ -52,7 +52,7 @@ async function run() {
     const allGames = async role=>{
       const expected=['Domande','Parole vietate','Disegno','Indovina cosa disegno','Morphing',
         'Lettura delle labbra','Scova la parola','Ghigliottina','Mimo','Indovina chi sono',
-        'Metti in ordine','Indovina la canzone'];
+        'Metti in ordine','Indovina la canzone dagli indizi','Indovina la canzone'];
       assert.equal(await host.locator('.game-choice').count(),expected.length);
       for (const name of expected) await host.getByRole(role,{name,exact:true}).waitFor();
       const order=host.locator('.game-choice').filter({hasText:'Metti in ordine'});
@@ -95,9 +95,9 @@ async function run() {
     await checkLobby(phone('Mario'), seat('Mario'));
     await checkLobby(popup, seat('Mario'));
 
-    // Without a local player, music stays visible but isn't selected automatically.
+    // Without Echo, music stays visible but isn't selected automatically.
     await button(host,'Seleziona tutte').click();
-    assert.equal(await host.locator('.weight-row input:checked').count(),11);
+    assert.equal(await host.locator('.weight-row input:checked').count(),12);
     assert.ok(!(await host.getByRole('checkbox',{name:'Indovina la canzone',exact:true}).isChecked()));
     // Drive a real turn. Wait for each vote to reach the next phone before it votes.
     await button(host, 'Deseleziona tutte').click();
@@ -140,44 +140,44 @@ async function run() {
     assert.deepEqual(await read('/api/me'), identity);
     await popup.close();
 
-    // The local audio player has its own context. The simulation still runs
+    // The Echo simulator has its own context. The simulation still runs
     // entirely inside the organizer's single authenticated browser context.
     const audio = await browser.newPage({ignoreHTTPSErrors:true});
     audio.on('pageerror',error=>errors.push(error.message));
-    await registerPlayer(page,audio);
+    const echo = await registerEcho(page,audio);
     await button(page,'Simula una partita').click();
-    await page.getByLabel('Nome della simulazione').fill('Prova con lettore');
+    await page.getByLabel('Nome della simulazione').fill('Prova con Echo');
     await button(page,'Avvia simulazione').click();
     await page.waitForURL(/\/collaudo\/[a-f0-9]+$/);
     const musicLab = await read('/api/labs/'+new URL(page.url()).pathname.split('/').pop());
     const display = frame(musicLab.seats.find(s=>s.role==='tv').id);
     const official = frame(musicLab.seats.find(s=>s.role==='guest' && s.official).id);
     await button(host,'Deseleziona tutte').click();
-    await host.getByText(/Per Indovina la canzone serve un lettore/).waitFor({state:'hidden'});
+    await host.getByText(/Per Indovina la canzone serve un telecomando Echo/).waitFor({state:'hidden'});
     await button(host,'Seleziona tutte').click();
     await allGames('checkbox');
-    assert.equal(await host.locator('.weight-row input:checked').count(),12);
+    assert.equal(await host.locator('.weight-row input:checked').count(),13);
     assert.ok(await host.getByRole('checkbox',{name:'Indovina la canzone',exact:true}).isChecked());
     await host.getByLabel('Modalità di gioco').selectOption('manual');
     assert.equal(await host.locator('fieldset.game-select').count(),1);
     await allGames('radio');
     await host.getByRole('radio',{name:'Indovina la canzone',exact:true}).check();
-    await host.getByLabel('Lettore audio').selectOption({label:'Salotto · 1 brano'});
+    await host.getByText('Uscita audio · Salotto').waitFor();
     const start = button(host,'Avvia la partita');
     assert.ok(await start.isDisabled());
-    await host.getByLabel(/Autorizzo la riproduzione sul lettore locale in simulazione/).check();
+    await host.getByLabel(/Autorizzo la riproduzione reale su Echo in simulazione/).check();
     await start.click();
-    await audio.getByText('In ascolto',{exact:true}).waitFor();
+    await echo.wait('playing');
     await display.locator('.music-stage.listening').waitFor();
     assert.ok(!(await display.locator('body').innerText()).includes(title));
     await button(official,'Prenota').click();
     await official.getByLabel('Soluzione').fill(title);
     await button(official,'Conferma risposta').click();
     await display.locator('.solution').filter({hasText:title}).waitFor();
-    await audio.getByText('Pronto a suonare',{exact:true}).waitFor();
+    await echo.wait('stopped');
     assert.deepEqual(await read('/api/me'),identity);
     assert.deepEqual(errors, []);
-    console.log('OK: regia, TV, sei telefoni, riconnessione, punteggio e 12 giochi anche in simulazione con lettore locale.');
+    console.log('OK: regia, TV, sei telefoni, riconnessione, punteggio e tutte le prove in simulazione.');
   } finally {
     await browser.close();
   }

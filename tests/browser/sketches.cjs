@@ -31,14 +31,15 @@ async function run(){
     const poll=()=>post('/api/chat/poll',{protocol:2,model},token);
     const newBatch=async count=>{
       await poll();
-      await host.goto('/regia');
-      await host.getByText('Le mie risorse',{exact:true}).click();
-      await button(host,'Archivio disegni AI').click();
+      await host.goto('/archivi/sketch?view=generate');
       const summary=host.getByText('Nuovo lotto di disegni',{exact:true});
       await summary.waitFor();
       if(!await host.getByLabel('Numero di disegni').isVisible()) await summary.click();
+      const level=host.locator('form').filter({has:host.getByLabel('Numero di disegni')}).locator('select[name="difficulty"]');
+      assert.deepEqual(await level.locator('option').allTextContents(),['Mista','Facile','Media','Difficile']);
+      await level.selectOption(count===1?'3':'0');
       await host.getByLabel('Numero di disegni').fill(String(count));
-      await button(host,'Prepara i disegni').click();
+      await button(host,'Aggiungi alla coda').click();
     };
     const claim=async ()=>{
       let job;
@@ -49,8 +50,10 @@ async function run(){
       assert.equal(job?.game,'sketch');
       return job;
     };
+    let firstDrawing=true;
     const generate=async card=>{
       const job=await claim();
+      if(firstDrawing){assert.equal(job.difficulty,3);firstDrawing=false;}
       await post('/api/chat/result',{id:job.id,reviewed:true,model,card},token);
     };
     await newBatch(1);
@@ -58,7 +61,7 @@ async function run(){
       ink:[[0,6,400,250,120,110,0],[0,7,400,145,423,65],[3,8,418,92,450,60,500,65,521,80],[3,8,521,80,480,100,450,110,418,92]]};
     await generate(card);
     await button(host,'Aggiorna elenco').click();
-    await button(host,'Esamina carta').click();
+    await host.getByLabel('Soluzione',{exact:true}).waitFor();
     await button(host,'Riproduci').waitFor();
     assert.ok(await host.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     const full=await image(host);
@@ -118,51 +121,31 @@ async function run(){
     assert.ok(await visibleOnTv('.solution'));
     assert.ok(await visibleOnTv('.sketch-canvas'));
 
-    // Sample one card, cancel the first confirmation, then approve the rest blind.
+    // Archive lists and the next editor show the solution immediately.
     await host.setViewportSize({width:390,height:844});
-    const requests=[];
-    host.on('request',req=>{
-      const url=new URL(req.url());
-      if(url.pathname.startsWith('/api/sketches/')) requests.push([req.method(),url.pathname]);
-    });
     const archive=host.locator('.sketch-archive');
     const answers=['Ponte levatoio','Chiave dorata','Lanterna blu'];
-    const noSpoilers=async hidden=>{
-      const content=await archive.evaluate(el=>[el.innerHTML,
-        ...[...el.querySelectorAll('input,textarea')].map(field=>field.value)].join(' '));
-      for(const answer of hidden) assert.ok(!content.includes(answer),'Soluzione mostrata senza richiesta');
-    };
-    const opened=()=>requests.filter(([method,url])=>method==='GET' && url.includes('/card/'));
-    const approvals=()=>requests.filter(([method,url])=>method==='POST' && url.endsWith('/approve-rest'));
     await newBatch(3);
-    for (const answer of answers) await generate({...card,answer,variants:[],review:'Soggetto: '+answer});
+    for(const answer of answers) await generate({...card,answer,variants:[],review:'Soggetto: '+answer});
     await button(host,'Aggiorna elenco').click();
     await archive.getByText(/3 da approvare · 1 in gioco/).waitFor();
-    await noSpoilers(answers);
-    assert.equal(opened().length,0);
-    await button(host,'Esamina carta').click();
     await button(host,'Approva carta').waitFor();
+    for(const answer of answers) assert.ok((await archive.innerHTML()).includes(answer));
+    assert.equal(await archive.getByRole('button',{name:/Mostra soluzioni|Nascondi|Esamina carta/}).count(),0);
     const sample=await archive.getByLabel('Soluzione',{exact:true}).inputValue();
     assert.ok(answers.includes(sample));
-    const hidden=answers.filter(answer=>answer!==sample);
-    await noSpoilers(hidden);
     await button(host,'Approva carta').click();
     await archive.getByText(/2 da approvare · 2 in gioco/).waitFor();
-    await noSpoilers(hidden);
-    await button(host,'Approva le restanti').click();
-    const confirm=archive.locator('.sketch-bulk-confirm');
-    assert.match(await confirm.innerText(),/2/);
-    await noSpoilers(hidden);
-    await button(confirm,'Annulla').click();
-    await confirm.waitFor({state:'hidden'});
-    assert.equal(approvals().length,0);
-    await button(host,'Approva le restanti').click();
-    await button(confirm,'Conferma approvazione').click();
-    await archive.getByText(/0 da approvare · 4 in gioco/).waitFor();
-    await noSpoilers(hidden);
-    assert.equal(approvals().length,1);
-    assert.equal(new Set(opened().map(([,url])=>url)).size,1);
-    // A failed first drawing must not hide drafts from previous batches or reveal solutions.
+    assert.notEqual(await archive.getByLabel('Soluzione',{exact:true}).inputValue(),sample);
+    await archive.getByRole('link',{name:'Coda di generazione'}).click();
+    const approval=host.locator('.queue-approval');
+    const auto=approval.getByRole('radio',{name:/Automatica/});
+    await auto.check();
+    await button(approval,'Annulla').click();
+    await auto.check();
+    await button(approval,'Conferma approvazione').click();
+    await approval.getByText(/Carte approvate ora · 2/).waitFor();
+    // A failed first drawing leaves a partial batch and all earlier drafts available.
     await newBatch(1);
     await generate({...card,answer:'Orologio',variants:[]});
     await button(host,'Aggiorna elenco').click();
@@ -174,27 +157,23 @@ async function run(){
       failed.add(job.id);
       if(i>0) {
         await button(host,'Aggiorna elenco').click();
-        await archive.getByText(new RegExp('Tentativi senza nuovi disegni · '+i+' su 3')).waitFor();
-        await button(archive,'Pausa lotto').waitFor();
+        await archive.getByText(new RegExp('Tentativi senza nuove carte · '+i)).waitFor();
       }
       await post('/api/chat/result',{id:job.id,model,card:null,reviewed:false,report:{
         model,stage:'validate',reason:'invalid',generationMs:10,reviewMs:20,totalMs:32,
         drawingIssue:{rule:'bounds',stroke:3}}},token);
     }
     assert.equal(failed.size,3);
-    await button(archive,'Riprendi lotto').waitFor();
+    await archive.getByText(/Parziale · 0 di 10/).waitFor();
     await archive.getByText(/tratto 3.*CHAT_VALIDATE_INVALID/).waitFor();
-    assert.ok(!(await archive.innerText()).includes('Puoi chiudere la regia'));
     await button(archive,'Mostra tutte le bozze (1)').click();
     await archive.getByText(/Carte trovate · 1/).waitFor();
-    await button(archive,'Esamina carta').waitFor();
-    await noSpoilers(['Orologio',...hidden]);
-    assert.equal(new Set(opened().map(([,url])=>url)).size,1);
-    await button(archive,'Ferma e conserva le carte').click();
-    await archive.getByText('Nuovo lotto di disegni',{exact:true}).waitFor();
+    assert.equal(await archive.getByLabel('Soluzione',{exact:true}).inputValue(),'Orologio');
+    await archive.getByRole('link',{name:'Coda di generazione'}).click();
+    await button(host,'Riprendi lotto').waitFor();
     assert.ok(await host.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     assert.deepEqual(errors,[]);
-    console.log('OK: mobile sketch review, private batch approval, preview playback, animated TV and phone.');
+    console.log('OK: mobile sketch review, end-of-queue approval, preview playback, animated TV and phone.');
   } finally {await browser.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

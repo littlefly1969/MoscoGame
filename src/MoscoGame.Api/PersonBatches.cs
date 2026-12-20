@@ -6,13 +6,15 @@ namespace MoscoGame.Api;
 
 public sealed partial class Rooms
 {
-    internal record BatchOptions(int Target,string Scope,string Topic,string Audience,string Instructions,
-        string Model,string Category,string Nationality,string Era,int Difficulty)
+    internal record BatchOptions(string Scope,string Topic,string Audience,string Instructions,
+        string Model,string Category,string Nationality,string Era,int Difficulty,
+        int Target=100,int[]? Mix=null,string Country="Italia")
     {
         public void Validate(Actor actor)
         {
+            CheckEditorial(Mix,Country);
             if (Scope=="global" && !actor.CanInvite) throw Fault.Denied();
-            if (Target is <1 or >200 || Scope is not ("private" or "global") ||
+            if (Target is <1 or >1000 || Scope is not ("private" or "global") ||
                 string.IsNullOrWhiteSpace(Audience) || Audience.Length>100 || Audience.Any(char.IsControl) ||
                 new[]{Category,Nationality,Era}.Any(x=>x==null || x.Length>60 || x.Any(char.IsControl)) ||
                 Difficulty is <0 or >5 || Topic is not {Length: <=599} || Instructions is not {Length: <=600} ||
@@ -69,34 +71,32 @@ public sealed partial class Rooms
     private async Task<object> BeginBatch(Actor actor,BatchOptions options)
     {
         options.Validate(actor);
-        await using var db=await pool.OpenConnectionAsync();
-        var id=Identity.Id();
-        if (await db.Exec("""
-            INSERT INTO person_batches(id,owner_id,options,target) VALUES($1,$2,$3::jsonb,$4)
-            ON CONFLICT DO NOTHING
-            """,id,actor.Id,Encode(options),options.Target)!=1)
-            throw new Fault(409,"Hai già un lotto attivo. Completalo o annullalo prima di iniziare.");
-        return new {id};
+        return await QueueBatch(actor,"people",Encode(options),options.Target);
     }
 
     private async Task<object> Batches(Actor actor)
     {
         await using var db=await pool.OpenConnectionAsync();
+        await using var tx=await db.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
         var batches=await db.Rows("""
             SELECT b.id,b.state,b.reason,b.options::text,
                 (SELECT count(*) FROM person_drafts d WHERE d.batch_id=b.id AND d.state='approved'),
-                (SELECT count(*) FROM person_drafts d WHERE d.batch_id=b.id AND d.state='rejected')
-            FROM person_batches b WHERE b.owner_id=$1 ORDER BY b.created DESC LIMIT 10
+                (SELECT count(*) FROM person_drafts d WHERE d.batch_id=b.id AND d.state='rejected'),
+                b.generation,b.wave
+            FROM person_batches b WHERE b.owner_id=$1 ORDER BY b.created DESC
             """,r=>new {id=r.GetString(0),state=r.GetString(1),reason=r.GetString(2),
-                options=Decode<BatchOptions>(r.GetString(3)),approved=r.GetInt64(4),rejected=r.GetInt64(5)},actor.Id);
+                options=Decode<BatchOptions>(r.GetString(3)),approved=r.GetInt64(4),rejected=r.GetInt64(5),
+                revision=r.GetInt32(6),wave=r.GetString(7)},actor.Id);
         var drafts=await db.Rows("""
             SELECT d.id,d.sheet->>'name',d.state,d.revision,d.note,
-              d.state IN ('missing','manual') AND NOT EXISTS(SELECT 1 FROM person_photos p WHERE p.draft_id=d.id)
+              d.state IN ('missing','manual') AND NOT EXISTS(SELECT 1 FROM person_photos p WHERE p.draft_id=d.id),
+              d.batch_id
             FROM person_drafts d
-            JOIN person_batches b ON b.id=d.batch_id WHERE b.owner_id=$1 AND b.state IN ('running','paused')
+            JOIN person_batches b ON b.id=d.batch_id WHERE b.owner_id=$1
             AND d.state NOT IN ('approved','rejected') ORDER BY d.position,d.id
             """,r=>new {id=r.GetString(0),name=r.GetString(1),state=r.GetString(2),revision=r.GetInt32(3),note=r.GetString(4),
-                withoutPhoto=r.GetBoolean(5),recoverable=r.GetBoolean(5) && r.GetString(2)=="missing"},actor.Id);
+                batch=r.GetString(6),answer=r.GetString(1),withoutPhoto=r.GetBoolean(5),recoverable=r.GetBoolean(5) && r.GetString(2)=="missing"},actor.Id);
+        await tx.CommitAsync();
         return new {batches,drafts,canPublish=actor.CanInvite,defaults=PlanCards.DefaultInstructions("people")};
     }
 
@@ -105,34 +105,29 @@ public sealed partial class Rooms
         if(action=="delete")
         {
             await using var connection=await pool.OpenConnectionAsync();
-            // Cancel already removes pending sheets. Only remove empty history.
+            await using var tx=await connection.BeginTransactionAsync();
+            await LockQueue(connection,actor.Id);
+            // Old clients expect cancellation to empty the batch. Never let a
+            // subsequent history cleanup remove the results now kept for review.
             if(await connection.Exec("""
                 DELETE FROM person_batches b WHERE b.id=$1 AND b.owner_id=$2 AND b.state='cancelled'
                 AND NOT EXISTS(SELECT 1 FROM person_drafts d WHERE d.batch_id=b.id)
                 """,id,actor.Id)!=1) throw Changed();
+            await tx.CommitAsync();
             return new {deleted=true};
         }
-        string state=action switch {"pause"=>"paused","resume"=>"running","cancel"=>"cancelled",
-            _=>throw Fault.Invalid("Comando non valido.")};
-        await using var db=await pool.OpenConnectionAsync();
-        await using var tx=await db.BeginTransactionAsync();
-        if (await db.Exec("""
-            UPDATE person_batches SET state=$3,reason='',attempts=0,generation=generation+1 WHERE id=$1 AND owner_id=$2
-            AND state IN ('running','paused') AND state<>$3
-            """,id,actor.Id,state)!=1) throw Changed();
-        if (state=="cancelled")
-            await db.Exec("DELETE FROM person_drafts WHERE batch_id=$1 AND state<>'approved'",id);
-        await tx.CommitAsync();
-        return new {state};
+        return await ChangeBatch(actor,id,action,null,"people");
     }
 
     private async Task<object> RecoverPhotos(Actor actor,string id)
     {
         await using var db=await pool.OpenConnectionAsync();
         await using var tx=await db.BeginTransactionAsync();
+        await LockQueue(db,actor.Id);
         if (await db.Exec("""
-            UPDATE person_batches SET state='running',reason='',attempts=0,generation=generation+1
-            WHERE id=$1 AND owner_id=$2 AND state='paused'
+            UPDATE person_batches SET state=CASE WHEN state='partial' THEN state ELSE 'queued' END,
+                reason='',attempts=0,generation=generation+1,queue_order=nextval('generation_position')
+            WHERE id=$1 AND owner_id=$2 AND state IN ('paused','complete','partial')
             """,id,actor.Id)!=1) throw Changed();
         // Invalidate a request that was already in flight when the owner paused.
         await db.Exec("UPDATE person_drafts SET revision=revision+1 WHERE batch_id=$1 AND state='search'",id);
@@ -142,6 +137,7 @@ public sealed partial class Rooms
               AND NOT EXISTS (SELECT 1 FROM person_photos p WHERE p.draft_id=d.id)
             """,id);
         if (count==0) throw Changed();
+        await AdvanceQueue(db,actor.Id);
         await tx.CommitAsync();
         return new {count};
     }
@@ -183,10 +179,11 @@ public sealed partial class Rooms
     {
         await using var db=await pool.OpenConnectionAsync();
         await using var tx=await db.BeginTransactionAsync();
+        await LockQueue(db,actor.Id);
         var row=(await db.Rows("""
             SELECT b.id,b.options->>'scope',d.state,d.sheet->>'name' FROM person_batches b
             JOIN person_drafts d ON b.id=d.batch_id WHERE d.id=$1 AND b.owner_id=$2 AND d.revision=$3
-            AND b.state IN ('running','paused') AND d.state NOT IN ('approved','rejected')
+            AND d.state NOT IN ('approved','rejected')
             FOR UPDATE OF b
             """,r=>new {batch=r.GetString(0),scope=r.GetString(1),state=r.GetString(2),name=r.GetString(3)},
             id,actor.Id,input.Revision)).SingleOrDefault()??throw Changed();
@@ -225,11 +222,13 @@ public sealed partial class Rooms
         // Keep previous results until a replacement is ready, but never mix different people.
         if (next is "approved" or "rejected" || next=="search" && sheet?.Name!=row.name)
             await db.Exec("DELETE FROM person_photos WHERE draft_id=$1",id);
-        if (next=="approved")
-            await db.Exec("""
-                UPDATE person_batches SET state='complete',reason='' WHERE id=$1 AND target=
-                  (SELECT count(*) FROM person_drafts WHERE batch_id=$1 AND state='approved')
-                """,row.batch);
+        // An explicit rejection requests a replacement, behind any newer
+        // active work. A cancelled batch never restarts implicitly.
+        if(next=="rejected" && await db.Exec("""
+            UPDATE person_batches SET state='queued',queue_order=nextval('generation_position'),
+                generation=generation+1,attempts=0,reason='' WHERE id=$1 AND state='complete'
+            """,row.batch)==1) await AdvanceQueue(db,actor.Id);
+        else await FinishPeople(db,actor.Id,row.batch);
         await tx.CommitAsync();
         return new {state=next};
     }
@@ -245,7 +244,7 @@ public sealed partial class Rooms
             FROM people p JOIN person_drafts d ON d.id=p.origin AND d.state='approved'
             LEFT JOIN portrait_catalog f ON f.id=p.portrait_id
             WHERE p.owner_id=$1 ORDER BY p.sheet->>'name'
-            """,r=>new {id=r.GetString(0),name=r.GetString(1),scope=r.GetString(2),personId=r.GetString(3),
+            """,r=>new {id=r.GetString(0),name=r.GetString(1),answer=r.GetString(1),scope=r.GetString(2),personId=r.GetString(3),
                 hasPhoto=r.GetBoolean(4),active=r.GetBoolean(5),revision=r.GetInt32(6),ambiguousPhoto=r.GetBoolean(7)},actor.Id);
     }
 

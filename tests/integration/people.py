@@ -103,12 +103,17 @@ def exercise(case, mock_photos=False):
                    model="", difficulty=3, instructions="Scegli un attore", topic="Teatro", audience="Adulti")
     post("", {**options, "scope":"global"}, 403)
     post("", {**options, "target":0}, 400)
+    case.expect(owner.request("POST", "/api/queue/pause", {}))
     batch = "/" + post("", options)["id"] + "/state/"
-    post("", options, 409)
+    queued = post("", options)["id"]
+    queued_batch = get()["batches"][0]
+    case.assertEqual((queued_batch["id"], queued_batch["state"]), (queued, "queued"))
+    case.expect(owner.request("POST", f"/api/queue/{queued}/delete", {"revision": queued_batch["revision"]}))
     post(batch+"pause", {}, 409, other)
     post(batch+"pause", {})
     case.assertEqual(get()["batches"][0]["state"], "paused")
     post(batch+"resume", {})
+    case.expect(owner.request("POST", "/api/queue/resume", {}))
 
     def propose(name):
         for _ in range(120):
@@ -247,9 +252,16 @@ def exercise(case, mock_photos=False):
                 if sum(d["recoverable"] for d in queue["drafts"])==4:
                     break
                 time.sleep(.1)
-            case.assertEqual(queue["batches"][0]["state"],"running")
+            case.assertEqual(queue["batches"][0]["state"],"complete")
             case.assertEqual(sum(d["withoutPhoto"] for d in queue["drafts"]),4)
-            post(large+"pause", {})
+            review_path = "/api/queue/" + queue["batches"][0]["wave"] + "/review"
+            summary = case.expect(owner.request("GET", review_path))
+            case.assertTrue(summary["ready"])
+            case.assertEqual((summary["flagged"], summary["automatic"]), (4, 0))
+            unchanged = case.expect(owner.request("POST", review_path,
+                {"mode": "automatic", "revision": summary["revision"]}))
+            case.assertEqual(unchanged["approved"], 0)
+            case.assertEqual(get()["drafts"], queue["drafts"])
             recover=large.removesuffix("state/")+"recover"
             post(recover,{},409,other)
             case.assertEqual(post(recover,{})["count"],4)
@@ -259,11 +271,17 @@ def exercise(case, mock_photos=False):
             case.assertFalse(link.poll())
     finally:
         post(large+"cancel", {})
+    case.assertEqual({d["id"] for d in get()["drafts"]}, {d["id"] for d in drafts})
     post(large+"delete", {}, 409, other)
-    post(large+"delete", {})
+    post(large+"delete", {}, 409)
     # A bad sibling cannot discard reviewed sheets. Request only missing slots.
     link.poll()
-    partial = "/" + post("", {**options, "target":2})["id"] + "/state/"
+    partial_id = post("", {**options, "target":2})["id"]
+    partial = "/" + partial_id + "/state/"
+
+    def new_drafts(queue):
+        return [d for d in queue["drafts"] if d["batch"] == partial_id]
+
     try:
         def next_person():
             for _ in range(120):
@@ -282,17 +300,19 @@ def exercise(case, mock_photos=False):
         case.assertEqual(queue["batches"][0]["state"],"running")
         case.assertIn("Scheda 2",queue["batches"][0]["reason"])
         case.assertIn("indizio 3",queue["batches"][0]["reason"])
-        case.assertEqual([x["name"] for x in queue["drafts"]], ["Marco Rossi"])
+        case.assertEqual([x["name"] for x in new_drafts(queue)], ["Marco Rossi"])
         case.assertEqual(remaining["people"]["count"],1)
         case.assertIn("Marco Rossi",remaining["people"]["exclude"])
         link.result(remaining, {"people":[{**survivor, "name":"Altra proposta", "aliases":[]}]})
         for _ in range(50):
-            if len(get()["drafts"])==2:
+            if len(new_drafts(get()))==2:
                 break
             time.sleep(.1)
-        case.assertEqual(len(get()["drafts"]),2)
+        case.assertEqual(len(new_drafts(get())),2)
     finally:
-        post(partial+"cancel", {})
+        if get()["batches"][0]["state"] != "complete":
+            post(partial+"cancel", {})
+        case.assertEqual(len(new_drafts(get())), 2)
     print("OK: personal connector, queue, replacements, preview, permission checks and atomic approval.")
 
 

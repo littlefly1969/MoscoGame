@@ -12,7 +12,11 @@ Una serata di giochi a squadre con regia, telefoni e schermo condiviso. Il tabel
 
 ## Note di aggiornamento
 
+- **Concludi le prove musicali prima di aggiornare**, comprese quelle sospese. L'aggiornamento libera le stanze occupate dai vecchi lettori locali, conserva i loro dati e lascia intatte le assegnazioni Echo. Aggiorna anche il connettore .NET per vedere il nome dell'uscita.
 - Prima di aggiornare salva un backup del database PostgreSQL e verifica di poterlo ripristinare.
+- Aggiorna insieme gioco, servizio AI e [connettore sul PC](tools/plus/README.md), se lo usi. La pianificazione dei soggetti e il controllo della difficoltà richiedono il connettore aggiornato.
+- La [pulizia dei contenuti sul server 180](docs/RESET-CONTENUTI.md) è facoltativa e separata dall’aggiornamento. Solo la conferma esplicita dell’operatore cancella partite e contenuti di **tutti gli account**. Restano account, configurazioni e dispositivi registrati.
+- Le preferenze di difficoltà delle partite salvate vengono convertite all'avvio, anche per il tabellone e per **Ripeti prova**. **Tutte** pesca senza preferenze, **Mista** varia il livello della generazione AI e **Come la partita** usa il profilo generale.
 - I mazzi iniziali sono stati rimossi. Le installazioni nuove partono con gli archivi vuoti. Le carte personali già salvate restano nel database. In **Carte e archivi** importa un mazzo o collega ChatGPT per i giochi compatibili.
 - Per il Morphing si usano solo le foto attive dei Personaggi approvati. Le sequenze importate in passato restano archiviate e sono escluse dalla pesca. Se una scheda aveva più foto, in **Personaggi → Schede approvate** controlla il contatore **Foto da scegliere**. Seleziona la scheda e usa **Aggiungi foto** per indicare il ritratto da usare.
 - Le carte importate hanno un limite per account di 5.000 carte e 128 MiB. Il limite complessivo predefinito è 1.024 MiB di contenuti JSONB memorizzati. Puoi regolarlo da 1 a 16.384 MiB con `MOSCO_CARDS_TOTAL_MIB` nell’ambiente di Compose. Se il limite viene superato, il server rifiuta l’intera importazione o modifica senza eliminare carte.
@@ -20,6 +24,10 @@ Una serata di giochi a squadre con regia, telefoni e schermo condiviso. Il tabel
 ## Installazione su Ubuntu con Docker
 
 Per il server AMD64 seguire la [guida al rilascio dietro Apache e Nginx](deploy/README.md). GitHub Actions prepara l'immagine della piattaforma e la prova con entrambi i proxy. Il profilo server richiede HTTPS pubblico e registrazione su invito. Si può terminare TLS sul proxy di ingresso e successivamente passare da Apache a Nginx diretto mantenendo i container. Il profilo con TLS interno rimane disponibile. Il primo gestore genera sul server il proprio codice di attivazione. Solo chi vuole un account ha bisogno di un invito. Per giocare come ospite basta il codice della partita.
+
+## Requisiti di Indovina la canzone
+
+Per ascoltare un brano servono una TV collegata, un telecomando Echo libero e online, una sessione Amazon valida e un'uscita disponibile. L'audio passa solo da Echo. Se la sessione scade, l'Echo va offline o Amazon cambia il servizio, ripristina il collegamento prima di riprovare. Gli indizi musicali senza audio restano disponibili.
 
 ## Prima partita sul computer
 
@@ -38,17 +46,17 @@ Per rinnovare il certificato di **localhost** eseguire `bash scripts/prepare-loc
 1. Aprire [MoscoGame](https://localhost:8443), scegliere **Organizza una partita** e registrarsi con nome e password di almeno 12 caratteri.
 2. Prima di creare la partita aprire **Carte e archivi → Importa ed esporta → Importa JSON**. Dare un nome al mazzo, incollare la [carta di esempio](#importare-una-carta) e premere **Approva e importa**. Una nuova installazione parte senza carte. Per questo primo turno basta una domanda. Per più turni servono domande diverse.
 3. Tornare in regia, creare una partita e aggiungere due squadre. Per provare con un solo telefono scegliere **Solo regia**, inserire almeno un nome in ciascuna squadra con **Aggiungi giocatore** e passare al punto 5. Per provare con due telefoni lasciare **Telefoni ufficiali** e unirsi alla prima squadra.
-4. In un altro profilo browser, entrare con il codice, scegliere un soprannome come ospite e unirsi alla seconda squadra. Il primo componente diventa il telefono ufficiale. Un nuovo accesso allo stesso account sostituisce la sessione precedente. Per collegare la TV aprire [Modalità TV](https://localhost:8443/tv) in una terza sessione. Scegliere **Mostra codice TV**, poi nella regia aprire **Dispositivi e regole** e confermare quel codice.
-5. Scegliere **Regia manuale** in **Modalità di gioco**. Selezionare **Domande**, fonte **Mazzo**, impostare i secondi di risposta e premere **Avvia la partita**. Prenotarsi e inviare la risposta dalla regia per conto della squadra oppure dal suo telefono ufficiale. Il server assegna i punti o riapre la prova dopo l’errore.
+4. In un altro profilo browser, entrare con il codice, scegliere un soprannome come ospite e unirsi alla seconda squadra. Il primo componente diventa il telefono ufficiale. Un nuovo accesso allo stesso account sostituisce la sessione precedente. Per collegare la TV aprire [Modalità TV](https://localhost:8443/tv) in una terza sessione. Scegliere **Mostra codice TV**, poi nella regia aprire **Dispositivi** e confermare quel codice.
+5. Scegliere **Regia manuale** in **Modalità di gioco**. Selezionare **Domande**, fonte **Carte in archivio**, impostare i secondi di risposta e premere **Avvia la partita**. Prenotarsi e inviare la risposta dalla regia per conto della squadra oppure dal suo telefono ufficiale. Il server assegna i punti o riapre la prova dopo l’errore.
 6. In **Gestisci partita** scegliere **Salva e sospendi**. Dalla regia si può rientrare nella stanza e riprendere la stessa prova.
 
 Per fermare e riavviare i contenitori usare `docker compose stop` e `docker compose start`. I dati risiedono nel volume PostgreSQL. Evitare di cancellare il volume se si vogliono conservare partite e account.
 
 **Per TV e pulsanti ESP32** usare un nome DNS con certificato pubblico riconosciuto da entrambi. L'APK standard usa le CA di sistema e l'ESP32 il bundle ESP-IDF. Installare una CA sul telefono non estende la fiducia agli altri dispositivi. Per reti private sono disponibili le procedure di compilazione [TV](tv/README.md) e [ESP32](firmware/README.md) con una CA dedicata.
 
-**Regia → Le mie risorse** raccoglie TV, ESP32 e collegamento ChatGPT dell’organizzatore. Apri **Le mie TV** per registrare lo schermo col primo codice, poi assegnalo alle tue partite in **Dispositivi e regole**. Puoi scollegare e riutilizzare i dispositivi oppure revocarli. Per una TV di passaggio usa l’associazione temporanea da browser.
+**Regia → Le mie risorse** raccoglie TV, pulsanti ESP32, telecomando Echo, lettori audio e ChatGPT personale. Per creare, rivedere e gestire le carte apri **Carte e archivi**. Apri **Le mie TV** per registrare lo schermo col primo codice, poi assegnalo alle tue partite in **Dispositivi**. Puoi scollegare e riutilizzare i dispositivi oppure revocarli. Per una TV di passaggio usa l’associazione temporanea da browser.
 
-In **Dispositivi e regole**, registra ogni pulsante una volta e scrivi la credenziale sulla scheda. Selezionalo per assegnarlo alla squadra. Con un pulsante registrato online la prenotazione dal telefono ufficiale è disabilitata. Dopo 25 secondi senza segnale torna disponibile automaticamente. Per le associazioni temporanee precedenti scollega manualmente il pulsante se è scarico o per spostarlo. La chiusura della partita libera automaticamente le schede. La sospensione mantiene le assegnazioni.
+In **Dispositivi**, registra ogni pulsante una volta e scrivi la credenziale sulla scheda. Selezionalo per assegnarlo alla squadra. Con un pulsante registrato online la prenotazione dal telefono ufficiale è disabilitata. Dopo 25 secondi senza segnale torna disponibile automaticamente. Per le associazioni temporanee precedenti scollega manualmente il pulsante se è scarico o per spostarlo. La chiusura della partita libera automaticamente le schede. La sospensione mantiene le assegnazioni.
 
 **Per giocare con più telefoni** serve un indirizzo HTTPS raggiungibile da tutti, con certificato attendibile anche sui dispositivi. Il QR usa l'indirizzo aperto dalla regia. Su ciascun telefono, `localhost` indica quel telefono. Leggere la [configurazione di rete](docs/ESERCIZIO.md) prima di aprire il servizio in LAN o in cloud.
 
@@ -63,7 +71,14 @@ In sala d’attesa scegli chi comanda le prove e chi decide i turni. Le due scel
 
 Sotto la squadra inserisci **Nome senza telefono** e premi **Aggiungi giocatore**. Chi ha un telefono può invece entrare via QR o codice e scegliere la squadra. Per collegare una persona già inserita a mano, rimuovi il suo nome prima che entri, sempre in sala d’attesa. Per Disegno e Mimo servono due persone nella squadra di turno, anche senza dispositivi personali.
 
-Prima di **Avvia** passa il telefono che riceve la carta a chi deve eseguire la prova. Sul telefono condiviso chi gioca deve confermare di averlo ricevuto. Solo dopo può premere **Avvia**. Usa **Nascondi** sulle carte riservate prima di restituirlo. Se usi **Solo regia**, ogni conferma delle sezioni seguenti viene registrata sul telefono della regia per la squadra indicata. La regia deve quindi restare disponibile anche durante il tabellone automatico.
+### Passare il telefono per una prova di squadra
+
+La regia in partita vede gli indizi pubblici, i tempi e i comandi. La soluzione della prova in corso rimane fuori dalla sua schermata anche se l’organizzatore fa parte di una squadra avversaria. Gli archivi dell’account mostrano invece le soluzioni. Chiudi le pagine di gestione prima di prestare il telefono.
+
+1. Se l’esecutore ha un telefono collegato, usa quello. Altrimenti, con **Telefoni ufficiali** usa il telefono della squadra. Con **Solo regia** e un esecutore senza telefono o con **Solo squadra**, si presta il telefono della regia. Collegare un altro partecipante non trasferisce il comando.
+2. Passa il telefono indicato a chi gioca. Sul dispositivo condiviso l’esecutore spunta **Ho ricevuto il telefono e sono io a eseguire la prova** e preme **Avvia**. Solo allora parte il tempo.
+3. Su quello della regia si apre una vista riservata. Per **Disegno**, **Mimo** e **Lettura delle labbra** memorizza il contenuto e premi **Nascondi** prima di restituire il telefono. La carta non si riapre e ricaricare la pagina fa perdere l’accesso. Se la rete cade, attendi la riconnessione.
+4. Per **Parole vietate** chi descrive tiene il telefono della regia fino alla fine del turno e registra le decisioni comunicate a voce dagli avversari. Se la carta è su un altro telefono, la regia mantiene i comandi. In **Solo regia** le conferme di tutte le squadre passano sempre dal dispositivo dell’organizzatore.
 
 ## Simulare più telefoni sullo stesso PC
 
@@ -74,15 +89,15 @@ Prima di **Avvia** passa il telefono che riceve la carta a chi deve eseguire la 
 
 Ogni finestra aperta dal pannello conserva il proprio ruolo anche dopo un aggiornamento. Aprire due volte lo stesso riquadro mostra lo stesso giocatore. Per giocatori diversi scegli riquadri diversi. Tutte le finestre richiedono la sessione dell’organizzatore. Tieni il pannello sul tuo PC perché include anche le carte private.
 
-La simulazione comprende **tutte e dodici le prove**, anche **Indovina la canzone**. Per la musica tieni aperta una TV simulata, attiva un [lettore locale](docs/PROVA_MUSICALE.md#musica-in-simulazione) e seleziona **Autorizzo la riproduzione sul lettore locale in simulazione**. L’audio è reale. I comandi Echo sono disabilitati nel collaudo.
+La simulazione comprende **tutte le prove**, anche **Indovina la canzone**. Tieni aperta una TV simulata e autorizza la [riproduzione reale della musica](docs/PROVA_MUSICALE.md#musica-in-simulazione) prima di avviare questa prova.
 
 Ogni organizzatore può tenere aperte due simulazioni oltre alle 20 partite reali. Puoi sospendere, terminare o eliminare il collaudo dalla regia. I telefoni e le TV del pannello funzionano senza codici d’ingresso o pulsanti fisici. Se scegli la generazione con IA, la richiesta è reale e può consumare credito.
 
 ## Tabellone automatico
 
-1. Crea la partita. In sala d’attesa scegli i giri, le prove e i pesi. La quota di ciascun gioco è il suo peso diviso per la somma dei pesi. Il numero di turni è dato dai giri moltiplicati per le squadre. I modelli salvati nel browser includono giri e impostazioni del tabellone. Scegli ogni volta lettore, fonte, consensi e profilo.
-2. In **Carte per ogni prova** scegli la fonte per ciascun gioco. Con **Scegli mazzi** limita la pesca ai mazzi desiderati. Dopo aver aggiunto carte in un'altra scheda, premi **Aggiorna mazzi**. Controlla **Salti per turno · Parole vietate** e, se hai attivato il Morphing, controlla la disponibilità dei personaggi con foto. Al via il server verifica il numero di soggetti distinti tenendo conto dei filtri.
-3. Premi **Avvia il tabellone**. Prima di ogni prova, inclusa la prima, ciascun telefono ufficiale preme **Sono pronto**. Con **Solo regia** l’organizzatore raccoglie le conferme e seleziona ogni squadra pronta. Lo schermo elenca le squadre mancanti. Il conto alla rovescia parte all’ultimo OK. Se un telefono è fuori uso, dopo almeno un OK solo la regia può scegliere **Telefono fuori uso? → Conferma avvio di emergenza**. La cronologia registra chi è intervenuto e le squadre mancanti. Il comando vale per una sola prova e non sostituisce il telefono per le risposte. Con **Telefoni ufficiali** la regia può chiudere la pagina se non è anche telefono ufficiale. Tieni accesi gli eventuali lettori, la TV per la musica e il connettore locale se lo usi. Se l’organizzatore è anche telefono ufficiale deve restare disponibile come giocatore.
+1. Crea la partita. In sala d’attesa scegli i giri, le prove e i pesi. La quota di ciascun gioco è il suo peso diviso per la somma dei pesi. Il numero di turni è dato dai giri moltiplicati per le squadre. I modelli salvati nel browser includono giri e impostazioni del tabellone. Seleziona a ogni partita l’uscita audio, la fonte, i consensi e il profilo.
+2. Scegli la fonte e la difficoltà di ciascuna prova. Con **Scegli mazzi** limita la pesca ai mazzi desiderati. Dopo aver aggiunto carte in un'altra scheda, premi **Aggiorna mazzi**. Controlla **Salti per turno · Parole vietate** e, se hai attivato il Morphing, controlla la disponibilità dei personaggi con foto. Al via il server verifica il numero di soggetti distinti tenendo conto dei filtri.
+3. Premi **Avvia il tabellone**. Con la conferma predefinita, prima di ogni prova, ciascun telefono ufficiale preme **Sono pronto**. Con **Solo regia** l’organizzatore raccoglie le conferme e seleziona ogni squadra pronta. Lo schermo elenca le squadre mancanti. Il conto alla rovescia parte all’ultimo OK. Se un telefono è fuori uso, dopo almeno un OK solo la regia può scegliere **Telefono fuori uso? → Conferma avvio di emergenza**. La cronologia registra chi è intervenuto e le squadre mancanti. Il comando vale per una sola prova e non sostituisce il telefono per le risposte. Con **Telefoni ufficiali** la regia può chiudere la pagina se non è anche telefono ufficiale. Tieni attivi la TV e l’uscita audio per la musica. Se l’organizzatore è anche telefono ufficiale deve restare disponibile come giocatore.
 4. I telefoni gestiscono le votazioni e gli esiti delle sole prove che richiedono un giudizio umano. A fine turno la classifica rimane visibile per l’intervallo scelto. La preparazione può richiedere più tempo per le carte generate. Apri **Tabellone** per vedere lo storico e i turni rimanenti.
 
 Il server salva un calendario privato. Arrotonda le quote complessive con il metodo dei maggiori resti e distribuisce i turni residui tra squadre, con scarto massimo di uno per tipo di prova. Cerca di distanziare le ripetizioni rispettando le quote. Ogni prova comune conta per la squadra di turno anche se i punti vanno ad altri. Un annullamento conserva il turno e compensa i punti. Se manca una risorsa o la generazione fallisce, il tabellone si ferma sulla prova prevista senza consumare il turno. Ripristina la risorsa e premi **Riprova** da un telefono ufficiale o dalla regia.
@@ -102,26 +117,39 @@ Apri MoscoGame via HTTPS e scegli **Installa MoscoGame**. Su iPhone usa Safari, 
 - Chiudere l’app conserva la sessione. Uscire esplicitamente in sala d’attesa libera il posto e annulla il codice. Durante la partita l’ospite che esce può rientrare solo con un codice già conservato. Per un account registrato usa le credenziali personali.
 - L’app richiede una connessione al server. In assenza di rete non conserva copie offline delle carte e non accetta comandi.
 
-## Le dodici prove
+### Configurazione delle prove
 
-| Prova | Chi gioca | Regola adottata nel prototipo |
+In **Regole delle prove**, apri un gioco per scegliere fonte, filtri, durata, punteggi, penalità e visibilità. Le prove selezionate compaiono per prime. In **Regia manuale** trovi gli stessi comandi sotto il gioco selezionato. **Ripristina valori predefiniti** riguarda solo quel gioco. La visibilità avanzata si salva separatamente.
+
+- **Richiedi conferma avversaria** riguarda il punteggio. Di norma basta il consenso di una squadra avversaria. Disattivando la conferma, la squadra di turno si assegna subito i punti con **Superata** in Parole vietate o **Risposto** nel Disegno, nel Mimo e nella Lettura delle labbra a voce. La cronologia indica **Punti assegnati senza conferma**. Per Mimo e Labbra con risposta scritta il gioco controlla invece il testo.
+- **Conferma disponibilità** permette di attendere tutte le squadre, solo quella di turno o di iniziare automaticamente il conto alla rovescia a preparazione conclusa. L’esecutore deve comunque avviare le prove con carta segreta.
+- **Difficoltà** è una preferenza per ciascuna prova. Per esempio, con Facile – Media le carte difficili vengono dopo quelle facili e medie. A parità di livello la scelta è casuale. I filtri su mazzi, categoria e pubblico restano attivi. Puoi classificare le carte importate da Gestisci mazzi.
+- In **Carte e archivi** scegli una difficoltà specifica oppure **Mista** con percentuali personalizzabili. Il server prepara un livello alla volta, completa i gruppi parziali e mantiene la difficoltà quando rigenera una singola carta. Per i volti le tre fasce corrispondono ai livelli 1–2, 3 e 4–5.
+- Per la **generazione AI** puoi ereditare la difficoltà e il pubblico della partita oppure personalizzarli, indicando tema, periodo, esclusioni e istruzioni. Il tema della prova si aggiunge a quello generale. **Mista** in partita estrae un livello per turno con probabilità 40% facile, 45% media e 15% difficile. I nuovi tentativi dello stesso turno mantengono il livello estratto. **Come la partita** eredita la preferenza generale.
+- I salti di **Parole vietate** cambiano carta. Le finestre di prenotazione da saltare sono una penalità dopo un errore. Nel Morphing il finale si aggiunge alla trasformazione. Nelle altre prove è compreso nella durata.
+- **Indovina la canzone dagli indizi** usa le schede musicali approvate senza accendere il lettore. Le due prove musicali condividono l’archivio e lo storico dei brani.
+
+## Le tredici prove
+
+| Prova | Chi gioca | Regola predefinita |
 | --- | --- | --- |
 | Domande | Tutti | +3 alla squadra di turno, +2 a un'altra, −1 per risposta errata |
-| Parole vietate | Squadra di turno | Chi descrive e tutti gli avversari vedono la carta completa. +1 per successo, −1 per violazione concordata |
+| Parole vietate | Squadra di turno | Carta completa per chi descrive e sui telefoni avversari, esclusa la vista di regia. +1 per successo, −1 per violazione concordata |
 | Disegno | Squadra di turno | Carta e penna oppure un telefono come foglio. Il caposquadra segnala la risposta a voce. +3 con una conferma avversaria |
 | [Indovina cosa disegno](docs/DISEGNI.md) | Tutti | La matita traccia un disegno approvato. La prenotazione lo ferma. Punteggio come nelle domande |
 | Morphing | Tutti | La maschera si trasforma nella foto di un personaggio, un fotogramma al secondo. Una prenotazione ferma fotogramma e timer totale. Resta attivo il solo tempo di risposta |
 | Lettura delle labbra | Squadra di turno | L’esecutore articola in silenzio una frase. +3 per successo |
 | Scova la parola | Tutti | Un indizio e una sola frase nascosta. Ogni passo scopre tutte le occorrenze di una lettera. Punteggio come nelle domande |
-| [Indovina la canzone](docs/PROVA_MUSICALE.md) | Tutti | Usa il [controllo remoto Echo](tools/alexa/README.md) sperimentale o i file locali autorizzati. Prenota e scrivi o detta il titolo |
+| [Indovina la canzone](docs/PROVA_MUSICALE.md) | Tutti | Usa il [controllo remoto Echo](tools/alexa/README.md) sperimentale con Amazon Music. Prenota e scrivi o detta il titolo |
 | Ghigliottina | Tutti | Cinque parole collegate; prenota e proponi la soluzione |
 | Mimo | Squadra di turno | Un giocatore mima un soggetto segreto |
 | Indovina chi sono | Tutti | Cinque indizi progressivi, da 5 a 1 punto alla prenotazione |
+| Indovina la canzone dagli indizi | Tutti | Cinque indizi senza audio, da 5 a 1 punto. Rispondi con il titolo |
 | Metti in ordine | Tutti contemporaneamente | Quattro elementi, una consegna privata per squadra, +3 se l’ordine è esatto |
 
 ### Avvio delle prove di squadra
 
-In **Parole vietate**, **Disegno**, **Mimo** e **Lettura delle labbra**, il server prepara una carta e attende. Solo il telefono destinato all’esecutore mostra **Avvia**. Quando lo preme, la carta si scopre e parte il tempo. Sul tabellone automatico si arriva a questo passaggio dopo le conferme dei telefoni ufficiali e il conto alla rovescia. In manuale basta la preparazione da parte della regia. Per Parole vietate **Avvia** serve solo alla prima carta del turno.
+In **Parole vietate**, **Disegno**, **Mimo** e **Lettura delle labbra**, il server prepara una carta e attende. Nelle istruzioni seguenti, con **Solo regia** è l’organizzatore a premere i comandi dei capisquadra e dei telefoni ufficiali. Per le prove di squadra segui le indicazioni su [come passare il telefono](#passare-il-telefono-per-una-prova-di-squadra). Solo il telefono destinato all’esecutore mostra **Avvia**. Quando lo preme, la carta si scopre e parte il tempo. Sul tabellone automatico si arriva a questo passaggio dopo le conferme dei telefoni ufficiali e il conto alla rovescia. In manuale basta la preparazione da parte della regia. Per Parole vietate **Avvia** serve solo alla prima carta del turno.
 
 ### Disegno
 
@@ -154,7 +182,7 @@ Se il server ha rifiutato una risposta valida, l’organizzatore può scegliere 
 
 Nel riepilogo di una prova valutata dal server, prima del turno successivo, la regia può premere **Ripeti prova**. La regia sceglie così lo stesso gioco per il turno successivo. Si pesca una nuova carta dalla stessa fonte e la rotazione passa alla squadra successiva. Tutte le squadre possono partecipare e i punti precedenti restano acquisiti. Sul tabellone la scelta sostituisce la prova prevista per quel turno e i telefoni ufficiali confermano di nuovo la partenza. Per i mazzi servono carte sufficienti anche per i turni già programmati. Il comando resta disponibile finché il riepilogo è aperto e la partita è in corso.
 
-Il gioco alterna le squadre. Un successo fuori turno non sposta la rotazione. In **Regole delle prove pubbliche** puoi configurare punti da perdere, riaperture da saltare e fase finale. Le regole della partita si possono personalizzare per ciascuna prova. Una richiesta di pausa congela subito i tempi, richiede più della metà delle squadre e costa un punto alla proponente se respinta. L'annullamento richiede il consenso di tutti. La regia può modificare i profili di visibilità per la prova successiva.
+Il gioco alterna le squadre. Un successo fuori turno non sposta la rotazione. In **Regole delle prove** puoi configurare punti da perdere, riaperture da saltare e fase finale. Le regole della partita si possono personalizzare per ciascuna prova. Una richiesta di pausa congela subito i tempi, richiede più della metà delle squadre e costa un punto alla proponente se respinta. L'annullamento richiede il consenso di tutti. La regia può modificare i profili di visibilità per la prova successiva.
 
 [Schermata del telefono](docs/anteprima/quiz-phone.png) · [Schermata della TV](docs/anteprima/quiz-tv.png)
 
@@ -163,26 +191,50 @@ Il gioco alterna le squadre. Un successo fuori turno non sposta la rotazione. In
 Apri **Regia → Carte e archivi** (`/archivi`). Una nuova installazione ha gli archivi vuoti. Dopo un aggiornamento trovi le tue carte, i lotti e le approvazioni precedenti. Il server elimina le sole carte iniziali fornite con le vecchie versioni. Consulta la [procedura di aggiornamento](docs/ESERCIZIO.md#aggiornare-gli-archivi).
 
 1. In **Panoramica** controlla per gioco quante carte puoi usare, quante sono in preparazione e quante attendono la revisione. Il totale disponibile include le carte condivise con te.
-2. In **Generazione** scegli il gioco. Per i lotti AI collega il tuo piano in **Configurazione AI**, imposta tema, difficoltà e pubblico e indica eventuali istruzioni. Puoi seguire il lavoro in **Attività**, mettere in pausa e riprendere un lotto.
-3. In **Revisione** controlla le bozze. In **Gestione mazzi** organizza le carte e verifica quali sono disponibili per il gioco. Per caricare materiale tuo usa **Importa ed esporta** o l'archivio dedicato alle immagini.
-4. In partita scegli la fonte per ogni prova. **Mazzo** usa le carte disponibili nei mazzi scelti. Senza restrizioni sono ammessi tutti i mazzi accessibili per quella fonte. **AI dinamica · ChatGPT** richiede la generazione per la prova imminente. Un errore lascia la prova in attesa, anche se esistono altre carte.
+2. In **Configurazione AI** collega il tuo piano. In **Generazione** scegli il gioco e [aggiungi i lotti alla coda](#coda-di-generazione).
+3. In **Revisione** controlla le bozze. In **Gestione mazzi** organizza le carte e verifica quali sono disponibili. Gli elenchi di generazione, revisione e gestione mostrano direttamente le soluzioni, compresi i nomi dei personaggi e i titoli con gli artisti. Per caricare materiale tuo usa **Importa ed esporta** o l’archivio delle immagini.
+4. In partita scegli la fonte per ogni prova. **Carte in archivio** usa le carte disponibili nei mazzi scelti. Senza restrizioni sono ammessi tutti i mazzi accessibili per quella fonte. **AI dinamica · ChatGPT** richiede la generazione per la prova imminente. Un errore lascia la prova in attesa, anche se esistono altre carte.
 
 | Gioco | Da dove vengono le carte | AI in partita |
 | --- | --- | --- |
 | Domande, Disegno, Lettura delle labbra, Scova la parola, Ghigliottina, Mimo, Metti in ordine | Lotti testuali approvati o carte importate | Sì |
-| Indovina chi sono | Carte a cinque indizi, schede di personaggi approvate oppure **Canzoni dagli indizi** | Sì, per le carte testuali dei personaggi |
+| Indovina chi sono | Carte a cinque indizi, schede di personaggi approvate | Sì, per le carte testuali dei personaggi |
 | Parole vietate | Soggetto e cinque divieti, da lotti approvati o importazione JSON. Prevedi più carte per turno per successi, violazioni e salti | No |
+| Indovina la canzone dagli indizi | Schede musicali approvate | No |
 | [Indovina cosa disegno](docs/DISEGNI.md) | Disegni AI preparati e approvati in archivio | No |
 | [Morphing](docs/MORPHING.md) | Maschera neutra e foto attive dei Personaggi approvati | No |
-| [Indovina la canzone](docs/PROVA_MUSICALE.md) | Schede musicali approvate o brani del lettore | Sì, per scegliere un brano dal lettore o proporre titolo e artista per Echo |
+| [Indovina la canzone](docs/PROVA_MUSICALE.md) | Schede musicali approvate | Sì, per proporre titolo e artista per Echo |
 
-Ogni proposta AI passa dai controlli della prova prima della revisione e al termine. Il revisore riceve le regole da correggere, senza mostrare le soluzioni in archivio. Per i disegni con verifica visiva il riconoscimento resta alla cieca. Le varianti equivalenti vengono accorpate. Se una proposta viene scartata il server può richiedere sostituzioni al piano personale, fino a tre tentativi consecutivi senza carte nuove. Una carta salvata azzera il conteggio. Errori di accesso, rete o quota mettono subito il lotto in pausa.
+### Coda di generazione
 
-Per togliere un lotto fermato o concluso senza carte approvate, selezionalo nel filtro **Lotto**, premi **Elimina lotto** e controlla il numero di bozze prima di confermare. Si eliminano definitivamente anche quelle nascoste dai filtri. I lotti in corso o in pausa e quelli con carte approvate sono protetti. Per i personaggi puoi rimuovere dalla cronologia i lotti annullati rimasti vuoti.
+1. Scegli da **1 a 1.000 carte** per lotto, con 100 come valore iniziale. Il paese di riferimento è l’Italia. Indica pubblico, tema e visibilità dopo l’approvazione. I gestori abilitati possono condividere le carte con tutte le regie.
+2. Scegli una difficoltà fissa oppure **Mista**. Le percentuali iniziali sono 40% facile, 45% media e 15% difficile. Puoi cambiarle purché sommino a 100. Per 20 carte corrispondono a 8 facili, 9 medie e 3 difficili. Per le quantità frazionarie il server assegna i posti residui ai resti maggiori.
+3. Premi **Aggiungi alla coda**. Puoi inserire altri lotti dello stesso gioco o di giochi diversi. In **Coda di generazione** il server ne prepara uno alla volta per organizzatore. Puoi chiudere la regia. Con il connettore locale, lascia il PC acceso e il programma aperto.
+4. Usa **Su**, **Giù**, **Modifica** ed **Elimina** per i lotti ancora da avviare. **Duplica** aggiunge un nuovo lotto con le stesse impostazioni. **Pausa lotto** lascia proseguire gli altri. **Pausa coda** sospende l’intera sequenza. **Ferma e conserva le carte** e **Ferma tutta la coda** chiudono definitivamente i lavori interessati conservando i risultati. **Ferma tutta la coda** include i lotti parziali anche delle serie precedenti. Una richiesta già inviata può consumare il piano.
 
-Per **Parole vietate** il server prepara gruppi di massimo sei carte. Se una carta è duplicata o non rispetta le regole, salva le altre bozze valide e chiede solo quelle mancanti alla stessa difficoltà. Dopo tre gruppi consecutivi senza nuove carte il lotto va in pausa. Anche per un lotto avviato prima dell’aggiornamento, scegli **Riprendi lotto** per proseguire con le bozze e le approvazioni già salvate. **Ferma e conserva le carte** chiude definitivamente il lotto.
+Con il [connettore aggiornato](tools/plus/README.md#pianificazione-dei-lotti) il server pianifica i soggetti per difficoltà, fino a 120 proposte per volta. Per limitare i doppioni può inviare al modello fino a 2.000 sintesi da escludere, comprese le risposte. Il revisore stima la difficoltà rispetto al pubblico senza conoscere il livello richiesto. Pianificazione, generazione, revisione e sostituzioni consumano la disponibilità del piano. Le richieste di partita hanno precedenza alla fine della chiamata in corso.
 
-Per **Disegno** si genera il soggetto che il giocatore deve disegnare. Per **Indovina cosa disegno** si preparano i tratti che verranno mostrati durante la prova. Per i [lotti di personaggi](docs/MORPHING.md#preparare-un-lotto-di-personaggi), se le proposte fotografiche non sono adatte scegli **Solo senza foto → Carica una foto**. Verifica volto e diritti prima di approvare.
+Il server conserva le bozze valide di ogni gruppo. Dopo tre tentativi consecutivi senza nuove carte il lotto diventa **Parziale** e la coda prosegue. Puoi usare **Riprendi lotto** per le carte mancanti. Per un problema di rete o di quota controlla **Nuovo tentativo previsto**. Se manca l’accesso, verifica il collegamento in **Configurazione AI** e premi **Riprendi coda**.
+
+### Approvazione a fine coda
+
+Ogni nuova carta nasce in bozza. Puoi controllarla subito con **Rivedi carte**. Per approvare in blocco, attendi che tutti i lotti della stessa coda siano completati, parziali o fermati. Riprendi o ferma gli eventuali lotti in pausa.
+
+In **Coda di generazione → Cronologia** scegli la **Coda conclusa**. Con **Applica a** seleziona tutta la coda o un lotto. Il riepilogo mostra carte richieste, generate, approvate, in bozza e segnalate. In **Segnalazioni** leggi i motivi e seleziona la soluzione per passare alla singola carta.
+
+| Scelta | Effetto dopo la conferma |
+| --- | --- |
+| Manuale | Lascia le bozze invariate. Apri **Rivedi bozze** e approva una carta alla volta. |
+| Automatica | Approva tutte le bozze idonee, comprese quelle con espressioni di incertezza o senza conferma del brano su Amazon Music. |
+| Selettiva | Approva le bozze idonee prive di segnalazioni e lascia le altre alla revisione manuale. |
+
+La scelta vale solo per i risultati esaminati. Se cambiano, premi **Aggiorna riepilogo**. Le carte modificate in bozza, ritirate o rigenerate e i disegni dei lotti fermati richiedono una decisione individuale. I controlli di validità, duplicati e permessi restano attivi. Per i [personaggi con foto](docs/MORPHING.md#preparare-un-lotto-di-personaggi) scegli e verifica sempre il ritratto e conferma i diritti. La ricerca di espressioni dubbie non verifica i fatti. Controlla le risposte prima di usare il mazzo.
+
+Per rimuovere un lotto testuale, musicale o di disegni concluso, parziale o fermato senza approvazioni, selezionalo nel filtro **Lotto** e premi **Elimina lotto**. La conferma elimina definitivamente anche le bozze escluse dai filtri. Termina prima gli eventuali ridisegni.
+
+### Statistiche delle carte
+
+Per le carte d’archivio usate nelle partite reali il server registra gli esiti a turno concluso, il tempo di gioco e gli indizi mostrati dove previsti. In **Parole vietate** conta separatamente ogni carta, anche se saltata. Le simulazioni e i turni annullati sono esclusi. Le [statistiche aggregate](docs/ESERCIZIO.md#statistiche-delle-carte) non modificano la difficoltà impostata.
 
 ### Guidare le prossime prove
 

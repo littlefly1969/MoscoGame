@@ -2,46 +2,56 @@ const assert = require('node:assert/strict');
 
 const title = 'Girasoli notturni';
 const artist = 'Rita Nuvola';
-const button = (page, name) => page.getByRole('button', { name, exact: true });
+const {randomUUID} = require('node:crypto');
+const {localConnector} = require('./deck-fixtures.cjs');
 
-// Original low-volume 440 Hz tone, mono PCM16, entirely in memory.
-function wav() {
-  const hz = 8000, samples = hz * 35;
-  const bytes = Buffer.alloc(44 + samples * 2);
-  bytes.write('RIFF');
-  bytes.writeUInt32LE(bytes.length - 8, 4);
-  bytes.write('WAVEfmt ', 8);
-  bytes.writeUInt32LE(16, 16);
-  bytes.writeUInt16LE(1, 20);
-  bytes.writeUInt16LE(1, 22);
-  bytes.writeUInt32LE(hz, 24);
-  bytes.writeUInt32LE(hz * 2, 28);
-  bytes.writeUInt16LE(2, 32);
-  bytes.writeUInt16LE(16, 34);
-  bytes.write('data', 36);
-  bytes.writeUInt32LE(samples * 2, 40);
-  for (let i = 0; i < samples; i++)
-    bytes.writeInt16LE(Math.round(600 * Math.sin(2 * Math.PI * 440 * i / hz)), 44 + i * 2);
-  return { name: title + ' - ' + artist + '.wav', mimeType: 'audio/wav', buffer: bytes };
-}
-
-async function registerPlayer(host,audio) {
+// Synthetic Echo with real pairing and playback receipts. No Amazon traffic.
+async function registerEcho(host,device) {
+  await host.getByLabel('Nome della partita').waitFor();
   const origin = new URL(host.url()).origin;
-  await host.getByText('Le mie risorse', { exact: true }).click();
-  await host.getByRole('navigation', {name:'Risorse della regia'}).getByRole('button',{name:'Lettori audio',exact:true}).click();
-  await host.getByLabel('Nome del lettore').fill('Salotto');
-  await button(host, 'Registra lettore').click();
-  const token = await host.getByLabel('Codice del lettore').inputValue();
-
-  await audio.goto(origin + '/audio');
-  await audio.getByLabel('Codice del lettore').fill(token);
-  await audio.getByLabel('Brani locali').setInputFiles(wav());
-  const [catalog] = await Promise.all([
-    audio.waitForRequest('**/api/player/catalog'), button(audio, 'Attiva lettore').click(),
-  ]);
-  assert.deepEqual(catalog.postDataJSON(), { tracks: [{ title, artist, durationMs: 35000 }] });
-  await audio.getByText('Pronto a suonare', { exact: true }).waitFor();
-  return token;
+  const post = async (page,path,data,headers={}) => {
+    const response = await page.request.post(origin+'/api/'+path,{data,headers:{'X-Mosco':'1',...headers}});
+    assert.ok(response.ok(),path+' '+response.status());
+    return response.json();
+  };
+  const chat = await localConnector(host);
+  await post(host,'prepared/song',{target:1,scope:'private',audience:'Famiglie',difficulty:0});
+  const job = await chat.nextJob();
+  assert.equal(job.game,'songbook');
+  await chat.reply(job,{title,artist,difficulty:job.difficulty,year:1993,genre:'Pop',
+    clues:['Un successo estivo','Una melodia al pianoforte','Pubblicata negli anni novanta',
+      'Un viaggio al tramonto','Il video fu girato a Torino'],facts:['Incisa in una piccola sala di registrazione.']});
+  let card;
+  for(let i=0;i<60 && !card;i++){
+    await host.waitForTimeout(100);
+    [card] = (await (await host.request.get(origin+'/api/prepared/song')).json()).cards;
+  }
+  assert.ok(card);
+  await post(host,'prepared/song/card/'+card.id+'/approve',{revision:card.revision});
+  const echo = await post(host,'echo',{name:'Telecomando sala'});
+  const {token} = await post(device,'echo/activate',{}, {Authorization:'Bearer '+echo.token});
+  const headers = {Authorization:'Bearer '+token,'X-Mosco-Player':randomUUID(),'X-Mosco-Output':'Salotto'};
+  const states = [];
+  let failure;
+  async function poll(){
+    if(device.isClosed()) return;
+    try {
+      const {command,window,activity,trackId,positionMs,song} = await post(device,'player/poll',{},headers);
+      const state = {play:'playing',resume:'playing',pause:'paused',stop:'stopped'}[command];
+      if(state) {
+        assert.equal(song.title,title);
+        await post(device,'player/ack',{window,activity,trackId,positionMs,state},headers);
+        states.push(state);
+      }
+      setTimeout(poll,260).unref();
+    } catch (error) { failure=error; }
+  }
+  await poll();
+  return {id:echo.id,async wait(state){
+    for(let i=0;i<45 && !states.includes(state) && !failure;i++) await host.waitForTimeout(100);
+    if(failure) throw failure;
+    assert.ok(states.includes(state),state);
+  }};
 }
 
-module.exports = {title,wav,registerPlayer};
+module.exports={title,registerEcho};

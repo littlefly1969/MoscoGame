@@ -11,9 +11,14 @@ internal abstract class GameModule(string key, int seconds, int responseSeconds)
     public virtual bool Matches(Card card, string submission) =>
         AnswerMatching.Matches(submission, card.Variants.Prepend(card.Answer));
 
-    public virtual bool CanCredit(Match match) => !string.IsNullOrWhiteSpace(match.Submission) && !match.TimedOut;
+    public virtual bool CanCredit(Match match) => (Engine.Spoken(match) || !string.IsNullOrWhiteSpace(match.Submission)) && !match.TimedOut;
 
     public abstract void Accept(Match match, Proposal proposal, string actorId, DateTimeOffset now, Card? nextCard);
+
+    protected static string CreditReason(Match match,string reason) =>
+        match.ActiveTrial?.Confirm!=false ? reason :
+        match.Game is "words" or "draw" || Engine.Spoken(match)
+            ? "Punti assegnati senza conferma" : "Risposta verificata dal gioco";
 
     protected static VisibilityRule Rule(string content, string audience, string phase = "*") =>
         new() { Content = content, Audience = audience, Phase = phase };
@@ -23,7 +28,7 @@ internal sealed class WordsModule() : GameModule("words", 60, 10)
 {
     public const int DefaultPasses = 3;
     public override int Passes => DefaultPasses;
-    // The executor reports an oral answer. Only an opposing official can confirm it.
+    // The executor reports an oral answer. Confirmation, when enabled, is by an opponent.
     public override bool CanCredit(Match match) => !match.TimedOut;
     public override IReadOnlyList<VisibilityRule> Visibility { get; } =
     [
@@ -37,8 +42,8 @@ internal sealed class WordsModule() : GameModule("words", 60, 10)
         var time = Engine.HasWordTime(match,now);
         var selected = time ? Engine.SelectNextWord(match, nextCard) : null;
         var correct = proposal.Value == "correct";
-        Engine.AddScore(match, proposal.SubjectTeamId, correct ? 1 : -1,
-            correct ? "Parola indovinata" : "Violazione concordata", actorId, isResult: true);
+        Engine.AddScore(match, proposal.SubjectTeamId, correct ? match.ActiveTrial?.Points ?? 1 : -(match.ActiveTrial?.Violation ?? 1),
+            correct ? CreditReason(match,"Parola indovinata") : "Violazione concordata", actorId, isResult: true);
         if (time) Engine.NextWord(match, now, selected);
         else Engine.Close(match,"timeLimit",now);
     }
@@ -57,7 +62,7 @@ internal abstract class TeamClueModule(string key, int seconds, string reason) :
     {
         if (proposal.Value == "correct")
         {
-            Engine.AddScore(match, proposal.SubjectTeamId, 3, reason, actorId, isResult: true);
+            Engine.AddScore(match, proposal.SubjectTeamId, match.ActiveTrial?.Points ?? 3, CreditReason(match,reason), actorId, isResult: true);
         }
 
         Engine.Close(match, proposal.Value, now);
@@ -78,7 +83,7 @@ internal abstract class ProgressiveModule(string key, int seconds, int responseS
     public override IReadOnlyList<VisibilityRule> Visibility { get; } =
         [Rule("prompt", "all"), Rule("answer", "all", "closed"), Rule("submission", "all")];
 
-    protected virtual int Points(Match match, string teamId) => teamId == match.CurrentTeamId ? 3 : 2;
+    protected virtual int Points(Match match, string teamId) => teamId == match.CurrentTeamId ? match.ActiveTrial?.Points ?? 3 : match.ActiveTrial?.OtherPoints ?? 2;
 
     public sealed override bool CanCredit(Match match) => false;
 

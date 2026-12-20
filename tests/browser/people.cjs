@@ -19,10 +19,7 @@ async function run() {
   };
   const button = name => page.getByRole('button',{name,exact:true});
   async function open() {
-    await page.goto('/regia');
-    await page.getByText('Le mie risorse',{exact:true}).click();
-    await page.getByRole('navigation', {name:'Risorse della regia'}).getByRole('button',{name:'Lotti personaggi',exact:true}).click();
-    await page.getByText('Gestione personaggi',{exact:true}).click();
+    await page.goto('/archivi?view=people');
   }
   try {
     await post('/api/register',{name:'Prova-'+randomUUID().slice(0,8),password:randomUUID()});
@@ -34,10 +31,10 @@ async function run() {
     await page.getByLabel('Carte da approvare').fill('1');
     const [submission] = await Promise.all([
       page.waitForRequest(req=>req.url().endsWith('/api/people') && req.method()==='POST'),
-      button('Prepara il lotto').click()
+      button('Aggiungi alla coda').click()
     ]);
     assert.equal('alternativeSources' in submission.postDataJSON(),false);
-    await page.getByText(/Wikipedia e Wikimedia Commons/).first().waitFor();
+    await page.getByText('Lotto aggiunto alla coda.',{exact:true}).waitFor();
     let job;
     for (let i=0; i<80 && !job; i++) {
       job=(await poll()).job;
@@ -51,7 +48,7 @@ async function run() {
     await open();
     await page.getByLabel('Carica una foto').waitFor();
     await button('Riprova dalla prima pagina').waitFor();
-    await button('Sospendi').click();
+    await page.getByText('Stella Verde',{exact:true}).first().waitFor();
     const recover=button('Riprova le foto mancanti (1) e riprendi');
     await recover.waitFor();
     page.once('dialog',dialog=>dialog.accept());
@@ -60,7 +57,6 @@ async function run() {
       recover.click()
     ]);
     assert.equal((await recovery.json()).count,1);
-    await button('Sospendi').waitFor();
     await button('Solo senza foto (1)').click();
     await button('Mostra tutte le schede').waitFor();
     await page.getByLabel('Carica una foto').waitFor();
@@ -84,7 +80,7 @@ async function run() {
     assert.ok(await button('Approva e continua').isDisabled());
     await page.getByLabel(/Ho il consenso/).check();
     await button('Approva e continua').click();
-    await page.getByText(/Lotto completato/).waitFor();
+    await page.getByText(/Lotto completato · 1 approvata/).waitFor();
     const [item] = await (await page.request.get('/api/people/approved')).json();
     assert.equal(item.name,person.name);
     assert.ok(item.hasPhoto && item.active);

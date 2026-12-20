@@ -15,7 +15,7 @@ src=$(cd "$(dirname "$0")" && pwd -P)
 image_id=$(docker image inspect --format '{{.Id}}' "$image")
 [[ $image_id =~ ^sha256:[0-9a-f]{64}$ ]] || die 'Immagine assente.'
 # Validate the new Compose definition against the existing environment before writing.
-files=(compose.yaml transport-http.yaml transport-tls.yaml run.sh echo.sh echo-native.sh)
+files=(compose.yaml transport-http.yaml transport-tls.yaml run.sh echo.sh echo-native.sh reset-content.sh reset-content.sql)
 for file in "${files[@]}"; do
     [[ -s $src/$file && ! -L $src/$file ]] || die "File di rilascio mancante: $file"
 done

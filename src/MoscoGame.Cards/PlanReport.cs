@@ -40,7 +40,7 @@ public sealed record PlanReport(string Model, string Stage, string Reason,
             Reason == "invalid" && WordIssue.IsValid()) &&
         (CardIssue == null || Issue == null && DrawingIssue == null && WordIssue == null && !success &&
             Stage == "validate" && Reason == "invalid" && CardIssue.IsValid()) &&
-        Model == model && TotalMs is >= 0 and <= 120000 &&
+        Model == model && TotalMs is >= 0 and <= 240000 &&
         GenerationMs is not < 0 && ReviewMs is not < 0 &&
         (GenerationMs ?? 0) <= TotalMs && (ReviewMs ?? 0) <= TotalMs - (GenerationMs ?? 0) &&
         (ReviewMs == null || GenerationMs != null) &&

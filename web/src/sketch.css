@@ -4,8 +4,6 @@
 .sketch-archive details { border:1px solid var(--line); padding:1rem; border-radius:1rem; }
 .sketch-archive summary { color:var(--lemon); cursor:pointer; font-weight:700; }
 .sketch-archive details[open] summary { margin-bottom:1rem; }
-.sketch-archive label.sketch-check { display:flex; gap:.6rem; align-items:center; flex-direction:row; }
-.sketch-archive .sketch-check input { width:1.2rem; height:1.2rem; min-height:0; }
 .sketch-archive [role=alert] { color:var(--coral); }
 .sketch-archive [role=status] { color:var(--mint); }
 .sketch-archive [role=status]:empty { display:none; }
@@ -20,6 +18,4 @@
   .tv-game .content-sketch[data-phase=closed] { grid-template-columns:minmax(0,2fr) minmax(0,1fr); align-items:center; }
   .tv-game .content-sketch[data-phase=closed] .sketch-canvas { width:min(100%,68vh); }
 }
-.sketch-archive .sketch-bulk-confirm { border-top: 1px solid var(--line); padding-top: 1rem; }
-.sketch-archive .sketch-search { border-top: 1px solid var(--line); padding-top: 1rem; }
 .sketch-archive .sketch-source { min-width: 0; overflow-wrap: anywhere; }

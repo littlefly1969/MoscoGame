@@ -7,28 +7,28 @@ Il Morphing parte sempre dalla stessa maschera neutra e arriva alla fotografia d
 1. Scegli **Morphing** in regia manuale o nel tabellone. Verifica quanti personaggi sono disponibili. Puoi restringere la scelta per mazzo, ambito e categoria.
 2. Se il numero è insufficiente, controlla i filtri. In **Schede approvate** puoi attivare, aggiungere o sostituire la foto. Per un ritaglio corretto allinea i cinque punti a occhi, naso, bocca e mento.
 3. Il server esclude i nomi già usciti nel Morphing della partita. Ordina i candidati per vicinanza alla difficoltà richiesta e pertinenza al tema e al pubblico. A parità di criteri la scelta è casuale.
-4. Prima di partire il tabellone conta i personaggi diversi necessari per i turni assegnati. Se una foto viene ritirata durante la preparazione, verifica la disponibilità e premi **Riprova**. Ogni telefono ufficiale conferma **Sono pronto** prima del conto alla rovescia.
+4. Prima di partire il tabellone conta i personaggi diversi necessari per i turni assegnati. Se una foto viene ritirata durante la preparazione, verifica la disponibilità e premi **Riprova**. Ogni telefono ufficiale conferma **Sono pronto** prima del conto alla rovescia. In **Solo regia** l’organizzatore registra le conferme e le azioni delle squadre.
 
 Il server prepara l’intera sequenza prima di avviare il timer. Con 30 fotogrammi e 10 secondi finali si giocano 40 secondi. Il primo fotogramma mostra la maschera e il trentesimo mostra la foto, che resta visibile durante il finale.
 
-TV e telefoni mostrano lo stesso fotogramma. Solo il telefono ufficiale di una squadra ammessa può prenotarsi e scrivere la risposta. Il server la confronta con il nome e le varianti della scheda e assegna i punti se è corretta.
+TV e telefoni mostrano lo stesso fotogramma. Le squadre ammesse si prenotano e inviano la risposta tramite telefono ufficiale o regia, secondo la modalità scelta. Il server la confronta con il nome e le varianti della scheda e assegna i punti se è corretta.
 
 ## Preparare un lotto di personaggi
 
 1. Apri **Regia → Carte e archivi → Configurazione AI** e controlla che il collegamento sia online. Il profilo sul server continua a lavorare con il browser e il PC spenti. Se usi il connettore locale, aggiornalo e tienilo acceso.
-2. In **Carte e archivi → Personaggi** indica il numero di approvazioni desiderate (da 1 a 200, predefinito 100). Scegli archivio personale o, per i gestori abilitati, globale. Puoi scegliere un modello fra quelli del collegamento sul server. Il connettore locale usa il proprio modello.
-3. Imposta pubblico, difficoltà del volto da 1 a 5 o mista, categoria, epoca, nazionalità e richieste libere. Puoi modificare anche le istruzioni di base. **Prepara il lotto** avvia il lavoro. Per una prima verifica usa un lotto da due carte.
+2. In **Carte e archivi → Personaggi → Nuovo lotto di personaggi con foto** indica quante schede preparare, da 1 a 1.000, con 100 come valore iniziale. Scegli la visibilità dopo l’approvazione e il modello disponibile sul tuo piano.
+3. Imposta pubblico, categoria, epoca, nazionalità e indicazioni. Scegli la difficoltà del volto da 1 a 5 o **Mista**. Con il connettore aggiornato la ripartizione iniziale è 40% facile (livelli 1–2), 45% media (3) e 15% difficile (4–5). Puoi modificare le tre percentuali mantenendo il totale al 100%. Premi **Aggiungi alla coda**.
 4. Scegli una proposta dal menu. Esamina le foto, visita la fonte e verifica identità, autore e licenza. Il punteggio stima la qualità per il ritaglio. Puoi richiedere altre foto o caricarne una. Correggi i punti, prova la trasformazione dalla maschera neutra e verifica biografia, risposte e indizi. Il mento è stimato. Il riconoscimento automatico della persona non viene eseguito.
-5. **Salva dati in bozza** mantiene le correzioni testuali. Se cambi nome riparte la ricerca. Salva prima di rimandare una proposta o cambiare scheda. Foto locali e ritocchi al ritaglio vengono inviati solo per l’anteprima e l’approvazione. La conferma dei diritti si applica al singolo ritratto. **Approva e continua** o Ctrl/⌘ + Invio pubblica la carta in una transazione. **Rimanda** sposta la proposta in fondo e **Scarta e sostituisci** ne richiede una nuova. L’obiettivo conta solo le approvazioni.
+5. **Salva dati in bozza** mantiene le correzioni testuali. Se cambi nome riparte la ricerca. Salva prima di rimandare una proposta o cambiare scheda. Foto locali e ritocchi al ritaglio vengono inviati solo per l’anteprima e l’approvazione. La conferma dei diritti si applica al singolo ritratto. **Approva e continua** o Ctrl/⌘ + Invio pubblica la carta in una transazione. **Rimanda** sposta la proposta in fondo. **Scarta e sostituisci** richiede una nuova scheda e rimette in coda un lotto già completato. Nei lotti parziali o fermati **Scarta** rimuove la proposta senza riavviare il lavoro.
 6. In **Schede approvate** puoi rivedere e correggere descrizione e indizi. Il Morphing usa la foto della scheda. **Indovina chi sono** usa i cinque indizi, dal più difficile al più facile. I due giochi condividono il mazzo del personaggio.
 
 L’anteprima del lotto usa 10 fotogrammi, uno al secondo. Rimane sul volto finale finché non scegli **Rivedi anteprima**.
 
 ### Come funziona la coda
 
-PostgreSQL conserva un lotto attivo per organizzatore, le proposte, le alternative e lo stato di revisione. Puoi sospendere e riprendere il lavoro. La sospensione non interrompe una chiamata esterna già partita. Dopo il riavvio il server riprende dalla prima operazione non salvata, che può comportare una nuova chiamata. Annullando elimini solo le schede in sospeso e scartate. Le approvazioni restano valide.
+I personaggi entrano nella stessa [coda di generazione](../README.md#coda-di-generazione) delle altre prove. Il server prepara fino a quattro schede per volta e avvia la ricerca delle foto. Quando ha raggiunto il numero di schede richiesto e terminato le ricerche, passa al lotto successivo anche se mancano ritratti o approvazioni. **Ferma e conserva le carte** mantiene schede, foto disponibili e approvazioni.
 
-Il piano ChatGPT personale produce e rivede fino a quattro schede per volta con due chiamate distinte. Riceve i criteri e fino a 200 nomi recenti dello stesso organizzatore da escludere. Non riceve foto o credenziali del gioco. Il server confronta i nomi normalizzati con l’archivio e le proposte del lotto. Pseudonimi e omonimie richiedono un controllo umano. Dopo tre gruppi di soli doppioni o un errore del connettore il lotto si sospende. Riprendi dopo avere verificato il piano. I criteri restano fissi per il lotto.
+Le schede con foto richiedono sempre la verifica individuale del ritratto e dei diritti, anche scegliendo l’approvazione automatica o selettiva della coda. Le immagini restano fuori dalle richieste a ChatGPT. Il controllo dei nomi e degli alias aiuta a evitare doppioni. Verifica personalmente omonimie e pseudonimi.
 
 ### Ricerca delle foto per lotto
 
@@ -38,7 +38,7 @@ Se manca un ritratto, il lotto passa al personaggio successivo. Usa **Solo senza
 
 **Cerca altre foto** prova la pagina successiva. **Riprova dalla prima pagina** ricomincia la ricerca. Se non trova ritratti adatti conserva le precedenti proposte per lo stesso nome. Cambiare nome azzera le foto proposte.
 
-Per i lotti in pausa, **Riprendi** continua dalla coda salvata. **Riprova le foto mancanti e riprendi** rimette in coda anche le ricerche concluse senza foto. Conserva le schede, le immagini già trovate e le approvazioni. Le schede passate esplicitamente al caricamento manuale restano tali.
+Per i lotti in pausa, **Riprendi lotto** continua dalla coda salvata. Nei lotti in pausa, completati o parziali usa **Recupera le foto mancanti** per ripetere le ricerche concluse senza foto. Il server conserva le schede, le immagini già trovate e le approvazioni. Le schede passate esplicitamente al caricamento manuale restano tali.
 
 Aggiorna insieme i servizi `game` e `faces`. Il servizio foto usa Python, OpenCV e YuNet. Non servono un browser sul server o credenziali per le immagini.
 
@@ -46,7 +46,7 @@ Aggiorna insieme i servizi `game` e `faces`. Il servizio foto usa Python, OpenCV
 
 Le schede personali sono disponibili al loro proprietario. Quelle globali sono accessibili a tutti gli organizzatori. Può pubblicarle un gestore abilitato agli inviti, indicando fonte e licenza. La selezione durante la partita avviene sul server di gioco. Le foto restano fuori dalle richieste a ChatGPT.
 
-Al primo aggiornamento il database collega ogni scheda alla foto corrispondente per identificativo, proprietario e ambito. Se esistono più foto compatibili, la scheda resta in attesa di una scelta esplicita. Apri **Schede approvate**, scegli il personaggio contrassegnato con **Senza foto** e usa **Aggiungi foto**. Le immagini storiche restano nel database. Una foto disattivata si può riattivare dalla scheda.
+Al primo aggiornamento il database collega ogni scheda alla foto corrispondente per identificativo, proprietario e ambito. Se esistono più foto compatibili, la scheda resta in attesa di una scelta esplicita. Apri **Schede approvate**, scegli il personaggio contrassegnato con **Senza foto** e usa **Aggiungi foto**. Le immagini storiche restano nel database. Disattivare la foto esclude la scheda sia dal Morphing sia dagli indizi. Per riabilitarla scegli **Attiva foto**.
 
 ## Regole della partita
 

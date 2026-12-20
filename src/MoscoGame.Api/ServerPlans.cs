@@ -29,7 +29,7 @@ public sealed class ServerPlans : IDisposable
             }
         };
         http=new HttpClient(handler){BaseAddress=new Uri("http://localhost/"),
-            Timeout=TimeSpan.FromSeconds(90),MaxResponseContentBufferSize=256*1024};
+            Timeout=TimeSpan.FromSeconds(245),MaxResponseContentBufferSize=1024*1024};
     }
 
     private static Fault Offline()=>new(503,"Servizio ChatGPT del server non disponibile.");
@@ -40,7 +40,7 @@ public sealed class ServerPlans : IDisposable
         try
         {
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(action switch {"generate"=>90,"finish"=>50,"models"=>12,"revoke"=>35,_=>5}));
+            timeout.CancelAfter(TimeSpan.FromSeconds(action switch {"generate"=>240,"finish"=>50,"models"=>12,"revoke"=>35,_=>5}));
             using var response=await http.PostAsJsonAsync(action,input,timeout.Token);
             if (!response.IsSuccessStatusCode)
             {
@@ -110,25 +110,63 @@ public sealed partial class ChatLink
         var game=job.Game;
         if(job.Model!="" && job.Model!=model) throw new InvalidOperationException();
         var people=job.People;
-        if (value.ValueKind!=JsonValueKind.Object || value.GetRawText().Length>PlanCards.MaxOutputChars(people) ||
+        if (value.ValueKind!=JsonValueKind.Object || value.GetRawText().Length>PlanCards.MaxOutputChars(people,job.Editorial) ||
             string.IsNullOrWhiteSpace(model) || model.Length>160 || model.Any(char.IsControl))
             throw new InvalidOperationException();
+        if(job.Editorial is {PlanCount:>0} planning)
+        {
+            if((job.People?.Model ?? job.Sketch?.Model ?? job.Songbook?.Model) is {Length:>0} selected && selected!=model)
+                throw new InvalidOperationException();
+            return new([],model,Topics:planning.ReadPlan(value,game));
+        }
+        if(job.Editorial is {Count:>1} groupRequest && PlanCards.IsTextGame(game) && game!="words")
+        {
+            if(!value.TryGetProperty("cards",out var cards) || cards.ValueKind!=JsonValueKind.Array ||
+                cards.GetArrayLength()>groupRequest.Count) throw new CardRuleException("fields");
+            var result=new List<Card>();
+            var seen=new HashSet<string>();
+            var answers=new HashSet<string>();
+            foreach(var entry in cards.EnumerateArray())
+            {
+                try
+                {
+                    var item=PlanCards.ParseGenerated(game,entry.GetRawText()).Single();
+                    if(!groupRequest.Allows(game,item.Answer) || !seen.Add(CardService.Fingerprint(item)) ||
+                        !answers.Add(PersonSheet.Key(item.Answer))) continue;
+                    item.Id=Identity.Id();
+                    result.Add(item);
+                }
+                catch(Exception e) when(e is InvalidOperationException or JsonException or ArgumentException or FormatException) { }
+            }
+            if(result.Count==0) throw new CardRuleException("fields");
+            return new(result,model);
+        }
         if (game=="people" && people!=null)
         {
             if (people.Model.Length>0 && people.Model!=model) throw new InvalidOperationException();
             var group=PersonSheet.ReadDelivery(value,people);
-            return new([],model,group.People,Skipped:group.Skipped);
+            var accepted=group.People.Where(c=>job.Editorial?.Allows(game,c.Name)!=false &&
+                (job.Editorial is not {FaceDifficulty:>0} p || p.FaceDifficulty==c.Difficulty)).ToArray();
+            if(accepted.Length==0 && group.People.Length>0) throw new CardRuleException("fields");
+            return new([],model,accepted,Skipped:group.Skipped);
         }
         if (game=="songbook" && job.Songbook is {} request)
         {
             if (request.Model.Length>0 && request.Model!=model) throw new InvalidOperationException();
-            return new([],model,Song:SongSheet.Read(value,request,job.Profile.Difficulty));
+            var song=SongSheet.Read(value,request,job.Profile.Difficulty);
+            if(job.Editorial?.Allows(game,song.Title,song.Artist)==false) throw new CardRuleException("songMetadata");
+            return new([],model,Song:song);
         }
         if(job.Sketch?.Model is {Length:>0} drawingModel && drawingModel!=model) throw new InvalidOperationException();
         var parsed=job.Words is {} words
             ? WordBatch.Inspect(value.GetRawText(),words).RequireCards().Take(words.Count).ToList()
-            : PlanCards.ParseGenerated(game,value.GetRawText(),job.Choices.Select(t=>t.Id));
-        if (game!="music") foreach (var card in parsed) card.Id=Identity.Id();
+            : PlanCards.ParseGenerated(game,value.GetRawText());
+        if(job.Editorial is {} requestDetails)
+        {
+            parsed.RemoveAll(c=>!requestDetails.Allows(game,c.Answer));
+            if(parsed.Count==0) throw new CardRuleException("fields");
+        }
+        foreach (var card in parsed) card.Id=Identity.Id();
         return new(parsed,model);
     }
 
@@ -137,7 +175,7 @@ public sealed partial class ChatLink
         var p=job.Profile;
         var result=await server.Call<ServerResult>("generate",new {id=Binding(actor,digest),
             job=new {job.Id,job.Game,p.Topic,p.Difficulty,p.Audience,p.AdultsOnly,p.ExplicitContent,
-                job.Instructions,job.Choices,job.People,job.Sketch,job.Songbook,job.Model,job.Words}},ct);
+                job.Instructions,job.Choices,job.People,job.Sketch,job.Songbook,job.Model,job.Words,job.Editorial}},ct);
         if (!result.Reviewed || await Digest(actor)!=digest)
             throw new Fault(503,"Collegamento ChatGPT cambiato o verifica non completata.");
         try { return ValidateResult(job,result.Card,result.Model) with { Report=result.Report }; }
@@ -167,7 +205,8 @@ public sealed partial class ChatLink
         }
         catch (Exception ex) when (ex is InvalidOperationException or JsonException or ArgumentException or FormatException)
         {
-            throw new Fault(503,"Controlla il modello e il formato della risposta del connettore.");
+            throw new Fault(503,"Controlla il modello e il formato della risposta del connettore.")
+                {Report=job.Editorial==null?null:new PlanReport(result.Model,"validate","format",null,null,0)};
         }
     }
 

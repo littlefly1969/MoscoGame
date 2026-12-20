@@ -11,7 +11,7 @@ public sealed partial class Rooms
     private record ExportSet(string[] Ids);
     private record ImportSet(string Deck,JsonElement[] Cards);
     private record MoveCards(string Deck,string[] Ids);
-    private record EditImport(string Id,int Revision,JsonElement? Card=null);
+    private record EditImport(string Id,int Revision,JsonElement? Card=null,int? Difficulty=null);
     private static bool ValidName(string? name)=>!string.IsNullOrWhiteSpace(name) && name.Length<=80 && !name.Any(char.IsControl);
 
     private static void MapDecks(WebApplication app)
@@ -57,18 +57,20 @@ public sealed partial class Rooms
             """,r=>new { game=r.GetString(0),origin=r.GetString(1),name=r.GetString(2),
                 shared=r.GetBoolean(3),state=r.GetString(4),count=r.GetInt32(5)},actor.Id,room,AllGames);
         var pending=await db.Rows("""
-            SELECT CASE WHEN kind='song' THEN 'music' ELSE kind END,target-produced,state='paused'
-                FROM prepared_batches WHERE owner_id=$1 AND state IN ('running','paused')
-            UNION ALL SELECT 'sketch',target-produced,state='paused' FROM sketch_batches WHERE owner_id=$1 AND state IN ('running','paused')
-            UNION ALL SELECT 'person',greatest(0,b.target-(SELECT count(*)::int FROM person_drafts d
-                WHERE d.batch_id=b.id AND d.state<>'rejected')),b.state='paused' FROM person_batches b
-                WHERE b.owner_id=$1 AND b.state IN ('running','paused')
+            SELECT CASE q.kind WHEN 'song' THEN 'music' WHEN 'people' THEN 'person' ELSE q.kind END,
+                greatest(0,q.target-q.produced),q.state='paused' OR coalesce(g.paused,false)
+            FROM generation_queue q LEFT JOIN generation_controls g ON g.owner_id=q.owner_id
+            WHERE q.owner_id=$1 AND q.state IN ('running','queued','paused')
             """,r=>(Game:r.GetString(0),Count:r.GetInt32(1),Paused:r.GetBoolean(2)),actor.Id);
         var people=await db.Scalar("""
             SELECT count(*)::text FROM person_drafts d JOIN person_batches b ON d.batch_id=b.id
-                WHERE b.owner_id=$1 AND d.state NOT IN ('approved','rejected') AND b.state<>'cancelled'
+                WHERE b.owner_id=$1 AND d.state NOT IN ('approved','rejected')
             """,actor.Id);
-        return new {games=AllGames.Select(game=>{
+        var categories=await db.Rows("""
+            SELECT deck,category,count(*)::int FROM deck_entries WHERE game='person' AND state='approved'
+                AND (owner_id=$1 OR scope='global') AND category<>'' GROUP BY deck,category ORDER BY category
+            """,r=>new {name=r.GetString(0),category=r.GetString(1),count=r.GetInt32(2)},actor.Id);
+        return new {categories,games=AllGames.Select(game=>{
             var subset=entries.Where(e=>e.game==game).ToList();
             var decks=subset.Where(e=>e.state=="approved").Select(e=>new {e.name,e.origin,e.shared,e.count}).ToList();
             return new {game,decks,paused=pending.Any(p=>p.Game==game && p.Paused),approved=decks.Sum(e=>e.count),
@@ -85,9 +87,10 @@ public sealed partial class Rooms
         if(room!="") await Identity.RequireOwner(db,room,actor);
         var cards=await db.Rows("""
             SELECT origin||':'||id,origin,deck,state,revision,plays,scope,difficulty,
-                CASE WHEN $4 THEN coalesce(body->>'answer',body->>'name',body->>'title','') END,
+                CASE WHEN $4 THEN coalesce(body->>'answer',body->>'name',concat_ws(' · ',body->>'title',body->>'artist')) END,
                 CASE WHEN $4 THEN coalesce(category,'') END,
-                CASE WHEN $5 THEN body::text END
+                CASE WHEN $5 THEN body::text END,
+                CASE WHEN $4 AND game='quiz' THEN body->>'prompt' END
             FROM deck_entries WHERE (room_id IS NULL OR room_id=$7) AND owner_id=$1 AND game=$2 AND ($3='' OR origin||':'||id=$3)
                 AND (cardinality($6::text[])=0 OR origin||':'||id=ANY($6))
             ORDER BY deck,origin,id
@@ -100,6 +103,7 @@ public sealed partial class Rooms
                     item["answer"]=r.GetString(8);
                     item["category"]=r.GetString(9);
                     if(!labelsOnly) item["card"]=JsonNode.Parse(r.GetString(10));
+                    else if(!r.IsDBNull(11)) item["prompt"]=r.GetString(11);
                 }
                 return item;
             },actor.Id,game,cardId,reveal,reveal && !labelsOnly,ids??Array.Empty<string>(),room);
@@ -188,12 +192,13 @@ public sealed partial class Rooms
         int updated;
         if(action=="edit")
         {
+            if(body.Difficulty is <0 or >3) throw Fault.Invalid("Difficoltà non valida.");
             var card=ReadImport(body.Card??throw Fault.Invalid("Carta mancante."),game);
             card.Id=id;
             updated=await db.Exec("""
-                UPDATE cards SET data=$5::jsonb,revision=revision+1
+                UPDATE cards SET data=$5::jsonb,revision=revision+1,difficulty=coalesce($6::int,difficulty)
                 WHERE id=$1 AND owner_id=$2 AND data->>'game'=$3 AND revision=$4
-                """,id,actor.Id,game,body.Revision,Encode(card));
+                """,id,actor.Id,game,body.Revision,Encode(card),(object?)body.Difficulty ?? DBNull.Value);
             await CheckSpace(db,actor.Id);
         }
         else updated=await db.Exec("""

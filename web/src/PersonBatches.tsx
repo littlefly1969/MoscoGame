@@ -2,24 +2,20 @@ import {RemoveBatch} from './RemoveBatch';
 import { useEffect, useRef, useState } from 'react';
 import { UsersRound } from 'lucide-react';
 import { api, message } from './api';
-import { linkLabel, type LinkStatus } from './Generation';
+import { BatchForm, BatchProgress, states, type BatchState, type BatchOptions } from './BatchForm';
 import { defaultPoints, PersonPhoto, type Draft, type PhotoUpload } from './PersonPhoto';
 import { Notice } from './ui';
 
-type Options = {
-  target: number; scope: 'private'|'global'; topic: string; audience: string; instructions: string;
-  model: string; category: string; nationality: string; era: string; difficulty: number;
-};
 type Sheet = {
   name: string; aliases: string[]; category: string; nationality: string; era: string; difficulty: number;
   profession: string; birthYear: number|null; biography: string; works: string[]; facts: string[]; clues: string[];
 };
 type Batch = {
-  id: string; state: 'running'|'paused'|'complete'|'cancelled'; options: Options;
+  id: string; state:BatchState; options:BatchOptions;
   reason: string; approved: number; rejected: number;
 };
 const labels = {search: 'Ricerca foto', ready: 'Pronta', manual: 'Da verificare', missing: 'Senza nuove foto'};
-type Summary = {id: string; revision: number; name: string; state: keyof typeof labels; note: string; withoutPhoto: boolean; recoverable: boolean};
+type Summary = {id: string; batch:string; revision: number; name: string; state: keyof typeof labels; note: string; withoutPhoto: boolean; recoverable: boolean};
 type Queue = {batches: Batch[]; drafts: Summary[]; canPublish: boolean; defaults: string};
 type Photo = {id: string; info: {wikipedia?: 'it' | 'en'; source: string; license: string; points: number[][]; score: number; warning: string}};
 type Detail = {row: {sheet: Sheet; revision: number; model: string}; photos: Photo[]};
@@ -27,76 +23,6 @@ type Submit = (path: string, data: object, advance?: boolean) => Promise<void>;
 const root = '/api/people';
 const btn = 'button button-outline button-small';
 const endpoint = (id: string) => root + '/photo/' + id;
-
-function Setup({queue, submit, busy}: {queue: Queue; submit: Submit; busy: boolean}) {
-  const [chat, setChat] = useState<LinkStatus>();
-  const [models, setModels] = useState<string[]>([]);
-  const [attempt, retry] = useState(0);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    const controller = new AbortController();
-    setError('');
-    setModels([]);
-    void api<LinkStatus>('/api/chat', undefined, controller.signal).then(async status => {
-      if (controller.signal.aborted) return;
-      setChat(status);
-      if (status.server && status.online) {
-        try { setModels(await api<string[]>('/api/chat/models',undefined,controller.signal)); }
-        catch { if (!controller.signal.aborted) setError('Elenco modelli non disponibile. Puoi usare il modello automatico.'); }
-      }
-    })
-      .catch(e => { if (!controller.signal.aborted) setError(message(e)); });
-    return () => controller.abort();
-  }, [attempt]);
-  const last = queue.batches[0]?.options;
-  return <form className="stack" onSubmit={event => {
-    event.preventDefault();
-    const data = Object.fromEntries(new FormData(event.currentTarget));
-    void submit('', {...data, target: Number(data.target), difficulty: Number(data.difficulty), model: data.model || ''});
-  }}>
-    <div className="portrait-heading"><strong>Prepara nuove carte</strong>
-      <button type="button" className={btn} onClick={() => retry(n => n+1)}>Verifica ChatGPT</button>
-    </div>
-    <p>{chat ? linkLabel(chat) : error || 'Controllo del collegamento…'}</p>
-    {!chat?.online && <p className="hint">Apri ChatGPT personale nelle tue risorse e collega il piano per avviare il lotto.</p>}
-    <fieldset className="stack" disabled={busy}>
-      <div className="portrait-fields">
-        <label>Carte da approvare<input name="target" type="number" defaultValue={100} min={1} max={200} required /></label>
-        <label>Archivio<select name="scope" defaultValue={queue.canPublish ? 'global' : 'private'}>
-          {queue.canPublish && <option value="global">Tutti gli organizzatori</option>}
-          <option value="private">Solo le mie partite</option>
-        </select></label>
-        <label>Pubblico<input name="audience" maxLength={100} defaultValue={last?.audience || 'Famiglie italiane'} required /></label>
-        <label>Difficoltà<select name="difficulty" defaultValue="0"><option value="0">Mista</option>
-          {[1,2,3,4,5].map(i => <option key={i} value={i}>{i} di 5</option>)}</select></label>
-        <label>Categoria<input maxLength={60} name="category" placeholder="Tutte" /></label>
-        <label>Nazionalità<input maxLength={60} name="nationality" placeholder="Tutte" /></label>
-        <label>Epoca<input maxLength={60} name="era" placeholder="Qualsiasi" /></label>
-        <label>Modello del piano<select name="model">
-          <option value="">Automatico {chat?.model && '· '+chat.model}</option>
-          {models.map(m => <option key={m} value={m}>{m}</option>)}
-        </select></label>
-        {chat && error && <p className="hint">{error}</p>}
-      </div>
-      <label>Indicazioni per questo lotto<textarea name="topic" maxLength={599} rows={3}
-        placeholder="Ad esempio, attori e cantanti italiani degli anni 80 e 90, senza politici." /></label>
-      <details>
-        <summary>Istruzioni di base per ChatGPT</summary>
-        <textarea name="instructions" aria-label="Istruzioni di base" rows={4} maxLength={600}
-          defaultValue={last?.instructions ?? queue.defaults} />
-        <p className="hint">Le istruzioni restano disponibili per il prossimo lotto. Il formato e i controlli sono fissi.</p>
-      </details>
-      <div className="stack">
-        <strong>Foto dei personaggi · Wikipedia e Wikimedia Commons</strong>
-        <p className="hint">Per ogni personaggio ricevi fino a cinque proposte. Se manca un ritratto, il lotto continua e puoi caricare la foto a mano. Le immagini restano fuori da ChatGPT.</p>
-      </div>
-      <p className="hint">Puoi chiudere il browser. Se usi il connettore locale, lascialo acceso e aggiornato. Ogni scarto richiede un sostituto.</p>
-      <p className="hint">Le schede valide restano salvate. Per quelle scartate il server fa nuove richieste a ChatGPT.
-        Dopo tre tentativi consecutivi senza nuovi personaggi il lotto va in pausa.</p>
-      <button className="button button-primary" disabled={!chat?.online || !chat.compatible}>Prepara il lotto</button>
-    </fieldset>
-  </form>;
-}
 
 function Fields({sheet, change, fixed}: {fixed?: boolean; sheet: Sheet; change: (s: Sheet) => void}) {
   const simple = (key: 'name'|'category'|'era'|'profession'|'nationality', label: string) =>
@@ -128,7 +54,7 @@ function Fields({sheet, change, fixed}: {fixed?: boolean; sheet: Sheet; change: 
   </>;
 }
 
-function Review({item, scope, submit, busy}: {item: Summary; scope: Options['scope']; submit: Submit; busy: boolean}) {
+function Review({item, scope, submit, busy, replace}: {item: Summary; replace:boolean; scope: BatchOptions['scope']; submit: Submit; busy: boolean}) {
   const [detail, setDetail] = useState<Detail>();
   const [sheet, setSheet] = useState<Sheet>();
   const [selected, select] = useState<Photo>();
@@ -161,7 +87,7 @@ function Review({item, scope, submit, busy}: {item: Summary; scope: Options['sco
   if (!sheet || !detail) return <p>{error || 'Apertura scheda…'}</p>;
   const trim = (items: string[]) => items.map(s => s.trim()).filter(Boolean);
   const act = async (action: string, photo?: PhotoUpload) => {
-    if (action==='reject' && !window.confirm('Scartare ' + sheet.name + ' e richiedere un altro personaggio?')) return;
+    if (action==='reject' && !window.confirm('Scartare ' + sheet.name + (replace?' e richiedere un altro personaggio?':' senza chiedere una sostituzione?'))) return;
     heading.current?.scrollIntoView({block:'start'});
     await submit(path, {action,revision:detail.row.revision,photo,
       sheet:{...sheet,name:sheet.name.trim(),aliases:trim(sheet.aliases),works:trim(sheet.works),facts:trim(sheet.facts)}},
@@ -201,13 +127,13 @@ function Review({item, scope, submit, busy}: {item: Summary; scope: Options['sco
     <div className="button-row">
       <button className={btn} onClick={() => void act('save')}>Salva dati in bozza</button>
       <button className={btn} onClick={() => void act('later')}>Rimanda</button>
-      <button className="button button-small button-plain" onClick={() => void act('reject')}>Scarta e sostituisci</button>
+      <button className="button button-small button-plain" onClick={() => void act('reject')}>{replace?'Scarta e sostituisci':'Scarta'}</button>
     </div>
   </fieldset>;
 }
 
 type ApprovedPerson = {
-  id:string; personId:string; name:string; scope:Options['scope']; active:boolean; hasPhoto:boolean; ambiguousPhoto:boolean; revision:number;
+  id:string; personId:string; name:string; scope:BatchOptions['scope']; active:boolean; hasPhoto:boolean; ambiguousPhoto:boolean; revision:number;
 };
 function Approved({version,initialCard,changed}: {version:number; initialCard?:string; changed?:()=>void}) {
   const [list, setList] = useState<ApprovedPerson[]>([]);
@@ -315,9 +241,12 @@ function Approved({version,initialCard,changed}: {version:number; initialCard?:s
   </details>;
 }
 
-function Panel({initialCard,changed}: {initialCard?:string;changed?:()=>void}) {
+type PanelProps = {initialCard?:string;initialBatch?:string;changed?:()=>void;generate?:boolean};
+function Panel({initialCard,initialBatch,changed,generate}:PanelProps) {
   const [queue, setQueue] = useState<Queue>();
-  const [current, choose] = useState('');
+  const [current, choose] = useState(initialBatch?initialCard??'':'');
+  const [lot,setLot]=useState(initialBatch);
+  const [showForm,setShowForm]=useState(!!generate);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -325,7 +254,12 @@ function Panel({initialCard,changed}: {initialCard?:string;changed?:()=>void}) {
   const load = async () => {
     const id = ++refresh.current;
     const data = await api<Queue>(root);
-    if (id===refresh.current) setQueue(data);
+    if (id===refresh.current) {
+      setQueue(data);
+      setLot(previous=>data.batches.some(b=>b.id===previous)?previous:
+        data.batches.find(b=>data.drafts.some(d=>d.batch===b.id))?.id??data.batches[0]?.id);
+      if(!data.batches.length)setShowForm(true);
+    }
   };
   useEffect(() => {
     const update = () => void load().catch(e => setError(message(e)));
@@ -333,8 +267,8 @@ function Panel({initialCard,changed}: {initialCard?:string;changed?:()=>void}) {
     const timer = window.setInterval(update, 5000);
     return () => { ++refresh.current; window.clearInterval(timer); };
   }, []);
-  const active = queue?.batches.find(b => b.state==='running' || b.state==='paused');
-  const drafts = queue?.drafts ?? [];
+  const active = queue?.batches.find(b=>b.id===lot);
+  const drafts = queue?.drafts.filter(row=>row.batch===lot) ?? [];
   const missing = drafts.filter(d => d.recoverable).length;
   const [filterBatch, setFilterBatch] = useState('');
   const withoutPhoto = drafts.filter(d => d.withoutPhoto);
@@ -350,7 +284,10 @@ function Panel({initialCard,changed}: {initialCard?:string;changed?:()=>void}) {
     setError('');
     setNotice('');
     try {
-      await api(root+path,data);
+      const result=await api<{id?:string}>(root+path,data);
+      if(!path) {
+        setLot(result.id);choose('');setShowForm(false);setNotice('Lotto aggiunto alla coda.');
+      }
       changed?.();
       if ('action' in data && data.action==='approve') {
         window.dispatchEvent(new Event('mosco-people-changed'));
@@ -362,29 +299,37 @@ function Panel({initialCard,changed}: {initialCard?:string;changed?:()=>void}) {
     } catch (e) { setError(message(e)); }
     finally { setBusy(false); }
   };
-  const state = (action: string) => {
-    if (!active || (action==='cancel' && !window.confirm('Eliminare le proposte in sospeso? Le carte approvate restano disponibili.'))) return;
-    void submit('/'+active.id+'/state/'+action,{});
-  };
   return <div className="stack portrait-body">
     {error && <Notice error>{error}</Notice>}
     {notice && <Notice>{notice}</Notice>}
     <p className="hint">Approva una scheda con foto per usarla sia con gli indizi sia nel Morphing. Per il Morphing si parte sempre dalla maschera neutra.</p>
-    {queue && <Approved version={queue.batches[0]?.approved ?? 0} initialCard={initialCard} changed={changed}/>}
-    {!queue ? <p>Caricamento…</p> : active ? <>
+    {queue && <Approved version={queue.batches.reduce((n,b)=>n+b.approved,0)} initialCard={initialBatch?undefined:initialCard} changed={changed}/>}
+    {!queue ? <p>Caricamento…</p> : <>
+      <BatchProgress batch={active && {...active,produced:drafts.length+active.approved}} unit="schede"/>
+      <details open={showForm} onToggle={event=>setShowForm(event.currentTarget.open)}>
+        <summary>Nuovo lotto di personaggi con foto</summary>
+        {showForm && <BatchForm kind="people" busy={busy} canPublish={queue.canPublish}
+          defaults={queue.batches[0]?.options.instructions??queue.defaults} save={options=>void submit('',options)}/>}
+      </details>
+      {active && <>
+      <label>Lotto<select disabled={busy} value={active.id} onChange={event=>{setLot(event.target.value);choose('');setFilterBatch('');}}>
+        {queue.batches.map((b,i)=><option value={b.id} key={b.id}>
+          {i+1} · {b.options.topic||b.options.category||'Tema libero'} · {states[b.state]}
+        </option>)}
+      </select></label>
+      {active.state==='complete' && <Notice>Lotto completato · {active.approved} {active.approved===1?'approvata':'approvate'}, {drafts.length} da approvare.</Notice>}
+      {active.state==='cancelled' && !drafts.length && !active.approved && !active.rejected &&
+        <RemoveBatch batch={active} label={active.options.topic||active.options.category||'Tema libero'}
+          count={0} busy={busy} remove={()=>void submit('/'+active.id+'/state/delete',{})}/>}
       <div className="portrait-heading">
         <strong>{active.approved} di {active.options.target} approvate</strong>
-        <span>{active.options.scope==='global'?'Tutti gli organizzatori':'Archivio personale'} · {active.state==='paused'?'In pausa':
-          drafts.length+active.approved<active.options.target?'Preparazione in corso':drafts.some(x=>x.state==='search')?'Ricerca foto':'In attesa di revisione'}</span>
+        <span>{active.options.scope==='global'?'Tutti gli organizzatori':'Archivio personale'}</span>
       </div>
-      <p className="hint">Wikipedia e Wikimedia Commons · Puoi caricare a mano le foto mancanti.</p>
-      <progress aria-label="Carte approvate" max={active.options.target} value={active.approved} />
       <div className="people-counts">
         {Object.entries(labels).map(([key,title]) => <span key={key}><b>{drafts.filter(row=>row.state===key).length}</b> {title}</span>)}
         <span><b>{active.rejected}</b> Scartate</span>
       </div>
-      {active.reason && <Notice error>{active.reason}</Notice>}
-      {active.state==='paused' && missing>0 && <form className="stack" key={active.id} onSubmit={event => {
+      {['paused','complete','partial'].includes(active.state) && missing>0 && <form className="stack" key={active.id} onSubmit={event => {
         event.preventDefault();
         if (window.confirm('Riprendere il lotto e cercare di nuovo le foto mancanti? Salva prima eventuali modifiche alla scheda.'))
           void submit('/'+active.id+'/recover',{},true);
@@ -393,11 +338,6 @@ function Panel({initialCard,changed}: {initialCard?:string;changed?:()=>void}) {
         <p className="hint">Le schede restano salvate. Riproviamo dalla prima pagina per i personaggi senza foto e poi continuiamo il lotto.</p>
         <button className={btn} disabled={busy}>Riprova le foto mancanti ({missing}) e riprendi</button>
       </form>}
-      <div className="button-row">
-        <button className={btn} disabled={busy} onClick={() => state(active.state==='paused'?'resume':'pause')}>
-          {active.state==='paused'?'Riprendi':'Sospendi'}</button>
-        <button className="button button-plain button-small" disabled={busy} onClick={() => state('cancel')}>Annulla lotto</button>
-      </div>
       {withoutPhoto.length>0 && <button className={btn} disabled={busy} aria-pressed={filtered}
         onClick={() => setFilterBatch(filtered ? '' : active.id)}>
         {filtered ? 'Mostra tutte le schede' : 'Solo senza foto ('+withoutPhoto.length+')'}</button>}
@@ -407,24 +347,17 @@ function Panel({initialCard,changed}: {initialCard?:string;changed?:()=>void}) {
       {focus?.state==='search' ? <div className="button-row"><span>Ricerca in coda per {focus.name}</span>
         <button className={btn} disabled={busy} onClick={() => void submit('/draft/'+focus.id,
           {revision:focus.revision,action:'manual'})}>Passa al caricamento manuale</button></div>
-        : focus && <Review key={focus.id+focus.revision} item={focus} scope={active.options.scope} submit={submit} busy={busy} />}
-    </> : <>
-      {queue.batches[0]?.state==='complete' && <Notice>Lotto completato · {queue.batches[0].approved} carte approvate.</Notice>}
-      {queue.batches.map((batch,i)=>batch.state==='cancelled' && !batch.approved &&
-        <div className="stack" key={batch.id}>
-          <span>Lotto annullato {i+1} · {batch.options.topic || batch.options.category || 'Tema libero'}</span>
-          <RemoveBatch batch={batch} label={(i+1)+' · '+(batch.options.topic || batch.options.category || 'Tema libero')}
-            count={0} busy={busy} remove={()=>void submit('/'+batch.id+'/state/delete',{})}/>
-        </div>)}
-      <Setup queue={queue} submit={submit} busy={busy} />
+        : focus && <Review key={focus.id+focus.revision} item={focus} scope={active.options.scope}
+          replace={active.state!=='partial'&&active.state!=='cancelled'} submit={submit} busy={busy} />}
+      </>}
     </>}
   </div>;
 }
 
-export function PersonBatches({expanded=false,initialCard,changed}: {expanded?:boolean;initialCard?:string;changed?:()=>void}={}) {
+export function PersonBatches({expanded=false,...props}:PanelProps & {expanded?:boolean}={}) {
   const [open, setOpen] = useState(expanded);
   return <details className="portrait-archive sheet people" open={open} onToggle={e => setOpen(e.currentTarget.open)}>
     <summary><UsersRound size={20} />Gestione personaggi</summary>
-    {open && <Panel initialCard={initialCard} changed={changed}/>}
+    {open && <Panel {...props}/>}
   </details>;
 }

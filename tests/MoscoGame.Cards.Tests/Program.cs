@@ -140,7 +140,6 @@ var fixtures = new Dictionary<string, string>
     ["words"] = Batch(objectOne, objectTwo),
     ["lips"] = """{"game":"lips","answer":"La mamma balla"}""",
     ["discover"] = """{"game":"discover","prompt":"Spuntino","answer":"Il pane è in forno"}""",
-    ["music"] = """{"choiceId":"track_42"}""",
     ["guillotine"] = """{"game":"guillotine","answer":"Bianco","items":["Neve","Vino","Bandiera","Capelli","Foglio"],"explanation":"Neve bianca, vino bianco, bandiera bianca, capelli bianchi e foglio bianco."}""",
     ["mime"] = """{"game":"mime","answer":"Fare la pizza","explanation":"Mimare senza parole."}""",
     ["person"] = """{"game":"person","answer":"Marie Curie","variants":["Curie"],"items":["Nacqui a Varsavia","Studiai a Parigi","Studiai la radioattività","Contribuii a isolare il radio","Ricevetti due Nobel"],"explanation":"Nobel 1903 e 1911."}""",
@@ -155,16 +154,41 @@ foreach (var (game, payload) in fixtures)
     Assert(PlanCards.ReviewPrompt(game).Contains("\"valid\":true,\"card\":"), "revisione con risultato corretto");
     var planned = PlanCards.ParseDeck(game, payload);
     Assert(planned.Count == (game == "words" ? 2 : 1) && planned.All(c => c.Game == game), "profilo " + game);
-    if (game == "music")
-    {
-        Assert(planned[0].Id == "track_42" && planned[0].Answer == "", "solo id opaco per la musica");
-        continue;
-    }
     foreach (var playable in planned)
     {
         var imported = CardService.ParseImport(JsonSerializer.Serialize(playable, jsonOptions));
         Assert(imported.Answer == playable.Answer, "carta direttamente importabile");
     }
+}
+var planningRequest = new EditorialRequest(["Dante | autore | Commedia"], [], PlanCount: 120);
+planningRequest.Validate("quiz");
+foreach (var badRequest in new[] {
+    planningRequest with { Memory = null! }, planningRequest with { Memory = [new string('x', 241)] },
+    planningRequest with { Memory = Enumerable.Repeat("a", 2001).ToArray() },
+    planningRequest with { Memory = ["riga\nnuova"] }, planningRequest with { Country = "USA" },
+    planningRequest with { PlanCount = 121 }, planningRequest with { Attempt = -1 },
+    planningRequest with { Count = 2 }, planningRequest with { Topics = ["uno | due | tre"] },
+    planningRequest with { PlanCount = 0, Count = 9 }, planningRequest with { PlanCount = 0, Topics = ["uno | | tre"] }
+})
+    await ExpectFailure(() => { badRequest.Validate("quiz"); return Task.CompletedTask; }, "editoriali");
+var longTopics = Enumerable.Range(1,120).Select(i => $"Autore {i} | {new string('x', 135)} | Opera {i}").ToArray();
+var longPlan = JsonSerializer.SerializeToElement(new { topics = longTopics });
+Assert(longPlan.GetRawText().Length > PlanCards.MaxCardChars &&
+    longPlan.GetRawText().Length < PlanCards.MaxOutputChars(null,planningRequest) &&
+    planningRequest.ReadPlan(longPlan, "quiz").SequenceEqual(longTopics), "Piano di 120 voci senza tagli");
+var importedQuiz = planningRequest with { Memory = ["Qual è la capitale della Francia? | Parigi"] };
+var directions = JsonSerializer.SerializeToElement(new { topics = new[] {
+    "Francia | capitale | Parigi", "Parigi | capitale | Francia", "Torre Eiffel | città | Parigi" } });
+Assert(importedQuiz.ReadPlan(directions, "quiz").SequenceEqual(["Torre Eiffel | città | Parigi"]),
+    "Stesso fatto e inverso esclusi, risposta comune consentita per un fatto diverso");
+var songAssignment = new EditorialRequest([], ["Interprete | brano | Prima metà"]);
+Assert(songAssignment.Allows("songbook", "Prima META", "Interprete") &&
+    !songAssignment.Allows("songbook", "Prima metà", "Omonimo"), "Verifica congiunta di titolo e artista");
+foreach (var game in fixtures.Keys.Concat(new[]{"sketch", "people", "songbook", "echoSong"}))
+{
+    foreach (var prompt in new[] { PlanCards.GenerationPrompt(game), PlanCards.ReviewPrompt(game),
+        PlanCards.PlanningPrompt(game,false), PlanCards.PlanningPrompt(game,true) })
+        Assert(prompt.Contains("Italia") && prompt.Contains("età"), "Familiarità culturale e fascia di età");
 }
 var song=new SongSheet("L’estate","Banda Blu","Pop",1995,2,
     ["Una chitarra apre il brano.","Un gruppo italiano.","Ha vinto un premio.","Parla del mare.","Evoca una stagione."],

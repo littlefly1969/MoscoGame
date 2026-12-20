@@ -1,31 +1,32 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { usePortraitSource } from './PortraitSource';
-import { Layers, RefreshCw, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { Layers, RefreshCw, Sparkles } from 'lucide-react';
 import { api, message, type BoardOptions, type Game, type GenerationProfile, type RoomView, type RoundSource, type RoundSources } from './api';
 import { ProfileFields } from './Generation';
 import { games } from './visuals';
 import './round-sources.css';
 
-type Choice = 'deck' | 'generate' | 'player' | 'songArchive' | 'songClues';
+type Choice = 'deck' | 'generate' | 'songArchive' | 'songClues';
 type Deck = { name:string; count:number; origin:string };
-type Inventory = { games: { game:Game; decks:Deck[] }[] };
+type Inventory = { categories?:{name:string;category:string;count:number}[]; games: { game:Game; decks:Deck[] }[] };
 type GameSettings = Partial<Record<Game, {choice:Choice; source:RoundSource}>>;
 type Quota = {min:number; max:number};
 const ids = Object.keys(games) as Game[];
 const labels:Record<Choice,string> = {
-  deck:'Mazzo', generate:'AI dinamica · ChatGPT', player:'Catalogo del lettore',
+  deck:'Mazzo', generate:'AI dinamica · ChatGPT',
   songArchive:'Archivio canzoni approvate', songClues:'Canzoni dagli indizi · senza audio',
 };
 function choices(game:Game):Choice[] {
   switch(game) {
-    case 'music': return ['player','songArchive','generate'];
+    case 'music': return ['songArchive','generate'];
     case 'person': return ['deck','songClues','generate'];
     case 'morph': case 'sketch': case 'words': return ['deck'];
+    case 'songClues': return ['songClues'];
     default: return ['deck','generate'];
   }
 }
 function setting(choice:Choice):{choice:Choice;source:RoundSource} {
-  return {choice,source:choice==='generate' ? {mode:'ai'} : {mode:'deck',decks:[]}};
+  return {choice,source:choice==='generate' ? {mode:'ai'} : {mode:'deck',decks:[],difficulty:allLevels}};
 }
 
 export function guidanceIssue(profile:GenerationProfile,sources:RoundSources,preferences?:Partial<Record<Game,string>>) {
@@ -33,7 +34,7 @@ export function guidanceIssue(profile:GenerationProfile,sources:RoundSources,pre
     const source=sources[id];
     if (source?.mode!=='ai') continue;
     const topic=[profile.topic.trim(),source.topic].filter(s=>s?.trim()).join(' · ');
-    const instructions=[preferences?.[id],source.instructions].filter(s=>s?.trim()).join('\n');
+    const instructions=[preferences?.[id],source.instructions,source.period&&"Periodo: "+source.period,source.exclusions&&"Escludi: "+source.exclusions].filter(s=>s?.trim()).join('\n');
     if (topic.length>300)
       return games[id].title+' · Accorcia il tema della partita o del gioco ('+topic.length+'/300 caratteri).';
     if (instructions.length>1200)
@@ -67,8 +68,17 @@ export function useRoundSources(room:RoomView, automatic:boolean, game:Game, boa
   const [inventory,setInventory]=useState<Inventory>();
   const [error,setError]=useState('');
   const [revision,setRevision]=useState(0);
-  const [setup,setSetup]=useState<GameSettings>(()=>room.game && room.generationResult?.requestedAI && choices(room.game).includes('generate')
-    ? {[room.game]:setting('generate')} : {});
+  const [setup,setSetup]=useState<GameSettings>(()=>{
+    const initial:GameSettings={};
+    for(const id of ids){
+      const source=room.sourceSettings?.[id];
+      if(source) initial[id]={source,choice:source.mode==='ai'?'generate':
+        id==='music' && source.songArchive?'songArchive':choices(id)[0]};
+      else if(room.game===id && room.generationResult?.requestedAI && choices(id).includes('generate'))
+        initial[id]=setting('generate');
+    }
+    return initial;
+  });
   const [cardId,setCardId]=useState('');
   const refresh=()=>setRevision(n=>n+1);
   useEffect(()=>{
@@ -100,11 +110,16 @@ export function useRoundSources(room:RoomView, automatic:boolean, game:Game, boa
   const inspect=(id:Game)=>{
     const {source,choice}=get(id);
     const decks=id==='morph'?archive.decks:decksFor(inventory,id,choice);
+    if(id==='person' && source.category) {
+      decks.clear();
+      for(const row of inventory?.categories??[]) if(row.category===source.category)
+        decks.set(row.name,row.count);
+    }
     const selected=source.decks??[];
     const names=selected.length?selected:[...decks.keys()];
     const count=id==='morph'?archive.count:names.reduce((acc,name)=>acc+(decks.get(name)??0),0);
     const quota=quotas.get(id)??{min:1,max:1};
-    const usesDeck=choice!=='player' && choice!=='generate';
+    const usesDeck=choice!=='generate';
     const loaded=!!(id==='morph'?archive.items:inventory);
     return {id,choice,source,decks,count,quota,usesDeck,loaded};
   };
@@ -114,8 +129,24 @@ export function useRoundSources(room:RoomView, automatic:boolean, game:Game, boa
     sources[id]=source;
   }
   const ai=rows.filter(row=>row.choice==='generate').map(row=>row.id);
-  return {rows,ai,archive,sources,change,inspect,choice:(id:Game)=>get(id).choice,missing,cardId,setCardId,
+  return {reset:(id:Game)=>{const s=setting(choices(id)[0]);change(id,s.choice,s.source);},rows,ai,archive,sources,change,inspect,choice:(id:Game)=>get(id).choice,missing,cardId,setCardId,
     inventory,error,refresh,hasDeck:rows.some(row=>row.usesDeck)};
+}
+
+const profileLevel=0, allLevels=6;
+const levels=['Come la partita','Facile','Media','Difficile','Facile – Media','Media – Difficile','Tutte'];
+const levelLabel=(source:RoundSource)=>source.mode==='ai' && source.difficulty===allLevels
+  ? 'Mista' : levels[source.difficulty??(source.mode==='ai'?profileLevel:allLevels)];
+function Difficulty({game,value,change}:{game:Game;value:RoundSource;change:(s:RoundSource)=>void}) {
+  const ai=value.mode==='ai';
+  return <label>Difficoltà · {games[game].title}
+    <select value={value.difficulty??(ai?profileLevel:allLevels)}
+      onChange={e=>change({...value,difficulty:Number(e.target.value) as RoundSource['difficulty']})}>
+      {ai && <option value={profileLevel}>{levels[profileLevel]}</option>}
+      <option value={allLevels}>{ai?'Mista':'Tutte'}</option>
+      {[1,4,2,5,3].map(n=><option key={n} value={n}>{levels[n]}</option>)}
+    </select>
+  </label>;
 }
 
 function GuideFields({game,value,change}:{game:Game; value:RoundSource; change:(source:RoundSource)=>void}) {
@@ -126,12 +157,13 @@ function GuideFields({game,value,change}:{game:Game; value:RoundSource; change:(
         <input value={value.topic??''} maxLength={150} placeholder="Es. Cinema italiano"
           onChange={event=>change({...value,topic:event.target.value})}/>
       </label>
-      <label>Difficoltà · {title}
-        <select value={value.difficulty??0} onChange={event=>change({...value,difficulty:Number(event.target.value) as RoundSource['difficulty']})}>
-          <option value="0">Come la partita</option>
-          <option value="1">Facile</option><option value="2">Media</option><option value="3">Difficile</option>
-        </select>
-      </label>
+      <Difficulty game={game} value={value} change={change}/>
+      {(['audience','period','exclusions'] as const).map((key,i)=><label key={key}>
+        {['Pubblico','Periodo storico','Esclusioni'][i]}
+        <input maxLength={[100,80,200][i]} value={value[key]??''}
+          placeholder={['Come la partita','Es. Anni Novanta','Es. Film di fantascienza'][i]}
+          onChange={e=>change({...value,[key]:e.target.value})}/>
+      </label>)}
     </div>
     <label>Istruzioni · {title}
       <textarea rows={3} maxLength={600} placeholder="Es. Concentrati sugli anni Novanta ed evita le date precise."
@@ -182,19 +214,20 @@ function SourceRow({row,editor,automatic,onMusicChange,children}:{
   const {id,choice,source,decks,count,quota,usesDeck}=row;
   const [open,setOpen]=useState(false);
   const selected=source.decks??[];
-  const options=choices(id);
+  // Keep the legacy person source readable, but new games have a dedicated clues round.
+  const options=choices(id).filter(key=>id!=='person' || key!=='songClues');
   const {title,Icon}=games[id];
   const change=(value:RoundSource)=>editor.change(id,choice,value);
   const customized=!!(source.instructions || source.difficulty || source.topic);
-  const selectable=!automatic && usesDeck && id!=='sketch' && choice!=='songArchive' && choice!=='songClues' && id!=='morph';
+  const selectable=!source.category && !automatic && usesDeck && id!=='sketch' && choice!=='songArchive' && choice!=='songClues' && id!=='morph';
   const missing=editor.missing.includes(title);
   return <section className={'round-source-row'+(missing?' is-short':'')} aria-label={'Carte · '+title}>
     <div className="source-row-head">
       <div>
         <strong><Icon aria-hidden="true" size={17}/>{title}</strong>
         <span className="source-caption">{automatic && quotaLabel(quota)+' · '}
-          {choice==='generate' ? (customized?'AI personalizzata':'Profilo della partita') :
-          choice==='player'?'Dal lettore':editor.cardId?'Carta specifica':
+          {choice==='generate' ? (customized?'AI personalizzata · '+levelLabel(source):'Profilo della partita') :
+          editor.cardId?'Carta specifica':
           id==='morph'?'Maschera neutra':
           !editor.inventory?'Conteggio in corso…':count+(count===1?' carta':' carte')+(selected.length?' nei mazzi scelti':' in archivio')}</span>
       </div>
@@ -207,14 +240,18 @@ function SourceRow({row,editor,automatic,onMusicChange,children}:{
         }}>
           {options.map(key=><option key={key} value={key}>{labels[key]}</option>)}
         </select>
-      </label>:<span className="source-fixed">{id==='sketch'?'Disegni approvati':id==='morph'?'Personaggi approvati con foto':'Carte in archivio'}</span>}
-      {choice==='generate' ? <button className="button button-small button-outline" aria-label={'Personalizza · '+title}
-        type="button" aria-expanded={open} onClick={()=>setOpen(!open)}><SlidersHorizontal size={16}/>Personalizza</button>
-        : usesDeck && !editor.cardId && <button className="button button-small button-outline" type="button"
+      </label>:<span className="source-fixed">{id==='sketch'?'Disegni approvati':id==='morph'?'Personaggi approvati con foto':id==='songClues'?'Canzoni approvate':'Carte in archivio'}</span>}
+      {usesDeck && !editor.cardId && <button className="button button-small button-outline" type="button"
           aria-label={'Scegli mazzi · '+title} aria-expanded={open} onClick={()=>setOpen(!open)}>
           <Layers size={16}/>{selected.length?selected.length+(selected.length===1?' mazzo':' mazzi'):'Scegli mazzi'}</button>}
     </div>
-    {open && !editor.cardId && (choice==='generate' ? <GuideFields game={id} value={source} change={change}/> :
+    {choice==='generate' && <GuideFields game={id} value={source} change={change}/>}
+    {id==='person' && usesDeck && !editor.cardId && <label>Categoria
+      <select value={source.category??''} onChange={e=>change({...source,category:e.target.value})}>
+        <option value="">Tutte le categorie</option>
+        {[...new Set((editor.inventory?.categories??[]).map(row=>row.category).concat(source.category??'').filter(Boolean))].map(c=><option key={c}>{c}</option>)}
+      </select></label>}
+    {usesDeck && open && !editor.cardId && (
       <fieldset className="source-decks">
         <legend>Scegli uno o più mazzi</legend>
         <p className="hint">Se non selezioni nomi, verranno usati tutti i mazzi di questa fonte.</p>
@@ -229,36 +266,57 @@ function SourceRow({row,editor,automatic,onMusicChange,children}:{
           onClick={()=>change({...source,decks:[]})}>Usa tutti i mazzi</button>}
         <a target="_blank" rel="noopener noreferrer" href={'/archivi/'+(choice==='songClues'?'music':id)+'?view=manage'}>Gestisci mazzi ↗</a>
       </fieldset>)}
+    {usesDeck && !editor.cardId && <Difficulty game={id} value={source} change={change}/>}
     {usesDeck && !editor.cardId && selected.length>0 && !open && <p className="hint">{selected.join(' · ')}</p>}
-    {children}
     {id!=='morph' && missing && <p className="source-warning">{quota.min===1?'Serve almeno una carta.':'Servono almeno '+quota.min+' carte.'} <a target="_blank" rel="noopener noreferrer"
       href={'/archivi/'+(choice==='songClues'?'music':id)}>Apri l’archivio ↗</a></p>}
     {id!=='morph' && usesDeck && editor.inventory && !missing && count<quota.max && !editor.cardId &&
       <p className="source-warning">Se il sorteggio assegna un turno in più, manca una carta. <a target="_blank" rel="noopener noreferrer"
         href={'/archivi/'+(choice==='songClues'?'music':id)}>Apri l’archivio ↗</a></p>}
     {selectable && <ManualPick key={choice} game={id} decks={selected} id={editor.cardId} select={editor.setCardId}/>}
+    {children}
   </section>;
 }
 
-export function RoundSourcesPanel({editor,automatic,onMusicChange,portraitPanel}:{
-  editor:Sources;automatic:boolean;onMusicChange:()=>void;portraitPanel?:ReactNode;
+export function RoundSourcesPanel({editor,automatic,onMusicChange,render,summary,children}:{
+  editor:Sources;automatic:boolean;onMusicChange:()=>void;
+  children?:ReactNode; render:(id:Game)=>ReactNode; summary:(id:Game)=>string;
 }) {
-  if(!editor.rows.length) return null;
-  return <section className="round-sources" aria-label="Fonti delle prove">
+  const [others,setOthers]=useState(false);
+  const inactive=ids.filter(id=>!editor.sources[id]);
+  function panel(row:Sources['rows'][number]) {
+    const {id,choice,source}=row;
+    const body=<SourceRow editor={editor} row={row} automatic={automatic} onMusicChange={onMusicChange}>
+      {render(id)}
+      {id==='music' && children}
+    </SourceRow>;
+    if(!automatic) return <div key={id}>{body}</div>;
+    return <details key={id} className="trial-panel" open={editor.rows.length===1 && !!editor.sources[id] || undefined}>
+      <summary><strong>{games[id].title}</strong>
+        <span>{summary(id)} · {labels[choice]}{(row.usesDeck || source.mode==='ai') && ' · '+levelLabel(source)}</span>
+        <small>Configura prova</small>
+      </summary>
+      <p className="hint">{games[id].description}</p>
+      {body}
+    </details>;
+  }
+  return <section className="round-sources" aria-label="Regole delle prove">
     <div className="section-heading">
-      <h3>{automatic?'Carte per ogni prova':'Carte della prova'}</h3>
-      {editor.hasDeck && <button type="button" className="button button-plain button-small"
-        onClick={editor.refresh}><RefreshCw size={15}/>Aggiorna mazzi</button>}
+      <h3>{automatic?'Regole delle prove':'Regole della prova'}</h3>
+      <button type="button" className="button button-plain button-small"
+        onClick={editor.refresh}><RefreshCw size={15}/>Aggiorna mazzi</button>
     </div>
-    {automatic && <p className="hint">Le quote a pari merito si decidono al sorteggio. Al via il server verifica le carte disponibili dopo filtri e doppioni.</p>}
+    {automatic && <p className="hint">Al via il server verifica filtri, doppioni e quote. Esaurita la difficoltà preferita, cerca il livello più vicino nella stessa selezione.</p>}
     {editor.error && editor.hasDeck && <p role="alert">Conteggio non disponibile. {editor.error}</p>}
-    {editor.rows.map(row=><SourceRow key={row.id} editor={editor} row={row} automatic={automatic} onMusicChange={onMusicChange}>
-      {row.id==='morph' && portraitPanel}
-    </SourceRow>)}
+    {editor.rows.map(panel)}
+    {automatic && inactive.length>0 && <>
+      <button className="button button-plain" type="button" aria-expanded={others} onClick={()=>setOthers(!others)}>
+        {others?'Nascondi':'Configura'} le altre prove ({inactive.length})</button>
+      {others && inactive.map(id=>panel(editor.inspect(id)))}
+    </>}
     {editor.ai.length>0 && <p className="hint">Se la generazione fallisce puoi riprovare. La fonte resta quella selezionata.</p>}
   </section>;
 }
-
 type Guidance={profile:GenerationProfile;sources:RoundSources};
 
 // Guidance belongs to the organizer. Never attach it to the public BoardView or a local preset.
@@ -291,7 +349,8 @@ export function LiveGuidance({id,disabled}:{id:string; disabled:boolean}) {
         changed();setBusy(true);
         const source=game?data.sources[game]:undefined;
         try {
-          await api(path,game?{game,topic:source?.topic??'',instructions:source?.instructions??'',difficulty:source?.difficulty??0}
+          await api(path,game?{game,topic:source?.topic??'',instructions:source?.instructions??'',difficulty:source?.difficulty??0,
+            period:source?.period??'',audience:source?.audience??'',exclusions:source?.exclusions??''}
             :{profile:data.profile});
           setNotice('Modifiche salvate per '+(game?games[game].title:'le prove AI')+'. La carta in gioco resta invariata.');
         } catch(e) {setError(message(e));}

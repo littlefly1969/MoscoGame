@@ -1,0 +1,34 @@
+.generation-queue { grid-template-columns:minmax(0,1fr); }
+.queue-add { display:flex; align-items:flex-end; flex-wrap:wrap; gap:.75rem; }
+.queue-add label { flex:1 1 13rem; }
+.queue-add .button { min-height:2.9rem; }
+.queue-overview, .queue-job, .queue-approval {
+  border-radius:1rem; padding:clamp(.8rem,2vw,1.15rem); border:1px solid var(--line); grid-template-columns:minmax(0,1fr);
+}
+.queue-overview, .queue-approval { background:var(--surface-raised); }
+.queue-overview h3 svg { color:var(--lilac); vertical-align:middle; }
+.generation-queue .section-heading { margin:0; }
+.generation-queue progress, .prep-progress progress { display:block; width:100%; min-width:0; height:.65rem; accent-color:var(--mint); }
+.queue-job { gap:.7rem; }
+.queue-selected { border-color:var(--lilac); }
+.queue-job .button { padding-inline:.8rem; }
+.queue-job .batch-form, .queue-flags { border-top:1px solid var(--line); padding-top:1rem; }
+.queue-counts { display:flex; flex-wrap:wrap; gap:.35rem 1rem; font-size:.94rem; color:var(--muted); }
+.queue-counts b { color:var(--cream); font-variant-numeric:tabular-nums; }
+.job-state { color:var(--lilac); }
+.job-running,.job-complete { color:var(--mint); }
+.job-paused,.job-partial,.job-reason { color:var(--lemon); }
+.job-cancelled { color:var(--muted); }
+.queue-modes { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr)); gap:.55rem; }
+.queue-modes label { display:flex; gap:.65rem; cursor:pointer; padding:.9rem; align-items:flex-start;
+  border:1px solid var(--line); background:var(--ink); border-radius:.85rem; }
+.queue-modes label.chosen { border-color:var(--lemon); }
+.queue-modes input { flex:none; margin-top:.12rem; width:1.16rem; height:1.16rem; }
+.queue-modes small { display:block; color:var(--muted); margin-top:.4rem; font-size:.85rem; font-weight:550; }
+.queue-flags li { font-size:.93rem; padding-block:.45rem; }
+.queue-flags summary { color:var(--lemon); }
+.queue-flags ul { max-height:18rem; overflow:auto; }
+@media (max-width:540px) {
+  .queue-add label { flex-basis:100%; }
+  .queue-add .button { flex:1 1 auto; }
+}

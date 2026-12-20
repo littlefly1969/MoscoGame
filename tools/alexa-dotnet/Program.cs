@@ -32,6 +32,9 @@ internal sealed class Regia : IDisposable
         request.Headers.TryAddWithoutValidation("Authorization","Bearer "+token);
         request.Headers.TryAddWithoutValidation("X-Mosco","1");
         if(player)request.Headers.TryAddWithoutValidation("X-Mosco-Player",id);
+        if(player && operation=="poll")
+            request.Headers.TryAddWithoutValidation("X-Mosco-Output",output==null?"-":
+                Uri.EscapeDataString(Program.Clean(output.Name)+(output.Group?" · gruppo":"")));
         if(!player && operation=="listen" && output is {Group:false})
         {
             // Bind to this output, without sending its serial or account to MoscoGame.
@@ -225,7 +228,6 @@ internal static class Program
         var device=(await amazon.Devices(ct)).SingleOrDefault(x=>x.Serial==profile.DeviceSerial && x.Group==profile.Group);
         if(device==null)Console.Error.WriteLine("Uscita non disponibile. Scegli un Echo online dalla regia.");
         var player=device==null?null:new Player(amazon,device);
-        var audition=device==null?null:new Audition(amazon,device);
         using var gate=new SemaphoreSlim(1,1);
         using var linked=CancellationTokenSource.CreateLinkedTokenSource(ct);
         var signal=linked.Token;
@@ -246,10 +248,9 @@ internal static class Program
             {
                 try
                 {
+                    var cmd=await regia.Post(true,"poll",signal,output:device);
                     if(player==null){await Task.Delay(750,signal);continue;}
-                    var cmd=await regia.Post(true,"poll",signal);
                     var command=cmd.Str("command");
-                    // During a long manual audition keep reporting idle availability.
                     if(command=="idle")
                     {
                         if(!await gate.WaitAsync(0,signal)){await Task.Delay(600,signal);continue;}
@@ -270,7 +271,6 @@ internal static class Program
                         else
                         {
                             picker.Clear();
-                            audition?.Reset();
                             var activity=cmd.Str("activity");var window=cmd.Str("window");var trackId=cmd.Str("trackId");
                             var pos=cmd.Int("positionMs");
                             if(activity.Length==0||window.Length==0||trackId.Length==0||pos<0||pos>3600000)throw new AlexaFailure("comando regia non valido");
@@ -289,7 +289,7 @@ internal static class Program
                                         outcome=command=="play"
                                             ? await StartWithHeartbeat(
                                                 token=>target.Apply(command,activity,song,pos,token),
-                                                async token=>SameStart(await regia.Post(true,"poll",token),activity,window,trackId),
+                                                async token=>SameStart(await regia.Post(true,"poll",token,output:device),activity,window,trackId),
                                                 signal)
                                             : await target.Apply(command,activity,song,pos,signal);
                                     }
@@ -349,8 +349,6 @@ internal static class Program
                     var accepted=false;
                     var code="busy";
                     AudioOutput[]? outputs=null;
-                    TrackLabel? observed=null;
-                    int remainingMs=0;
                     if(await gate.WaitAsync(0,signal))
                     {
                         try
@@ -383,23 +381,13 @@ internal static class Program
                                     profile=updated;
                                     device=next;
                                     player=new Player(amazon,next);
-                                    audition=new Audition(amazon,next);
                                     code="selected";
                                 }
                                 accepted=true;
                             }
-                            else if(device==null || audition==null)code="unavailable";
-                            else if(action is "track" or "advance")
-                            {
-                                var song=Song.From(job.Get("song"),false);
-                                (code,remainingMs)=await audition.Start(requestId,song,
-                                    action=="advance"?job.Str("after"):null,signal,
-                                    job.True("compare") ? label=>observed=label : null);
-                                accepted=true;
-                            }
+                            else if(device==null)code="unavailable";
                             else if(action is "play" or "pause" or "next" or "previous")
                             {
-                                audition.Reset();
                                 await amazon.Command(device,action,signal);
                                 code="accepted";
                                 accepted=true;
@@ -420,7 +408,6 @@ internal static class Program
                             Report(e);
                             code=action switch
                             {
-                                "track" or "advance" => Audition.Diagnostic(e),
                                 "select" when e is AlexaFailure { Stage:"uscita scaduta" } => "stale",
                                 "select" when e is IOException or UnauthorizedAccessException => "storage",
                                 "select" or "outputs" => "outputs",
@@ -429,7 +416,7 @@ internal static class Program
                         }
                         finally{gate.Release();}
                     }
-                    await regia.Post(false,"ack",signal,new{requestId,accepted,code,remainingMs,outputs,observed});
+                    await regia.Post(false,"ack",signal,new{requestId,accepted,code,outputs});
                 }
                 catch(Revoked){throw;}
                 catch(Exception e) when(!signal.IsCancellationRequested){Report(e);await Task.Delay(3500,signal);}

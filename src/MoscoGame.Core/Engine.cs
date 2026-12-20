@@ -9,7 +9,7 @@ public static partial class Engine
     private const int MaxStrokes = 300;
     private const int MaxStrokePoints = 180;
     private static readonly GameModule[] Games =
-        [new QuizModule(), new WordsModule(), new DrawModule(), new SketchModule(), new MorphModule(), new LipsModule(), new DiscoverModule(), new MusicModule(), new GuillotineModule(), new MimeModule(), new PersonModule(), new OrderModule()];
+        [new QuizModule(), new WordsModule(), new DrawModule(), new SketchModule(), new MorphModule(), new LipsModule(), new DiscoverModule(), new MusicModule(), new GuillotineModule(), new MimeModule(), new PersonModule(), new PersonModule("songClues"), new OrderModule()];
 
     public static Match Create(string id, string name, string ownerId)
     {
@@ -69,7 +69,10 @@ public static partial class Engine
             case "repeat": Repeat(match, now, card); break;
             case "finish": SetPhase(match, "finished", now); break;
             case "beginTeam": BeginTeam(match, move, now); break;
-            case "answered": Propose(match, teamId, "correct", "", now); break;
+            case "answered":
+                Propose(match, teamId, "correct", "", now);
+                if(match.ActiveTrial?.Confirm==false) Accept(match,actorId,now,null);
+                break;
             case "correctLast": CorrectLast(match,actorId,now); break;
             case "buzz": Buzz(match, teamId, now); break;
             case "submit":
@@ -80,10 +83,14 @@ public static partial class Engine
                 }
                 else Submit(match, move.Value, now);
                 break;
-            case "propose": Propose(match, teamId, move.Value, move.Reason, now); break;
+            case "propose":
+                Propose(match, teamId, move.Value, move.Reason, now);
+                if(match.Game=="words" && match.ActiveTrial?.Confirm==false && move.Value=="correct")
+                    Accept(match,actorId,now,card);
+                break;
             case "accept": Accept(match, actorId, now, card); break;
             case "pass": Pass(match, now, card); break;
-            case "reject" when match.Game != "draw": match.Proposal!.Contested = true; break;
+            case "reject" when match.Game != "draw" && !Spoken(match): match.Proposal!.Contested = true; break;
             case "reject":
             case "withdraw":
                 ResetAttempt(match);
@@ -269,6 +276,7 @@ public static partial class Engine
             Require(match.Members.Count(member => member.TeamId == team.Id) >= 2,
                 "Per il Mimo e il Disegno servono due giocatori nella squadra di turno.");
         var executor = ResolveExecutor(match, team, module, move.MemberId);
+        SetTrials(match,move);
         var timing = ResolveTiming(match, move, module);
         var policies = move.Policies == null ? null : ValidatePolicies(move.Policies);
         var card = SelectCard(match, module, suppliedCard);
@@ -295,12 +303,16 @@ public static partial class Engine
         match.ResponseSeconds = timing.ResponseSeconds;
         match.WindowNumber = module.Public ? 1 : 0;
         match.RoundOutcome = "";
+        match.CardStartedTicks = null;
+        match.CardSamples.Clear();
+        match.SamplesRecorded = false;
         match.PausedPhase = "";
         match.ResumeTeamIds.Clear();
         match.PauseResumeTeamIds.Clear();
         match.LastCard = null;
         match.Strokes.Clear();
         match.DrawingMemberId = "";
+        match.PerformerKey = null;
         match.ActivityVisibility = ConfiguredVisibility(match, module);
         ResetAttempt(match);
         match.OrderOptions.Clear();
@@ -315,12 +327,19 @@ public static partial class Engine
         Require(move.Value == "" || (match.Game == "draw" && move.Value is "paper" or "sheet"),
             "Scegli carta o foglio digitale solo per la prova di disegno.");
         var sheet = move.Value == "sheet";
+        if(match.Game=="draw" && match.ActiveTrial is {Paper: not "choose"} rule)
+            Require(rule.Paper==move.Value,"Usa il supporto scelto dalla regia.");
         if (sheet)
         {
             Require(!string.IsNullOrEmpty(move.MemberId) && match.Members.Any(m => m.Id == move.MemberId && !m.Offline)
                 && match.Teams.All(t => t.OfficialId != move.MemberId)
                 && (match.ControlMode!="organizer" || move.MemberId!=match.OwnerId),
                 "Scegli come foglio il telefono di un partecipante che non sia caposquadra.");
+        }
+        if (move.PerformerKey is {} key)
+        {
+            Require(key != Guid.Empty && Controller(match) == match.OwnerId, "Consegna del telefono non disponibile.");
+            match.PerformerKey = key;
         }
         match.DrawingMemberId = sheet ? move.MemberId : "";
         SetPhase(match, "playing", now);
@@ -333,8 +352,9 @@ public static partial class Engine
     private static string Controller(Match m)
     {
         if (m.Game.Length==0 || IsPublic(m)) return "";
-        if (m.ControlMode=="organizer") return m.OwnerId;
         if (m.ExecutorId.Length>0 && m.Members.Any(p=>p.Id==m.ExecutorId && !p.Offline)) return m.ExecutorId;
+        // An unassigned teammate must never acquire a live secret just by joining.
+        if (m.ControlMode=="organizer") return m.OwnerId;
         return m.Teams.Find(t=>t.Id==m.CurrentTeamId)?.OfficialId ?? "";
     }
 
@@ -370,7 +390,7 @@ public static partial class Engine
             if (move.Seconds == 0 && seconds is < 4 or > 60) seconds = module.Seconds;
             Require(seconds is >= 4 and <= 60, "Il morphing richiede da 4 a 60 secondi.");
         }
-        if (module.Key is "person" or "sketch") Require(seconds is >= 10 and <= 180, "La rivelazione progressiva richiede da 10 a 180 secondi.");
+        if (module.Key is "person" or "songClues" or "sketch") Require(seconds is >= 10 and <= 180, "La rivelazione progressiva richiede da 10 a 180 secondi.");
         var responseSeconds = move.ResponseSeconds == 0 ? previous?.ResponseSeconds ?? module.ResponseSeconds : move.ResponseSeconds;
         Require(seconds is >= 1 and <= 600, "Il tempo della prova deve essere compreso tra 1 e 600 secondi.");
         Require(responseSeconds is >= 1 and <= 180, "Il tempo di risposta deve essere compreso tra 1 e 180 secondi.");
@@ -425,7 +445,7 @@ public static partial class Engine
     }
 
     // A title guessed from clues must not be replayed as audio in this match.
-    public static string CardKey(Card card) => card.Game == "music" || card.Game=="person" && card.SongFacts!=null
+    public static string CardKey(Card card) => card.Game is "music" or "songClues" || card.Game=="person" && card.SongFacts!=null
         ? $"music:{AnswerMatching.Normalize(card.Answer)}:{AnswerMatching.Normalize(card.Explanation)}"
         : $"{card.Game}:{AnswerMatching.Normalize((card.Game == "quiz" ? card.Prompt : card.Game == "order" ? PartyGameRules.OrderKey(card) : card.Answer) ?? "")}";
 
@@ -440,6 +460,7 @@ public static partial class Engine
         {
             Id = card.Id, Game = card.Game, Prompt = card.Game == "music" ? "Ascolta il brano" : card.Prompt,
             Answer = card.Answer, Explanation = card.Explanation, SongFacts = card.SongFacts?.ToArray(),
+            ArchiveSongId = card.SongFacts == null ? null : card.ArchiveSongId,
             Ink = card.Game=="sketch" ? card.Ink!.Select(line=>line.ToArray()).ToArray() : null,
             Forbidden = [.. card.Forbidden], Frames = [.. card.Frames], Variants = [.. card.Variants], Items = [.. card.Items],
         };
@@ -466,6 +487,7 @@ public static partial class Engine
             return;
         }
 
+        Sample(match, match.Proposal?.Value ?? "skipped", now);
         match.LastCard = match.Card;
         AssignCard(match, selected);
         ResetAttempt(match);
@@ -495,6 +517,8 @@ public static partial class Engine
         SetPhase(match, "answering", now);
     }
 
+    internal static bool Spoken(Match match) => match.Game is "mime" or "lips" && match.ActiveTrial?.Spoken==true;
+
     private static void Submit(Match match, string value, DateTimeOffset now)
     {
         var submission = BoundedText(value, 300, "Risposta", allowEmpty: true);
@@ -503,6 +527,8 @@ public static partial class Engine
         var module = Module(match.Game);
         match.AnswerMatches = module.Matches(match.Card!, submission);
         if (module is ProgressiveModule progressive) progressive.Resolve(match, now);
+        else if(match.ActiveTrial?.Confirm==false)
+            module.Accept(match,new Proposal {SubjectTeamId=match.CurrentTeamId,Value=match.AnswerMatches==true?"correct":"wrong"},"system",now,null);
         else SetPhase(match, "verdict", now);
     }
 
@@ -568,7 +594,9 @@ public static partial class Engine
     internal static void Close(Match match, string outcome, DateTimeOffset now)
     {
         match.LastError = null;
+        Sample(match, outcome is "deckExhausted" or "timeLimit" ? match.Proposal?.Value ?? "skipped" : outcome, now);
         match.RoundOutcome = outcome;
+        match.PerformerKey = null;
         if (match.Board is {} board) board.Due=now.AddSeconds(board.Options.Interval);
         match.ResumeTeamIds.Clear();
         match.PauseResumeTeamIds.Clear();

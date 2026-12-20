@@ -54,7 +54,7 @@ export function GameChoice({id,selected,availability,choose,central,multiple=fal
 export function TeamInstructions({ room }: { room: RoomView }) {
   const central = room.controlMode === 'organizer';
   return <p className="hint">
-    {central ? 'Nelle prove di squadra l’esecutore usa il telefono della regia.'
+    {central ? 'Nelle prove di squadra la carta arriva sul telefono di chi gioca. Se manca un telefono di squadra, la regia presta il suo.'
       : room.turnMode === 'team' ? 'Nelle prove di squadra passate il telefono ufficiale a chi esegue la prova.'
       : 'Chi esegue la prova usa il proprio telefono. Se gioca senza telefono, usa quello ufficiale della squadra.'}
     {' '}Con «Avvia» si scopre la carta e parte il tempo. Tenete lo schermo nascosto a chi deve indovinare.
@@ -95,14 +95,15 @@ export function BoardEditor({ board, change, rounds, setRounds, room, musicAvail
       <label>Conto alla rovescia (s)<input type="number" min={1} max={10} required value={board.countdown || ''}
         onChange={e => change({...board,countdown:Number(e.target.value)})} /></label>
     </div>
-    {!!board.weights.sketch && <label>Durata di Indovina cosa disegno (s)
-      <input type="number" min={10} max={180} required value={board.sketchSeconds ?? 30}
-        onChange={event => change({...board,sketchSeconds:Number(event.target.value)})} /></label>}
-    {!!board.weights.words && <WordPasses value={board.wordPasses}
-      change={wordPasses => change({...board, wordPasses})} />}
-    <p className="hint">{room.controlMode === 'organizer'
-      ? 'Prima di ogni prova la regia conferma «Sono pronto» per ciascuna squadra.'
-      : 'Prima di ogni prova il telefono ufficiale di ogni squadra deve confermare «Sono pronto».'}</p>
+    <label>Conferma disponibilità
+      <select value={board.confirmation} onChange={e=>change({...board,confirmation:e.target.value as BoardOptions['confirmation']})}>
+        <option value="all">Tutte le squadre</option><option value="executor">Solo la squadra di turno</option>
+        <option value="auto">Automatica dopo la preparazione</option>
+      </select>
+    </label>
+    <label className="check-label"><input type="checkbox" checked={board.variety}
+      onChange={e => change({...board,variety:e.target.checked})} />Evita prove consecutive uguali quando possibile</label>
+    <h3>Composizione del tabellone</h3>
     {active.some(id=>!games[id].public) && <TeamInstructions room={room}/>}
     <h3>{gameIds.length} giochi · {active.length} selezionati · {rounds * room.teams.length} turni</h3>
     <p className="hint">Scegli le prove e regola la frequenza con i cursori. Nei tabelloni brevi alcune prove potrebbero non uscire.</p>
@@ -116,8 +117,7 @@ export function BoardEditor({ board, change, rounds, setRounds, room, musicAvail
     {((uneven && (!board.weights.mime || !board.weights.draw)) || (!musicAvailable && !board.weights.music)) && <p className="hint">
       «Seleziona tutte» lascia fuori le prove senza requisiti.
       {uneven && (!board.weights.mime || !board.weights.draw) && ' Per Mimo e Disegno servono almeno due persone in ogni squadra, anche senza telefono.'}
-      {!musicAvailable && !board.weights.music && <> Per Indovina la canzone serve un lettore {room.lab?'locale ':''}attivo con brani.
-        {' '}<a href="/audio" target="_blank" rel="noopener noreferrer">Apri il lettore ↗</a></>}
+      {!musicAvailable && !board.weights.music && <> Per Indovina la canzone serve un telecomando Echo libero e online.</>}
     </p>}
     <div className="weight-list">{gameIds.map(id => {
       const n = board.weights[id] || 0;
@@ -130,8 +130,6 @@ export function BoardEditor({ board, change, rounds, setRounds, room, musicAvail
     })}</div>
     {!active.length && <Notice error>Seleziona almeno una prova.</Notice>}
     {(board.weights.mime || board.weights.draw) && uneven && <Notice error>Mimo e Disegno richiedono almeno due giocatori per squadra. Contano anche i giocatori senza telefono.</Notice>}
-    <label className="check-label"><input type="checkbox" checked={board.variety}
-      onChange={e => change({...board,variety:e.target.checked})} />Evita prove consecutive uguali quando possibile</label>
     <details><summary>Modelli su questo dispositivo</summary>
       <p className="hint">Il modello salva giri, frequenze e regole del tabellone. Scegli i mazzi e le istruzioni AI per ogni partita.</p>
       {presets.map(p => <div key={p.name} className="button-row">
@@ -165,14 +163,14 @@ export function BoardStage({ room, syncedAt, live, send, disabled }: {
   const board = room.board;
   if (!board) return null;
   const team = room.teams.find(t=>t.id===room.currentTeamId);
-  const waiting = room.teams.filter(t => !board.readyTeamIds.includes(t.id));
+  const waiting = room.teams.filter(t => !board.readyTeamIds.includes(t.id) && (board.options.confirmation!=="executor" || t.id===room.currentTeamId));
   const person = room.members.find(p=>p.id===room.executorId);
   const central = room.controlMode === 'organizer';
   const game = room.game && games[room.game];
   if (room.phase==='roundEnd') return <div className="board-recap" role="status">
     <strong>{room.roundOutcome==='cancelled' ? 'Prova annullata' : 'Prova conclusa'}</strong>
     <TurnScores room={room}/>
-    <p>{board.notice || (room.cancelVote ? 'Votazione in corso' : left ? 'Conferma delle squadre tra '+left+' s' : 'Preparazione in corso…')}</p>
+    <p>{board.notice || (room.cancelVote ? 'Votazione in corso' : left ? 'Prossima prova tra '+left+' s' : 'Preparazione in corso…')}</p>
   </div>;
   if (!isPreparing(room)) return null;
   return <section className="round-stage board-stage" aria-live="polite">
@@ -184,7 +182,7 @@ export function BoardStage({ room, syncedAt, live, send, disabled }: {
       <strong>Tocca a {team?.name}</strong>
       <game.Icon size={48} aria-hidden="true" /><h2>{game.title}</h2><p>{central && room.game === 'order' ? 'La regia inserisce un ordine per ogni squadra' : game.direction}</p>
       {room.turnMode !== 'team' && person && <p>Esecutore · {person.name}
-        {central ? ' · telefono della regia' : person.offline && ' · telefono ufficiale'}</p>}
+        {room.controllerId===room.ownerId ? ' · telefono prestato dalla regia' : person.offline && (central ? ' · telefono di squadra' : ' · telefono ufficiale')}</p>}
       {room.turnMode !== 'team' && room.actions.includes('changeExecutor') && <label>Cambia esecutore
         <select value={room.executorId} disabled={disabled} onChange={event=>void send?.({type:'changeExecutor',memberId:event.target.value})}>
           {room.members.filter(p=>p.teamId===room.currentTeamId && (central || p.id!==team?.officialId)).map(p=>
@@ -193,7 +191,7 @@ export function BoardStage({ room, syncedAt, live, send, disabled }: {
       </label>}
       {room.phase==='countdown' ? <strong className="count-in" role="timer">{left || 'Via!'}</strong>
         : <>
-          <p>Squadre pronte · {board.readyTeamIds.length}/{room.teams.length}</p>
+          <p>Squadre pronte · {board.readyTeamIds.length}/{board.options.confirmation==="executor"?1:room.teams.length}</p>
           <p>In attesa di {waiting.map(t => t.name).join(', ')}</p>
           {!central && room.actions.includes('forceReady') && <details key={room.revision}>
             <summary>Telefono fuori uso?</summary>

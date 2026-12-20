@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace MoscoGame.Api;
 
 // No Amazon credentials or browser session are accepted as proof of a Skill request.
-internal sealed class AlexaRequests(HttpClient http, IConfiguration config)
+internal sealed class AlexaRequests(HttpClient http, IConfiguration config, TimeProvider? clock=null)
 {
     private string SkillId { get; } = config["MOSCO_ALEXA_SKILL_ID"]?.Trim() ?? "";
     internal bool Enabled => ValidId(SkillId);
@@ -15,7 +15,16 @@ internal sealed class AlexaRequests(HttpClient http, IConfiguration config)
     private readonly Dictionary<string,DateTimeOffset> seen = [];
     private readonly SemaphoreSlim fetching = new(1,1);
     private sealed record Cached(Uri Url, string Pem, DateTime Until);
-    private Cached? cache;
+    private readonly TimeProvider time=clock ?? TimeProvider.System;
+    private readonly Dictionary<Uri,Cached> certificates=[];
+    private readonly Dictionary<Uri,DateTime> failures=[];
+    private DateTime nextFetch;
+
+    private void Failed(Uri url)
+    {
+        if(failures.Count>=64) failures.Remove(failures.MinBy(x=>x.Value).Key);
+        failures[url]=time.GetUtcNow().UtcDateTime.AddSeconds(15);
+    }
 
     internal static Uri? CertificateUrl(string raw)
     {
@@ -32,28 +41,47 @@ internal sealed class AlexaRequests(HttpClient http, IConfiguration config)
         if(!await fetching.WaitAsync(750,ct)) return null;
         try
         {
-            if(cache is {} item && item.Url==url && item.Until>DateTime.UtcNow) return item.Pem;
-            // Program registers a no-redirect client. Bound time, fetch rate and response size.
-            if(Environment.TickCount64<nextFetch) return null;
-            nextFetch=Environment.TickCount64+1000;
+            var now=time.GetUtcNow().UtcDateTime;
+            if(certificates.TryGetValue(url,out var item) && item.Until>now) return item.Pem;
+            // A repeated failure must not consume the next download slot.
+            if(failures.TryGetValue(url,out var retry) && retry>now || now<nextFetch) return null;
+            nextFetch=now.AddSeconds(1);
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(3500);
-            using var res=await http.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,timeout.Token);
-            if(!res.IsSuccessStatusCode) return null;
-            await res.Content.LoadIntoBufferAsync(65536,timeout.Token);
-            var pem=await res.Content.ReadAsStringAsync(timeout.Token);
-            using var chain=new X509Chain();
-            chain.ChainPolicy.DisableCertificateDownloads=true;
-            chain.ChainPolicy.RevocationMode=X509RevocationMode.NoCheck;
-            if(!Trusted(pem,chain)) return null;
-            var expiry=chain.ChainElements.Cast<X509ChainElement>().Min(x=>x.Certificate.NotAfter.ToUniversalTime());
-            var limit=DateTime.UtcNow.AddMinutes(15);
-            cache=new(url,pem,expiry<limit?expiry:limit);
-            return pem;
+            try
+            {
+                var cert=await Download(url,timeout.Token);
+                if(cert==null) { Failed(url); return null; }
+                failures.Remove(url);
+                if(certificates.Count>=4) certificates.Remove(certificates.MinBy(x=>x.Value.Until).Key);
+                certificates[url]=cert;
+                return cert.Pem;
+            }
+            catch(Exception e) when(!ct.IsCancellationRequested && e is HttpRequestException or
+                IOException or CryptographicException or ArgumentException or OperationCanceledException)
+            {
+                Failed(url);
+                return null;
+            }
         }
         finally {fetching.Release();}
     }
-    private long nextFetch;
+
+    private async Task<Cached?> Download(Uri url,CancellationToken ct)
+    {
+        // Program registers a no-redirect client. Bound time, fetch rate and response size.
+        using var res=await http.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,ct);
+        if(!res.IsSuccessStatusCode) return null;
+        await res.Content.LoadIntoBufferAsync(65536,ct);
+        var pem=await res.Content.ReadAsStringAsync(ct);
+        using var chain=new X509Chain();
+        chain.ChainPolicy.DisableCertificateDownloads=true;
+        chain.ChainPolicy.RevocationMode=X509RevocationMode.NoCheck;
+        if(!Trusted(pem,chain)) return null;
+        var expiry=chain.ChainElements.Cast<X509ChainElement>().Min(x=>x.Certificate.NotAfter.ToUniversalTime());
+        var limit=time.GetUtcNow().UtcDateTime.AddMinutes(15);
+        return new(url,pem,expiry<limit?expiry:limit);
+    }
 
     internal static bool Trusted(string pem,X509Chain chain)
     {
@@ -89,22 +117,29 @@ internal sealed class AlexaRequests(HttpClient http, IConfiguration config)
             var count=await req.Body.ReadAtLeastAsync(buffer,buffer.Length,false,ct);
             if(count is 0 or >65536) return null;
             var raw=buffer[..count];
+            using var doc=JsonDocument.Parse(raw);
+            // Reject irrelevant envelopes cheaply. Never claim a request ID until the
+            // original bytes have passed signature verification.
+            if(!ValidEnvelope(doc.RootElement,time.GetUtcNow(),out _)) return null;
             var pem=await Fetch(url,ct);
             if(pem==null || !Signed(pem,raw,signature)) return null;
-            using var doc=JsonDocument.Parse(raw);
-            return Parse(doc.RootElement,DateTimeOffset.UtcNow);
+            return Parse(doc.RootElement,time.GetUtcNow());
         }
         catch(Exception ex) when(ex is HttpRequestException or CryptographicException or JsonException
             or FormatException or ArgumentException or IOException or OperationCanceledException) { return null; }
     }
 
     internal sealed record Utterance(string Device,string Session,string Type,string Intent,string Answer,DateTimeOffset At);
-    internal Utterance? Parse(JsonElement body,DateTimeOffset now)
+    private static JsonElement Get(JsonElement parent,string key) =>
+        parent.ValueKind==JsonValueKind.Object && parent.TryGetProperty(key,out var v)?v:default;
+    private static string Str(JsonElement parent,string key) =>
+        Get(parent,key) is {ValueKind:JsonValueKind.String} s ? s.GetString()! : "";
+
+    private sealed record Envelope(string Id,string Device,string User,string Session,string Type,DateTimeOffset At);
+
+    private bool ValidEnvelope(JsonElement body,DateTimeOffset now,out Envelope envelope)
     {
-        static JsonElement Get(JsonElement parent,string key) =>
-            parent.ValueKind==JsonValueKind.Object && parent.TryGetProperty(key,out var v)?v:default;
-        static string Str(JsonElement parent,string key) =>
-            Get(parent,key) is {ValueKind:JsonValueKind.String} s ? s.GetString()! : "";
+        envelope=default!;
         var sys=Get(Get(body,"context"),"System");
         var session=Get(body,"session");
         var request=Get(body,"request");
@@ -118,7 +153,16 @@ internal sealed class AlexaRequests(HttpClient http, IConfiguration config)
             Str(Get(session,"application"),"applicationId")!=SkillId || Str(Get(sys,"application"),"applicationId")!=SkillId ||
             user=="" || Str(Get(session,"user"),"userId")!=user || device=="" || sid=="" || id.Length is 0 or >512 ||
             Get(request,"timestamp") is not {ValueKind:JsonValueKind.String} stamp ||
-            !stamp.TryGetDateTimeOffset(out var at) || Math.Abs((now-at).TotalSeconds)>150) return null;
+            !stamp.TryGetDateTimeOffset(out var at) || Math.Abs((now-at).TotalSeconds)>150) return false;
+        envelope=new(id,device,user,sid,type,at);
+        return true;
+    }
+
+    internal Utterance? Parse(JsonElement body,DateTimeOffset now)
+    {
+        if(!ValidEnvelope(body,now,out var envelope)) return null;
+        var (id,device,user,sid,type,at)=envelope;
+        var request=Get(body,"request");
         lock(gate)
         {
             foreach(var old in seen.Where(x=>x.Value<now).Select(x=>x.Key).ToArray()) seen.Remove(old);

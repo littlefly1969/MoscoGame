@@ -16,29 +16,31 @@ def exercise(case, checkpoint=None):
     def post(path, body, status=200, user=owner):
         return case.expect(user.request("POST", root+path, body), status)
 
-    def wait(read):
-        for _ in range(120):
+    def wait(read, interval=.1):
+        for _ in range(round(12 / interval)):
             value = read()
             if value:
                 return value
-            time.sleep(.1)
+            time.sleep(interval)
         raise AssertionError("Timeout waiting for sketch state")
 
     link = Connector(case, owner)
     link.poll()
     options = dict(target=2, topic="Natura", audience="Famiglie", model=MODEL, difficulty=2, style="A mano",
                    instructions="Usa pochi colori", color=True, scope="private", blindReview=False)
-    post("", {**options, "target":201}, 400)
+    post("", {**options, "target":1001}, 400)
     post("", {**options, "scope":"global"}, 403)
-    batch = "/batch/"+post("", options)["id"]+"/"
-    post("", options, 409)
+    post("", {**options, "difficulty":4}, 400)
+    batch = "/batch/"+post("", {**options, "difficulty":0})["id"]+"/"
     post(batch+"pause", {}, 409, other)
     post(batch+"pause", {})
     post(batch+"resume", {})
     ink = [[0,7,130,245,200,45,450,50,550,241],[0,6,550,241,130,245],
            [1,6,318,235,65,41,0],[2,5,392,248,354,375]]
     def propose(answer, lines=ink, code=200):
-        job = wait(link.poll)
+        # The worker runs every two seconds. Leave room for results within the
+        # connector’s 300 requests per minute, even on a fast loopback network.
+        job = wait(link.poll, interval=.25)
         case.assertEqual(job["game"],"sketch")
         case.assertEqual(job["sketch"]["model"],MODEL)
         link.result(job, dict(game="sketch",answer=answer,variants=[],ink=lines,review="Indizi graduali."),code)
@@ -46,7 +48,7 @@ def exercise(case, checkpoint=None):
 
     for _ in range(3):
         propose("Fuori",ink+[[1,8,900,20,225,222]],400)
-    wait(lambda:get()["batches"][0]["state"]=="paused")
+    wait(lambda:get()["batches"][0]["state"]=="partial")
     failure=get("?blind=true")["batches"][0]["reason"]
     case.assertIn("tratto 5",failure)
     case.assertIn("CHAT_VALIDATE_INVALID",failure)
@@ -54,7 +56,7 @@ def exercise(case, checkpoint=None):
     case.assertFalse(get()["cards"])
     post(batch+"resume",{})
     case.assertFalse(get("?blind=true")["batches"][0]["reason"])
-    propose("Luna")
+    case.assertEqual(propose("Luna")["difficulty"],1)
     wait(lambda:len(get()["cards"])==1)
     post(batch+"pause",{})
     first=get()["cards"][0]
@@ -62,10 +64,13 @@ def exercise(case, checkpoint=None):
     time.sleep(2.3)
     case.assertIsNone(link.poll())
     post(batch+"resume",{})
-    propose("Luna")
-    case.assertIn("Luna",propose("Sole")["sketch"]["exclude"])
+    case.assertEqual(propose("Luna")["difficulty"],1)
+    second=propose("Sole")
+    case.assertEqual(second["difficulty"],2)
+    case.assertIn("Luna",second["sketch"]["exclude"])
     wait(lambda:get()["batches"][0]["state"]=="complete")
     case.assertEqual(len(get()["cards"]),2)
+    case.assertEqual(sorted(c["difficulty"] for c in get()["cards"]),[1,2])
     case.assertEqual(get(user=other)["cards"],[])
     room, _ = case.teams(owner,[[owner],[other]])
     tv = case.pair_tv(owner,room)
@@ -149,9 +154,11 @@ def exercise(case, checkpoint=None):
     get(path,owner,403)
 
     # This batch has one sample, a saved correction, a withdrawn card and a fresh
-    # draft. Two more cards will arrive after the owner has made the decision.
+    # draft. Two more cards are still pending, so a bulk decision must wait.
     link.poll()
-    batch_id=post("",{**options,"target":6,"topic":"Bosco"})["id"]
+    created=post("",{**options,"target":6,"topic":"Bosco"})
+    batch_id=created["id"]
+    review="/api/queue/"+created["wave"]+"/review"
     prefix="/batch/"+batch_id+"/"
     approve=prefix+"approve-rest"
 
@@ -199,43 +206,47 @@ def exercise(case, checkpoint=None):
     case.expect(owner.request("POST",root+approve,current,mosco=False),403)
     case.assertEqual(get("/filters")[0]["count"],1)
 
-    # A double click or another open tab must not approve or count anything twice.
-    def confirm():
-        return owner.request("POST",root+approve,current)
-
-    replies=case.parallel(confirm,confirm)
-    case.assertCountEqual([r.status for r in replies],[200,409])
-    result=case.expect(next(r for r in replies if r.status==200))
-    case.assertEqual(result["approved"],1)
-    case.assertTrue(result["autoApprove"])
-    case.assertNotIn("Sentiero",json.dumps(result))
+    # Even a manual sample cannot authorize new drawings while paused.
+    post(approve,current,409)
     case.assertEqual({name:c["state"] for name,c in drawings().items()},{
-        "Quercia":"approved","Castagna":"draft","Pigna":"redraw","Sentiero":"approved",
+        "Quercia":"approved","Castagna":"draft","Pigna":"redraw","Sentiero":"draft",
     })
-    case.assertEqual(drawings()["Quercia"]["revision"],drawings()["Sentiero"]["revision"])
-    case.assertEqual(summary()["approved"],2)
-    post(approve,revision(),409)
     edit_card("Pigna","stop")
     post(prefix+"resume",{})
     case.assertIn("Quercia",propose("Quercia")["sketch"]["exclude"])
     propose("Cascata")
     wait(lambda:summary()["produced"]==5)
-    case.assertEqual(drawings()["Cascata"]["state"],"approved")
-    case.assertEqual(summary()["approved"],3)
-    case.assertNotIn("manualApproved",summary())
-    for card in drawings().values():
-        case.assertNotIn("automatic",card)
-        case.assertNotIn("automatic",get("/card/"+card["id"]))
-    post(prefix+"manual",revision(),409,other)
-    case.assertFalse(post(prefix+"manual",revision())["autoApprove"])
+    case.assertEqual(drawings()["Cascata"]["state"],"draft")
+    case.assertEqual(summary()["approved"],1)
+    post(approve,revision(),409)
     propose("Radura")
     wait(lambda:summary()["state"]=="complete")
     case.assertEqual(len(drawings()),6)
     case.assertEqual(drawings()["Radura"]["state"],"draft")
     case.assertFalse(summary()["autoApprove"])
-    case.assertEqual(summary()["eligible"],1)
+    case.assertEqual(summary()["eligible"],3)
+    preview=case.expect(owner.request("GET",review))
+    case.assertEqual((preview["automatic"],preview["selective"],preview["flagged"]),(3,3,2))
+    case.assertEqual({c["answer"] for c in preview["batches"][0]["flags"]},{"Castagna","Pigna"})
+    case.expect(tv.request("GET",review),403)
+
+    # A double click or another open tab must not approve or count anything twice.
+    def confirm():
+        return owner.request("POST",review,dict(mode="automatic",revision=preview["revision"]))
+
+    replies=case.parallel(confirm,confirm)
+    case.assertCountEqual([r.status for r in replies],[200,409])
+    result=case.expect(next(r for r in replies if r.status==200))
+    case.assertEqual(result["approved"],3)
+    case.assertFalse(result["autoApprove"])
+    case.assertNotIn("Sentiero",json.dumps(result))
+    case.assertEqual(drawings()["Quercia"]["revision"],drawings()["Sentiero"]["revision"])
+    case.assertEqual(summary()["approved"],4)
+    for card in drawings().values():
+        case.assertNotIn("automatic",card)
+        case.assertNotIn("automatic",get("/card/"+card["id"]))
     forest=next(f for f in get("/filters") if f["category"]=="Bosco")
-    case.assertEqual(forest["count"],3)
+    case.assertEqual(forest["count"],4)
     case.assertFalse(get("/filters",other))
     room,_=case.teams(owner,[[owner],[other]])
     before = uses()
@@ -243,33 +254,36 @@ def exercise(case, checkpoint=None):
     case.assertNotIn(selected["card"].get("answer"),drawings())
     selected=case.move(owner,selected,"buzz")
     selected = case.submit_correct(owner, selected, drawn(before))
-    case.assertIn(selected["card"]["answer"],{"Quercia","Sentiero","Cascata"})
+    case.assertIn(selected["card"]["answer"],{"Quercia","Sentiero","Cascata","Radura"})
 
-    # Applying consent to an already complete batch never changes future batches.
-    result=post(approve,revision())
-    case.assertFalse(result["autoApprove"])
-    case.assertEqual(result["approved"],1)
-    case.assertEqual(summary()["approved"],4)
+    # An explicit review never changes future batches or protected drafts.
     case.assertFalse(summary()["autoApprove"])
+    case.assertEqual(drawings()["Pigna"]["state"],"draft")
     case.assertEqual(drawings()["Radura"]["state"],"approved")
     case.assertEqual(drawings()["Castagna"]["state"],"draft")
     post(approve,revision(),409)
     post(prefix+"delete",revision(),409)
+    # Polling claims a pending job. Refresh the connector before queuing it.
+    if checkpoint:
+        case.assertIsNone(link.poll())
     fresh=post("",{**options,"target":2})["id"]
     case.assertFalse(next(b for b in get()["batches"] if b["id"]==fresh)["autoApprove"])
     if checkpoint:
-        # Keep a live opt-in across the CI server stop. The approved card must
-        # survive in PostgreSQL while the permission to approve new cards ends.
-        link.poll()
+        # The approved sample survives a restart. No rolling approval exists.
         propose("Nuvola")
         wait(lambda:get()["batches"][0]["produced"]==1)
         batch_id=fresh
         post("/batch/"+fresh+"/pause",{})
         edit_card("Nuvola","approve")
-        post("/batch/"+fresh+"/approve-rest",revision())
-        case.assertTrue(summary()["autoApprove"])
+        post("/batch/"+fresh+"/approve-rest",revision(),409)
+        case.assertFalse(summary()["autoApprove"])
         case.assertFalse(summary()["beforeRestart"])
-        checkpoint.write_text(json.dumps({"login":owner.credentials,"id":fresh}))
+        # A global pause and a pending batch in another archive must survive
+        # the same restart, without losing the individual pause on the sketch.
+        case.expect(owner.request("POST","/api/queue/pause",{}))
+        queued=case.expect(owner.request("POST","/api/prepared/quiz",
+            dict(target=1,topic="Geografia",audience="Famiglie",scope="private")))
+        checkpoint.write_text(json.dumps({"login":owner.credentials,"id":fresh,"queued":queued}))
     else:
         post("/batch/"+fresh+"/cancel",{})
     print("OK: sketch generation, individual and bulk approval, privacy, filters, TV, board, redraw and deletion.")
@@ -286,9 +300,19 @@ def check_restart(case, checkpoint):
     case.assertEqual(batch["approved"],1)
     case.assertFalse(batch["autoApprove"])
     case.assertTrue(batch["beforeRestart"])
-    case.expect(owner.request("POST","/api/sketches/batch/"+batch_id+"/cancel",{}))
+    queue=case.expect(owner.request("GET","/api/queue"))
+    case.assertTrue(queue["paused"])
+    wave=state["queued"]["wave"]
+    case.assertEqual([(b["id"],b["state"]) for b in queue["batches"] if b["wave"]==wave],
+        [(batch_id,"paused"),(state["queued"]["id"],"queued")])
+    path="/api/queue/"+wave+"/review"
+    case.assertFalse(case.expect(owner.request("GET",path))["ready"])
+    case.expect(owner.request("POST","/api/queue/cancel",{}))
+    summary=case.expect(owner.request("GET",path))
+    case.assertTrue(summary["ready"])
+    case.assertEqual((summary["requested"],summary["generated"],summary["approved"]),(3,1,1))
     checkpoint.unlink()
-    print("OK: sketch approvals survive a restart, temporary consent does not.")
+    print("OK: sketch approvals, queue order and pauses survive a restart.")
 
 
 if __name__ == "__main__":

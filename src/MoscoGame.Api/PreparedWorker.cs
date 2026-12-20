@@ -20,7 +20,8 @@ public sealed partial class Rooms
 {
     private record PrepJob(string Batch,Actor Owner,string Kind,PrepOptions Options,int Generation,int Produced,int Attempts)
     {
-        internal int WordCount => Math.Min(Options.Target-Produced,WordRequest.GroupSize-Produced%WordRequest.GroupSize);
+        internal (int Level,int Left) Current => Segment(Options.Target,Produced,Options.Difficulty,Options.Mix);
+        internal int WordCount => Math.Min(Current.Left,WordRequest.GroupSize);
     }
     private static readonly string[] Genres=["Pop","Rock","Soul e R&B","Cantautorato","Dance","Jazz","Hip hop","Folk","Disco"];
     private static readonly string[] EarlyGenres=["Rock","Jazz","Canzone italiana","Soul","Folk"];
@@ -34,6 +35,7 @@ public sealed partial class Rooms
         string[] exclude;
         await using(var db=await pool.OpenConnectionAsync(ct))
         {
+            await RetryQueues(db,ct);
             job=(await db.Rows("""
                 SELECT b.id,a.id,a.name,a.can_invite,b.kind,b.options::text,b.generation,b.produced,b.attempts
                 FROM prepared_batches b JOIN accounts a ON a.id=b.owner_id
@@ -60,25 +62,36 @@ public sealed partial class Rooms
 
             await using var db=await pool.OpenConnectionAsync(ct);
             await using var tx=await db.BeginTransactionAsync(ct);
+            await LockQueue(db,job.Owner.Id);
             // Review can proceed independently. Only a pause, cancellation or
             // resume invalidates outstanding work, even if a late reply arrives.
             if(await db.Scalar("""
                 SELECT id FROM prepared_batches WHERE id=$1 AND generation=$2 AND state='running'
                     AND produced=$3 AND attempts=$4 FOR UPDATE
                 """,job.Batch,job.Generation,job.Produced,job.Attempts)==null) return;
-            var approve=job.Kind=="song" && await ApprovingBatch(job.Owner.Id,job.Batch,job.Kind);
-            await CheckArchiveScope(db,job.Owner,o.Scope,approve);
+            await CheckArchiveScope(db,job.Owner,o.Scope,false);
             int produced=job.Produced;
+            // Imported cards do not share the prepared_cards unique index.
+            // Recheck them at write time even with an older PC connector.
+            var imported=items.Count==0 || job.Kind=="song" ? new HashSet<string>() :
+                (await db.Rows("""
+                    SELECT data::text FROM cards WHERE owner_id=$1 AND data->>'game'=$2
+                    """,r=>
+                    {
+                        var card=Decode<MoscoGame.Core.Card>(r.GetString(0));
+                        return job.Kind=="words"?PersonSheet.Key(card.Answer):CardService.Fingerprint(card);
+                    },job.Owner.Id,job.Kind)).ToHashSet();
             foreach(var item in items)
             {
                 if(produced>=o.Target) break;
+                if(imported.Contains(item.Key)) continue;
                 produced+=await db.Exec("""
-                    INSERT INTO prepared_cards(id,owner_id,kind,batch_id,scope,card,answer_key,difficulty,genre,decade,amazon,ordinal,state,revision,deck)
-                    SELECT $1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15
+                    INSERT INTO prepared_cards(id,owner_id,kind,batch_id,scope,card,answer_key,difficulty,genre,decade,amazon,ordinal,deck,editorial_summary)
+                    SELECT $1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11::jsonb,$12,$13,$14
                     WHERE NOT EXISTS(SELECT 1 FROM prepared_cards WHERE scope='global' AND state='approved'
                         AND kind=$3 AND answer_key=$7) ON CONFLICT DO NOTHING
                     """,Identity.Id(),job.Owner.Id,job.Kind,job.Batch,o.Scope,item.Json,item.Key,item.Difficulty,
-                    item.Genre,item.Decade,amazon,produced+1,approve?"approved":"draft",approve?2:1,o.Deck);
+                    item.Genre,item.Decade,amazon,produced+1,o.Deck,item.Summary);
             }
             int added=produced-job.Produced;
             var attempts=added==0?job.Attempts+1:0;
@@ -95,25 +108,16 @@ public sealed partial class Rooms
             await db.Exec("""
                 UPDATE prepared_batches SET produced=$2,attempts=$3,turn_at=now(),
                     revision=revision+CASE WHEN kind='song' AND $2<target AND $3<3 THEN 0 ELSE 1 END,
-                    state=CASE WHEN $2=target THEN 'complete' WHEN $3>=3 THEN 'paused' ELSE 'running' END,
+                    state=CASE WHEN $2=target THEN 'complete' WHEN $3>=3 THEN 'partial' ELSE 'running' END,
                     reason=$4 WHERE id=$1
                 """,job.Batch,produced,attempts,reason);
-            if(approve && (produced==o.Target || attempts>=3))
-                await CommitBatchDecision(tx,job.Owner.Id,job.Batch,false,job.Kind);
-            else await tx.CommitAsync(ct);
+            await QueueProgress(db,job.Owner.Id,produced==o.Target || attempts>=3);
+            await tx.CommitAsync(ct);
         }
         catch(Exception e) when(!ct.IsCancellationRequested)
         {
-            logger.LogWarning("Preparazione {Kind} sospesa ({Error})",job.Kind,e.GetType().Name);
-            await using var db=await pool.OpenConnectionAsync(ct);
-            await using var tx=await db.BeginTransactionAsync(ct);
-            int changed=await db.Exec("""
-                UPDATE prepared_batches SET state='paused',revision=revision+1,reason=$3
-                WHERE id=$1 AND generation=$2 AND state='running' AND produced=$4 AND attempts=$5
-                """,job.Batch,job.Generation,e is Fault f?f.Message:"Preparazione interrotta. Verifica il collegamento e riprova.",
-                job.Produced,job.Attempts);
-            if(changed==1 && job.Kind=="song") await CommitBatchDecision(tx,job.Owner.Id,job.Batch,false,job.Kind);
-            else await tx.CommitAsync(ct);
+            logger.LogWarning("Errore nella preparazione {Kind} ({Error})",job.Kind,e.GetType().Name);
+            await FailBatch(job.Owner.Id,job.Batch,job.Kind,job.Generation,e,ct);
         }
     }
 }

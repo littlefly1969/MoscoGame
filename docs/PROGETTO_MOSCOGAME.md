@@ -97,7 +97,9 @@ La regia configura la partita in sala d’attesa. Un partecipante aggiunto con `
 
 Con `controlMode=officials` ogni squadra usa un telefono ufficiale. Con `controlMode=organizer` il server invia esclusivamente al proprietario i comandi consentiti per ciascuna squadra in `teamActions`. Il proprietario dichiara `teamId` per ogni azione delegata. Il server verifica fase e autorizzazioni per quella squadra e registra come autore il proprietario. Anche le conferme avversarie e i voti descritti nel seguito passano dalla regia. I telefoni facoltativi possono seguire la partita e uno può fungere da foglio per Disegno.
 
-Con `turnMode=auto` il server assegna l’esecutore per le prove di squadra, compresi i partecipanti senza telefono. Con `turnMode=team` indica la squadra e lascia vuoto `executorId`, anche nella cronologia. In entrambi i casi `controllerId` indica chi riceve **Avvia** e la carta. In regia unica è l’organizzatore. Altrimenti è l’esecutore con telefono oppure, quando manca un telefono personale o un esecutore nominato, il telefono ufficiale della squadra.
+Con `turnMode=auto` il server assegna l’esecutore per le prove di squadra, compresi i partecipanti senza telefono. Con `turnMode=team` indica la squadra e lascia vuoto `executorId`, anche nella cronologia. In entrambi i casi `controllerId` indica chi riceve **Avvia**. Ha precedenza il telefono dell’esecutore. Se manca un telefono personale o un esecutore nominato, si usa il telefono ufficiale. Con **Solo regia** e un esecutore senza telefono o senza un esecutore nominato si presta quello dell’organizzatore. Gli altri partecipanti collegati non ricevono il comando per ordine di ingresso.
+
+La vista di regia in partita esclude la soluzione corrente anche quando l’organizzatore è caposquadra o avversario. Sul [telefono della regia in prestito](../README.md#passare-il-telefono-per-una-prova-di-squadra) si apre una vista riservata all’esecutore. **Nascondi** chiude l’accesso e ricaricare la pagina fa perdere la chiave. Gli archivi dell’account restano accessibili e mostrano le soluzioni.
 
 ### 3.3 Una matrice configurabile per ciascun gioco
 
@@ -107,7 +109,7 @@ Le righe identificano contenuti; le colonne identificano relazioni e ruoli: esec
 
 **Proposta tecnica:** un profilo di visibilità dichiarativo e versionato, modificabile dalla configurazione del gioco senza riscrivere le regole del motore. Ogni partita usa una versione precisa; le modifiche sperimentali entrano in vigore all'avvio di un'attività successiva, con anteprima dei destinatari. Un cambiamento non può ritirare informazioni già viste.
 
-Le matrici della sezione 6 sono i profili iniziali da provare. In Parole vietate tutti i componenti delle squadre avversarie vedono sia la soluzione sia le parole vietate.
+Le matrici della sezione 6 sono i profili iniziali da provare. In Parole vietate i componenti delle squadre avversarie vedono sia la soluzione sia le parole vietate, con l’eccezione della regia descritta nella sezione 3.2.
 
 Il backend costruisce la vista autorizzata per destinatario e fase. URL, nomi file, miniature, log e cache seguono le stesse regole. Il profilo di visibilità non può concedere accesso a credenziali AI o dati amministrativi. Anche un accesso autenticato resta limitato alle sole partite e operazioni autorizzate.
 
@@ -344,7 +346,10 @@ Chi descrive vede subito la soluzione e le parole vietate. Evita anche le parole
 | Compagni, incluso il telefono ufficiale se distinto dall’esecutore | Solo tempo | Nessuno |
 | Telefono ufficiale di ogni avversaria | Carta completa e tempo | OK, superata o Sbagliato |
 | Altri componenti delle avversarie | Carta completa e tempo | Nessuno |
+| Regia in partita | Tempo e stato della prova | Con **Solo regia** registra le decisioni comunicate a voce |
 | TV | Tempo e stato della prova, eventuale soluzione precedente | Nessuno |
+
+Quando la regia presta il telefono a chi descrive, l’esecutore lo tiene fino alla fine del turno e raccoglie le conferme degli avversari. La vista riservata mostra la carta corrente mentre il tempo scorre.
 
 **Superata** ferma il tempo e attende la conferma di un telefono ufficiale avversario. La conferma vale +1. **Salta** cambia subito carta a tempo in corso, senza consenso né variazioni di punteggio. Il limite per turno è configurabile da 0 a 10, con 3 come valore iniziale.
 
@@ -352,7 +357,7 @@ Chi descrive vede subito la soluzione e le parole vietate. Evita anche le parole
 
 ### 6.2 Disegno
 
-In **Disegno** la squadra di turno deve avere un esecutore e un caposquadra distinti. Il disegnatore sceglie per ciascun turno la carta oppure il telefono di un partecipante di qualsiasi squadra. Sono esclusi tutti i capisquadra. Il server impedisce di promuovere a caposquadra chi presta il telefono durante la prova.
+In **Disegno** servono almeno due persone nella squadra di turno. Con i telefoni ufficiali l’esecutore è distinto dal caposquadra. Il disegnatore sceglie per ciascun turno la carta oppure il telefono di un partecipante di qualsiasi squadra. Sono esclusi i capisquadra e, con **Solo regia**, il telefono dell’organizzatore. Il server impedisce di promuovere a caposquadra chi presta il telefono durante la prova.
 
 Il comando **Avvia** rivela il soggetto al solo esecutore e avvia il tempo. Il foglio digitale permette di disegnare, annullare un tratto o cancellare tutto. La TV mostra il disegno. Se il telefono scelto è quello dell’esecutore, il primo tratto nasconde il soggetto.
 
@@ -398,7 +403,7 @@ Il server prepara la sequenza prima di avviare il timer. La regia può filtrare 
 
 ### 6.5 Lettura delle labbra
 
-L’esecutore legge una frase sul suo schermo e la articola senza voce. Il gruppo osserva il compagno dal vivo. Il telefono ufficiale inserisce la frase. Il successo concordato vale tre punti. Come in Disegno, il ruolo di esecutore spetta a un compagno diverso dal titolare del telefono ufficiale. Quando in squadra c’è un solo partecipante il prototipo consente una prova sullo stesso telefono, che vede anche la soluzione.
+L’esecutore legge una frase sul telefono indicato, la memorizza e la articola senza voce. Il gruppo osserva il compagno dal vivo e la squadra invia la risposta scritta. Un’avversaria propone l’esito e la squadra di turno accetta o contesta. In **Solo regia** l’organizzatore registra le decisioni dopo la restituzione del telefono. Il successo concordato vale tre punti.
 
 ### 6.6 Scova la parola
 
@@ -422,7 +427,7 @@ In **Lettura delle labbra** e **Mimo** il confronto è indicativo e resta necess
 
 ### 6.8 Altri moduli
 
-Per [Ghigliottina, Mimo, Indovina chi sono e Metti in ordine](NUOVE_PROVE.md) valgono le modalità descritte nella sezione 5. Per [Indovina la canzone](PROVA_MUSICALE.md) il server attende le conferme del lettore prima di far avanzare gli orologi. Per [Indovina cosa disegno](DISEGNI.md) la matita si ferma alla prenotazione e riparte dal tratto interrotto dopo un errore.
+Per [Ghigliottina, Mimo, Indovina chi sono e Metti in ordine](NUOVE_PROVE.md) valgono le modalità descritte nella sezione 5. Per [Indovina la canzone](PROVA_MUSICALE.md) il server attende le conferme di Echo prima di far avanzare gli orologi. Per [Indovina cosa disegno](DISEGNI.md) la matita si ferma alla prenotazione e riparte dal tratto interrotto dopo un errore.
 
 I riferimenti a Taboo e Pictionary descrivono la meccanica. Nome, grafica e cataloghi del prodotto dovranno essere originali o utilizzabili con autorizzazione. Le sequenze di volti e i relativi media mantengono provenienza e condizioni d'uso.
 
@@ -538,7 +543,7 @@ Il motore fornisce prenotazione, consultazioni e movimenti punti. Il modulo inte
 | Esito | Verdetto automatico o accordo tra squadre secondo il gioco | Definisce regole di confronto e punteggi |
 | Pausa | Fermo immediato e maggioranza stretta | Dichiara elementi temporali da sospendere |
 | Annullamento | Consenso unanime e compensazioni | Definisce gli effetti e i contenuti coinvolti |
-| Ripresa | Automatica dopo un errore, unanime dopo una pausa approvata | Per la musica attende la conferma del lettore |
+| Ripresa | Automatica dopo un errore, unanime dopo una pausa approvata | Per la musica attende la conferma di Echo |
 | Esclusione temporanea | Conta le finestre saltate e garantisce almeno una squadra ammessa | Applica le impostazioni del gioco |
 | Rendering | Shell e componenti condivisi | Viste React specifiche |
 
@@ -623,15 +628,15 @@ La futura sincronizzazione dovrà preservare una sola storia della partita, dedu
 
 ## 12. Carte e archivi per gioco
 
-In **Regia → Carte e archivi** (`/archivi`) l’organizzatore consulta la disponibilità per gioco, prepara lotti e importa materiale proprio. **Revisione** distingue le bozze dalle carte giocabili. **Gestione mazzi** permette di organizzare le carte. **Attività** mostra i lavori in sospeso. I contenuti condivisi devono essere approvati prima che altri organizzatori possano usarli.
+In **Regia → Carte e archivi** (`/archivi`) l’organizzatore consulta la disponibilità per gioco, prepara lotti e importa materiale proprio. **Generazione**, **Revisione** e **Gestione mazzi** mostrano direttamente le soluzioni. La **Coda di generazione** raccoglie i lavori in corso e la cronologia. I contenuti condivisi devono essere approvati prima che altri organizzatori possano usarli.
 
 Gli archivi di una nuova installazione partono vuoti. La [migrazione](ESERCIZIO.md#aggiornare-gli-archivi) rimuove la vecchia tabella delle carte iniziali e riunisce in una vista i dati già presenti, conservando contenuti personali e approvazioni.
 
 La regia sceglie la fonte in modalità manuale e per ciascun gioco del tabellone. La [tabella delle fonti](../README.md#carte-e-archivi) elenca tutte le prove.
 
 - Con **Mazzo**, il server usa una carta giocabile della selezione. Se non si restringono i mazzi, considera tutte le raccolte accessibili della fonte scelta. Le prove visive richiedono materiale già disponibile. Parole vietate richiede un mazzo pronto per i cambi di carta durante il turno.
-- Con **AI dinamica · ChatGPT**, le prove testuali compatibili ricevono una carta generata e verificata per il turno. Nella prova musicale l'AI può scegliere un brano del lettore o proporre titolo e artista per Echo.
-- Per le schede musicali la regia sceglie esplicitamente tra ascolto e indizi. Il catalogo del lettore contiene i brani resi disponibili dall’organizzatore.
+- Con **AI dinamica · ChatGPT**, le prove testuali compatibili ricevono una carta generata e verificata per il turno. Nella prova musicale l'AI può proporre titolo e artista per Echo.
+- Per le schede musicali la regia sceglie esplicitamente tra ascolto e indizi. Per l’ascolto serve il telecomando Echo.
 
 ### 12.1 Modello della carta
 
@@ -648,6 +653,14 @@ Stati proposti: bozza, generata, verificata automaticamente, in revisione, appro
 Il formato di scambio per le carte testuali è JSON. L'interfaccia consente una carta o un elenco dello stesso gioco. La verifica server precede l'importazione dell'intero gruppo. Il file esportato contiene anche le soluzioni e va custodito dalla regia.
 
 Il server verifica che i soggetti siano inediti nella partita. Se le carte non bastano per il calendario, la regia può modificare i filtri, ridurre i turni o aggiungere materiale prima di avviare il tabellone.
+
+### 12.3 Generazione e approvazione
+
+Ogni organizzatore dispone di una [coda persistente](../README.md#coda-di-generazione) per tutti i giochi. Ogni lotto richiede da 1 a 1.000 carte, con 100 come valore iniziale. Il pubblico di riferimento è in Italia. Si sceglie un livello fisso oppure una ripartizione modificabile tra facile, media e difficile, inizialmente 40%, 45% e 15%. Il [connettore aggiornato](../tools/plus/README.md#pianificazione-dei-lotti) pianifica i soggetti per livello. Il revisore valuta la difficoltà rispetto al pubblico senza conoscere il livello richiesto.
+
+Ogni carta parte in bozza ed è subito esaminabile. A coda conclusa la regia sceglie [approvazione manuale, automatica o selettiva](../README.md#approvazione-a-fine-coda) sull’intera coda o su un lotto. I vincoli di validità e i diritti sulle foto restano obbligatori. La scelta riguarda solo i risultati presentati.
+
+Le [statistiche aggregate](ESERCIZIO.md#statistiche-delle-carte) descrivono gli esiti nelle partite reali. La [pulizia globale dei contenuti](RESET-CONTENUTI.md) è facoltativa e separata dall’aggiornamento.
 
 ## 13. Accesso personale e generazione dinamica
 
@@ -674,7 +687,7 @@ Il connettore distingue le richieste di testo, le schede specializzate, la verif
 
 Le connessioni AI hanno un titolare. I lavori portano partita, richiedente e connessione autorizzata; un giocatore o un dispositivo non può consumare liberamente la disponibilità personale dell'organizzatore.
 
-Il piano è condiviso fra le partite dello stesso organizzatore. Il tabellone può preparare una sola prova futura per stanza. Il lavoro appartiene alla prova prevista e non costituisce un mazzo alternativo.
+Il piano è condiviso fra le partite dello stesso organizzatore. Le richieste di partita hanno precedenza sui lotti alla fine della chiamata in corso. Il tabellone può preparare una sola prova futura per stanza, riservata al turno previsto.
 
 Le credenziali restano sul backend o nel runtime personale autorizzato, protette a riposo e revocabili; sono escluse da React, TV, ESP32, URL e log. Si applicano timeout e ritentativi limitati. Eventuali nuovi provider o percorsi di addebito richiedono configurazione esplicita.
 
@@ -708,7 +721,7 @@ La qualità è un requisito centrale. Una seconda risposta dello stesso modello 
 3. **Controlli specifici:** duplicati, parola obiettivo fra quelle vietate, forme linguistiche, risposta mancante, ambiguità rilevabili e segreti nei campi pubblici.
 4. **Revisione critica separata:** nuova richiesta con rubrica di valutazione e rapporto dei difetti; opzionalmente modello/provider diverso per ridurre errori correlati.
 5. **Verifica fattuale per i quiz:** riscontro della soluzione su fonti affidabili dove necessario. Un URL inventato dal modello non conta come fonte verificata.
-6. **Revisione umana:** richiesta per pubblicare un mazzo stabile. Chi approva un mazzo non dovrebbe poi ricevere un vantaggio competitivo nella stessa serata.
+6. La regia sceglie come approvare le bozze e controlla individualmente i ritratti e i relativi diritti. Chi ha visto le risposte dovrebbe evitare di usarle a proprio vantaggio in partita.
 7. **Monitoraggio in partita:** segnalazione della carta, proposta di annullamento da un'avversaria e accettazione unanime quando necessaria; quarantena prima del riuso.
 8. **Valutazione periodica:** confronto con un insieme di carte controllate e casi difettosi, prima di cambiare modello o prompt.
 

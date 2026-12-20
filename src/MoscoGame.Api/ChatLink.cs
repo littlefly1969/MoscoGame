@@ -9,7 +9,7 @@ namespace MoscoGame.Api;
 // live in the single game server process and are never replayed after a restart.
 public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
 {
-    private sealed class Job(string game, PartyProfile profile, string instructions, List<MusicChoice> choices, PeopleRequest? people, SketchRequest? sketch, SongRequest? songbook,string model,WordRequest? words)
+    private sealed class Job(string game, PartyProfile profile, string instructions, List<MusicChoice> choices, PeopleRequest? people, SketchRequest? sketch, SongRequest? songbook,string model,WordRequest? words,EditorialRequest? editorial)
     {
         internal readonly string Id = Identity.Id();
         internal readonly string Game = game;
@@ -18,6 +18,7 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
         internal readonly string Model = model;
         internal readonly SongRequest? Songbook = songbook;
         internal readonly WordRequest? Words = words;
+        internal readonly EditorialRequest? Editorial = editorial;
         internal readonly PartyProfile Profile = profile;
         internal readonly string Instructions = instructions;
         internal readonly List<MusicChoice> Choices = choices;
@@ -29,6 +30,7 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
     private sealed class Slot
     {
         internal long LastPoll;
+        internal bool Editorial;
         internal Job? Pending;
         internal string Model = "";
         internal bool Online => Environment.TickCount64 - LastPoll < 12000;
@@ -80,13 +82,16 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
     // One active request per owner. Do not retain a database connection while
     // the local app runs inference, or silently retry a potentially paid request.
     internal async Task<ReviewedDeck> Generate(Actor actor, string game, PartyProfile profile,
-        string instructions, List<MusicChoice> choices, CancellationToken ct, PeopleRequest? people=null,SketchRequest? sketch=null,SongRequest? songbook=null,string model="",WordRequest? words=null)
+        string instructions, List<MusicChoice> choices, CancellationToken ct, PeopleRequest? people=null,SketchRequest? sketch=null,SongRequest? songbook=null,string model="",WordRequest? words=null,
+        EditorialRequest? editorial=null,bool background=false)
     {
+        using var turn=await TakeTurn(actor.Id,background,ct);
         var digest = await Digest(actor) ?? throw new Fault(403,"Profilo ChatGPT non collegato.");
+        editorial?.Validate(game);
         songbook?.Validate();
         words?.Validate();
         if (words!=null && game!="words") throw Fault.Invalid("Lotto di parole non valido.");
-        var request = new Job(game,profile,instructions,choices,people,sketch,songbook,model,words);
+        var request = new Job(game,profile,instructions,choices,people,sketch,songbook,model,words,editorial);
         if (IsServer(digest)) return await ServerGenerate(actor,digest,request,ct);
         Slot slot;
         lock (gate)
@@ -102,7 +107,7 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
         }
         try
         {
-            var end = Environment.TickCount64 + 90000;
+            var end = Environment.TickCount64 + (editorial==null?90000:240000);
             var result = request.Completion.Task;
             while (!result.IsCompleted)
             {
@@ -116,7 +121,8 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
             }
             if (await result is {} deck) return deck;
             if (request.Failure is {} report) throw new Fault(503,report.Describe()) { Report=report };
-            throw new Fault(503,"Generazione interrotta o carta non valida. Controlla il connettore ChatGPT.");
+            throw new Fault(503,"Generazione interrotta o carta non valida. Controlla il connettore ChatGPT.")
+                {Report=background?new PlanReport(request.ClaimedModel??"","validate","format",null,null,0):null};
         }
         catch (TimeoutException)
         {
@@ -171,11 +177,12 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
                 job.ClaimedModel!=input.Model || job.Completion.Task.IsCompleted)) throw Expired();
             slot.LastPoll=Environment.TickCount64;
             slot.Model=input.Model;
+            slot.Editorial=ctx.Request.Query["editorial"]=="true";
             if (job==null || job.ClaimedModel!=null) return new { job=(object?)null };
             job.ClaimedModel=input.Model;
             var p=job.Profile;
             return new { job=new { job.Id,job.Game,p.Topic,p.Difficulty,p.Audience,
-                p.AdultsOnly,p.ExplicitContent,job.Instructions,job.Choices,job.People,job.Sketch,job.Songbook,job.Model,job.Words } };
+                p.AdultsOnly,p.ExplicitContent,job.Instructions,job.Choices,job.People,job.Sketch,job.Songbook,job.Model,job.Words,job.Editorial } };
         }
     }
 

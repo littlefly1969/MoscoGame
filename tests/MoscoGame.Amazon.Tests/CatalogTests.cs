@@ -4,7 +4,8 @@ using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using MoscoGame.Api;
 
-VoiceTests.Run();
+await VoiceTests.Run();
+await EchoLeaseTests.Run();
 
 // No real credentials, network calls or Echo commands.
 var handler = new CatalogHandler();
@@ -97,6 +98,8 @@ foreach (var code in new[] {HttpStatusCode.Redirect,HttpStatusCode.Unauthorized,
     HttpStatusCode.TooManyRequests,HttpStatusCode.ServiceUnavailable})
     await Check("Atza|test","unavailable",code);
 Console.WriteLine("OK: ricerca Amazon Music V2 simulata, autorizzazione, confronto e limiti.");
+
+await SourceTests.Run();
 
 static void Assert(bool condition)
 {

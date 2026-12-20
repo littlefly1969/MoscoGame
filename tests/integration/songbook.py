@@ -27,7 +27,6 @@ def exercise(case):
     key = expect(device.request("POST", "/api/echo/activate", {},
         headers={"Authorization": "Bearer " + remote["token"]}))["token"]
     headers = {"Authorization": "Bearer " + key, "X-Mosco-Player": str(uuid.uuid4())}
-    expect(owner.request("POST", echo + "/assign", {"roomId": room["id"]}))
 
     def poll():
         return expect(device.request("POST", "/api/player/poll", {}, headers=headers))
@@ -69,7 +68,7 @@ def exercise(case):
     first = min(archive()["cards"], key=lambda c: c["ordinal"])
     first_path = "/card/" + first["id"]
     post(first_path + "/approve", dict(revision=first["revision"]))
-    opts = dict(songArchive=True, playerId=remote["id"], echoSong=True)
+    opts = dict(profile={"difficulty": 0}, songArchive=True, playerId=remote["id"], echoSong=True)
     case.room_view(tv, room["id"])
     case.move(owner, room, "start", game="music", status=400, **opts)
     case.assertEqual(poll()["command"], "idle")
@@ -97,6 +96,12 @@ def exercise(case):
     command = poll()
     case.assertEqual(command["command"], "play")
     case.assertEqual(command["song"]["title"], songs[0]["title"])
+    # A second room cannot acquire the same Echo while the first awaits confirmation.
+    alternate, _ = case.teams(owner, [[owner], [other]])
+    second_tv = case.pair_tv(owner, alternate)
+    case.room_view(second_tv, alternate["id"])
+    case.move(owner, alternate, "start", game="music", status=409, musicConsent=True, **opts)
+    case.assertEqual(poll()["activity"], command["activity"])
     ack(command, "failed")
     held = case.room_view(owner, room["id"])
     case.assertEqual(held["phase"], "suspended")
@@ -136,17 +141,16 @@ def exercise(case):
     case.assertEqual(poll()["command"], "idle")
     room, _ = case.teams(owner, [[owner], [other]])
     tv = case.pair_tv(owner, room)
-    expect(owner.request("POST", echo + "/assign", {"roomId": room["id"]}))
     case.room_view(tv, room["id"])
     expect(owner.request("POST", "/api/decks/music/move",
                          {"ids": ["song:" + first["id"]], "deck": "Ascolto"}))
     audio = {"mode": "deck", "decks": ["Ascolto"]}
     clues = {"mode": "deck", "decks": ["Canzoni"]}
-    config = dict(rounds=1, songClues=True, musicConsent=True, generate=True,
-                  board=dict(weights={"music": 1, "person": 1}, interval=2, countdown=1), **opts)
+    config = dict(rounds=1, musicConsent=True, generate=True,
+                  board=dict(weights={"music": 1, "songClues": 1}, interval=2, countdown=1), **opts)
     # One song cannot cover both slots, even though a second title exists outside the selection.
-    case.move(owner, room, "board", sources={"music": audio, "person": audio}, status=400, **config)
-    case.move(owner, room, "board", sources={"music": audio, "person": clues}, **config)
+    case.move(owner, room, "board", sources={"music": audio, "songClues": audio}, status=400, **config)
+    case.move(owner, room, "board", sources={"music": audio, "songClues": clues}, **config)
 
     def phase(target):
         view = case.room_view(tv, room["id"])
@@ -186,37 +190,10 @@ def exercise(case):
         if music:
             ack(poll(), "stopped")
         case.assertIsNone(link.poll())
-    case.assertEqual(played, {"person", "music"})
+    case.assertEqual(played, {"songClues", "music"})
     case.assertEqual(used_titles, {s["title"] for s in songs})
     expect(owner.request("POST", echo + "/revoke", {}))
-    # A local file must match both labels, including when Amazon is unavailable.
-    room, _ = case.teams(owner, [[owner], [other]])
-    tv = case.pair_tv(owner, room)
-    player = expect(owner.request("POST", "/api/players", {"name": "Locale"}))
-    headers = {"Authorization": "Bearer " + player["token"], "X-Mosco-Player": str(uuid.uuid4())}
-    opts = dict(songArchive=True, playerId=player["id"], musicConsent=True, game="music")
-
-    def catalog(artist):
-        track = dict(title=songs[1]["title"], artist=artist, durationMs=180000)
-        return expect(device.request("POST", "/api/player/catalog", {"tracks": [track]}, headers=headers))["ids"][0]
-
-    catalog("Interprete diverso")
-    case.room_view(tv, room["id"])
-    case.move(owner, room, "start", status=400, **opts)
-    case.assertEqual(poll()["command"], "idle")
-    local_id = catalog(songs[1]["artist"])
-    live = case.move(owner, room, "start", **opts)
-    confidential(live)
-    command = poll()
-    case.assertEqual(command["trackId"], local_id)
-    case.assertFalse(command.get("song"))
-    ack(command, "playing")
-    case.move(owner, case.room_view(owner, room["id"]), "buzz")
-    ack(poll(), "paused")
-    answer(case.room_view(owner, room["id"]), songs[1])
-    ack(poll(), "stopped")
-    expect(owner.request("POST", "/api/players/" + player["id"] + "/revoke", {}))
-    print("Song archive, private clues, silent confirmation, board, Echo and local audio passed.")
+    print("Song archive, private clues, silent confirmation, board and Echo passed.")
 
 
 if __name__ == "__main__":

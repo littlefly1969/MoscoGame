@@ -113,6 +113,22 @@ Aggiornare DNS e NAT dove necessario. Verificare accesso, inviti, TV e WebSocket
 
 ## 7. Aggiornamenti e ripristino
 
+### Script permanente per il server Ubuntu
+
+Una volta sola, nella cartella che contiene `deploy/`, salva lo script e controlla la sintassi prima di sostituire la copia esistente.
+
+```bash
+curl -fsSLo aggiorna.sh.nuovo https://raw.githubusercontent.com/littlefly1969/MoscoGame/main/deploy/aggiorna.sh
+bash -n aggiorna.sh.nuovo && mv -fT aggiorna.sh.nuovo aggiorna.sh
+```
+
+- `bash aggiorna.sh --verifica` mostra la versione installata e l’ultima pubblicata. Legge GitHub e Docker, lascia inalterata l’installazione.
+- A partita ferma esegui `bash aggiorna.sh`. Se la versione è già attiva, i servizi rimangono in esecuzione. Altrimenti lo script scarica l’immagine per digest, controlla il suo ID e avvia l’aggiornamento della release. Mantiene i volumi, le configurazioni e le chiavi. Aggiorna l’APK sul dominio configurato e riavvia i profili Echo gestiti già attivi. Non crea backup automatici.
+- Lo script si esegue a richiesta. Usa le API pubbliche di GitHub, il client Docker del server e l’eventuale accesso GHCR già configurato. Richiede un’installazione Compose esistente con database in esecuzione, Python 3, Bash, curl e flock.
+- Vengono accettati solo i push su `main` con i controlli superati e la pubblicazione conclusa. Il passaggio `MoscoGame release` e i metadati `mosco-release-…` riportano digest e ID verificati in CI. Se questi dati mancano, GitHub è irraggiungibile o la versione è precedente o divergente, lo script si ferma prima di sostituire il servizio.
+
+### Procedura manuale e ripristino
+
 - Prima di ogni aggiornamento sospendere le partite, conservare il rilascio precedente e creare un backup protetto del database. Provare il ripristino su un'istanza separata. Il dump contiene informazioni private.
 - Estrarre il nuovo pacchetto nello stesso percorso mantenendo `deploy/.env`, `deploy/certs` e il volume PostgreSQL. Rieseguire il comando di avvio del punto 2. Per ripristinare il rilascio precedente usare i suoi file e la sua immagine. Se lo schema è incompatibile, ripristinare anche il backup in un volume separato. Non eseguire `down -v`.
 - Verificare lo stato con `docker compose -f deploy/compose.yaml ps`. Per la diagnosi usare `docker compose -f deploy/compose.yaml logs --tail 60 game` e rimuovere i dati personali prima di condividere i log.

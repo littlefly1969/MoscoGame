@@ -64,11 +64,8 @@ public sealed partial class Rooms
             if(genre!="") topic=(topic+" · "+genre).Trim(' ','·');
             if(decade!=0) topic=(topic+$" · {decade}–{Math.Min(DateTime.UtcNow.Year,decade+9)}").Trim(' ','·');
         }
-        int index=job.Kind=="words"?position/job.WordGroupSize:position;
-        int difficulty=o.Difficulty==0?1+(index+index/9)%3:o.Difficulty;
-        int left=job.WordCount;
-        if(!replacing && (upgraded || o.Mix!=null))
-            (difficulty,left)=Segment(o.Target,position,o.Difficulty,o.Mix);
+        // A replacement keeps its original level. All connectors share the same batch allocation.
+        var (difficulty,left)=replacing ? (o.Difficulty,1) : job.Current;
         var profile=new PartyProfile(topic,difficulty,o.Audience).Checked();
         Task<ReviewedDeck> Generate(EditorialRequest? step)
         {

@@ -163,7 +163,7 @@ export function GenerationQueue({initialBatch,generate}:{initialBatch:string;gen
 
   async function act(action:string,job?:Job,options?:object) {
     if(busy)return;
-    if(action==='cancel'&&!window.confirm('Fermare definitivamente '+(job?'questo lotto':'tutta la coda')+'? Le carte generate restano in archivio.'))return;
+    if(action==='cancel'&&!window.confirm('Fermare definitivamente '+(job?'questo lotto':'tutta la coda, compresi i lotti parziali delle serie precedenti')+'? Le carte generate restano in archivio.'))return;
     if(action==='delete'&&!window.confirm('Rimuovere questo lotto dalla coda?'))return;
     setBusy(true);setNotice('');setError('');
     try {
@@ -176,6 +176,7 @@ export function GenerationQueue({initialBatch,generate}:{initialBatch:string;gen
   }
   const jobs=queue?.batches??[];
   const active=jobs.filter(job=>pending(job.state));
+  const canCancel=active.length>0 || jobs.some(job=>job.state==='partial');
   const waiting=active.filter(job=>job.state==='queued');
   const movable=active.filter(job=>job.editable);
   const history=new Map<string,Job[]>();
@@ -262,10 +263,10 @@ export function GenerationQueue({initialBatch,generate}:{initialBatch:string;gen
         {queue.reason && <p role="status">{queue.reason}</p>}
         {active.some(job=>job.state==='paused') && <p className="hint">I lotti sospesi singolarmente si riavviano con «Riprendi lotto».</p>}
         {queue.retryAt && <p>Nuovo tentativo previsto · {date(queue.retryAt)}</p>}
-        {(queue.paused||active.length>0) && <div className="button-row">
-          <button className={btn} disabled={busy} onClick={()=>void act(queue.paused?'resume':'pause')}>
-            {queue.paused?<><Play size={16}/>Riprendi coda</>:<><Pause size={16}/>Pausa coda</>}</button>
-          {active.length>0 && <button className="button button-plain button-small" disabled={busy}
+        {(queue.paused||canCancel) && <div className="button-row">
+          {(queue.paused||active.length>0) && <button className={btn} disabled={busy} onClick={()=>void act(queue.paused?'resume':'pause')}>
+            {queue.paused?<><Play size={16}/>Riprendi coda</>:<><Pause size={16}/>Pausa coda</>}</button>}
+          {canCancel && <button className="button button-plain button-small" disabled={busy}
             onClick={()=>void act('cancel')}>Ferma tutta la coda</button>}
         </div>}
       </div>

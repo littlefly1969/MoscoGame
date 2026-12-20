@@ -21,6 +21,15 @@ internal static class SourceTests
             Check(SourceDifficulty.Target(5,value) is 2 or 3);
         }
 
+        // The same lookup serves weighted single draws and exact batches.
+        Check(Rooms.Segment(100,0,0,null)==(1,40));
+        Check(Rooms.Segment(100,39,0,null)==(1,1));
+        Check(Rooms.Segment(100,40,0,null)==(2,45));
+        Check(Rooms.Segment(100,85,0,null)==(3,15));
+        Check(Rooms.Segment(100,99,0,null)==(3,1));
+        Check(Rooms.Segment(6,2,0,null)==(2,3));
+        Check(Rooms.Segment(100,80,0,[0,100,0])==(2,20));
+
         // Exercise the embedded schema only in the isolated integration database.
         if(Environment.GetEnvironmentVariable("ConnectionStrings__Postgres") is not {Length:>0} cs) return;
         await using var db=new NpgsqlConnection(cs);

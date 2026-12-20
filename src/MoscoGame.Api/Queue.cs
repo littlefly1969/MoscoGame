@@ -248,7 +248,7 @@ public sealed partial class Rooms
                 var store=StoreFor(kind);
                 var changed=await db.Rows($"""
                     UPDATE {store.Table} SET state=CASE WHEN $2 THEN 'cancelled' ELSE 'queued' END,{store.Invalidate}
-                    WHERE owner_id=$1 AND (state='running' OR ($2 AND state IN ('queued','paused'))) RETURNING id
+                    WHERE owner_id=$1 AND (state='running' OR ($2 AND state IN ('queued','paused','partial'))) RETURNING id
                     """,r=>r.GetString(0),actor.Id,action=="cancel");
                 if(action=="cancel") cancelled.AddRange(changed);
             }

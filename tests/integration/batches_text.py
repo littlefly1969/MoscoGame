@@ -93,7 +93,7 @@ def exercise(case):
     # Reproduce a stopped quiz batch with three good drafts. Two invalid
     # responses, then progress, must reset the consecutive-failure counter.
     root = "/api/prepared/quiz"
-    batch_id = post("", {**opts, "target": 200, "difficulty": 0})["id"]
+    batch_id = post("", {**opts, "target": 200, "difficulty": 0, "mix": [1,0,99]})["id"]
     prefix = "/batch/" + batch_id + "/"
 
     def failure(reason):
@@ -109,10 +109,9 @@ def exercise(case):
                               explanation="Si aggiunge uno.", variants=["Caffè", "CAFFE"]))
         return job["difficulty"]
 
-    good(10)
-    good(20)
+    case.assertEqual([good(10),good(20)],[1,1])
     case.assertEqual([failure("rejected"), failure("format"), good(30)], [3, 3, 3])
-    case.assertEqual([failure("json"), failure("invalid")], [1, 1])
+    case.assertEqual([failure("json"), failure("invalid")], [3, 3])
     link.result(wait(link.poll), dict(game="quiz", prompt="Test?", answer="Segreta"), 400)
     wait(lambda: get()["batches"][0]["state"] == "partial")
     summary = get()

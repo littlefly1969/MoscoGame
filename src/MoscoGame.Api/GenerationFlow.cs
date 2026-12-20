@@ -115,7 +115,9 @@ public sealed partial class Rooms
             throw Fault.Invalid("Prepara le carte di Parole vietate in archivio prima della partita.");
         // Use request-local aliases for the history of excluded titles.
         var aliases = choices.Select((choice,i)=>choice with { Id=$"t{i+1}" }).ToList();
-        if(profile.Difficulty==0) profile=profile with {Difficulty=Random.Shared.Next(1,4)};
+        // Single draws use the same proportions as a mixed batch. Fix the
+        // sampled level for all retries of this turn.
+        if(profile.Difficulty==0) profile=profile with {Difficulty=Segment(100,Random.Shared.Next(100),0,null).Level};
         var result = await ReplaceInvalid(() =>
             chat.Generate(actor,echoSong?"echoSong":game,profile,instructions,aliases,ct),ct);
         if (echoSong)

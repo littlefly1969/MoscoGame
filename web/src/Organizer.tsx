@@ -75,7 +75,7 @@ const modes = {
     title: 'Chi gestisce le risposte?',
     choices: [
       ['officials','Telefoni ufficiali','Ogni squadra usa il proprio telefono ufficiale per confermare e rispondere.'],
-      ['organizer','Solo regia','La regia conferma e risponde per ogni squadra. Basta un solo telefono per tutti.']
+      ['organizer','Solo regia','La regia conferma e risponde per ogni squadra. Se manca un esecutore con telefono, la regia presta il proprio a chi gioca.']
     ]
   },
   turnMode: {

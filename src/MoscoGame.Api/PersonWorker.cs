@@ -86,7 +86,7 @@ public sealed partial class Rooms
             var upgraded=await chat.SupportsEditorial(task.Owner);
             var (band,left)=Segment(options.Target,options.Target-task.Needed,0,options.Mix);
             var difficulty=options.Difficulty;
-            if(upgraded && difficulty==0)
+            if(difficulty==0)
             {
                 // Both extremes of the 1–5 portrait scale participate in mixed lots.
                 var start=options.Target-task.Needed;
@@ -101,7 +101,7 @@ public sealed partial class Rooms
                 chat.Generate(task.Owner,"people",new PartyProfile((options with {Difficulty=difficulty}).Criteria,
                     difficulty switch {1 or 2=>1,4 or 5=>3,_=>2},options.Audience),
                     options.Instructions+"\n"+options.Topic,[],ct,
-                    new PeopleRequest(step?.Count??Math.Min(task.Needed,4),step==null?exclude:[],options.Model),
+                    new PeopleRequest(step?.Count??Math.Min(left,4),step==null?exclude:[],options.Model),
                     editorial:step,background:true);
             ReviewedDeck? result=null;
             string detail="";
@@ -128,11 +128,11 @@ public sealed partial class Rooms
             int added=0;
             foreach (var person in result?.People ?? [])
             {
-                if(added>=task.Needed) break;
+                if(added>=left) break;
                 if (!known.Add(PersonSheet.Key(person.Name))) continue;
                 await db.Exec("""
                     INSERT INTO person_drafts(id,batch_id,sheet,model) VALUES($1,$2,$3::jsonb,$4)
-                    """,Identity.Id(),task.Id,Encode(difficulty==0?person:person with {Difficulty=difficulty}),result!.Model);
+                    """,Identity.Id(),task.Id,Encode(person with {Difficulty=difficulty}),result!.Model);
                 added++;
             }
             int attempts=added>0 ? 0 : task.Attempts+1;

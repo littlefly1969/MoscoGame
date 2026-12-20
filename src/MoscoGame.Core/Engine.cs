@@ -353,8 +353,8 @@ public static partial class Engine
     {
         if (m.Game.Length==0 || IsPublic(m)) return "";
         if (m.ExecutorId.Length>0 && m.Members.Any(p=>p.Id==m.ExecutorId && !p.Offline)) return m.ExecutorId;
-        if (m.ControlMode=="organizer")
-            return m.Members.Find(p=>p.TeamId==m.CurrentTeamId && !p.Offline && p.Id!=m.OwnerId)?.Id ?? m.OwnerId;
+        // An unassigned teammate must never acquire a live secret just by joining.
+        if (m.ControlMode=="organizer") return m.OwnerId;
         return m.Teams.Find(t=>t.Id==m.CurrentTeamId)?.OfficialId ?? "";
     }
 

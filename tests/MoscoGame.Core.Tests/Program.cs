@@ -851,6 +851,28 @@ static void OrganizerDrawing()
 
 static void OrganizerHandsets()
 {
+    // Team choice and an offline performer both use the borrowed handset,
+    // even if connected teammates appeared first in the roster.
+    foreach (var teamChoice in new[] {true,false})
+    {
+        var mixed=new TestRoom();
+        mixed.Join("mate",0);
+        mixed.Send("owner","controlMode",0,"organizer");
+        var executor=mixed.AddOffline(0,"Ada");
+        if(teamChoice) mixed.Send("owner","turnMode",0,"team");
+        mixed.Start("words",0,executor:teamChoice ? "" : executor);
+        mixed.SaveAndLoad();
+        Equal("owner",mixed.View("owner",0).ControllerId);
+        True(mixed.View("owner",0).Actions.Contains("beginTeam"));
+        mixed.Illegal("p0","beginTeam",0);
+        mixed.Illegal("mate","beginTeam",0);
+        var key=Guid.NewGuid();
+        mixed.Apply("owner",new Move {Type="beginTeam",PerformerKey=key},1);
+        foreach(var actor in new[]{"owner","p0","mate"})
+            Equal("",mixed.View(actor,1).Card!.Answer);
+        Equal("Soffitta",Engine.PerformerCard(mixed.Match,"owner",key,mixed.Match.Window,mixed.At(1))!.Answer);
+    }
+
     var room = new TestRoom();
     room.Join("owner", 1);
     room.Send("owner", "controlMode", 0, "organizer");

@@ -8,7 +8,8 @@ const {localConnector,quiz} = require('./deck-fixtures.cjs');
 async function run() {
   const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH || undefined});
   try {
-    const page = await browser.newPage({baseURL:'https://localhost:8443',ignoreHTTPSErrors:true,viewport:{width:390,height:844}});
+    const context = await browser.newContext({baseURL:'https://localhost:8443',ignoreHTTPSErrors:true,viewport:{width:390,height:844}});
+    const page = await context.newPage();
     page.setDefaultTimeout(20000);
     const errors = [], requests = [];
     page.on('pageerror',error=>errors.push(error.message));

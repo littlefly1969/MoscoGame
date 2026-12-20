@@ -35,6 +35,7 @@ public sealed record PlanReport(string Model, string Stage, string Reason,
     public WordIssue? WordIssue { get; init; }
     public CardIssue? CardIssue { get; init; }
     public QuizIssue? QuizIssue { get; init; }
+    public GuillotineIssue? GuillotineIssue { get; init; }
 
     // Only completed content checks are eligible. Never retry transport or provider failures.
     public bool CanReplace() => Stage == "validate" && Reason is ("invalid" or "json" or "format" or "rejected") &&
@@ -58,6 +59,8 @@ public sealed record PlanReport(string Model, string Stage, string Reason,
     // The local connector is outside the trust boundary. Ignore invalid diagnostics,
     // never use telemetry as proof of a successful generation.
     public bool Matches(string model, bool success) =>
+        (GuillotineIssue == null || QuizIssue==null && !success && Stage=="validate" &&
+            Reason=="rejected" && GuillotineIssue.IsValid()) &&
         (QuizIssue == null || !success && Stage=="validate" && Reason=="rejected" && QuizIssue.IsValid()) &&
         (Issue == null || !success && Stage == "validate" && Reason == "invalid" && Issue.IsValid()) &&
         (DrawingIssue == null || Issue==null && !success && Stage=="validate" && Reason=="invalid" && DrawingIssue.IsValid()) &&
@@ -105,6 +108,7 @@ public sealed record PlanReport(string Model, string Stage, string Reason,
             "stream_error" => "il servizio ha restituito un errore al posto degli eventi",
             "empty" => "risposta vuota",
             "incomplete" => "risposta interrotta o incompleta",
+            "rejected" when GuillotineIssue?.IsValid()==true => GuillotineIssue.Describe(),
             "rejected" when QuizIssue?.IsValid()==true => QuizIssue.Describe(),
             "rejected" => "carta respinta dal revisore",
             "format" => "la revisione non contiene una carta completa",

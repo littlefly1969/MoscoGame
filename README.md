@@ -218,6 +218,10 @@ Con il [connettore aggiornato](tools/plus/README.md#pianificazione-dei-lotti) il
 
 In **Domande**, il tema **Cultura generale** privilegia fatti verificabili di ambiti diversi. Per includere enigmi, calcoli o problemi di logica, chiedili nel tema o nelle istruzioni.
 
+In **Ghigliottina** il piano propone parole con più usi. La generazione alterna le difficoltà fin dai primi gruppi. Con 100 carte e le percentuali predefinite, il traguardo è di 40 facili, 45 medie e 15 difficili. Aggiorna anche il connettore ChatGPT per conservare le carte valide nella fascia stimata dal revisore se rimangono posti. Una richiesta a livello fisso accetta solo quel livello.
+
+La coda riporta l’ultimo scarto anche quando il lotto riparte. Puoi distinguere, per esempio, un collegamento forzato da una soluzione ripetuta o da una fascia già completa. Se il revisore non specifica il motivo, la coda lo indica. Dopo due gruppi vuoti il server cerca altre soluzioni e dopo cinque tentativi consecutivi senza progressi passa al lotto successivo. Con **Riprendi lotto** conserva le carte e le approvazioni esistenti, calcola quanti posti restano nelle tre fasce e riparte con un nuovo piano per un lotto parziale.
+
 Il server conserva le bozze valide di ogni gruppo. Di norma, dopo tre tentativi consecutivi senza nuove carte il lotto diventa **Parziale** e la coda prosegue. Se in **Domande** hai già salvato almeno una carta e ne mancano al massimo otto, il server prova fino a cinque volte. Può chiedere al revisore più proposte dei posti rimasti e salva solo le carte necessarie per ogni difficoltà. Dopo due tentativi a vuoto cambia piano. **Riprendi lotto** su un lotto parziale di domande riparte con nuovi soggetti per i posti mancanti e conserva le carte già salvate e le relative approvazioni.
 
 Per un problema di rete o di quota controlla **Nuovo tentativo previsto**. Se manca l’accesso, verifica il collegamento in **Configurazione AI** e premi **Riprendi coda**.

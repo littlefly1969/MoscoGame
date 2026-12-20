@@ -20,7 +20,16 @@ public sealed partial class Rooms
 {
     private record PrepJob(string Batch,Actor Owner,string Kind,PrepOptions Options,int Generation,int Produced,int Attempts)
     {
-        internal (int Level,int Left) Current => Segment(Options.Target,Produced,Options.Difficulty,Options.Mix);
+        internal int[]? Remaining {get;init;}
+        internal (int Level,int Left) Current
+        {
+            get
+            {
+                if(Remaining==null) return Segment(Options.Target,Produced,Options.Difficulty,Options.Mix);
+                var level=NextGuillotineLevel(Options.Target,Options.Mix,Remaining,Attempts);
+                return (level,Remaining[level-1]);
+            }
+        }
         internal int WordCount => Math.Min(Current.Left,WordRequest.GroupSize);
     }
     private static readonly string[] Genres=["Pop","Rock","Soul e R&B","Cantautorato","Dance","Jazz","Hip hop","Folk","Disco"];
@@ -44,6 +53,16 @@ public sealed partial class Rooms
                     config.GetValue("MOSCO_INVITE_ONLY",false) && r.GetBoolean(3)),r.GetString(4),
                     Decode<PrepOptions>(r.GetString(5)),r.GetInt32(6),r.GetInt32(7),r.GetInt32(8)))).SingleOrDefault();
             if(job==null) return;
+            if(job.Kind=="guillotine" && job.Options.Difficulty==0)
+            {
+                // Both drafts and approved cards count, including old sequential batches.
+                var remaining=LevelTargets(job.Options.Target,job.Options.Mix);
+                foreach(var (level,count) in await db.Rows("""
+                    SELECT difficulty,count(*)::int FROM prepared_cards WHERE batch_id=$1 GROUP BY difficulty
+                    """,r=>(r.GetInt32(0),r.GetInt32(1)),job.Batch))
+                    remaining[level-1]=Math.Max(0,remaining[level-1]-count);
+                job=job with {Remaining=remaining};
+            }
             exclude=await RecentTopics(db,job);
         }
         try
@@ -72,10 +91,9 @@ public sealed partial class Rooms
             await CheckArchiveScope(db,job.Owner,o.Scope,false);
             int produced=job.Produced;
             var (level,left)=job.Current;
-            var limit=produced+left;
-            // Spend at most two extra attempts on a nearly complete quiz.
+            var limit=job.Remaining!=null ? o.Target : produced+left;
             // Provider failures still go through the separate queue controls.
-            var retryLimit=job.Kind=="quiz" && produced>0 && o.Target-produced<=EditorialRequest.MaxCount ? 5 : 3;
+            var retryLimit=job.Kind=="guillotine" || job.Kind=="quiz" && produced>0 && o.Target-produced<=EditorialRequest.MaxCount ? 5 : 3;
             // Imported cards do not share the prepared_cards unique index.
             // Recheck them at write time even with an older PC connector.
             var imported=items.Count==0 || job.Kind=="song" ? new HashSet<string>() :
@@ -86,24 +104,49 @@ public sealed partial class Rooms
                         var card=Decode<MoscoGame.Core.Card>(r.GetString(0));
                         return job.Kind=="words"?PersonSheet.Key(card.Answer):CardService.Fingerprint(card);
                     },job.Owner.Id,job.Kind)).ToHashSet();
+            int[] full=new int[3];
+            int duplicates=0;
             foreach(var item in items)
             {
                 if(produced>=limit) break;
-                if(imported.Contains(item.Key)) continue;
-                produced+=await db.Exec("""
+                if(job.Remaining!=null && job.Remaining[item.Difficulty-1]==0)
+                {
+                    full[item.Difficulty-1]++;
+                    continue;
+                }
+                if(imported.Contains(item.Key)) { duplicates++; continue; }
+                var inserted=await db.Exec("""
                     INSERT INTO prepared_cards(id,owner_id,kind,batch_id,scope,card,answer_key,difficulty,genre,decade,amazon,ordinal,deck,editorial_summary)
                     SELECT $1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11::jsonb,$12,$13,$14
                     WHERE NOT EXISTS(SELECT 1 FROM prepared_cards WHERE scope='global' AND state='approved'
                         AND kind=$3 AND answer_key=$7) ON CONFLICT DO NOTHING
                     """,Identity.Id(),job.Owner.Id,job.Kind,job.Batch,o.Scope,item.Json,item.Key,item.Difficulty,
                     item.Genre,item.Decade,amazon,produced+1,o.Deck,item.Summary);
+                if(inserted==0) { duplicates++; continue; }
+                produced+=inserted;
+                if(job.Remaining!=null) job.Remaining[item.Difficulty-1]--;
             }
             int added=produced-job.Produced;
             var attempts=added==0?job.Attempts+1:0;
             string reason="";
+            string last="";
+            if(job.Kind=="guillotine")
+            {
+                var details=new List<string>();
+                if(rejection!=null) details.Add(rejection);
+                if(full.Sum()>0) details.Add($"Quote già complete (facili {full[0]}, medie {full[1]}, difficili {full[2]}).");
+                if(duplicates>0) details.Add($"Soluzioni già in archivio · {duplicates}.");
+                if(details.Count>0)
+                {
+                    var band=level==1?"facile":level==2?"media":"difficile";
+                    last=$"Livello richiesto {band} · "+string.Join(" ",details);
+                    if(job.Remaining is {} slots)
+                        last+=$" Posti liberi in quel momento · {slots[0]} facili, {slots[1]} medie, {slots[2]} difficili.";
+                }
+            }
             if(added==0)
             {
-                var detail=rejection ?? (job.Kind=="quiz" && items.Count>0
+                var detail=last!=""?last:rejection ?? (job.Kind=="quiz" && items.Count>0
                     ? $"Proposte già presenti in archivio · {items.Count}." : "Proposta già presente in archivio.");
                 var missing=job.Kind=="quiz"
                     ? $" Posti da completare nella fascia {(level==1?"facile":level==2?"media":"difficile")} · {left}." : "";
@@ -117,8 +160,8 @@ public sealed partial class Rooms
                 UPDATE prepared_batches SET produced=$2,attempts=$3,turn_at=now(),
                     revision=revision+CASE WHEN kind='song' AND $2<target AND $3<$5 THEN 0 ELSE 1 END,
                     state=CASE WHEN $2=target THEN 'complete' WHEN $3>=$5 THEN 'partial' ELSE 'running' END,
-                    reason=$4 WHERE id=$1
-                """,job.Batch,produced,attempts,reason,retryLimit);
+                    reason=$4,last_rejection=coalesce(nullif($6,''),last_rejection) WHERE id=$1
+                """,job.Batch,produced,attempts,reason,retryLimit,last);
             await QueueProgress(db,job.Owner.Id,produced==o.Target || attempts>=retryLimit);
             await tx.CommitAsync(ct);
         }

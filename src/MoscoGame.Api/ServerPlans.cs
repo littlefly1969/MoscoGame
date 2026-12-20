@@ -123,23 +123,32 @@ public sealed partial class ChatLink
         {
             if(!value.TryGetProperty("cards",out var cards) || cards.ValueKind!=JsonValueKind.Array ||
                 cards.GetArrayLength()>groupRequest.Count) throw new CardRuleException("fields");
+            // Legacy connectors only deliver exact matches and omit ratings.
+            bool rated=value.TryGetProperty("ratings",out var ratings);
+            if(rated && (!groupRequest.ReturnRatings || ratings.ValueKind!=JsonValueKind.Array ||
+                ratings.GetArrayLength()!=cards.GetArrayLength())) throw new CardRuleException("fields");
             var result=new List<Card>();
+            var levels=new List<int>();
             var seen=new HashSet<string>();
             var answers=new HashSet<string>();
-            foreach(var entry in cards.EnumerateArray())
+            for(int i=0;i<cards.GetArrayLength();i++)
             {
+                var level=job.Profile.Difficulty;
+                if(rated && (ratings[i].ValueKind!=JsonValueKind.Number || !ratings[i].TryGetInt32(out level)
+                    || level is <1 or >3)) continue;
                 try
                 {
-                    var item=PlanCards.ParseGenerated(game,entry.GetRawText()).Single();
+                    var item=PlanCards.ParseGenerated(game,cards[i].GetRawText()).Single();
                     if(!groupRequest.Allows(game,item.Answer) || !seen.Add(CardService.Fingerprint(item)) ||
                         !answers.Add(PersonSheet.Key(item.Answer))) continue;
                     item.Id=Identity.Id();
                     result.Add(item);
+                    levels.Add(level);
                 }
                 catch(Exception e) when(e is InvalidOperationException or JsonException or ArgumentException or FormatException) { }
             }
             if(result.Count==0) throw new CardRuleException("fields");
-            return new(result,model);
+            return new(result,model,Ratings:rated ? levels.ToArray() : null);
         }
         if (game=="people" && people!=null)
         {

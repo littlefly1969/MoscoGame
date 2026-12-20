@@ -8,6 +8,9 @@ namespace MoscoGame.Cards;
 public sealed record EditorialRequest(string[] Memory, string[] Topics, int PlanCount = 0, int Count = 1,
     int Attempt = 0, string Country = "Italia", int FaceDifficulty = 0)
 {
+    // Only the updated API can consume independently rated groups. Older servers
+    // still require every returned card to match the one requested difficulty.
+    public bool ReturnRatings { get; init; }
     public const int MaxMemory = 2000, MaxSummary = 240, MaxCount = 8, MaxPlan = 120;
     // Allow JSON escaping of the complete history, plus existing per-game metadata.
     public const int MaxJobBytes = 4 * 1024 * 1024;
@@ -28,7 +31,8 @@ public sealed record EditorialRequest(string[] Memory, string[] Topics, int Plan
 
     public void Validate(string game)
     {
-        if (Country != "Italia" || Attempt is < 0 or > 10000 ||
+        if (ReturnRatings && (game!="guillotine" || Count<=1 || Topics?.Length!=Count) ||
+            Country != "Italia" || Attempt is < 0 or > 10000 ||
             Memory is not { Length: <= MaxMemory } || !Memory.All(Text) ||
             Topics is not { Length: <= MaxCount } || Topics.Any(t => Parts(t) == null) ||
             Count is < 1 or > MaxCount || PlanCount is < 0 or > MaxPlan ||

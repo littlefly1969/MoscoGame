@@ -97,8 +97,8 @@ internal static partial class SelfTest
             provider.ExpectedRevocation = Refresh;
             provider.AllowPlan = false;
             await RejectAsync(() => openAi.SignInAsync(profile, consent: true, ct, CompleteInBrowser), "piano ChatGPT non è autorizzato");
-            // Include ten editorial cycles, a revoked draft and an incomplete response.
-            Check(provider.ExchangeAttempts == 3 && provider.Responses == 2 * sampleCount + 8 + 4 + 20 && provider.Revocations == 2,
+            // Include fifteen editorial cycles, a revoked draft and an incomplete response.
+            Check(provider.ExchangeAttempts == 3 && provider.Responses == 2 * sampleCount + 8 + 4 + 30 && provider.Revocations == 2,
                 "Richieste di scambio, inferenza e revoca delle sessioni");
 
             provider.AllowPlan=true;

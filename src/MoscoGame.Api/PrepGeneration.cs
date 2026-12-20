@@ -103,7 +103,10 @@ public sealed partial class Rooms
         {
             int group=job.Kind switch {"song"=>1,"guillotine" or "order" or "person"=>4,
                 "words"=>WordRequest.GroupSize,_=>EditorialRequest.MaxCount};
-            assignment=await Reserve(job.Owner,job.Batch,job.Generation,game,difficulty,left,group,job.Attempts,Generate,ct);
+            assignment=await Reserve(job.Owner,job.Batch,job.Generation,game,difficulty,
+                game=="guillotine" ? o.Target-position : left,group,job.Attempts,Generate,ct);
+            if(job.Remaining!=null && assignment.Count>1)
+                assignment=assignment with {ReturnRatings=true};
         }
         else if(upgraded)
         {
@@ -120,9 +123,9 @@ public sealed partial class Rooms
             return ([item],Encode(await catalog.Check(sheet.Title,sheet.Artist,ct)));
         }
         if(result.Cards.Count==0) throw Fault.Invalid("Nessuna carta ricevuta.");
-        return (result.Cards.Select(card=>
+        return (result.Cards.Select((card,index)=>
         {
-            var item=ParsePrepared(job.Kind,Encode(card),difficulty);
+            var item=ParsePrepared(job.Kind,Encode(card),result.Ratings?[index]??difficulty);
             if(job.Kind!="quiz" || assignment==null) return item;
             var summary=assignment.Topics.FirstOrDefault(topic=>
                 PersonSheet.Key(topic.Split('|')[2])==PersonSheet.Key(card.Answer));

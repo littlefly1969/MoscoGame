@@ -110,6 +110,48 @@ internal static partial class SelfTest
         await ExpectQuizFailure(Run(quiz, Candidate, Candidate, ",\"ratings\":[1]"), new("group", Level: 1));
         await ExpectQuizFailure(Run(quiz, Candidate, Candidate), new("ratings"));
 
+        var puzzle=PlanJob.Local("guillotine","") with {
+            Editorial=new EditorialRequest([],["cucina | colori | Bianco","sport | colori | Rosso",
+                "tavola | modi di dire | Acqua"],Count:3) {ReturnRatings=true}
+        };
+        const string puzzles="""
+            {"cards":[
+              {"game":"guillotine","answer":"Bianco","items":["Vino","Nero"],"explanation":"Incompleta."},
+              {"game":"guillotine","answer":"Rosso","items":["Vino","Profondo","Cartellino","Semaforo","Conto"],
+                "explanation":"Vino rosso. Rosso profondo. Cartellino rosso. Semaforo rosso. Conto in rosso."},
+              {"game":"guillotine","answer":"Acqua","items":["Dolce","Potabile","Minerale","Bocca","Mulino"],
+                "explanation":"Acqua dolce. Acqua potabile. Acqua minerale. Acqua in bocca. Acqua al proprio mulino."}]}
+            """;
+        var accepted=await Run(puzzle,puzzles,puzzles,",\"ratings\":[2,3,1]");
+        Check(accepted.GetProperty("ratings").GetRawText()=="[3,1]" &&
+            accepted.GetProperty("cards")[0].GetProperty("answer").GetString()=="Rosso" &&
+            !provider.Inputs[^1].Input.Contains("\"difficulty\""),"Livelli associati alle singole carte dopo uno scarto");
+        async Task ExpectPuzzleFailure(Task<JsonElement> request, GuillotineIssue expected)
+        {
+            try { await request; }
+            catch(PlanFailure failure)
+            {
+                var trace=new PlanTrace {Model=model};
+                trace.Begin("validate");
+                var report=trace.Finish(failure);
+                Check(report.Matches(model,false) && report.GuillotineIssue==expected &&
+                    !report.Describe().Contains("riservato"),"Diagnostica Ghigliottina");
+                return;
+            }
+            throw new InvalidOperationException("Revisione non valida accettata");
+        }
+        var fixedLevel=puzzle with {Editorial=puzzle.Editorial with {ReturnRatings=false}};
+        await ExpectPuzzleFailure(Run(fixedLevel,puzzles,puzzles,",\"ratings\":[2,3,1]"),
+            new("group",Easy:1,Hard:1,Invalid:1,InvalidRule:"guillotine"));
+        await ExpectPuzzleFailure(Run(puzzle,puzzles,puzzles,",\"ratings\":[1,2]"),new("ratings"));
+        foreach(var reason in new[]{"ambiguous","riservato"})
+        {
+            provider.Outputs.Enqueue(puzzles);
+            provider.Outputs.Enqueue(JsonSerializer.Serialize(new {valid=false,reason}));
+            await ExpectPuzzleFailure(CardDraft.GenerateAsync(plan,session,model,puzzle,json,ct),
+                new(reason=="ambiguous"?"ambiguous":"review"));
+        }
+
         var words = PlanJob.Local("words", "Attività") with
         {
             Words = new(2, []), Editorial = new([], ["frutto | dolce | Mela", "sport | ciclismo | Bicicletta"], Count: 2)

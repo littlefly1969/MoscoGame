@@ -300,6 +300,7 @@ CREATE TABLE IF NOT EXISTS prepared_batches (
     created timestamptz NOT NULL DEFAULT now(), turn_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE(id,owner_id,kind)
 );
+ALTER TABLE prepared_batches ADD COLUMN IF NOT EXISTS last_rejection text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS prepared_cards (
     id text PRIMARY KEY, owner_id text NOT NULL, kind text NOT NULL, batch_id text NOT NULL,
     scope text NOT NULL CHECK(scope IN ('private','global')),

@@ -243,6 +243,7 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
                     { DrawingIssue=rejectedDrawing,WordIssue=rejectedWord,CardIssue=rejectedCard,Issue=rejectedPerson };
             else if (!invalid && input.Model==pending.ClaimedModel && input.Report is {} report &&
                 (report.QuizIssue==null || pending.Game=="quiz") &&
+                (report.GuillotineIssue==null || pending.Game=="guillotine") &&
                 (report.Issue==null || pending.Game=="people") &&
                 (report.DrawingIssue==null || pending.Game=="sketch") &&
                 (report.WordIssue==null || pending.Game=="words") && report.Matches(pending.ClaimedModel!,deck!=null))

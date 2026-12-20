@@ -84,6 +84,8 @@ Con il servizio sul server o un connettore PC aggiornato, la regia chiede un pia
 
 Ogni gruppo successivo richiede una generazione e una revisione. Il revisore stima la difficoltà per la fascia di età indicata e la familiarità dei giocatori in Italia, senza ricevere il livello richiesto. Il connettore confronta questa stima con il livello scelto e conserva le carte valide coerenti con i soggetti assegnati. La valutazione resta una stima. I connettori PC precedenti usano la modalità di generazione già disponibile.
 
+In Ghigliottina il piano cerca soluzioni versatili, fino a 48 per volta. Negli invii di gruppo per lotti misti l’API aggiornata chiede al connettore le valutazioni indipendenti. Il server accetta una carta soltanto se c’è ancora posto nel livello stimato. Per le richieste a livello fisso e per i server precedenti il connettore mantiene la corrispondenza esatta. Gli scarti sono descritti con motivi predefiniti e conteggi. Il testo libero del revisore resta fuori dalla diagnostica.
+
 Per la scelta musicale OpenAI riceve i titoli e gli artisti già giocati da escludere. La riproduzione avviene su Echo. Abilita il linguaggio esplicito solo per una platea interamente adulta. Evita dati sensibili o segreti nelle descrizioni.
 
 ## Generazione e importazione da file

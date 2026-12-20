@@ -57,7 +57,7 @@ internal static partial class CardDraft
         if (!review)
         {
             if (job.Game == "people") input["faceDifficulty"] = request.FaceDifficulty;
-            else input["difficulty"] = job.Difficulty;
+            else if (!job.Planning || job.Game!="guillotine") input["difficulty"] = job.Difficulty;
         }
         else
         {
@@ -106,6 +106,57 @@ internal static partial class CardDraft
     private static PlanFailure Rejected(QuizIssue? issue=null) =>
         new("rejected", "La revisione automatica ha respinto le proposte per il piano richiesto.") {QuizIssue=issue};
 
+    private static PlanFailure RejectedGuillotine(GuillotineIssue issue) =>
+        new("rejected", "La revisione automatica ha respinto la proposta.") {GuillotineIssue=issue};
+
+    // Keep each blind rating attached to its original card, even when an
+    // earlier card is malformed. Only mixed batches can use another level.
+    private static JsonElement Guillotine(PlanJob job, JsonElement root, JsonElement card)
+    {
+        JsonElement[] items=job.Multiple ? Group(card,job.Count).EnumerateArray().ToArray() : [card];
+        if(!root.TryGetProperty("ratings",out var ratings) || ratings.ValueKind!=JsonValueKind.Array ||
+            ratings.GetArrayLength()!=items.Length) throw RejectedGuillotine(new("ratings"));
+        var request=job.Editorial!;
+        var cards=new List<JsonElement>();
+        var levels=new List<int>();
+        var answers=new HashSet<string>();
+        int[] other=new int[3];
+        int invalid=0,outside=0;
+        string? rule=null;
+        for(var i=0;i<items.Length;i++)
+        {
+            if(ratings[i].ValueKind!=JsonValueKind.Number || !ratings[i].TryGetInt32(out int level) || level is <1 or >3)
+            {
+                invalid++;
+                rule??="ratings";
+                continue;
+            }
+            try
+            {
+                var result=Reviewed(job,items[i]);
+                var answer=result.GetProperty("answer").GetString()!;
+                if(!request.Allows(job.Game,answer)) { outside++; continue; }
+                if(!request.ReturnRatings && level!=job.Difficulty) { other[level-1]++; continue; }
+                if(!answers.Add(PersonSheet.Key(answer))) { outside++; continue; }
+                cards.Add(result);
+                levels.Add(level);
+            }
+            catch(Exception e) when(e is InvalidOperationException or JsonException or ArgumentException)
+            {
+                invalid++;
+                rule??=(e as CardRuleException)?.Issue.Rule ?? "json";
+            }
+        }
+        if(cards.Count==0)
+        {
+            if(rule=="ratings") throw RejectedGuillotine(new("ratings"));
+            throw RejectedGuillotine(new("group",other[0],other[1],other[2],invalid,outside,rule));
+        }
+        if(!job.Multiple) return cards[0];
+        return request.ReturnRatings ? JsonSerializer.SerializeToElement(new { cards,ratings=levels })
+            : JsonSerializer.SerializeToElement(new { cards });
+    }
+
     private static string ReadGuess(string reply, int target)
     {
         using var doc = JsonDocument.Parse(reply, DraftOptions);
@@ -147,6 +198,7 @@ internal static partial class CardDraft
         if (job.Planning)
         {
             var topics = request.ReadPlan(card, job.Game);
+            if (topics.Length==0 && job.Game=="guillotine") throw RejectedGuillotine(new("plan"));
             if (topics.Length == 0) throw Rejected(job.Game=="quiz"?new QuizIssue("plan"):null);
             return JsonSerializer.SerializeToElement(new { topics });
         }
@@ -192,6 +244,7 @@ internal static partial class CardDraft
             if (cards.Length == 0) throw Rejected();
             return JsonSerializer.SerializeToElement(new { game = "words", cards });
         }
+        if(job.Game=="guillotine") return Guillotine(job,root,card);
         bool quiz=job.Game=="quiz";
         if (!job.Multiple)
         {

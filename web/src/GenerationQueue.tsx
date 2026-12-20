@@ -9,7 +9,7 @@ import './queue.css';
 
 type Job = {
   id:string; kind:BatchKind; wave:string; state:BatchState; ready:boolean; editable:boolean;
-  created:string; reason:string; options:BatchOptions; attempts:number; revision:number;
+  created:string; reason:string; lastRejection?:string; options:BatchOptions; attempts:number; revision:number;
   produced:number; approved:number; target:number;
 };
 type Queue = {paused:boolean; reason:string; retryAt?:string; canPublish:boolean; batches:Job[]};
@@ -221,6 +221,8 @@ export function GenerationQueue({initialBatch,generate}:{initialBatch:string;gen
         ?(job.kind==='people'?options.difficulty+' di 5':levels[options.difficulty]):'Mista '+mixed.join(' / ')+' %'}</p>
       {options.deck && options.topic && <p className="hint">Tema · {options.topic}</p>}
       {job.reason && <p className="job-reason">{job.reason}</p>}
+      {job.lastRejection && !job.reason.includes(job.lastRejection) &&
+        <p className="hint">Ultimo scarto · {job.lastRejection}</p>}
       {job.attempts>0 && <p className="hint">Tentativi senza nuove carte · {job.attempts}</p>}
       <div className="button-row">
         {job.editable && <>

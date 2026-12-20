@@ -20,8 +20,7 @@ public sealed partial class Rooms
     // exclusions as whole strings only, without cutting arbitrary UTF-16 text.
     private static string PrepInstructions(PrepOptions o,string kind,string[] exclude,int position)
     {
-        var text=string.IsNullOrWhiteSpace(o.Instructions)
-            ? PlanCards.DefaultInstructions(kind=="song"?"songbook":kind) : o.Instructions;
+        var text=PlanCards.EffectiveInstructions(kind=="song"?"songbook":kind,o.Instructions);
         if(o.Category!="") text+="\nCategoria: "+o.Category;
         if(o.Subcategory!="") text+="\nSottocategoria: "+o.Subcategory;
         if(o.Age!="") text+="\nFascia di età: "+o.Age;
@@ -39,6 +38,28 @@ public sealed partial class Rooms
             }
         }
         return text;
+    }
+
+    // Vary the starting point of a general quiz without changing the saved
+    // topic or forcing a different subject on a specialised batch.
+    private static readonly string[] QuizAreas = [
+        "storia", "geografia", "scienze e natura", "letteratura", "arte e architettura",
+        "cinema e musica", "sport", "tradizioni e cucina", "invenzioni e tecnologia"
+    ];
+
+    private static string QuizTopic(PrepJob job)
+    {
+        var o=job.Options;
+        bool General(string value)=>string.IsNullOrWhiteSpace(value) ||
+            value.Trim().Equals("Cultura generale",StringComparison.OrdinalIgnoreCase);
+        var original=PlanCards.EffectiveInstructions("quiz",o.Instructions);
+        if(!General(o.Topic) || !General(o.Category) || !General(o.Subcategory) ||
+            original.Trim()!=PlanCards.DefaultInstructions("quiz"))
+            return job.Attempts==0 ? o.Topic : o.Topic+" · Cambia esempi, fatti e prospettiva restando nel tema richiesto.";
+        var start=(int)(((long)job.Produced+job.Generation+job.Attempts*2)%QuizAreas.Length);
+        return "Cultura generale. Varia gli ambiti partendo da "+QuizAreas[start]+", "+
+            QuizAreas[(start+1)%QuizAreas.Length]+" e "+QuizAreas[(start+2)%QuizAreas.Length]+
+            ". Punta su fatti verificabili, senza enigmi o esercizi di logica.";
     }
 
     private async Task<(List<PreparedItem> Items,string Amazon)> GeneratePrepared(
@@ -71,7 +92,9 @@ public sealed partial class Rooms
         {
             var words=job.Kind=="words" ? new WordRequest(step?.Count ?? (replacing?1:Math.Min(left,WordRequest.GroupSize)),
                 step==null?exclude:[]) : null;
-            return chat.Generate(job.Owner,game,profile,instructions,[],ct,
+            var context=game=="quiz" && !replacing && (step==null || step.PlanCount>0)
+                ? profile with {Topic=QuizTopic(job)} : profile;
+            return chat.Generate(job.Owner,game,context,instructions,[],ct,
                 songbook:song?new SongRequest(o.Model,step==null?exclude:[],decade):null,
                 model:song?"":o.Model,words:words,editorial:step,background:!replacing);
         }

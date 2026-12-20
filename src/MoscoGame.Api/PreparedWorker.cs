@@ -71,6 +71,11 @@ public sealed partial class Rooms
                 """,job.Batch,job.Generation,job.Produced,job.Attempts)==null) return;
             await CheckArchiveScope(db,job.Owner,o.Scope,false);
             int produced=job.Produced;
+            var (level,left)=job.Current;
+            var limit=produced+left;
+            // Spend at most two extra attempts on a nearly complete quiz.
+            // Provider failures still go through the separate queue controls.
+            var retryLimit=job.Kind=="quiz" && produced>0 && o.Target-produced<=EditorialRequest.MaxCount ? 5 : 3;
             // Imported cards do not share the prepared_cards unique index.
             // Recheck them at write time even with an older PC connector.
             var imported=items.Count==0 || job.Kind=="song" ? new HashSet<string>() :
@@ -83,7 +88,7 @@ public sealed partial class Rooms
                     },job.Owner.Id,job.Kind)).ToHashSet();
             foreach(var item in items)
             {
-                if(produced>=o.Target) break;
+                if(produced>=limit) break;
                 if(imported.Contains(item.Key)) continue;
                 produced+=await db.Exec("""
                     INSERT INTO prepared_cards(id,owner_id,kind,batch_id,scope,card,answer_key,difficulty,genre,decade,amazon,ordinal,deck,editorial_summary)
@@ -98,20 +103,23 @@ public sealed partial class Rooms
             string reason="";
             if(added==0)
             {
-                var detail=rejection ?? "Proposta già presente in archivio.";
-                reason=attempts>=3
-                    ? $"Tre tentativi consecutivi senza nuove carte. {detail} Le carte già salvate restano disponibili."
-                    : $"{detail} Tentativi senza nuove carte · {attempts} su 3. Il server riprova.";
+                var detail=rejection ?? (job.Kind=="quiz" && items.Count>0
+                    ? $"Proposte già presenti in archivio · {items.Count}." : "Proposta già presente in archivio.");
+                var missing=job.Kind=="quiz"
+                    ? $" Posti da completare nella fascia {(level==1?"facile":level==2?"media":"difficile")} · {left}." : "";
+                reason=attempts>=retryLimit
+                    ? $"{attempts} tentativi consecutivi senza nuove carte. {detail}{missing} Le carte già salvate restano disponibili."
+                    : $"{detail}{missing} Tentativi senza nuove carte · {attempts} su {retryLimit}. Il server riprova.";
             }
             else if(job.Kind=="words" && added<job.WordCount)
                 reason=$"Nuove carte salvate nel gruppo · {added} su {job.WordCount}. La generazione continua per quelle mancanti.";
             await db.Exec("""
                 UPDATE prepared_batches SET produced=$2,attempts=$3,turn_at=now(),
-                    revision=revision+CASE WHEN kind='song' AND $2<target AND $3<3 THEN 0 ELSE 1 END,
-                    state=CASE WHEN $2=target THEN 'complete' WHEN $3>=3 THEN 'partial' ELSE 'running' END,
+                    revision=revision+CASE WHEN kind='song' AND $2<target AND $3<$5 THEN 0 ELSE 1 END,
+                    state=CASE WHEN $2=target THEN 'complete' WHEN $3>=$5 THEN 'partial' ELSE 'running' END,
                     reason=$4 WHERE id=$1
-                """,job.Batch,produced,attempts,reason);
-            await QueueProgress(db,job.Owner.Id,produced==o.Target || attempts>=3);
+                """,job.Batch,produced,attempts,reason,retryLimit);
+            await QueueProgress(db,job.Owner.Id,produced==o.Target || attempts>=retryLimit);
             await tx.CommitAsync(ct);
         }
         catch(Exception e) when(!ct.IsCancellationRequested)

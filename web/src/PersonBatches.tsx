@@ -1,3 +1,4 @@
+import { CardGrid } from './CardGrid';
 import {RemoveBatch} from './RemoveBatch';
 import { useEffect, useRef, useState } from 'react';
 import { UsersRound } from 'lucide-react';
@@ -137,6 +138,9 @@ type ApprovedPerson = {
 };
 function Approved({version,initialCard,changed}: {version:number; initialCard?:string; changed?:()=>void}) {
   const [list, setList] = useState<ApprovedPerson[]>([]);
+  const [search,setSearch]=useState('');
+  const filtered=list.filter(row=>row.name.toLocaleLowerCase('it').includes(search.toLocaleLowerCase('it').trim()));
+  const photo=(row:ApprovedPerson)=>row.ambiguousPhoto?'Foto da scegliere':!row.hasPhoto?'Senza foto':row.active?'Attiva':'Disattivata';
   const [file,setFile]=useState<File>();
   const [id, select] = useState('');
   const [revision, setRevision] = useState(0);
@@ -208,10 +212,12 @@ function Approved({version,initialCard,changed}: {version:number; initialCard?:s
     {ambiguous>0 && <p role="status">Più foto storiche per lo stesso personaggio. Le schede indicate con «Foto da scegliere» restano escluse dal Morphing finché non carichi la foto desiderata con «Aggiungi foto».</p>}
     {list.some(row=>!row.hasPhoto) && <p className="hint">Scegli una scheda senza foto per aggiungere il ritratto mancante.</p>}
     <fieldset className="stack" disabled={saving}>
-      <label>Scheda da rivedere<select value={id} onChange={e => select(e.target.value)}>
-        <option value="">Scegli una scheda</option>
-        {list.map(row => <option key={row.id} value={row.id}>{row.name} · {row.scope==='global'?'Globale':'Personale'}{row.ambiguousPhoto?' · Foto da scegliere':!row.hasPhoto?' · Senza foto':!row.active?' · Foto disattivata':''}</option>)}
-      </select></label>
+      {list.length>0 && <label>Cerca personaggio approvato<input type="search" value={search}
+        onChange={event=>setSearch(event.target.value)}/></label>}
+      {search && !filtered.length && <p>Nessun personaggio con questo nome.</p>}
+      <CardGrid label="Personaggi approvati" rows={filtered} active={id} choose={row=>select(row.id)} busy={saving}
+        columns={[{label:'Personaggio',value:row=>row.name},{label:'Foto',value:photo},
+          {label:'Archivio',value:row=>row.scope==='global'?'Globale':'Personale'}]}/>
       {status && <p role="status">{status}</p>}
       {selected && sheet && <>
         <div className="portrait-heading">
@@ -341,9 +347,9 @@ function Panel({initialCard,initialBatch,changed,generate}:PanelProps) {
       {withoutPhoto.length>0 && <button className={btn} disabled={busy} aria-pressed={filtered}
         onClick={() => setFilterBatch(filtered ? '' : active.id)}>
         {filtered ? 'Mostra tutte le schede' : 'Solo senza foto ('+withoutPhoto.length+')'}</button>}
-      {focus && <label>Proposte da esaminare<select disabled={busy} value={focus.id} onChange={e => choose(e.target.value)}>
-        {shown.map((d,i)=><option key={d.id} value={d.id}>{i+1} · {d.name} · {labels[d.state]}</option>)}
-      </select></label>}
+      <CardGrid label="Proposte da esaminare" rows={shown} active={focus?.id} busy={busy} choose={row=>choose(row.id)}
+        columns={[{label:'Personaggio',value:row=>row.name},{label:'Stato',value:row=>labels[row.state]},
+          {label:'Ritratto',value:row=>row.withoutPhoto?'Senza foto':row.state==='search'?'In ricerca':'Da controllare'}]}/>
       {focus?.state==='search' ? <div className="button-row"><span>Ricerca in coda per {focus.name}</span>
         <button className={btn} disabled={busy} onClick={() => void submit('/draft/'+focus.id,
           {revision:focus.revision,action:'manual'})}>Passa al caricamento manuale</button></div>

@@ -88,14 +88,27 @@ internal static partial class SelfTest
                 input.RootElement.GetProperty("planCount").GetInt32() == 120 &&
                 !item.Instructions.Contains(memory[0]), "Memoria intera e separata dalle istruzioni");
         }
-        await RejectAsync(() => Run(planning, choices, """{"topics":[]}"""), "respinto");
+        async Task ExpectQuizFailure(Task<JsonElement> request, QuizIssue expected)
+        {
+            try { await request; }
+            catch (PlanFailure error)
+            {
+                var trace = new PlanTrace { Model = model };
+                trace.Begin("validate");
+                var report = trace.Finish(error);
+                Check(report.QuizIssue == expected && report.Matches(model, false), "Motivo del rifiuto delle domande");
+                return;
+            }
+            throw new InvalidOperationException("Domanda non valida accettata");
+        }
+        await ExpectQuizFailure(Run(planning, choices, """{"topics":[]}"""), new("plan"));
 
         var quiz = planning with { Editorial = new([], ["due | più tre | cinque"]) };
         var one = await Run(quiz, Candidate, Candidate, ",\"ratings\":[2]");
         Check(one.GetProperty("answer").GetString() == "cinque" && !one.TryGetProperty("ratings", out _),
             "Una sola carta mantiene il contratto originario");
-        await RejectAsync(() => Run(quiz, Candidate, Candidate, ",\"ratings\":[1]"), "respinto");
-        await RejectAsync(() => Run(quiz, Candidate, Candidate), "respinto");
+        await ExpectQuizFailure(Run(quiz, Candidate, Candidate, ",\"ratings\":[1]"), new("group", Level: 1));
+        await ExpectQuizFailure(Run(quiz, Candidate, Candidate), new("ratings"));
 
         var words = PlanJob.Local("words", "Attività") with
         {

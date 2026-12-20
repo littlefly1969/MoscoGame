@@ -121,3 +121,63 @@ test('if the track changes the bridge reports failure and pauses before releasin
   assert.deepEqual(states,['playing','failed','stopped']);
   assert.equal(info.state,'PAUSED');
 });
+
+test('a late read or a stale pause does not stop or restart a healthy song', async () => {
+  const { calls, echo, remote, track, info } = device();
+  await echo.apply(cmd('play',1),track);
+  const read = remote.getPlayerInfo;
+  let missed = true;
+  remote.getPlayerInfo = (serial,cb) => {
+    if (missed) { missed=false; cb(new Error('late')); }
+    else read(serial,cb);
+  };
+  await echo.apply(cmd('listen',2),track);
+  let stale = true;
+  remote.getPlayerInfo = (serial,cb) => {
+    if (stale) { stale=false; cb(null,{playerInfo:{...info,state:'PAUSED'}}); }
+    else read(serial,cb);
+  };
+  await echo.apply(cmd('listen',2),track,async()=>assert.fail('stale status must not trigger recovery'));
+  assert.deepEqual(calls,[['start',null]]);
+});
+
+test('one confirmed resume for an unexpected pause, none after a buzz or a position change', async () => {
+  const { calls, echo, track, info } = device();
+  await echo.apply(cmd('play',1),track);
+  info.progress.mediaProgress=4;
+  info.state='PAUSED';
+  assert.equal(await echo.apply(cmd('listen',2,4000),track,async()=>null),null);
+  await assert.rejects(echo.apply(cmd('listen',2,4000),track,async()=>6000));
+  assert.deepEqual(calls,[['start',null]]);
+  await echo.apply(cmd('listen',2,4000),track,async()=>4250);
+  assert.equal(info.state,'PLAYING');
+  info.state='PAUSED';
+  await assert.rejects(echo.apply(cmd('listen',2,4000),track,async()=>4000));
+  assert.deepEqual(calls,[['start',null],['play',null]]);
+});
+
+test('a loaded but paused track starts from the same queue with only one search', async () => {
+  const { calls, echo, remote, track, info } = device();
+  const play=remote.playMusicProvider;
+  remote.playMusicProvider=(serial,provider,query,cb)=>play(serial,provider,query,(err,value)=>{
+    info.state='PAUSED'; cb(err,value);
+  });
+  assert.equal((await echo.apply(cmd('play',1),track,async()=>0)).state,'playing');
+  assert.deepEqual(calls,[['start',null],['play',null]]);
+});
+
+test('the bridge rechecks the live game window before recovering an unexpected pause', async () => {
+  const { calls, echo, track, info } = device();
+  const controller = new AbortController();
+  const sequence = [cmd('play',1),cmd('listen',2),cmd('pause',3),cmd('stop',4)];
+  const post = async (path, body) => {
+    if(path==='poll')return {...sequence.shift(),song:track};
+    assert.notEqual(body.state,'failed','a buzz must not trigger a late failure');
+    if(body.state==='playing')info.state='PAUSED';
+    if(body.state==='stopped')controller.abort();
+    return true;
+  };
+  await run(post,echo,controller.signal,()=>{});
+  assert.equal(calls.filter(([op])=>op==='play').length,0);
+  assert.equal(info.state,'PAUSED');
+});

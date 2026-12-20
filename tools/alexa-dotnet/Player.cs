@@ -84,7 +84,8 @@ internal static class EchoStart
                     verify(current,clock.ElapsedMilliseconds);
                     return current;
                 }
-                catch(AlexaFailure e) when(e.Status==null){last=e;}
+                catch(AlexaFailure e) when(e.Status is null or 408 or >=500 and <=599){last=e;}
+                catch(HttpRequestException){last=null;}
                 catch(OperationCanceledException) when(!confirmation.IsCancellationRequested){last=null;}
                 // Prompt feedback initially, then reduce status traffic during a slow start.
                 await Task.Delay(clock.ElapsedMilliseconds<2000 ? 230 : 600,confirmation.Token);
@@ -103,7 +104,20 @@ internal sealed class Player(Amazon amazon,Device device)
     private Snapshot? track;
     private string? activity;
     internal bool Active=>activity!=null;
-    private Task<Snapshot> Read(CancellationToken ct)=>ReadCore(ct);
+    private bool recoveryUsed;
+    // A single missed status read must not stop an otherwise healthy player.
+    // Retry reads only. Authorisation failures, wrong sources and invalid
+    // tracks remain errors. A parent deadline cancels both attempts.
+    private async Task<Snapshot> Read(CancellationToken ct)
+    {
+        try { return await ReadCore(ct); }
+        catch(Exception ex) when(!ct.IsCancellationRequested && ex is
+            (OperationCanceledException or HttpRequestException or AlexaFailure {Status:408 or >=500 and <=599}))
+        {
+            await Task.Delay(130,ct);
+            return await ReadCore(ct);
+        }
+    }
     private async Task<Snapshot> ReadCore(CancellationToken ct)
     {
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -128,7 +142,52 @@ internal sealed class Player(Amazon amazon,Device device)
         }while(true);
         throw new AlexaFailure("stato o posizione Echo non confermati");
     }
-    internal async Task<Outcome?> Apply(string command,string id,Song requested,int position,CancellationToken ct)
+    // Only resume a stationary, positively identified Amazon track. Check the
+    // game again after the second snapshot: someone may have buzzed or paused.
+    private async Task<bool?> Recover(Snapshot paused,int target,Func<CancellationToken,Task<int?>>? confirm,CancellationToken ct)
+    {
+        if(recoveryUsed || confirm==null || paused.Muted || paused.State!="PAUSED" || paused.Duration-paused.Position<1000 ||
+            Math.Abs(paused.Position-target)>1000)return false;
+        var current=await confirm(ct);
+        ct.ThrowIfCancellationRequested();
+        if(current==null)return null; // Another command now owns the window.
+        if(Math.Abs(paused.Position-current.Value)>1000)return false;
+        recoveryUsed=true;
+        await Command("play",ct);
+        return true;
+    }
+
+    private async Task Listen(Snapshot expected,int target,Func<CancellationToken,Task<int?>>? confirm,CancellationToken ct)
+    {
+        using var budget=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(2900);
+        var token=budget.Token;
+        var clock=Stopwatch.StartNew();
+        var first=await Read(token);
+        bool OnTime(Snapshot s)=>s.State=="PLAYING" && Math.Abs(s.Position-target-clock.ElapsedMilliseconds)<=2000;
+        if(!expected.Same(first)||first.Muted)throw new AlexaFailure("brano o volume cambiato");
+        if(OnTime(first))return;
+        await Task.Delay(220,token);
+        var second=await Read(token);
+        if(!expected.Same(second)||second.Muted)throw new AlexaFailure("brano o volume cambiato");
+        if(OnTime(second))return;
+        if(first.State=="PAUSED" && first.Position==second.Position)
+        {
+            var resumed=await Recover(second,target,confirm,token);
+            // A buzz superseded this observation. Let the next poll process
+            // the new command without sending a stale failure or extra pause.
+            if(resumed==null)return;
+            if(resumed.Value)
+            {
+                await Verify(expected,"PLAYING",second.Position,1450,token);
+                return;
+            }
+        }
+        throw new AlexaFailure("ascolto non confermato");
+    }
+
+    internal async Task<Outcome?> Apply(string command,string id,Song requested,int position,CancellationToken ct,
+        Func<CancellationToken,Task<int?>>? confirm=null)
     {
         if(command=="stop")
         {
@@ -151,7 +210,22 @@ internal sealed class Player(Amazon amazon,Device device)
         {
             if(Active||position!=0)throw new AlexaFailure("Echo già occupato");
             song=requested;activity=id;
-            var current=await EchoStart.Start(amazon,device,requested,Read,(candidate,_)=>{
+            Snapshot? previous=null;
+            var stable=Stopwatch.StartNew();
+            async Task<Snapshot> Starting(CancellationToken token)
+            {
+                var s=await Read(token);
+                if(s.State=="PAUSED" && !s.Muted && s.Position<=1000 && requested.Matches(s) &&
+                    s.Duration-s.Position>=requested.DurationMs)
+                {
+                    if(previous==null || !previous.Same(s) || previous.Position!=s.Position)stable.Restart();
+                    else if(stable.ElapsedMilliseconds>=1000)await Recover(s,0,confirm,token);
+                    previous=s;
+                }
+                else previous=null;
+                return s;
+            }
+            var current=await EchoStart.Start(amazon,device,requested,Starting,(candidate,_)=>{
                 if(candidate.State!="PLAYING" || !requested.Matches(candidate))
                     throw new AlexaFailure("brano non confermato");
             },ct);
@@ -179,11 +253,11 @@ internal sealed class Player(Amazon amazon,Device device)
                 if((await Read(ct)).State!="PAUSED")await Command("pause",ct);
                 return new("paused",await Verify(track,"PAUSED",position,810,ct));
             case "paused": await Verify(track,"PAUSED",position,0,ct);return null;
-            case "listen": await Verify(track,"PLAYING",position,0,ct);return null;
+            case "listen": await Listen(track,position,confirm,ct);return null;
             default: throw new AlexaFailure("comando sconosciuto");
         }
     }
-    private void Clear(){song=null;track=null;activity=null;}
+    private void Clear(){song=null;track=null;activity=null;recoveryUsed=false;}
     internal async Task ReleaseIdle(CancellationToken ct)
     {
         if(!Active)return;

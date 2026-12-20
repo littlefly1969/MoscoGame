@@ -103,8 +103,8 @@ internal static partial class CardDraft
         return issues.ToArray();
     }
 
-    private static PlanFailure Rejected() =>
-        new("rejected", "La revisione automatica ha respinto le proposte per il piano richiesto.");
+    private static PlanFailure Rejected(QuizIssue? issue=null) =>
+        new("rejected", "La revisione automatica ha respinto le proposte per il piano richiesto.") {QuizIssue=issue};
 
     private static string ReadGuess(string reply, int target)
     {
@@ -129,12 +129,16 @@ internal static partial class CardDraft
 
     // Ratings always align with the raw review, before any invalid item is
     // dropped. Reordering here could approve the wrong card after a rejection.
-    private static bool[] Matches(JsonElement root, int count, int target)
+    private static bool[] Matches(JsonElement root, int count, int target, bool quiz=false)
     {
         if (!root.TryGetProperty("ratings", out var ratings) || ratings.ValueKind != JsonValueKind.Array ||
-            ratings.GetArrayLength() != count) throw Rejected();
-        return ratings.EnumerateArray().Select(value => value.ValueKind == JsonValueKind.Number &&
+            ratings.GetArrayLength() != count) throw Rejected(quiz ? new QuizIssue("ratings") : null);
+        var matches = ratings.EnumerateArray().Select(value => value.ValueKind == JsonValueKind.Number &&
             value.TryGetInt32(out int rating) && rating == target).ToArray();
+        if (quiz && !matches.Any(ok => ok) && ratings.EnumerateArray().Any(v =>
+            v.ValueKind != JsonValueKind.Number || !v.TryGetInt32(out int n) || n is < 1 or > 3))
+            throw Rejected(new QuizIssue("ratings"));
+        return matches;
     }
 
     private static JsonElement DeliverEditorial(PlanJob job, JsonElement root, JsonElement card)
@@ -143,7 +147,7 @@ internal static partial class CardDraft
         if (job.Planning)
         {
             var topics = request.ReadPlan(card, job.Game);
-            if (topics.Length == 0) throw Rejected();
+            if (topics.Length == 0) throw Rejected(job.Game=="quiz"?new QuizIssue("plan"):null);
             return JsonSerializer.SerializeToElement(new { topics });
         }
         if (job.Songbook != null)
@@ -188,19 +192,22 @@ internal static partial class CardDraft
             if (cards.Length == 0) throw Rejected();
             return JsonSerializer.SerializeToElement(new { game = "words", cards });
         }
+        bool quiz=job.Game=="quiz";
         if (!job.Multiple)
         {
-            if (!Matches(root, 1, job.Difficulty)[0]) throw Rejected();
+            if (!Matches(root, 1, job.Difficulty,quiz)[0])
+                throw Rejected(quiz ? new QuizIssue("group",Level:1) : null);
             var result = Reviewed(job, card);
-            if (!request.Allows(job.Game, result.GetProperty("answer").GetString()!)) throw Rejected();
+            if (!request.Allows(job.Game, result.GetProperty("answer").GetString()!))
+                throw Rejected(quiz ? new QuizIssue("group",Subject:1) : null);
             return result;
         }
 
         var items = Group(card, job.Count);
-        var levels = Matches(root, items.GetArrayLength(), job.Difficulty);
+        var levels = Matches(root, items.GetArrayLength(), job.Difficulty,quiz);
         var valid = new List<JsonElement>();
         var answers = new HashSet<string>();
-        int index = 0;
+        int index=0,invalid=0,outside=0;
         foreach (var item in items.EnumerateArray())
         {
             if (!levels[index++]) continue;
@@ -209,13 +216,15 @@ internal static partial class CardDraft
                 var result = Reviewed(job, item);
                 var answer = result.GetProperty("answer").GetString()!;
                 if (request.Allows(job.Game, answer) && answers.Add(PersonSheet.Key(answer))) valid.Add(result);
+                else outside++;
             }
             catch (Exception ex) when (ex is InvalidOperationException or JsonException or ArgumentException)
             {
-                // Only locally valid members of the positive review can be delivered.
+                invalid++;
             }
         }
-        if (valid.Count == 0) throw Rejected();
+        if (valid.Count == 0)
+            throw Rejected(quiz ? new QuizIssue("group",levels.Count(v=>!v),invalid,outside) : null);
         return JsonSerializer.SerializeToElement(new { cards = valid });
     }
 }

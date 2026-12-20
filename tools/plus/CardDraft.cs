@@ -182,7 +182,8 @@ internal static partial class CardDraft
         var root = result.RootElement;
         if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("valid", out var decision) &&
             decision.ValueKind == JsonValueKind.False)
-            throw new PlanFailure("rejected", "La revisione automatica ha respinto la carta.");
+            throw new PlanFailure("rejected", "La revisione automatica ha respinto la carta.")
+                {QuizIssue=job.Game=="quiz" ? new QuizIssue(job.Planning?"planRejected":"review") : null};
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("valid", out var accepted) ||
             accepted.ValueKind != JsonValueKind.True)
             throw new PlanFailure("format", "La revisione automatica non contiene una decisione valida.");

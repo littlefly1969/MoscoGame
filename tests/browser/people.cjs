@@ -88,7 +88,8 @@ async function run() {
     assert.equal(cards.length,1);
     assert.equal(cards[0].origin,'people');
     await page.getByText('Schede approvate · 1',{exact:true}).click();
-    await page.getByLabel('Scheda da rivedere').selectOption(item.id);
+    const peopleGrid=page.locator('table[aria-label="Personaggi approvati"]');
+    await peopleGrid.getByRole('button',{name:person.name,exact:true}).click();
     const available=async ()=> (await (await page.request.get('/api/portraits?forGame=true')).json()).items;
     await button('Disattiva foto').click();
     await button('Attiva foto').waitFor();

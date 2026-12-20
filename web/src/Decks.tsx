@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ListOrdered, ArrowLeft, ArrowRight, BookOpenCheck, CirclePlus, FolderOpen, LayoutGrid,
-  RefreshCw, Settings2, Music2, ArrowLeftRight, UsersRound, Search } from 'lucide-react';
+  RefreshCw, Settings2, ArrowLeftRight, UsersRound, Search } from 'lucide-react';
 import { api, message, type Game } from './api';
 import { Loading, Notice } from './ui';
 import { games } from './visuals';
@@ -9,7 +9,7 @@ import { PersonBatches } from './PersonBatches';
 import { SketchArchive } from './SketchArchive';
 import { PreparationArchive } from './PreparationArchive';
 import { CardLibrary } from './CardLibrary';
-import { GameOptions, gameIds } from './GameOptions';
+import { GameOptions, gameIds, isCharacter } from './GameOptions';
 import { DeckManager, origins } from './DeckManager';
 import { GenerationQueue } from './GenerationQueue';
 import './decks.css';
@@ -26,7 +26,6 @@ const sections=[
   ['manage','Gestione mazzi',FolderOpen],
   ['import','Importa ed esporta',ArrowLeftRight],
   ['people','Personaggi',UsersRound],
-  ['songs','Canzoni',Music2],
   ['ai','Configurazione AI',Settings2]
 ] as const;
 type Page=typeof sections[number][0];
@@ -43,7 +42,7 @@ const subheading:Partial<Record<Game,string>>={
   words:'Prepara le parole e i cinque divieti prima della partita.',
   sketch:'La matita riproduce solo i disegni approvati.',
   morph:'Il Morphing parte dalla maschera neutra e rivela solo foto attive di personaggi approvati. Usa gli stessi mazzi delle schede Personaggi.',
-  person:'Prepara carte di indizi oppure usa i personaggi approvati con fotografia.',
+  person:'Le nuove schede con foto valgono anche per il Morphing. Qui trovi anche le carte precedenti con soli indizi.',
   music:'L’archivio contiene le schede dei brani. Per ascoltarli serve un telecomando Echo.'
 };
 
@@ -51,10 +50,11 @@ function Overview({data,go}:{data:Summary[];go:Go}) {
   const [query,setQuery]=useState('');
   const [filter,setFilter]=useState('all');
   const term=query.toLocaleLowerCase('it').trim();
-  const list=data.filter(d=>
+  const list=data.filter(d=>d.game!=='morph' &&
     (filter==='all'||filter==='review'&&d.draft||filter==='empty'&&!d.approved||filter==='active'&&d.approved)&&
-    [games[d.game].title,d.game==='music'?'canzoni musica brani indizi':'',...d.decks.map(x=>x.name)]
+    [games[d.game].title,d.game==='person'?'Personaggi Morphing':'',d.game==='music'?'canzoni musica brani indizi':'',...d.decks.map(x=>x.name)]
       .some(v=>v.toLocaleLowerCase('it').includes(term)));
+  const portraits=data.find(row=>row.game==='morph')?.approved??0;
   const totals=(key:'approved'|'draft'|'pending')=>data.reduce((sum,d)=>d.game==='morph'?sum:sum+d[key],0);
   return <section className="stack">
     <div className="deck-metrics">
@@ -75,18 +75,20 @@ function Overview({data,go}:{data:Summary[];go:Go}) {
     {list.length?<ul className="deck-games" aria-label="Archivi per gioco">
       {list.map(row=>{
         const {game,approved,draft,pending,paused}=row;
-        const {title,Icon,color}=games[game];
+        const {Icon,color}=games[game];
+        const title=game==='person'?'Personaggi · Indovina chi sono e Morphing':games[game].title;
         const shared=row.decks.reduce((n,d)=>n+(d.shared?d.count:0),0);
-        const first=game==='person' && draft && draft===row.peopleDraft?'people':draft?'review':'generate';
+        const first=game==='person' && (!draft || row.peopleDraft)?'people':draft?'review':'generate';
         return <li key={game}>
           <div className="deck-game-title">
             <span className={'deck-icon tile-'+color}><Icon aria-hidden="true" size={23}/></span>
             <div><h3>{title}</h3>
-              <small>{sources(game)}</small>
+              <small>{game==='person'?'Un’unica scheda con foto per entrambi i giochi':sources(game)}</small>
             </div>
           </div>
           <div className="deck-counts">
             <span><b>{approved}</b> {available(approved)}</span>
+            {game==='person' && approved>0 && <span>di cui <b>{portraits}</b> con foto per il Morphing</span>}
             {shared>0 && <span>di cui <b>{shared}</b> {shared===1?'condivisa':'condivise'}</span>}
             {draft>0 && <span className="deck-highlight"><b>{draft}</b> da approvare</span>}
             {!!row.peopleDraft && <span>di cui <b>{row.peopleDraft}</b> dai lotti con foto</span>}
@@ -107,8 +109,8 @@ function Overview({data,go}:{data:Summary[];go:Go}) {
   </section>;
 }
 
-function Prepare({game,review,changed,go,initialCard,initialBatch}: {
-  game:Game;review:boolean;changed:()=>void;go:Go;initialCard?:string;initialBatch?:string;
+function Prepare({game,review,changed,go,initialCard,initialBatch,verifySongs}: {
+  game:Game;review:boolean;changed:()=>void;go:Go;initialCard?:string;initialBatch?:string;verifySongs:boolean;
 }) {
   const view=review?'review':'generate';
   if(game==='songClues') game='music';
@@ -116,18 +118,21 @@ function Prepare({game,review,changed,go,initialCard,initialBatch}: {
   if(game==='sketch') return <SketchArchive view={view} initialBatch={initialBatch} initialCard={initialCard} changed={changed}/>;
   return <div className="stack">
     {game==='person' && <div className="button-row">
+      <strong>Archivio dei vecchi lotti con soli indizi</strong>
       <button className={chip} onClick={()=>go('people')}>Lotti personaggi con foto</button>
     </div>}
-    <PreparationArchive kind={game==='music'?'song':game} view={view} initialBatch={initialBatch} onChange={changed} initialCard={initialCard}/>
+    <PreparationArchive verifySongs={verifySongs} kind={game==='music'?'song':game} view={view} initialBatch={initialBatch} onChange={changed} initialCard={initialCard}/>
   </div>;
 }
 
 export function Decks({navigate,url}:{navigate:(to:string)=>void;url:URL}) {
   const path=url.pathname.split('/')[2] as Game;
-  const game=path==='songClues'?'music':gameIds.includes(path)?path:'quiz';
-  const initialPage=gameIds.includes(path)?'manage':'overview';
   const view=url.searchParams.get('view');
-  const page=view==='activity'?'queue':sections.find(([key])=>key===view)?.[0]??initialPage;
+  const game=view==='songs'||path==='songClues'?'music':gameIds.includes(path)?path:'quiz';
+  const initialPage=gameIds.includes(path)?'manage':'overview';
+  const page:Page=view==='activity'?'queue':view==='songs'?
+    (url.searchParams.has('card')||url.searchParams.has('batch')?'review':'generate'):
+    view==='generate' && isCharacter(game)?'people':sections.find(([key])=>key===view)?.[0]??initialPage;
   const initialBatch=url.searchParams.get('batch')??'';
   const initialCard=url.searchParams.get('card')??'';
   const [data,setData]=useState<Summary[]>();
@@ -135,9 +140,16 @@ export function Decks({navigate,url}:{navigate:(to:string)=>void;url:URL}) {
   const [revision,setRevision]=useState(0);
   const refresh=()=>setRevision(n=>n+1);
   const go:Go=(view,id,card)=>{
+    if(view==='generate' && isCharacter(id??game)) {
+      navigate('/archivi?view=people&new=1');
+      return;
+    }
     const choice=gamePage(view)?'/'+(id??game):id?'/'+id:'';
     navigate('/archivi'+choice+(view==='overview'?'':'?view='+view)+(card?'&card='+encodeURIComponent(card):''));
   };
+  // Sidebar navigation always opens the general generator, even from an
+  // old character URL. A specific "Prepara carte" action opens photo review.
+  const section=(key:Page)=>go(key,key==='generate' && isCharacter(game)?'quiz':undefined);
   const tracks=page==='overview'||gamePage(page);
   useEffect(()=>{
     if(!tracks) return;
@@ -166,13 +178,13 @@ export function Decks({navigate,url}:{navigate:(to:string)=>void;url:URL}) {
     <div className="deck-layout">
       <nav className="deck-nav" aria-label="Carte e archivi">
         <label className="deck-mobile-menu">Sezione
-          <select value={page} onChange={e=>go(e.target.value as Page)}>
+          <select value={page} onChange={e=>section(e.target.value as Page)}>
             {sections.map(([key,title])=><option key={key} value={key}>{title}</option>)}
           </select>
         </label>
         <div className="deck-links">
           {sections.map(([key,title,Icon])=><button type="button" key={key}
-            aria-current={page===key?'page':undefined} onClick={()=>go(key)}>
+            aria-current={page===key?'page':undefined} onClick={()=>section(key)}>
             <Icon size={18} aria-hidden="true"/>{title}
           </button>)}
         </div>
@@ -181,13 +193,15 @@ export function Decks({navigate,url}:{navigate:(to:string)=>void;url:URL}) {
         <div className="section-heading">
           <h2>{heading}</h2>
           {gamePage(page) && <label className="deck-game-picker"><span className="visually-hidden">Gioco</span>
-            <select value={game} onChange={e=>go(page,e.target.value as Game)}><GameOptions/></select>
+            <select value={game} onChange={e=>go(page,e.target.value as Game)}><GameOptions generation={page==='generate'} review={page==='review'}/></select>
           </label>}
         </div>
         {tracks && error && <Notice error>{error}</Notice>}
         {page==='overview' && (data?<Overview data={data} go={go}/>:!error && <Loading/>)}
         {page==='queue' && <GenerationQueue key={initialBatch} initialBatch={initialBatch} generate={id=>go('generate',id)}/>}
         {gamePage(page) && <>
+          {page==='generate' && <p className="hint">Per Indovina chi sono e Morphing usa <button type="button" className={chip}
+            onClick={()=>go('generate','morph')}>Personaggi con foto</button></p>}
           <div className="deck-context">
             <p>{subheading[game]??games[game].description}</p>
             {current && <small>{current.approved} {available(current.approved)} · {current.draft} da approvare · {current.pending} da preparare</small>}
@@ -202,19 +216,24 @@ export function Decks({navigate,url}:{navigate:(to:string)=>void;url:URL}) {
             </small>}
             <div className="button-row">
               {page!=='generate' && <button className={chip} onClick={()=>go('generate')}>Prepara carte</button>}
-              {page!=='review' && <button className={chip} onClick={()=>go('review')}>Rivedi carte</button>}
+              {page!=='review' && <button className={chip} onClick={()=>go(isCharacter(game)?'people':'review')}>Rivedi carte</button>}
               {page!=='manage' && <button className={chip} onClick={()=>go('manage')}>Gestisci mazzi</button>}
-              {(game==='person'||game==='morph') && page==='manage' && <button className={chip} onClick={()=>go('people')}>Personaggi con foto</button>}
             </div>
           </div>
           {page==='manage'?<DeckManager game={game} key={game} changed={refresh} review={(origin,id)=>
             go(origin==='people'?'people':'review',game,id)}/>:
-            <Prepare key={game+page+initialCard+initialBatch} initialBatch={initialBatch} game={game} review={page==='review'} changed={refresh} go={go}
+            <Prepare verifySongs={game==='music' && url.searchParams.get('amazon')==='pending'} key={game+page+initialCard+initialBatch} initialBatch={initialBatch} game={game} review={page==='review'} changed={refresh} go={go}
               initialCard={initialCard}/>}
         </>}
         {page==='import' && <CardLibrary key={game} initial={game} manage={id=>go('manage',id)} generate={id=>go('generate',id)}/>}
-        {page==='people' && <PersonBatches key={initialCard+initialBatch} expanded initialCard={initialCard} initialBatch={initialBatch}/>}
-        {page==='songs' && <PreparationArchive kind="song"/>}
+        {page==='people' && <>
+          <div className="button-row">
+            <button className={chip} onClick={()=>go('manage','person')}>Mazzi dei personaggi</button>
+            <button className={chip} onClick={()=>go('review','person')}>Vecchi lotti con soli indizi</button>
+          </div>
+          <PersonBatches key={url.search} expanded initialCard={initialCard} initialBatch={initialBatch}
+            generate={view==='generate'||url.searchParams.get('new')==='1'}/>
+        </>}
         {page==='ai' && <PersonalChat/>}
       </div>
     </div>

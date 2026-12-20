@@ -4,7 +4,15 @@ public static partial class PlanCards
 {
     private static string Calibration(string game) => game switch
     {
-        "quiz" => "Valuta quanto il fatto è noto in Italia alla fascia di età indicata e quanti passaggi servono per dedurlo. Controlla se anche l'inverso della domanda è già stato usato.",
+        "quiz" => """
+            Valuta la familiarità del fatto in Italia per la fascia di età indicata. Nella cultura generale
+            alterna storia, geografia, natura, scienze, arte, letteratura, spettacolo, sport e tradizioni.
+            Rispetta eventuali temi specifici. Usa fatti reali, stabili e verificabili. Aumenta la difficoltà
+            con fatti meno noti e collegamenti culturali, senza trasformare la domanda in un rompicapo.
+            Evita serie numeriche, calcoli, indovinelli, trabocchetti e problemi di logica, tranne quando
+            vengono richiesti espressamente. Una data o una quantità storica non è un calcolo.
+            Controlla se lo stesso fatto è già presente anche con domanda e risposta invertite.
+            """,
         "draw" or "sketch" => "Valuta la familiarità della sagoma e quanti dettagli visivi distinguono il soggetto senza parole o cifre.",
         "lips" => "Valuta lunghezza, articolazione visibile e prevedibilità linguistica. Più movimenti simili rendono difficile la lettura.",
         "discover" => "Valuta quanto l'indizio restringe le possibilità, la familiarità della frase e la prevedibilità delle sue parole.",
@@ -93,7 +101,10 @@ public static partial class PlanCards
             domanda invertendo soggetto e soluzione. Se non ci sono assegnazioni varia i soggetti.
             """, multiple ? """
             L'oggetto del gruppo ha formato {"cards":[...]}. Crea count carte diverse. In revisione
-            conserva solo quelle verificabili, fino a count. Non includere campi comuni fuori da cards.
+            conserva solo quelle verificabili, fino a count. Valuta ciascuna proposta separatamente.
+            Se una non va bene conserva le altre e riporta una valutazione per ogni carta restituita,
+            nello stesso ordine. Basta una carta valida per restituire valid=true. Non includere campi
+            comuni fuori da cards.
             """ : "", Format(game, multiple, review), envelope);
     }
 }

@@ -5,6 +5,7 @@ import { api, message } from './api';
 import { BatchForm, BatchProgress, levels, pending, states, type BatchState, type Kind } from './BatchForm';
 import { Loading, Notice } from './ui';
 import { games } from './visuals';
+import { CardGrid } from './CardGrid';
 import './preparation.css';
 
 const title = (kind:Kind)=>kind==='song'?'Canzoni':games[kind].title;
@@ -37,13 +38,13 @@ const amazonLabels: Record<string,string> = {
 };
 const verifiedOnAmazon = (status: string) => status === 'matched' || status === 'manual';
 
-function Amazon({ detail, song, dirty, configured, act }: {
-  detail: Detail; song: Song; dirty: boolean; configured: boolean; act: (action: string) => void;
+function Amazon({ detail, song, dirty, configured, act, expand }: {
+  expand:boolean; detail: Detail; song: Song; dirty: boolean; configured: boolean; act: (action: string) => void;
 }) {
   const [verified,setVerified] = useState(false);
   const { amazon } = detail;
   const status = amazon?.status ?? '';
-  return <details className="prep-amazon">
+  return <details className="prep-amazon" open={expand||undefined}>
     <summary><VolumeX aria-hidden="true" size={18} /> Verifica Amazon Music (facoltativa)
       {!dirty && verifiedOnAmazon(status) && <span> · {amazonLabels[status]}</span>}</summary>
     <fieldset className="stack" disabled={dirty}>
@@ -101,8 +102,8 @@ function TextFields({kind,card}:{kind:Kind;card:TextCard}) {
   </>;
 }
 
-function Editor({ kind, item, root, busy, configured, submit, running }: {
-  kind:Kind; item: Item; root: string; busy: boolean; configured: boolean; submit: Submit; running:boolean;
+function Editor({ kind, item, root, busy, configured, submit, running, expand }: {
+  kind:Kind; item: Item; root: string; busy: boolean; configured: boolean; submit: Submit; running:boolean; expand:boolean;
 }) {
   const [detail,setDetail] = useState<Detail>();
   const [error,setError] = useState('');
@@ -173,19 +174,20 @@ function Editor({ kind, item, root, busy, configured, submit, running }: {
         }}>Elimina</button>
       </div>
       {running && <p className="hint">Per rigenerare una carta, metti in pausa il lotto in corso.</p>}
-      {'title' in card && <Amazon detail={detail} song={card} dirty={dirty} configured={configured} act={act}/>}
+      {'title' in card && <Amazon expand={expand} detail={detail} song={card} dirty={dirty} configured={configured} act={act}/>}
     </>}
   </fieldset>;
 }
 
-type Props = {kind: Kind; view?:'all'|'generate'|'review'; initialCard?:string; initialBatch?:string; onChange?:()=>void};
+type Props = {kind: Kind; verifySongs?:boolean; view?:'all'|'generate'|'review'; initialCard?:string; initialBatch?:string; onChange?:()=>void};
 
 export function PreparationArchive(props: Props) {
-  return <ArchivePanel key={props.kind+'-'+props.view+'-'+props.initialCard+'-'+props.initialBatch} {...props}/>;
+  return <ArchivePanel key={props.kind+'-'+props.view+'-'+props.initialCard+'-'+props.initialBatch+'-'+props.verifySongs} {...props}/>;
 }
 
-function ArchivePanel({kind,view='all',initialCard='',initialBatch,onChange}: Props) {
+function ArchivePanel({kind,verifySongs,view='all',initialCard='',initialBatch,onChange}: Props) {
   const song = kind==='song';
+  const [amazonFilter,setAmazonFilter]=useState(song && verifySongs?'pending':'');
   const root = '/api/prepared/'+kind;
   const [data,setData] = useState<Archive>();
   const [busy,setBusy] = useState(false);
@@ -226,7 +228,7 @@ function ArchivePanel({kind,view='all',initialCard='',initialBatch,onChange}: Pr
   },[watching,busy,root]);
 
   function reset() {
-    setFilter(''); setDeck(''); setLevel(''); setGenre(''); setDecade(''); setSelected(''); setSearch('');
+    setAmazonFilter(''); setFilter(''); setDeck(''); setLevel(''); setGenre(''); setDecade(''); setSelected(''); setSearch('');
   }
   const submit: Submit = async (path,body) => {
     if (busy) return;
@@ -254,9 +256,11 @@ function ArchivePanel({kind,view='all',initialCard='',initialBatch,onChange}: Pr
     finally { setBusy(false); }
   };
   const batch = data?.batches.find(b=>b.id===lot);
+  const batchNumbers=new Map(data?.batches.map((b,i)=>[b.id,i+1]));
   const items = data?.cards.filter(c=>c.batch===lot)??[];
   const approved = data?.cards.filter(c=>c.state==='approved')??[];
   const cards = (data?.cards??[]).filter(c=>(!lot || c.batch===lot) && (!filter || filter===c.state)
+    && (!amazonFilter || verifiedOnAmazon(c.amazonStatus)===(amazonFilter==='verified'))
     && [c.prompt,c.answer].join(' ').toLocaleLowerCase('it').includes(search.trim().toLocaleLowerCase('it')) && (!deck || deck===c.deck)
     && (!level || c.difficulty===Number(level)) && (!genre || genre===c.genre) && (!decade || c.decade===Number(decade)));
   if (lot) cards.sort((a,b)=>a.ordinal-b.ordinal);
@@ -287,11 +291,11 @@ function ArchivePanel({kind,view='all',initialCard='',initialBatch,onChange}: Pr
         <span><strong>{approved.length}</strong> {approved.length===1?'approvata':'approvate'}</span>
       </div>
       <BatchProgress batch={batch??active??data.batches.find(b=>pending(b.state))}/>
-      <details open={showForm} onToggle={event=>setShowForm(event.currentTarget.open)}>
+      {kind!=='person' && <details open={showForm} onToggle={event=>setShowForm(event.currentTarget.open)}>
         <summary>Nuovo lotto di {title(kind).toLocaleLowerCase('it')}</summary>
         {showForm && <BatchForm kind={kind} canPublish={data.canPublish} busy={busy}
           decks={data.cards.map(c=>c.deck)} save={options=>void submit('',options)}/>}
-      </details>
+      </details>}
       {notice && <p role="status">{notice}</p>}
       {initialCard && selected===initialCard && !data.cards.some(c=>c.id===selected) &&
         <p role="status">La carta richiesta non è più disponibile. Puoi sceglierne un’altra nell’elenco.</p>}
@@ -311,6 +315,9 @@ function ArchivePanel({kind,view='all',initialCard='',initialBatch,onChange}: Pr
             <option value="">Tutte</option>{levels.slice(1).map((text,i)=><option key={text} value={i+1}>{text}</option>)}
           </select></label>
           {song && <>
+            <label>Amazon Music<select value={amazonFilter} onChange={e=>setAmazonFilter(e.target.value)}>
+              <option value="">Tutti i brani</option><option value="pending">Da verificare</option><option value="verified">Verificati</option>
+            </select></label>
             <label>Filtra per genere<select value={genre} onChange={event=>setGenre(event.target.value)}>
               <option value="">Tutti</option>{[...new Set(data.cards.map(c=>c.genre).concat(genre).filter(Boolean))].sort().map(g=><option key={g}>{g}</option>)}
             </select></label>
@@ -326,21 +333,25 @@ function ArchivePanel({kind,view='all',initialCard='',initialBatch,onChange}: Pr
           <button type="button" className={btn} disabled={busy} onClick={()=>{reset();setLot('');setFilter('draft');}}>
             Mostra tutte le bozze ({drafts})</button>
         </div>}
-        <label>{kind==='quiz'?'Cerca nella domanda o nella risposta':'Cerca nella soluzione'}<input type="search" value={search} disabled={busy}
+        <label>{kind==='quiz'?'Cerca nella domanda o nella risposta':song?'Cerca titolo o artista':'Cerca nella soluzione'}<input type="search" value={search} disabled={busy}
           onChange={event=>{setSelected('');setSearch(event.target.value);}}/></label>
-        {current ? <>
-          <label>Carte trovate · {cards.length}<select value={current.id} disabled={busy}
-            onChange={event=>{setSelected(event.target.value);}}>
-            {cards.map(c=><option key={c.id} value={c.id}>
-              {c.prompt && c.prompt+' · '}{c.answer} · {!lot?'Lotto '+(data.batches.findIndex(b=>b.id===c.batch)+1)+' · ':''}Carta n. {c.ordinal}
-              {' · '+(c.state==='draft'?'Da approvare':'Approvata')+' · '+levels[c.difficulty]}
-              {song && verifiedOnAmazon(c.amazonStatus) && ' · Verificata'}
-            </option>)}
-          </select></label>
+        {current ? <div className="prep-workspace">
+          <CardGrid rows={cards} label="Carte da rivedere" active={current.id} busy={busy} choose={c=>setSelected(c.id)}
+            columns={[
+              {label:song?'Titolo e artista':kind==='quiz'?'Domanda e risposta':'Carta',value:c=>c.prompt||c.answer,
+                render:c=><>{c.prompt && <span className="cg-question">{c.prompt}</span>}<strong>{c.answer}</strong>
+                  <small>{!lot && 'Lotto '+batchNumbers.get(c.batch)+' · '}N. {c.ordinal} · {c.deck}</small></>},
+              {label:'Livello',width:'5.4rem',value:c=>c.difficulty,render:c=>levels[c.difficulty]},
+              {label:'Stato',width:'7rem',value:c=>c.state,render:c=><span className={c.state==='approved'?'cg-good':'cg-pending'}>
+                {c.state==='approved'?'Approvata':'Bozza'}</span>},
+              ...(song?[{label:'Amazon',width:'6.5rem',value:(c:Item)=>amazonLabels[c.amazonStatus]||'Da verificare',
+                render:(c:Item)=><span className={verifiedOnAmazon(c.amazonStatus)?'cg-good':''}>
+                  {verifiedOnAmazon(c.amazonStatus)?'Verificata':c.amazonStatus==='mismatch'?'Dati diversi':'Da verificare'}</span>}]:[])
+            ]}/>
           <Editor key={current.id+':'+current.revision+':'+revision} item={current} root={root}
             kind={kind} running={active?.id===current.batch}
-            configured={data.amazonConfigured} submit={submit} busy={busy}/>
-        </> : <p className="hint">{batch&&pending(batch.state)?'Le nuove carte compariranno qui.':'Nessuna carta con questi filtri.'}</p>}
+            expand={amazonFilter==='pending'} configured={data.amazonConfigured} submit={submit} busy={busy}/>
+        </div> : <p className="hint">{amazonFilter==='pending'?'Nessun brano da verificare con questi filtri.':batch&&pending(batch.state)?'Le nuove carte compariranno qui.':'Nessuna carta con questi filtri.'}</p>}
       </>}
     </>}
   </div>;

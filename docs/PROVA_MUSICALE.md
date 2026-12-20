@@ -11,14 +11,16 @@ La TV mostra la prova. Il telecomando Echo dell’organizzatore riproduce la mus
 
 ## Preparare le schede
 
-1. In **Carte e archivi → Canzoni** apri un nuovo lotto. Imposta tema, pubblico, eventuale genere e decennio. Scegli la difficoltà fissa o le percentuali per quella mista. Premi **Aggiungi alla coda**. L’elenco mostra subito titolo e artista.
+1. In **Carte e archivi → Generazione → Canzoni** apri un nuovo lotto. Imposta tema, pubblico, eventuale genere e decennio. Scegli la difficoltà fissa o le percentuali per quella mista. Premi **Aggiungi alla coda**. L’elenco mostra subito titolo e artista.
 2. Verifica gli indizi e le curiosità. Puoi approvare una scheda alla volta oppure scegliere l’[approvazione a fine coda](../README.md#approvazione-a-fine-coda). **Selettiva** lascia il brano in bozza se mancano sia la corrispondenza esatta nel catalogo Amazon Music sia la conferma manuale. **Automatica** può approvare anche i brani privi di verifica musicale. Le schede ritirate, rigenerate o modificate in bozza richiedono sempre una decisione individuale.
+
+In coda, con approvazione manuale o selettiva, **Verifica su Amazon Music** apre la griglia delle bozze musicali da controllare. La verifica passa al brano successivo quando quello corrente risulta confermato. Puoi cambiare il filtro **Amazon Music** per tornare a tutti i brani. Torna nella coda e aggiorna il riepilogo prima di approvare.
 
 La preparazione non invia comandi a Echo. La ricerca automatica è disattivata per impostazione predefinita e richiede [accesso specifico al catalogo Amazon Music](AMAZON_CATALOGO.md). Apri **Verifica Amazon Music (facoltativa)** nella scheda. Se il catalogo è configurato, usa **Verifica senza riprodurre**. Puoi anche scegliere **Cerca su Amazon Music** e, dopo aver controllato titolo e artista, spuntare la casella e premere **Conferma verifica manuale**. Modificare titolo o artista invalida la verifica precedente. Il risultato della ricerca non garantisce la versione scelta da Alexa al momento della riproduzione.
 
 ## Scegliere i brani
 
-- **Archivio canzoni approvate** pesca fra le schede approvate dei mazzi selezionati. In **Carte e archivi → Canzoni** puoi preparare e rivedere le schede. La [verifica sul catalogo Amazon](AMAZON_CATALOGO.md) è facoltativa. Con **Tutte** la pesca è casuale senza preferenze di livello. Con un livello specifico il gioco privilegia le schede più vicine.
+- **Archivio canzoni approvate** pesca fra le schede approvate dei mazzi selezionati. In **Carte e archivi → Generazione → Canzoni** puoi preparare e rivedere le schede. La [verifica sul catalogo Amazon](AMAZON_CATALOGO.md) è facoltativa. Con **Tutte** la pesca è casuale senza preferenze di livello. Con un livello specifico il gioco privilegia le schede più vicine.
 - **AI dinamica · ChatGPT** usa il piano personale per proporre e revisionare titolo e artista a ogni turno musicale. La richiesta include le indicazioni della regia e fino a 100 titoli e artisti già giocati da evitare. **Mista** varia il livello tra facile, media e difficile. La ricerca effettiva del brano spetta ad Alexa.
 
 Per giocare senza audio scegli **Indovina la canzone dagli indizi**. Le due modalità condividono le schede approvate. Prepara abbastanza titoli diversi per tutti i turni.
@@ -26,6 +28,8 @@ Per giocare senza audio scegli **Indovina la canzone dagli indizi**. Le due moda
 ## Durante la prova
 
 La regia riserva il telecomando all’avvio del turno. Il conto alla rovescia di ascolto parte quando il connettore conferma il brano. Alla prenotazione di una squadra si ferma il tempo di ascolto. Il tempo di risposta parte dopo la conferma della pausa. Dopo un errore il connettore verifica la ripresa dalla posizione salvata. Lo stop confermato libera il telecomando.
+
+Se lo stato di ascolto tarda ad aggiornarsi, il connettore lo ricontrolla. Quando il brano corretto è rimasto fermo in pausa all’avvio o durante l’ascolto, il telecomando può inviare **Riprendi** una sola volta per attività, dopo due letture coerenti e una nuova conferma dalla regia. Il brano resta nella stessa coda e nella stessa posizione. Usa la pausa della **regia** durante il gioco. Un comando di pausa dato direttamente a Echo può sembrare un’interruzione involontaria.
 
 In caso di errore o disconnessione controlla l’audio direttamente su Echo, fermalo se necessario e verifica la TV e il servizio sul server. Alexa può annunciare il titolo o scegliere una versione diversa da quella richiesta. Prova il dispositivo prima di giocare con le squadre.
 

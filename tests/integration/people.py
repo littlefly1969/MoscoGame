@@ -199,6 +199,17 @@ def exercise(case, mock_photos=False):
     case.assertEqual(len(inventory), 1)
     case.assertEqual(inventory[0]["origin"], "people")
     case.expect(owner.request("POST", "/api/decks/person/move", {"ids": [inventory[0]["id"]], "deck": "Teatro"}))
+    # Both database views must expose the exact same approved entity and sheet,
+    # including a corrected clue and a deck rename made from only one game.
+    def shared_entry(game):
+        row, = case.expect(owner.request("GET", "/api/decks/" + game + "?reveal=true"))["cards"]
+        return row
+    hints, morph = shared_entry("person"), shared_entry("morph")
+    case.assertEqual(hints["id"], "people:" + record["personId"])
+    for key in ("id", "deck", "state", "card", "difficulty", "scope"):
+        case.assertEqual(hints[key], morph[key])
+    case.assertEqual((morph["deck"], morph["card"]["clues"][0]), ("Teatro", "Una correzione"))
+    print("OK: PostgreSQL shared person and morph identity, edited clues and deck.")
     room=case.room_view(owner,room["id"])
     case.move(owner,room,"start",game="person",sources={"person": {"mode":"deck","decks":["Altro"]}},status=400)
     playing=case.start(owner,room,"person",sources={"person": {"mode":"deck","decks":["Teatro"]}},profile=profile)

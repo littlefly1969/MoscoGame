@@ -1,0 +1,64 @@
+/* Grid of card summaries. The scroll area keeps the editor within reach. */
+.deck-page.container { width:min(1660px,calc(100% - 3.5rem)); }
+.deck-content { container-type:inline-size; }
+.deck-content .card-grid { min-width:0; container-type:inline-size; }
+.cg-controls,.cg-pages,.cg-steps,.cg-controls label { display:flex; align-items:center; gap:.45rem; }
+.cg-controls,.cg-steps { flex-wrap:wrap; padding-block:.45rem; font-size:.86rem; font-variant-numeric:tabular-nums; color:var(--muted); }
+.cg-controls strong { color:var(--cream); margin-right:auto; }
+.card-grid .cg-controls select,.card-grid .cg-controls button,.card-grid .cg-steps button {
+  width:auto; padding:.34rem .58rem; min-height:2.15rem; font-size:.84rem; }
+.cg-pages { gap:.18rem; }
+.cg-pages button { color:var(--cream); background:var(--surface-raised); border:1px solid var(--line); border-radius:.5rem; }
+.cg-steps { justify-content:space-between; }
+.cg-scroll { position:relative; border:1px solid var(--line); border-radius:.8rem; overflow:auto;
+  max-height:clamp(14rem,35vh,22rem); scrollbar-color:#746489 var(--ink); }
+.card-grid-manage .cg-scroll { max-height:68vh; }
+.cg-scroll table { width:100%; table-layout:fixed; border-spacing:0; color:var(--cream);
+  font-size:.9rem; line-height:1.35; text-align:left; font-variant-numeric:tabular-nums; }
+.cg-scroll th { position:sticky; top:0; z-index:1; background:var(--ink); font-size:.8rem; color:var(--muted); }
+.cg-scroll th,.cg-scroll td { padding:.6rem .65rem; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+.cg-scroll th button,.cg-primary { padding:0; width:100%; text-align:left; border:0; color:inherit; background:none; font-weight:700; }
+.cg-scroll th button { display:flex; align-items:center; justify-content:space-between; gap:.2rem; }
+.cg-scroll th:not([aria-sort=none]) button,.cg-scroll th button:hover { color:var(--lemon); }
+.cg-data { cursor:pointer; }
+.cg-data td { color:var(--muted); }
+.cg-data td:first-child { color:var(--cream); border-left:3px solid transparent; }
+.cg-data:hover { background:var(--surface-raised); }
+.cg-data[data-active=true] { background:#353743; }
+.cg-data[data-active=true] td:first-child { color:var(--lemon); border-color:currentColor; }
+.cg-data small { display:block; font-size:.78rem; color:var(--muted); font-weight:500; margin-top:.12rem; }
+.cg-data .cg-good { color:var(--mint); }
+.cg-data .cg-pending { color:var(--lemon); }
+.cg-actions { cursor:default; }
+.cg-actions > div { display:flex; gap:.18rem; flex-wrap:wrap; }
+.cg-actions button { background:transparent; color:var(--lilac); padding:.3rem; font-size:.81rem; font-weight:700;
+  border:0; border-radius:.36rem; }
+.cg-actions button:hover { background:var(--ink); }
+.cg-actions button:last-child:not(:only-child) { color:var(--coral); }
+.prep-workspace { display:grid; min-width:0; gap:1rem; grid-template-columns:minmax(0,1fr); align-items:start; }
+@container (min-width:67rem) {
+  .prep-workspace { grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:1.5rem; }
+  .prep-workspace .card-grid { position:sticky; top:1rem; }
+  .prep-workspace .cg-scroll { max-height:63vh; }
+  .prep-workspace .prep-editor { border-left:1px solid var(--line); padding-left:1rem; }
+}
+@container (max-width:45rem) {
+  .card-grid-manage .cg-scroll colgroup,.card-grid-manage .cg-scroll thead { display:none; }
+  .card-grid-manage .cg-scroll :is(tbody,table,tr,td) { display:block; }
+  .card-grid-manage .cg-scroll .cg-data { display:flex; flex-wrap:wrap; align-items:center; padding:.5rem; border-bottom:1px solid var(--line); }
+  .card-grid-manage .cg-scroll td { flex:1 1 40%; font-size:.85rem; padding:.23rem .35rem; border-bottom:0; }
+  .card-grid-manage .cg-scroll td:first-child,.card-grid-manage .cg-scroll td.cg-actions { flex-basis:100%; }
+  .card-grid-manage .cg-scroll td:not(:first-child,.cg-actions)::before { content:attr(data-label)' '; color:var(--muted); font-size:.76rem; }
+}
+@container (max-width:31rem) {
+  .card-grid:not(.card-grid-manage) .cg-scroll :is(table,tbody) { display:block; }
+  .cg-scroll colgroup,.cg-scroll thead { display:none; }
+  .cg-scroll .cg-data { display:flex; flex-wrap:wrap; padding:.4rem; border-bottom:1px solid var(--line); }
+  .cg-scroll td { display:block; flex:1 1 auto; font-size:.83rem; padding:.24rem .35rem; border-bottom:0; }
+  .cg-scroll td:first-child { flex-basis:100%; }
+  .cg-steps { gap:.2rem; }
+}
+@media (max-width:700px) {
+  .deck-page.container { width:calc(100% - 2rem); }
+  .card-grid .cg-scroll { max-height:16rem; }
+}

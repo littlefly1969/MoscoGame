@@ -74,14 +74,20 @@ printed to logs or written to the database.
 
 ## Slow Echo starts
 
-Both manual previews and game starts submit a single play request. After Alexa accepts it,
+Each game start submits a single title and artist search. After Alexa accepts it,
 the connector checks playback immediately and allows up to 15 seconds for matching metadata.
-It retries only status reads. Search submission has its own six-second limit. During a game
+Only status reads are retried after transient transport failures. Search submission has its own six-second limit. During a game
 the worker keeps polling the regia and cancels a stale start if the command, round, window
 or track changes. The five-second liveness check stays active. The server allows 25 seconds
 overall for an Echo game start, including network transit. Listening time starts only after
 confirmation and the two-second position tolerance still applies. Local audio players, pause
 and resume keep their previous deadlines. Update the server and native worker together.
+
+If a requested track stays paused at the start or during listening, the worker can send
+one PlayCommand for that activity. It requires two consistent snapshots, the same unmuted
+track, a position within one second and a fresh poll for the same command, window, activity
+and track. A player buzz or a pause in the game cancels the recovery. Use the game controls
+for intentional pauses. There is no second search or seek.
 
 ## Italian playback and command errors
 

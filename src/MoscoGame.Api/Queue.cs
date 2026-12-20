@@ -76,6 +76,9 @@ public sealed partial class Rooms
 
     private static async Task<object> Enqueue(NpgsqlConnection db,string owner,string kind,string options,int target)
     {
+        // Old text-only batches remain readable, editable and resumable.
+        // Creating or duplicating a person batch now requires photo review.
+        if(kind=="person") throw Fault.Invalid("Per Indovina chi sono e Morphing crea un lotto in Personaggi con foto.");
         var id=Identity.Id();
         var wave=await db.Scalar("""
             SELECT wave FROM generation_queue WHERE owner_id=$1 AND state IN ('running','queued','paused')
@@ -201,6 +204,10 @@ public sealed partial class Rooms
                     """,id,state);
                 if(state=="cancelled") await StopPendingEdits(db,actor.Id,[id]);
                 if(action=="resume" && batch.kind=="people") await FinishPeople(db,actor.Id,id);
+                if(action=="resume" && batch.kind=="quiz" && batch.state=="partial")
+                    // Keep the spent subjects for deduplication, but replace a
+                    // stalled plan even when this batch predates recovery.
+                    await db.Exec("UPDATE editorial_plans SET remaining='{}' WHERE batch_id=$1",id);
                 // Only an explicit resume of the owner-blocking job lifts its automatic pause.
                 if(action=="resume") await db.Exec("""
                     DELETE FROM generation_controls WHERE owner_id=$1 AND blocked_id=$2 AND reason<>''

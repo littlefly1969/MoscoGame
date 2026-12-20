@@ -88,7 +88,10 @@ public sealed partial class Rooms
                 SELECT level,remaining,spent FROM editorial_plans WHERE batch_id=$1
                 """,r=>new PlanProgress(r.GetInt32(0),r.GetFieldValue<string[]>(1),r.GetFieldValue<string[]>(2)),batch))
                 .SingleOrDefault()??new(0,[],[]);
-            if(plan.Level!=level) plan=plan with {Level=level,Remaining=[]};
+            // After two empty groups request a new plan. Never reassign a
+            // candidate already used for a failed or successful attempt.
+            if(plan.Level!=level || game=="quiz" && attempts>0 && attempts%2==0)
+                plan=plan with {Level=level,Remaining=[]};
             if(plan.Remaining.Length==0)
             {
                 var known=await ArchiveMemory(db,actor.Id,game);
@@ -98,15 +101,21 @@ public sealed partial class Rooms
         }
         if(plan.Remaining.Length==0)
         {
-            var count=Math.Min(EditorialRequest.MaxPlan,(left*6+4)/5);
+            // A small remainder must not reduce the replacement pool to one
+            // or two subjects. The planner may still return fewer usable facts.
+            var count=Math.Clamp((left*6+4)/5,game=="quiz"?15:1,EditorialRequest.MaxPlan);
             var request=new EditorialRequest(memory,[],PlanCount:count,Attempt:attempts,FaceDifficulty:face);
             var result=await generate(request);
             if(result.Topics is not {Length:>0} available)
                 throw new Fault(422,"Nessun nuovo soggetto compatibile con i filtri.")
-                    {Report=new PlanReport(result.Model,"validate","rejected",null,null,0)};
+                    {Report=new PlanReport(result.Model,"validate","rejected",null,null,0)
+                        {QuizIssue=game=="quiz"?new QuizIssue("plan"):null}};
             plan=plan with {Remaining=available};
         }
-        var assigned=plan.Remaining.Take(Math.Min(group,left)).ToArray();
+        // For quizzes allow extra candidates through blind review. The
+        // transaction in PrepareNext caps inserts at this level's open slots.
+        var candidates=game=="quiz" && (attempts>0 || plan.Spent.Length>0) ? group : Math.Min(group,left);
+        var assigned=plan.Remaining.Take(candidates).ToArray();
         await using(var db=await pool.OpenConnectionAsync(ct))
         {
             await using var tx=await db.BeginTransactionAsync(ct);

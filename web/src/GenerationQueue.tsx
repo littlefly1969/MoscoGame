@@ -16,7 +16,7 @@ type Queue = {paused:boolean; reason:string; retryAt?:string; canPublish:boolean
 type Counts = {requested:number; generated:number; approved:number; drafts:number; flagged:number; automatic:number; selective:number};
 type Review = Counts & {
   ready:boolean; wave:string; revision:string;
-  batches:(Counts & {id:string; kind:BatchKind; flags:{id:string; answer:string; blocked:boolean; reasons:string[]}[]})[];
+  batches:(Counts & {id:string; kind:BatchKind; amazonPending:number; flags:{id:string; answer:string; blocked:boolean; reasons:string[]}[]})[];
 };
 type Mode = 'manual'|'automatic'|'selective';
 const root='/api/queue';
@@ -30,7 +30,7 @@ const gameFor=(kind:BatchKind):Game=>kind==='people'?'morph':kind==='song'?'musi
 const name=(job:Job)=>job.kind==='people'?'Personaggi con foto':job.kind==='song'?'Canzoni':games[gameFor(job.kind)].title;
 const topic=(job:Job)=>job.options.deck||job.options.topic||job.options.category||'Tema libero';
 const date=(value:string)=>new Date(value).toLocaleString('it-IT',{dateStyle:'short',timeStyle:'short'});
-const reviewLink=(job:Job,card?:string)=>'/archivi/'+gameFor(job.kind)+'?view=review&batch='+encodeURIComponent(job.id)
+const reviewLink=(job:Job,card?:string)=>(job.kind==='people'?'/archivi?view=people':'/archivi/'+gameFor(job.kind)+'?view=review')+'&batch='+encodeURIComponent(job.id)
   +(card?'&card='+encodeURIComponent(card):'');
 
 function Approval({jobs,initial,refresh}:{jobs:Job[]; initial?:string; refresh:()=>void}) {
@@ -114,7 +114,11 @@ function Approval({jobs,initial,refresh}:{jobs:Job[]; initial?:string; refresh:(
           return <div key={job.id} className="stack queue-flags">
             <div className="section-heading">
               <strong>{name(job)} · {topic(job)}</strong>
-              <a href={reviewLink(job)} className={btn}>Rivedi bozze ({row.drafts})</a>
+              <div className="button-row">
+                {job.kind==='song' && mode!=='automatic' && row.amazonPending>0 &&
+                  <a className={btn} href={reviewLink(job)+'&amazon=pending'}>Verifica su Amazon Music ({row.amazonPending})</a>}
+                <a href={reviewLink(job)} className={btn}>Rivedi bozze ({row.drafts})</a>
+              </div>
             </div>
             {!!row.flags.length && <details open>
               <summary>Segnalazioni · {row.flags.length}</summary>
@@ -224,7 +228,8 @@ export function GenerationQueue({initialBatch,generate}:{initialBatch:string;gen
           <button className={btn} disabled={busy||order>=movable.length-1} onClick={()=>void act('down',job)}><ArrowDown size={16}/>Giù</button>
         </>}
         {job.editable && <button className={btn} disabled={busy} onClick={()=>setEdit(job)}><Pencil size={16}/>Modifica</button>}
-        <button className={btn} disabled={busy} onClick={()=>void act('duplicate',job)}><Copy size={16}/>Duplica</button>
+        {job.kind==='person'?<a className={btn} href="/archivi?view=people&new=1">Nuovo lotto con foto</a>:
+          <button className={btn} disabled={busy} onClick={()=>void act('duplicate',job)}><Copy size={16}/>Duplica</button>}
         {(live||state==='partial') && <button className={btn} disabled={busy}
           onClick={()=>void act(paused||state==='partial'?'resume':'pause',job)}>
           {paused||state==='partial'?<><Play size={16}/>Riprendi lotto</>:<><Pause size={16}/>Pausa lotto</>}</button>}
@@ -241,8 +246,9 @@ export function GenerationQueue({initialBatch,generate}:{initialBatch:string;gen
   }
   return <section className="stack generation-queue">
     <div className="queue-add">
-      <label>Gioco per il nuovo lotto<select value={game} onChange={e=>setGame(e.target.value as Game)}><GameOptions/></select></label>
+      <label>Gioco per il nuovo lotto<select value={game} onChange={e=>setGame(e.target.value as Game)}><GameOptions generation/></select></label>
       <button className="button button-primary" onClick={()=>generate(game)}><CirclePlus size={18}/>Nuovo lotto</button>
+      <button className={btn} onClick={()=>generate('morph')}>Personaggi con foto</button>
       <button className={btn} disabled={busy} onClick={()=>{setError('');refresh();}}><RefreshCw size={16}/>Aggiorna coda</button>
     </div>
     <p className="hint">Il server prepara un lotto alla volta, nell’ordine indicato. Puoi aggiungere più lotti dello stesso gioco e chiudere la regia.</p>

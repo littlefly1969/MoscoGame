@@ -105,6 +105,7 @@ internal static class SelfTest
         try{await flow.Register(http,redirect,ct);throw new Exception("Expected replay rejection");}catch(AlexaFailure){}
         await TestDiscovery(credentials);
         long staleUntil=0;var startPosition=1;
+        var startPaused=false;var resumeCalls=0;var failures=0;var stalePause=false;
         var launches=0;var sequenceCalls=0;var commands=0;var exchanges=0;var discovery=0;var paused=false;var seconds=1;
         using var amazon=new Amazon(credentials,jar=>new HttpClient(new Fake(async request=>{
             var uri=request.RequestUri!;
@@ -132,9 +133,14 @@ internal static class SelfTest
             if(uri.AbsolutePath=="/api/behaviors/entities")
                 return Reply("""{"entities":[{"id":"music","displayName":"Amazon Music","availability":"AVAILABLE"}]}""");
             if(uri.AbsolutePath=="/api/np/player")
-                return Reply(JsonSerializer.Serialize(new {playerInfo=new {state=paused?"PAUSED":"PLAYING",
+            {
+                if(failures>0){failures--;return Reply("{}",HttpStatusCode.ServiceUnavailable);}
+                var wasPaused=paused||stalePause;
+                stalePause=false;
+                return Reply(JsonSerializer.Serialize(new {playerInfo=new {state=wasPaused?"PAUSED":"PLAYING",
                     provider=new {providerName="Amazon Music"},progress=new {mediaLength=180,mediaProgress=seconds},
                     infoText=new {title=Environment.TickCount64<staleUntil?"Last song":"Title",subText1="Artist"},mediaId="song",queueId="queue",volume=new {volume=20}}}));
+            }
             var body=J.Parse(await request.Content!.ReadAsStringAsync());
             if(uri.AbsolutePath=="/api/behaviors/operation/validate")
             {
@@ -153,10 +159,16 @@ internal static class SelfTest
                     Assert(p.Str("deviceSerialNumber")=="echo" && p.Str("locale")=="it-IT" && p.Str("customerId")=="owner");
                     launches++;
                 }
-                else { sequenceCalls++;paused=false;seconds=startPosition; }
+                else { sequenceCalls++;paused=startPaused;seconds=startPosition; }
                 return Reply("{}");
             }
-            if(uri.AbsolutePath=="/api/np/command"){commands++;paused=true;Assert(body.Str("type")=="PauseCommand");return Reply("{}");}
+            if(uri.AbsolutePath=="/api/np/command")
+            {
+                commands++;
+                if(body.Str("type")=="PlayCommand"){paused=false;resumeCalls++;}
+                else {Assert(body.Str("type")=="PauseCommand");paused=true;}
+                return Reply("{}");
+            }
             throw new Exception("Unexpected mock request");
         })));
         var device=(await amazon.Devices(ct)).Single();
@@ -176,6 +188,35 @@ internal static class SelfTest
         Assert(commands==2);
         Assert((await player.Apply("play","next",song,0,ct))?.state=="playing");
         Assert((await player.Apply("stop","next",song,0,ct))?.state=="stopped" && !player.Active);
+        // The player can load a track without starting it. A fresh request
+        // allows one resume, never another search or a second recovery.
+        int reads=0;
+        Task<int?> Confirm(CancellationToken _) {reads++;return Task.FromResult<int?>(seconds*1000);}
+        startPaused=true;
+        var searches=sequenceCalls;
+        Assert((await player.Apply("play","loaded",song,0,ct,_=>Task.FromResult<int?>(0)))?.state=="playing");
+        Assert(resumeCalls==1 && sequenceCalls==searches+1);
+        paused=true;
+        try { await player.Apply("listen","loaded",song,1000,ct,Confirm);throw new Exception("Recovery repeated"); }
+        catch(AlexaFailure) {Assert(reads==0 && resumeCalls==1);}
+        await player.ReleaseIdle(ct);
+
+        startPaused=false;
+        failures=1;
+        Assert((await player.Apply("play","recovery",song,0,ct))?.state=="playing");
+        failures=1;
+        await player.Apply("listen","recovery",song,1000,ct,Confirm);
+        stalePause=true;
+        await player.Apply("listen","recovery",song,1000,ct,Confirm);
+        Assert(reads==0 && resumeCalls==1);
+        paused=true;seconds=4;
+        // A buzz changes the requested phase before the second poll.
+        var stale=await player.Apply("listen","recovery",song,4000,ct,_=>Task.FromResult<int?>(null));
+        Assert(stale==null && resumeCalls==1 && paused);
+        await player.Apply("listen","recovery",song,4000,ct,Confirm);
+        Assert(resumeCalls==2 && !paused && reads==1 && sequenceCalls==searches+2);
+        await player.ReleaseIdle(ct);
+        Console.WriteLine("OK: Echo delayed status, loaded pause, one recovery, stale window and single search.");
         var before=sequenceCalls;
         staleUntil=Environment.TickCount64+6200;
         int heartbeats=0;

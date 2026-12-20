@@ -1,13 +1,14 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
 export class Notice extends Error {}
+class TransportError extends Notice {}
 
 export function invoke(remote, method, args, ms = 1300) {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Notice('Alexa non ha risposto in tempo.')), ms);
+    const timer = setTimeout(() => reject(new TransportError('Alexa non ha risposto in tempo.')), ms);
     const done = (error, data) => {
       clearTimeout(timer);
-      if (error) reject(new Notice('Comando Alexa non confermato.'));
+      if (error) reject(new TransportError('Comando Alexa non confermato.'));
       else resolve(data);
     };
     try { remote[method](...args, done); } catch { done(true); }
@@ -75,7 +76,45 @@ export class Echo {
     }
   }
 
-  async apply(cmd, track) {
+  async recover(paused, target, confirm) {
+    if (!confirm || this.active.recovered || paused.state !== 'PAUSED' || paused.muted || paused.durationMs - paused.positionMs < 1000 ||
+        Math.abs(paused.positionMs - target) > 1000) return false;
+    const position = await confirm();
+    if (position === null) return null;
+    if (!Number.isSafeInteger(position) || position < 0 || Math.abs(paused.positionMs - position) > 1000) return false;
+    this.active.recovered = true;
+    await this.send('play');
+    return true;
+  }
+
+  async listen(track, position, confirm) {
+    const start = performance.now();
+    const read = async () => {
+      const current = await this.read(850);
+      if (!same(current, track) || current.muted) throw new Notice('Traccia o volume inattesi.');
+      return current;
+    };
+    const playing = value => value.state === 'PLAYING' &&
+      Math.abs(value.positionMs - position - (performance.now() - start)) <= 2000;
+    let first;
+    try { first = await read(); }
+    catch (issue) { if (!(issue instanceof TransportError)) throw issue; }
+    if (first && playing(first)) return;
+    await sleep(220);
+    const second = await read();
+    if (playing(second)) return;
+    if (first?.state === 'PAUSED' && first.positionMs === second.positionMs) {
+      const resumed = await this.recover(second, position, confirm);
+      if (resumed === null) return; // A newer command superseded this observation.
+      if (resumed) {
+        await this.verify(track, 'PLAYING', second.positionMs, 1450);
+        return;
+      }
+    }
+    throw new Notice('Ascolto non confermato.');
+  }
+
+  async apply(cmd, track, confirm) {
     const { command, positionMs, activity } = cmd;
     if (this.active && (this.active.activity !== activity || !same(this.active.track, track)))
       throw new Notice('Attività diversa sullo stesso dispositivo.');
@@ -84,7 +123,7 @@ export class Echo {
       if (current.state !== 'PAUSED' || current.muted || !same(current, track) ||
           Math.abs(current.positionMs - positionMs) > 1000)
         throw new Notice('Riposiziona il brano originale in pausa prima di riprendere.');
-      this.active = { activity, track };
+      this.active ??= { activity, track };
       this.inFlight = true;
       await this.send('play');
       const position = await this.verify(track, 'PLAYING', positionMs, 1750);
@@ -95,13 +134,14 @@ export class Echo {
       // A restored answer can arrive on a freshly started connector with the Echo already paused.
       if (this.active) await this.send('pause');
       const position = await this.verify(track, 'PAUSED', positionMs, 810);
-      this.active = { activity, track };
+      this.active ??= { activity, track };
       return { state: 'paused', positionMs: position };
     }
     if (command !== 'paused' && command !== 'listen') throw new Notice('Comando sconosciuto.');
     if (!this.active && command === 'listen') throw new Notice('Avvio non confermato.');
-    await this.verify(track, command === 'paused' ? 'PAUSED' : 'PLAYING', positionMs);
-    this.active = { activity, track };
+    if (command === 'listen') await this.listen(track, positionMs, confirm);
+    else await this.verify(track, 'PAUSED', positionMs);
+    this.active ??= { activity, track };
     return null;
   }
 

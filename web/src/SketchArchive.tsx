@@ -128,6 +128,7 @@ export function SketchArchive({view='all',initialCard='',initialBatch,changed}:{
         setBatch(previous=>previous===undefined?(fresh.batches[0]?.produced?fresh.batches[0].id:''):
           fresh.batches.some(b=>b.id===previous)?previous:'');
         if(!data && view==='all' && !fresh.batches.length)setShowForm(true);
+        if(!data && initialBatch && !fresh.cards.some(c=>c.batch===initialBatch && c.state==='draft'))setFilter('all');
       }
     } catch(e) {if(version.current===current)setError(message(e));}
   }

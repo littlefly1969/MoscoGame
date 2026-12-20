@@ -199,10 +199,11 @@ public sealed partial class Rooms
                 await db.Exec($"""
                     UPDATE {store.Table} SET state=$2,reason='',attempts=0,{store.Invalidate} WHERE id=$1
                     """,id,state);
-                if(state=="cancelled") await StopPendingEdits(db,actor.Id);
+                if(state=="cancelled") await StopPendingEdits(db,actor.Id,[id]);
+                if(action=="resume" && batch.kind=="people") await FinishPeople(db,actor.Id,id);
                 // Only an explicit resume of the owner-blocking job lifts its automatic pause.
                 if(action=="resume") await db.Exec("""
-                    DELETE FROM generation_controls WHERE owner_id=$1 AND blocked_id=$2 AND retry_at IS NOT NULL
+                    DELETE FROM generation_controls WHERE owner_id=$1 AND blocked_id=$2 AND reason<>''
                     """,actor.Id,id);
                 break;
             default: throw Fault.Invalid("Comando non valido.");
@@ -213,16 +214,18 @@ public sealed partial class Rooms
         return new {id,state=current,deleted=current==null};
     }
 
-    private static async Task StopPendingEdits(NpgsqlConnection db,string owner)
+    private static async Task StopPendingEdits(NpgsqlConnection db,string owner,string[] ids)
     {
         await db.Exec("""
             UPDATE sketches s SET state='draft',revision=s.revision+1,note=''
             FROM sketch_batches b WHERE b.owner_id=$1 AND b.id=s.batch_id AND b.state='cancelled' AND s.state='redraw'
-            """,owner);
+                AND b.id=ANY($2)
+            """,owner,ids);
         await db.Exec("""
             UPDATE person_drafts d SET state='missing',revision=d.revision+1,note='Ricerca foto annullata.'
             FROM person_batches b WHERE b.owner_id=$1 AND b.id=d.batch_id AND b.state='cancelled' AND d.state='search'
-            """,owner);
+                AND b.id=ANY($2)
+            """,owner,ids);
     }
 
     private async Task<object> ControlQueue(Actor actor,string action)
@@ -239,15 +242,17 @@ public sealed partial class Rooms
                     ON CONFLICT(owner_id) DO UPDATE SET paused=true,reason='',retry_at=NULL
                     """,actor.Id);
             else await db.Exec("DELETE FROM generation_controls WHERE owner_id=$1",actor.Id);
+            List<string> cancelled=[];
             foreach(var kind in new[]{"people","sketch","prepared"})
             {
                 var store=StoreFor(kind);
-                await db.Exec($"""
+                var changed=await db.Rows($"""
                     UPDATE {store.Table} SET state=CASE WHEN $2 THEN 'cancelled' ELSE 'queued' END,{store.Invalidate}
-                    WHERE owner_id=$1 AND (state='running' OR ($2 AND state IN ('queued','paused')))
-                    """,actor.Id,action=="cancel");
+                    WHERE owner_id=$1 AND (state='running' OR ($2 AND state IN ('queued','paused'))) RETURNING id
+                    """,r=>r.GetString(0),actor.Id,action=="cancel");
+                if(action=="cancel") cancelled.AddRange(changed);
             }
-            if(action=="cancel") await StopPendingEdits(db,actor.Id);
+            if(cancelled.Count>0) await StopPendingEdits(db,actor.Id,cancelled.ToArray());
         }
         else throw Fault.Invalid("Comando non valido.");
         await tx.CommitAsync();

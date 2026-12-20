@@ -40,12 +40,23 @@ for _ in {1..100}; do if [[ -S "$MOSCO_PLAN_SOCKET" ]]; then break; fi; sleep .1
 [[ -S "$MOSCO_PLAN_SOCKET" ]] || { cat "$tmp/worker.log"; exit 1; }
 export MOSCO_KNOWN_PROXIES='' MOSCO_MORPH_CPUS='' MOSCO_FACES_SOCKET="$tmp/photos-test.sock"
 start_api
+# Independent scenarios use different accounts. Report all failures together
+# while keeping startup, restart checkpoints and proxy checks fail-fast.
+failures=()
+scenario() {
+  local name=$1
+  shift
+  if ! "$@"; then
+    failures+=("$name")
+    printf 'Failed scenario: %s\n' "$name" >&2
+  fi
+}
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then scenario reset bash tests/integration/reset-content.sh; fi
 suite
-if [[ ${GITHUB_ACTIONS:-} == true ]]; then bash tests/integration/reset-content.sh; fi
-for check in echo guests screens chatlink song portraits management labs words_prepare prepared_control song_bulk songbook batches_text queue_review decks repeat drawing roster; do
-  python3 -B "tests/integration/$check.py" --ca-file "$tmp/localhost.pem"
+for check in generation_queue queue_review editorial echo guests screens chatlink song portraits management labs words_prepare prepared_control song_bulk songbook batches_text decks repeat drawing roster; do
+  scenario "$check" python3 -B "tests/integration/$check.py" --ca-file "$tmp/localhost.pem"
 done
-python3 -B tests/integration/people.py --ca-file "$tmp/localhost.pem" --mock-photo-socket "$MOSCO_FACES_SOCKET"
+scenario people python3 -B tests/integration/people.py --ca-file "$tmp/localhost.pem" --mock-photo-socket "$MOSCO_FACES_SOCKET"
 unset MOSCO_FACES_SOCKET
 python3 -B tests/integration/sketches.py --ca-file "$tmp/localhost.pem" --prepare-restart "$tmp/sketch-test.json"
 # With no explicit affinity the scheduler must remain free to choose all three cores.
@@ -82,22 +93,16 @@ suite --verify-checkpoint "$tmp/checkpoint.json"
 python3 -B tests/integration/sketches.py --ca-file "$tmp/localhost.pem" --verify-restart "$tmp/sketch-test.json"
 python3 -B tests/integration/concurrency.py --ca-file "$tmp/localhost.pem"
 if [[ "${MOSCO_BROWSER_TEST:-0}" == 1 ]]; then
-  node tests/browser/smoke.cjs
-  node tests/browser/board.cjs
-  node tests/browser/words.cjs
-  node tests/browser/drawing.cjs
-  node tests/browser/organizer.cjs
-  node tests/browser/song.cjs
-  node tests/browser/profile.cjs
-  node tests/browser/morph-archive.cjs
-  node tests/browser/people.cjs
-  node tests/browser/sketches.cjs
-  node tests/browser/labs.cjs
-  node tests/browser/wake.cjs
-  node tests/browser/preparation.cjs
+  for check in smoke board words drawing organizer song profile morph-archive people sketches labs wake preparation; do
+    scenario "browser/$check" node "tests/browser/$check.cjs"
+  done
 fi
 check_proxy trusted
 expected=$MOSCO_MORPH_CPUS
 if [[ $expected == 0,0,0 ]]; then expected=auto,auto,auto; fi
 python3 -B tests/integration/portraits.py --ca-file "$tmp/localhost.pem"
 grep -Fq "Affinità verificata $expected." "$tmp/api.log"
+if (( ${#failures[@]} )); then
+  printf 'Failed scenarios: %s\n' "${failures[*]}" >&2
+  exit 1
+fi

@@ -50,7 +50,8 @@ public sealed partial class Rooms
                 ) counts
                 WHERE (b.state='running' AND (($1 AND counts.waiting>0)
                     OR (NOT $1 AND counts.waiting=0 AND counts.filled<b.target)))
-                    OR ($1 AND counts.waiting>0 AND b.state IN ('complete','partial','cancelled')
+                    OR ($1 AND b.state IN ('complete','partial','cancelled')
+                        AND b.id IN (SELECT batch_id FROM person_drafts WHERE state='search')
                         AND NOT EXISTS(SELECT 1 FROM generation_controls g WHERE g.owner_id=b.owner_id AND g.paused))
                 ORDER BY b.turn_at LIMIT 1
                 """,r=>new BatchTask(r.GetString(0),new Actor(r.GetString(1),r.GetString(2),"user","",

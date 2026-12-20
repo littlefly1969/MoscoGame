@@ -99,6 +99,7 @@ public sealed partial class Rooms
         if(action!="delete") throw Fault.Invalid("Comando non valido.");
         await using var db=await pool.OpenConnectionAsync();
         await using var tx=await db.BeginTransactionAsync();
+        await LockQueue(db,actor.Id);
         // Card edits and approvals acquire the same batch lock. Never let
         // the cascading foreign key remove a playable card.
         if(await db.Scalar("""

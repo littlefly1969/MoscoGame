@@ -45,16 +45,17 @@ public sealed partial class Rooms
 
         public object Summary(string wave)
         {
+            var ready=Ready;
             var batches=Batches.Select(b=>
             {
                 var flags=b.Cards.Where(c=>c.Reasons.Count>0)
                     .Select(c=>new {c.Id,c.Answer,c.Blocked,c.Reasons}).ToList();
                 var approved=b.Cards.Count(c=>c.State=="approved");
                 return new {b.Id,b.Kind,b.State,b.Requested,b.Generated,approved,drafts=b.Cards.Count-approved,
-                    flags,flagged=flags.Count,automatic=Ready?b.Cards.Count(c=>c.Eligible):0,
-                    selective=Ready?b.Cards.Count(c=>c.Eligible && c.Reasons.Count==0):0};
+                    flags,flagged=flags.Count,automatic=ready?b.Cards.Count(c=>c.Eligible):0,
+                    selective=ready?b.Cards.Count(c=>c.Eligible && c.Reasons.Count==0):0};
             }).ToList();
-            return new {wave,Ready,Revision,batches,requested=batches.Sum(b=>b.Requested),
+            return new {wave,ready,Revision,batches,requested=batches.Sum(b=>b.Requested),
                 generated=batches.Sum(b=>b.Generated),approved=batches.Sum(b=>b.approved),
                 drafts=batches.Sum(b=>b.drafts),flagged=batches.Sum(b=>b.flagged),
                 automatic=batches.Sum(b=>b.automatic),selective=batches.Sum(b=>b.selective)};
@@ -75,7 +76,8 @@ public sealed partial class Rooms
         if(UncertainText.IsMatch(raw)) card.Reasons.Add("Il testo suggerisce una possibile incertezza");
     }
 
-    private static async Task<ReviewSnapshot> ReadReview(NpgsqlConnection db,Actor actor,string wave)
+    private static async Task<ReviewSnapshot> ReadReview(NpgsqlConnection db,Actor actor,string wave,
+        ReviewChoice? choice=null)
     {
         var batches=await db.Rows("""
             SELECT id,kind,state,target,produced,revision,options->>'scope' FROM generation_queue
@@ -84,6 +86,20 @@ public sealed partial class Rooms
                 r.GetInt32(4),r.GetInt32(5),r.GetString(6)),actor.Id,wave);
         if(batches.Count==0) throw Fault.Denied();
         var byId=batches.ToDictionary(b=>b.Id);
+        var review=new ReviewSnapshot(batches);
+        if(choice!=null)
+        {
+            if(!review.Ready) throw new Fault(409,"Attendi la conclusione di tutti i lotti in coda.");
+            if(choice.Batch!=null && !byId.ContainsKey(choice.Batch)) throw Changed();
+            if(choice.Mode!="manual")
+            {
+                // Private reviews only read the shared catalogue. They may
+                // run concurrently, but a new public duplicate must wait.
+                if(actor.CanInvite && batches.Any(b=>b.Scope=="global" && (choice.Batch==null || choice.Batch==b.Id)))
+                    await CheckArchiveScope(db,actor,"global",true);
+                else await db.Exec("SELECT pg_advisory_xact_lock_shared(46732495)");
+            }
+        }
         var ids=byId.Keys.ToArray();
         // Keep only the labels and decisions in memory, even for large batches
         // of vector drawings. All inputs to approval come from the server.
@@ -158,7 +174,7 @@ public sealed partial class Rooms
                 return (batch:byId[r.GetString(0)],card);
             },actor.Id,ids);
         foreach(var (batch,card) in people) batch.Cards.Add(card);
-        return new(batches);
+        return review;
     }
 
     private async Task<object> ReviewSummary(Actor actor,string wave)
@@ -194,11 +210,8 @@ public sealed partial class Rooms
         // before any card, while queue controls can change the wave membership.
         foreach(var table in new[]{"prepared_batches","sketch_batches","person_batches"})
             await db.Exec($"SELECT id FROM {table} WHERE owner_id=$1 AND wave=$2 ORDER BY id FOR UPDATE",actor.Id,wave);
-        if(choice.Mode!="manual") await db.Exec("SELECT pg_advisory_xact_lock(46732495)");
-        var review=await ReadReview(db,actor,wave);
-        if(!review.Ready) throw new Fault(409,"Attendi la conclusione di tutti i lotti in coda.");
+        var review=await ReadReview(db,actor,wave,choice);
         var selected=review.Batches.Where(b=>choice.Batch==null || b.Id==choice.Batch).ToList();
-        if(selected.Count==0) throw Changed();
         if(legacyRevision!=null)
         {
             var batch=selected.Single();
@@ -214,7 +227,6 @@ public sealed partial class Rooms
                 var ids=batch.Cards.Where(c=>c.Eligible && (choice.Mode=="automatic" || c.Reasons.Count==0))
                     .Select(c=>c.Id).ToArray();
                 if(ids.Length==0) continue;
-                await CheckArchiveScope(db,actor,batch.Scope,true);
                 var sketch=batch.Kind=="sketch";
                 var count=await db.Exec(sketch ? """
                     UPDATE sketches SET state='approved',revision=revision+1

@@ -99,7 +99,8 @@ public sealed partial class Rooms
                     choices=await Choices(db,m,b.Player,0,echoSong);
             }
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromMinutes(3));
+            // A live request can wait for one outstanding editorial call.
+            timeout.CancelAfter(TimeSpan.FromMinutes(6));
             var prepared=await Prepare(new Actor(m.OwnerId,"","user",""),m,game,profile,
                 Instructions(settings,game,Selection(m.Board!,game)),choices,timeout.Token,echoSong);
             payload=JsonSerializer.Serialize(prepared,Db.Json);

@@ -19,6 +19,8 @@ async function run() {
     assert.ok(registration.ok());
     await page.goto('/regia');
     const connector = await localConnector(page);
+    const hold=await page.request.post('/api/queue/pause',{headers:{'X-Mosco':'1'},data:{}});
+    assert.ok(hold.ok());
     await page.getByText('Le mie risorse',{exact:true}).click();
     const button = name=>page.getByRole('button',{name,exact:true});
     const panel = page.locator('.prep-archive');
@@ -34,14 +36,23 @@ async function run() {
 
     async function generate(expected,card) {
       await connector.poll();
-      await button('Prepara il lotto').click();
+      await button('Aggiungi alla coda').click();
       await deliver(expected,card);
       await button('Aggiorna elenco').click();
-      await button('Esamina carta').waitFor();
+      await button('Approva carta').waitFor();
       await fits();
     }
 
     await button('Archivio parole vietate').click();
+    assert.equal(await field('Numero di carte').inputValue(),'100');
+    assert.equal(await field('Numero di carte').getAttribute('max'),'1000');
+    assert.equal(await field('Paese di riferimento').inputValue(),'Italia');
+    const mix=panel.locator('.batch-mix input');
+    assert.deepEqual(await mix.evaluateAll(fields=>fields.map(el=>el.value)),['40','45','15']);
+    await mix.first().fill('45');
+    assert.ok(await button('Aggiungi alla coda').isDisabled());
+    await mix.last().fill('10');
+    assert.ok(await button('Aggiungi alla coda').isEnabled());
     await field('Numero di carte').fill('6');
     await select('Difficoltà').selectOption('2');
     const cards = [
@@ -52,27 +63,8 @@ async function run() {
       ['Anemometro','vento','velocità','meteo','misura','aria'],
       ['Astrolabio','stelle','cielo','antico','disco','navigazione'],
     ].map(([answer,...forbidden])=>({game:'words',prompt:answer,answer,forbidden}));
-    await generate('words',{game:'words',cards});
-    const masked = async()=>{
-      const html = await panel.innerHTML();
-      for(const card of cards) assert.ok(!html.includes(card.answer));
-    };
-    await masked();
-    assert.equal(await button('Approva le restanti').count(),0);
-    await button('Esamina carta').click();
-    await field('Parola vietata 5').waitFor();
-    const answer = await field('Parola da indovinare').inputValue();
-    assert.ok(cards.some(c=>c.answer===answer));
-    await button('Approva carta').click();
-    await button('Approva le restanti').click();
-    await button('Annulla').click();
-    await masked();
-    await button('Approva le restanti').click();
-    await button('Conferma approvazione').click();
-    await panel.getByText('6 approvate',{exact:true}).waitFor();
-    await masked();
-    assert.equal(new Set(requests.filter(([method,url])=>method==='GET' && url.startsWith('/api/prepared/words/card/')).map(([,url])=>url)).size,1);
-
+    await button('Aggiungi alla coda').click();
+    await panel.getByText('Lotto aggiunto alla coda.',{exact:true}).waitFor();
     await button('Archivio canzoni').click();
     await field('Genere').fill('Pop');
     await select('Decennio').selectOption('1990');
@@ -81,11 +73,56 @@ async function run() {
     const song = {title:'Stella polare',artist:'Giulia Maretti',year:1994,genre:'Pop',difficulty:2,
       clues:['Parla di un viaggio','Il disco uscì in primavera','Il video fu girato a Torino','Il ritornello cita il cielo','Il titolo indica un punto di orientamento'],
       facts:['Il video fu registrato in una notte.']};
-    await generate('songbook',song);
-    assert.ok(!(await panel.innerHTML()).includes(song.title));
-    assert.equal(await button('Approva le restanti').count(),0);
+    await button('Aggiungi alla coda').click();
+    await panel.getByText('Lotto aggiunto alla coda.',{exact:true}).waitFor();
+    await panel.getByRole('link',{name:'Coda di generazione'}).click();
+    const queue=page.locator('.generation-queue');
+    const jobs=queue.locator('.queue-job');
+    const jobButton=(index,name)=>jobs.nth(index).getByRole('button',{name,exact:true});
+    const snapshot=async()=>await (await page.request.get('/api/queue')).json();
+    await button('Riprendi coda').waitFor();
+    assert.equal(await jobs.count(),2);
+    assert.equal(await queue.locator('.queue-approval').count(),0);
+    await jobButton(0,'Duplica').click();
+    await jobs.nth(2).waitFor();
+    await jobButton(2,'Modifica').click();
+    await jobs.nth(2).getByLabel('Nome del mazzo').fill('Copia di prova');
+    await jobs.nth(2).getByLabel('Difficoltà',{exact:true}).selectOption('0');
+    await jobs.nth(2).getByLabel('Facile %').fill('45');
+    await jobs.nth(2).getByLabel('Difficile %').fill('10');
+    await jobButton(2,'Salva modifiche').click();
+    await jobs.nth(2).getByText('Copia di prova',{exact:true}).waitFor();
+    assert.deepEqual((await snapshot()).batches[2].options.mix,[45,45,10]);
+    await jobButton(2,'Su').click();
+    await jobs.nth(1).getByText('Copia di prova',{exact:true}).waitFor();
+    await jobButton(1,'Pausa lotto').click();
+    await jobButton(1,'Riprendi lotto').click();
+    await jobButton(1,'Pausa lotto').waitFor();
+    page.once('dialog',dialog=>dialog.accept());
+    await jobButton(1,'Elimina').click();
+    await jobs.nth(2).waitFor({state:'detached'});
+    await fits();
+    await connector.poll();
+    await button('Riprendi coda').click();
+    await button('Pausa coda').waitFor();
+    await deliver('words',{game:'words',cards});
+    await deliver('songbook',song);
+    const queued=(await snapshot()).batches;
+    assert.equal(queued[0].wave,queued[1].wave);
+    assert.equal(queued[0].ready,false);
+    assert.equal(queued[0].approved,0);
+    assert.equal(queued[1].state,'running');
+    await page.goto('/archivi/words?view=review');
+    await field('Parola vietata 5').waitFor();
+    for(const card of cards)assert.ok((await panel.innerHTML()).includes(card.answer));
+    const answer=await field('Parola da indovinare').inputValue();
+    assert.ok(cards.some(c=>c.answer===answer));
+    assert.equal(await panel.getByRole('button',{name:/Esamina carta|Nascondi|Mostra soluzioni/}).count(),0);
+    await fits();
+    await page.goto('/archivi/music?view=review');
+    await field('Titolo').waitFor();
+    assert.ok((await panel.innerHTML()).includes(song.title));
     await panel.getByText(/La verifica su Amazon Music è facoltativa/).waitFor();
-    await button('Esamina carta').click();
     assert.equal(await field('Titolo').inputValue(),song.title);
     assert.equal(await panel.getByRole('textbox',{name:'Indizio 5',exact:true}).inputValue(),song.clues[4]);
     await fits();
@@ -103,32 +140,37 @@ async function run() {
     assert.ok(await verify.isDisabled());
     await button('Approva carta').click();
     await panel.getByText('1 approvata',{exact:true}).waitFor();
-    await button('Approva le restanti').click();
-    const bulk = panel.locator('.prep-bulk');
-    await bulk.getByText(/Da generare · 3/).waitFor();
-    // A background delivery must leave confirmation open with updated counts.
     const remaining = ['Vento azzurro','Luci di marzo','Ombre lontane'];
-    const another = i=>deliver('songbook',{...song,title:remaining[i]});
-    await another(0);
-    await bulk.getByText(/Da generare · 2/).waitFor();
-    await button('Conferma approvazione').click();
-    await panel.getByText('2 approvate',{exact:true}).waitFor();
-    await button('Torna alla revisione manuale').waitFor();
-    await another(1);
-    await panel.getByText('3 approvate',{exact:true}).waitFor();
-    await button('Torna alla revisione manuale').click();
-    await button('Torna alla revisione manuale').waitFor({state:'hidden'});
-    await another(2);
-    await panel.getByText('1 da approvare',{exact:true}).waitFor();
-    await panel.getByText('3 approvate',{exact:true}).waitFor();
-    for (const title of remaining) assert.ok(!(await panel.innerHTML()).includes(title));
-    assert.equal(new Set(requests.filter(([method,url])=>method==='GET' && url.startsWith('/api/prepared/song/card/')).map(([,url])=>url)).size,1);
+    for(const title of remaining)await deliver('songbook',{...song,title});
+    await button('Aggiorna elenco').click();
+    await panel.getByText('3 da approvare',{exact:true}).waitFor();
+    for(const title of remaining)assert.ok((await panel.innerHTML()).includes(title));
     assert.equal(requests.filter(([,url])=>url.includes('/command')).length,0);
-
-    // Generate, approve and move a quiz card on a narrow phone. The collection
-    // itself must remain blind, even when used for bulk operations.
-    await connector.poll();
-    await page.getByRole('link',{name:'Carte e archivi',exact:true}).click();
+    await page.goto('/archivi?view=queue');
+    const approval=queue.locator('.queue-approval');
+    const mode=name=>approval.getByRole('radio',{name:new RegExp(name)});
+    await mode('Manuale').waitFor();
+    assert.equal(await approval.locator('input:checked').count(),0);
+    assert.deepEqual((await snapshot()).batches.map(job=>job.approved),[0,1]);
+    await mode('Manuale').check();
+    await button('Conferma revisione manuale').click();
+    await approval.getByText(/Revisione manuale/).waitFor();
+    await mode('Selettiva').check();
+    await approval.getByText(/Da approvare ora · 6/).waitFor();
+    await button('Annulla').click();
+    assert.deepEqual((await snapshot()).batches.map(job=>job.approved),[0,1]);
+    await mode('Selettiva').check();
+    await button('Conferma approvazione').click();
+    await approval.getByText(/Carte approvate ora · 6/).waitFor();
+    assert.deepEqual((await snapshot()).batches.map(job=>job.approved),[6,1]);
+    await approval.getByLabel('Applica a').selectOption(queued[1].id);
+    await mode('Automatica').check();
+    await approval.getByText(/Da approvare ora · 3/).waitFor();
+    await button('Conferma approvazione').click();
+    await approval.getByText(/Carte approvate ora · 3/).waitFor();
+    assert.deepEqual((await snapshot()).batches.map(job=>job.approved),[6,4]);
+    await fits();
+    await page.goto('/archivi');
     await button('Prepara · Domande').waitFor();
     await fits();
     await button('Prepara · Domande').click();
@@ -139,18 +181,17 @@ async function run() {
     await generate('quiz',quiz[0]);
     page.once('dialog',dialog=>dialog.dismiss());
     await button('Elimina lotto').click();
-    await button('Esamina carta').waitFor();
+    await button('Approva carta').waitFor();
     page.once('dialog',dialog=>dialog.accept());
     await button('Elimina lotto').click();
     await panel.getByText('Lotto eliminato.',{exact:true}).waitFor();
-    await button('Esamina carta').waitFor({state:'hidden'});
+    await button('Approva carta').waitFor({state:'hidden'});
     await field('Nome del mazzo').fill('Scienze');
     await field('Numero di carte').fill('1');
     await select('Difficoltà').selectOption('2');
     await field('Tema facoltativo').fill('Astronomia');
     await generate('quiz',quiz[1]);
-    assert.ok(!(await panel.innerHTML()).includes(quiz[1].answer));
-    await button('Esamina carta').click();
+    assert.ok((await panel.innerHTML()).includes(quiz[1].answer));
     assert.equal(await panel.getByRole('textbox',{name:'Domanda',exact:true}).inputValue(),quiz[1].prompt);
     assert.equal(await panel.getByRole('textbox',{name:'Risposta',exact:true}).inputValue(),quiz[1].answer);
     await fits();
@@ -162,24 +203,17 @@ async function run() {
       return games.find(row=>row.game==='quiz').decks;
     };
     assert.ok((await quizDecks()).some(d=>d.name==='Scienze' && d.count===1));
-    const reveals = [];
-    page.on('request',req=>{
-      const url = new URL(req.url());
-      if(url.pathname==='/api/decks/quiz' && url.searchParams.get('reveal')==='true') reveals.push(req.method());
-    });
     await button('Gestisci mazzi').click();
     await page.getByRole('checkbox',{name:'Carta 1',exact:true}).check();
     await page.getByLabel('Mazzo di destinazione').fill('Le stelle');
     await button('Sposta selezione').click();
     await page.getByText('Carte spostate · Le stelle',{exact:true}).waitFor();
     assert.ok((await quizDecks()).some(d=>d.name==='Le stelle' && d.count===1));
-    assert.deepEqual(reveals,[]);
-    assert.ok(!(await page.locator('body').innerHTML()).includes(quiz[1].answer));
+    await page.getByText(quiz[1].answer,{exact:true}).waitFor();
+    assert.equal(await button('Mostra soluzioni').count(),0);
     await fits();
-    await button('Mostra soluzioni').click();
     await page.getByLabel('Cerca per soggetto').fill(quiz[1].answer);
     await page.getByText(quiz[1].answer,{exact:true}).waitFor();
-    assert.deepEqual(reveals,['GET']);
     await page.getByRole('combobox',{name:'Sezione',exact:true}).selectOption('import');
     await page.getByLabel('Nome del mazzo').fill('Geometria');
     await page.getByLabel('Oppure incolla una carta').fill(JSON.stringify(quiz[0]));
@@ -195,14 +229,13 @@ async function run() {
     await button('Ritira').waitFor();
     assert.ok((await quizDecks()).some(d=>d.name==='Geometria' && d.count===1));
     await button('Seleziona tutte le filtrate').click();
-    page.once('dialog',dialog=>dialog.accept());
     const [download] = await Promise.all([page.waitForEvent('download'),button('Esporta JSON').click()]);
     const exported = JSON.parse(await readFile(await download.path(),'utf8'));
     assert.deepEqual(exported.map(c=>c.prompt),[quiz[0].prompt]);
     assert.equal(exported[0].answer,quiz[0].answer);
     await fits();
     assert.deepEqual(errors,[]);
-    console.log('OK: lotti parole, canzoni e domande, verifica manuale, spostamento coperto, importazione, ritiro, riapprovazione ed export filtrato.');
+    console.log('OK: lotti parole, canzoni e domande, verifica manuale, coda mista, soluzioni in chiaro, importazione, ritiro, riapprovazione ed export filtrato.');
   } finally { await browser.close(); }
 }
 

@@ -132,7 +132,7 @@ def check_organizer(case, owner, red, blue, teammate):
     case.assertEqual(closed["phase"], "roundEnd")
     case.assertEqual([team_by_id(closed, t)["score"] for t in (a, b)], [0, 2])
 
-    # The named performer can be online and still has no independent controls.
+    # An online performer starts and sees the card. Only the organizer enters team decisions.
     room, (a, b) = case.teams(owner, [[red, teammate], [blue]])
     room = case.move(owner, room, "controlMode", value="organizer")
     ready = case.start(owner, room, "words", memberId=teammate.identity["id"])

@@ -101,7 +101,7 @@ public sealed partial class Rooms
                 o.Topic.Trim(),difficulty,o.Audience.Trim(),result.Model);
             var state=await db.Scalar("""
                 UPDATE sketch_batches SET produced=produced+$2,attempts=CASE WHEN $2=1 THEN 0 ELSE attempts+1 END,
-                    review_revision=review_revision+CASE WHEN $2=0 AND attempts>=2 THEN 1 ELSE 0 END,
+                    review_revision=review_revision+CASE WHEN produced+$2=target OR $2=0 AND attempts>=2 THEN 1 ELSE 0 END,
                     state=CASE WHEN produced+$2=target THEN 'complete' WHEN $2=0 AND attempts>=2 THEN 'partial' ELSE state END,
                     reason=CASE WHEN $2=0 THEN 'sketch:duplicate' ELSE '' END
                 WHERE id=$1 RETURNING state

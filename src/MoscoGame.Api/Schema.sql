@@ -1,4 +1,4 @@
--- Schema v7 (room JSON v1). The admission lock makes simultaneous cold starts safe.
+-- Schema v8 (room JSON v1). The admission lock makes simultaneous cold starts safe.
 SELECT pg_advisory_xact_lock(46732491);
 CREATE TABLE IF NOT EXISTS accounts (
     id text PRIMARY KEY, name text NOT NULL, normalized text UNIQUE NOT NULL, hash text NOT NULL,
@@ -162,7 +162,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS echo_voice_key ON echo_remotes(voice_key) WHER
 CREATE TABLE IF NOT EXISTS person_batches (
     id text PRIMARY KEY, owner_id text NOT NULL REFERENCES accounts ON DELETE CASCADE,
     options jsonb NOT NULL, target integer NOT NULL CHECK(target BETWEEN 1 AND 1000),
-    state text NOT NULL DEFAULT 'running' CHECK(state IN ('running','paused','complete','cancelled')),
+    state text NOT NULL DEFAULT 'queued' CHECK(state IN ('queued','running','paused','partial','complete','cancelled')),
     reason text NOT NULL DEFAULT '', attempts integer NOT NULL DEFAULT 0,
     turn_at timestamptz NOT NULL DEFAULT now(), created timestamptz NOT NULL DEFAULT now()
 );
@@ -175,6 +175,7 @@ CREATE TABLE IF NOT EXISTS person_drafts (
     CHECK(state IN ('search','ready','manual','missing','approved','rejected'))
 );
 CREATE INDEX IF NOT EXISTS drafts_by_batch ON person_drafts(batch_id,state);
+CREATE INDEX IF NOT EXISTS drafts_waiting ON person_drafts(batch_id) WHERE state='search';
 CREATE TABLE IF NOT EXISTS person_photos (
     id text PRIMARY KEY, draft_id text NOT NULL REFERENCES person_drafts ON DELETE CASCADE,
     info jsonb NOT NULL, jpeg bytea NOT NULL CHECK(octet_length(jpeg) BETWEEN 1 AND 500000)
@@ -218,7 +219,7 @@ CREATE TABLE IF NOT EXISTS sketch_batches (
     id text PRIMARY KEY, owner_id text NOT NULL REFERENCES accounts ON DELETE CASCADE,
     options jsonb NOT NULL, target int NOT NULL CHECK(target BETWEEN 1 AND 1000),
     produced int NOT NULL DEFAULT 0, attempts int NOT NULL DEFAULT 0,
-    state text NOT NULL DEFAULT 'running' CHECK(state IN ('running','paused','complete','cancelled')),
+    state text NOT NULL DEFAULT 'queued' CHECK(state IN ('queued','running','paused','partial','complete','cancelled')),
     revision int NOT NULL DEFAULT 1, reason text NOT NULL DEFAULT '',
     created timestamptz NOT NULL DEFAULT now(), turn_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE(id,owner_id)
@@ -246,7 +247,7 @@ CREATE TABLE IF NOT EXISTS prepared_batches (
     kind text NOT NULL, options jsonb NOT NULL,
     target int NOT NULL CHECK(target BETWEEN 1 AND 1000),
     produced int NOT NULL DEFAULT 0 CHECK(produced BETWEEN 0 AND target), attempts int NOT NULL DEFAULT 0,
-    state text NOT NULL DEFAULT 'running' CHECK(state IN ('running','paused','cancelled','complete')),
+    state text NOT NULL DEFAULT 'queued' CHECK(state IN ('queued','running','paused','partial','complete','cancelled')),
     revision int NOT NULL DEFAULT 1, generation int NOT NULL DEFAULT 1, reason text NOT NULL DEFAULT '',
     created timestamptz NOT NULL DEFAULT now(), turn_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE(id,owner_id,kind)
@@ -277,6 +278,7 @@ CREATE TABLE IF NOT EXISTS generation_controls (
     paused boolean NOT NULL DEFAULT false, reason text NOT NULL DEFAULT '',
     blocked_id text NOT NULL DEFAULT '', retry_at timestamptz, failures int NOT NULL DEFAULT 0
 );
+CREATE INDEX IF NOT EXISTS due_generation_retry ON generation_controls(retry_at) WHERE paused AND retry_at IS NOT NULL;
 DO $queue$
 DECLARE
     t text;
@@ -303,7 +305,7 @@ BEGIN
           AND (SELECT count(*) FROM person_drafts d WHERE d.batch_id=b.id AND d.state<>'rejected')>=target
           AND NOT EXISTS(SELECT 1 FROM person_drafts d WHERE d.batch_id=b.id AND d.state='search');
     FOR old IN
-        SELECT *,first_value(id) OVER (PARTITION BY owner_id,state IN ('running','paused') ORDER BY created,id) AS group_id,
+        SELECT *,first_value(id) OVER (PARTITION BY owner_id,(state IN ('running','paused')) ORDER BY created,id) AS group_id,
             row_number() OVER (PARTITION BY owner_id,state ORDER BY created,id) AS position
         FROM (
             SELECT 'prepared_batches' AS src,id,owner_id,state,created FROM prepared_batches WHERE queue_order IS NULL
@@ -318,6 +320,7 @@ BEGIN
     FOREACH t IN ARRAY ARRAY['prepared_batches','person_batches','sketch_batches'] LOOP
         EXECUTE format('ALTER TABLE %I ALTER COLUMN queue_order SET NOT NULL, ALTER COLUMN wave SET NOT NULL',t);
         EXECUTE format('CREATE INDEX IF NOT EXISTS %I ON %I(owner_id,queue_order)',t||'_fifo',t);
+        EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS %I ON %I(owner_id) WHERE state=''running''',t||'_running',t);
     END LOOP;
 END $queue$;
 

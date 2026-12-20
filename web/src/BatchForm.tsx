@@ -33,7 +33,7 @@ export function BatchForm({kind,canPublish,busy,decks,defaults,initial,save,canc
   const prepared=!sketch&&!people;
   const {settings}=useChatSettings(prepared&&!song&&!initial);
   const [instructions,setInstructions]=useState(initial?.instructions);
-  const guidance=instructions??defaults??(prepared&&!song?settings?.instructions[kind]:'')??'';
+  const guidance=instructions??defaults??(kind==='song'||kind==='people'||kind==='sketch'?'':settings?.instructions[kind])??'';
   const [chat,setChat]=useState<LinkStatus>();
   const [models,setModels]=useState<string[]>([]);
   const [retry,setRetry]=useState(0);
@@ -85,7 +85,7 @@ export function BatchForm({kind,canPublish,busy,decks,defaults,initial,save,canc
           <option value="private">Solo le mie partite</option>
           {canPublish && <option value="global">Tutte le regie</option>}
         </select></label>
-        <label>Paese di riferimento<input name="country" required maxLength={60} defaultValue={initial?.country||'Italia'} /></label>
+        <label>Paese di riferimento<input name="country" value="Italia" readOnly /></label>
         <label>Pubblico<input name="audience" required maxLength={people?100:80} defaultValue={initial?.audience??'Famiglie italiane'} /></label>
         <label>Modello del piano<select name="model" defaultValue={initial?.model??''}>
           <option value="">Automatico {chat?.model && '· '+chat.model}</option>

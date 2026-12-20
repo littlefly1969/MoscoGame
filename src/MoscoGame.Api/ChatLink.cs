@@ -121,7 +121,8 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
             }
             if (await result is {} deck) return deck;
             if (request.Failure is {} report) throw new Fault(503,report.Describe()) { Report=report };
-            throw new Fault(503,"Generazione interrotta o carta non valida. Controlla il connettore ChatGPT.");
+            throw new Fault(503,"Generazione interrotta o carta non valida. Controlla il connettore ChatGPT.")
+                {Report=background?new PlanReport(request.ClaimedModel??"","validate","format",null,null,0):null};
         }
         catch (TimeoutException)
         {

@@ -270,7 +270,12 @@ def exercise(case, checkpoint=None):
         post("/batch/"+fresh+"/approve-rest",revision(),409)
         case.assertFalse(summary()["autoApprove"])
         case.assertFalse(summary()["beforeRestart"])
-        checkpoint.write_text(json.dumps({"login":owner.credentials,"id":fresh}))
+        # A global pause and a pending batch in another archive must survive
+        # the same restart, without losing the individual pause on the sketch.
+        case.expect(owner.request("POST","/api/queue/pause",{}))
+        queued=case.expect(owner.request("POST","/api/prepared/quiz",
+            dict(target=1,topic="Geografia",audience="Famiglie",scope="private")))
+        checkpoint.write_text(json.dumps({"login":owner.credentials,"id":fresh,"queued":queued}))
     else:
         post("/batch/"+fresh+"/cancel",{})
     print("OK: sketch generation, individual and bulk approval, privacy, filters, TV, board, redraw and deletion.")
@@ -287,9 +292,19 @@ def check_restart(case, checkpoint):
     case.assertEqual(batch["approved"],1)
     case.assertFalse(batch["autoApprove"])
     case.assertTrue(batch["beforeRestart"])
-    case.expect(owner.request("POST","/api/sketches/batch/"+batch_id+"/cancel",{}))
+    queue=case.expect(owner.request("GET","/api/queue"))
+    case.assertTrue(queue["paused"])
+    wave=state["queued"]["wave"]
+    case.assertEqual([(b["id"],b["state"]) for b in queue["batches"] if b["wave"]==wave],
+        [(batch_id,"paused"),(state["queued"]["id"],"queued")])
+    path="/api/queue/"+wave+"/review"
+    case.assertFalse(case.expect(owner.request("GET",path))["ready"])
+    case.expect(owner.request("POST","/api/queue/cancel",{}))
+    summary=case.expect(owner.request("GET",path))
+    case.assertTrue(summary["ready"])
+    case.assertEqual((summary["requested"],summary["generated"],summary["approved"]),(3,1,1))
     checkpoint.unlink()
-    print("OK: sketch approvals survive a restart, new cards still need a decision.")
+    print("OK: sketch approvals, queue order and pauses survive a restart.")
 
 
 if __name__ == "__main__":

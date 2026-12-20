@@ -1,5 +1,7 @@
 namespace MoscoGame.Core;
 
+public sealed record PerformerView(string Answer, string[] Forbidden);
+
 public static partial class Engine
 {
     public static RoomView View(Match match, string actorId, DateTimeOffset now)
@@ -75,12 +77,12 @@ public static partial class Engine
 
     // Separate from View: the key is chosen at the handoff, lives only in
     // the performer's tab and is cleared on return or at the end of the turn.
-    public static object? PerformerCard(Match match, string actorId, Guid key, string window, DateTimeOffset now)
+    public static PerformerView? PerformerCard(Match match, string actorId, Guid key, string window, DateTimeOffset now)
     {
         if (actorId!=match.OwnerId || Controller(match)!=actorId || match.PerformerKey!=key ||
             key==Guid.Empty || match.Window!=window || match.Phase!="playing" ||
             CurrentTotal(match,now)<=0 || match.Card is not {} card) return null;
-        return new { answer=card.Answer, forbidden=card.Game=="words" ? card.Forbidden.ToArray() : Array.Empty<string>() };
+        return new(card.Answer,card.Game=="words" ? [..card.Forbidden] : []);
     }
 
     private static List<string> Actions(Match match, string actorId)

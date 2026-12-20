@@ -107,8 +107,8 @@ function playHint(game: Game, central: boolean) {
       ? 'Si disegna su carta o sul telefono di un altro partecipante. La regia preme «Risposto» entro il tempo e registra il giudizio avversario. Basta la conferma di una sola squadra avversaria.'
       : 'Si disegna su carta o sul telefono di un partecipante che non sia caposquadra. Il caposquadra preme «Risposto» entro il tempo. Basta un solo caposquadra avversario per confermare o rifiutare.';
     case 'words': return central
-      ? 'Chi descrive preme Superata o Salta. La regia raccoglie le conferme e le segnalazioni degli avversari.'
-      : 'Chi descrive preme Superata o Salta. Tutti gli avversari vedono la carta e il loro telefono ufficiale conferma o segnala un errore.';
+      ? 'La regia registra i salti, i successi e le segnalazioni. Se presta il telefono, chi descrive lo tiene fino a fine turno.'
+      : 'Chi descrive preme Superata o Salta. Gli avversari vedono la carta, salvo chi è in regia. Il loro telefono ufficiale conferma o segnala un errore.';
     case 'order': return central
       ? 'La regia inserisce un ordine per ogni squadra, senza prenotazione.'
       : 'Tutte le squadre rispondono in segreto dal telefono ufficiale, senza prenotarsi.';

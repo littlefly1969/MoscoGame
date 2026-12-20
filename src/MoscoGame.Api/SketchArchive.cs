@@ -61,6 +61,7 @@ public sealed partial class Rooms
     {
         await using var db=await pool.OpenConnectionAsync();
         await using var tx=await db.BeginTransactionAsync();
+        await LockQueue(db,actor.Id);
         if(await db.Scalar("""
             SELECT id FROM sketch_batches WHERE id=$1 AND owner_id=$2 AND review_revision=$3
                 AND state IN ('complete','cancelled','partial') FOR UPDATE

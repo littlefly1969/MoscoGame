@@ -184,7 +184,7 @@ export function BoardStage({ room, syncedAt, live, send, disabled }: {
       <strong>Tocca a {team?.name}</strong>
       <game.Icon size={48} aria-hidden="true" /><h2>{game.title}</h2><p>{central && room.game === 'order' ? 'La regia inserisce un ordine per ogni squadra' : game.direction}</p>
       {room.turnMode !== 'team' && person && <p>Esecutore · {person.name}
-        {central ? ' · telefono della regia' : person.offline && ' · telefono ufficiale'}</p>}
+        {room.controllerId===room.ownerId ? ' · telefono prestato dalla regia' : person.offline && (central ? ' · telefono di squadra' : ' · telefono ufficiale')}</p>}
       {room.turnMode !== 'team' && room.actions.includes('changeExecutor') && <label>Cambia esecutore
         <select value={room.executorId} disabled={disabled} onChange={event=>void send?.({type:'changeExecutor',memberId:event.target.value})}>
           {room.members.filter(p=>p.teamId===room.currentTeamId && (central || p.id!==team?.officialId)).map(p=>

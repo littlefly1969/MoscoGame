@@ -54,7 +54,7 @@ function Fields({sheet, change, fixed}: {fixed?: boolean; sheet: Sheet; change: 
   </>;
 }
 
-function Review({item, scope, submit, busy}: {item: Summary; scope: BatchOptions['scope']; submit: Submit; busy: boolean}) {
+function Review({item, scope, submit, busy, replace}: {item: Summary; replace:boolean; scope: BatchOptions['scope']; submit: Submit; busy: boolean}) {
   const [detail, setDetail] = useState<Detail>();
   const [sheet, setSheet] = useState<Sheet>();
   const [selected, select] = useState<Photo>();
@@ -87,7 +87,7 @@ function Review({item, scope, submit, busy}: {item: Summary; scope: BatchOptions
   if (!sheet || !detail) return <p>{error || 'Apertura scheda…'}</p>;
   const trim = (items: string[]) => items.map(s => s.trim()).filter(Boolean);
   const act = async (action: string, photo?: PhotoUpload) => {
-    if (action==='reject' && !window.confirm('Scartare ' + sheet.name + ' e richiedere un altro personaggio?')) return;
+    if (action==='reject' && !window.confirm('Scartare ' + sheet.name + (replace?' e richiedere un altro personaggio?':' senza chiedere una sostituzione?'))) return;
     heading.current?.scrollIntoView({block:'start'});
     await submit(path, {action,revision:detail.row.revision,photo,
       sheet:{...sheet,name:sheet.name.trim(),aliases:trim(sheet.aliases),works:trim(sheet.works),facts:trim(sheet.facts)}},
@@ -127,7 +127,7 @@ function Review({item, scope, submit, busy}: {item: Summary; scope: BatchOptions
     <div className="button-row">
       <button className={btn} onClick={() => void act('save')}>Salva dati in bozza</button>
       <button className={btn} onClick={() => void act('later')}>Rimanda</button>
-      <button className="button button-small button-plain" onClick={() => void act('reject')}>Scarta e sostituisci</button>
+      <button className="button button-small button-plain" onClick={() => void act('reject')}>{replace?'Scarta e sostituisci':'Scarta'}</button>
     </div>
   </fieldset>;
 }
@@ -317,7 +317,7 @@ function Panel({initialCard,initialBatch,changed,generate}:PanelProps) {
           {i+1} · {b.options.topic||b.options.category||'Tema libero'} · {states[b.state]}
         </option>)}
       </select></label>
-      {active.state==='complete' && <Notice>Lotto completato · {active.approved} approvate, {drafts.length} da approvare.</Notice>}
+      {active.state==='complete' && <Notice>Lotto completato · {active.approved} {active.approved===1?'approvata':'approvate'}, {drafts.length} da approvare.</Notice>}
       {active.state==='cancelled' && !drafts.length && !active.approved && !active.rejected &&
         <RemoveBatch batch={active} label={active.options.topic||active.options.category||'Tema libero'}
           count={0} busy={busy} remove={()=>void submit('/'+active.id+'/state/delete',{})}/>}
@@ -347,7 +347,8 @@ function Panel({initialCard,initialBatch,changed,generate}:PanelProps) {
       {focus?.state==='search' ? <div className="button-row"><span>Ricerca in coda per {focus.name}</span>
         <button className={btn} disabled={busy} onClick={() => void submit('/draft/'+focus.id,
           {revision:focus.revision,action:'manual'})}>Passa al caricamento manuale</button></div>
-        : focus && <Review key={focus.id+focus.revision} item={focus} scope={active.options.scope} submit={submit} busy={busy} />}
+        : focus && <Review key={focus.id+focus.revision} item={focus} scope={active.options.scope}
+          replace={active.state!=='partial'&&active.state!=='cancelled'} submit={submit} busy={busy} />}
       </>}
     </>}
   </div>;

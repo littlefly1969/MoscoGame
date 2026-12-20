@@ -70,9 +70,20 @@ public sealed partial class Rooms
                 """,job.Batch,job.Generation,job.Produced,job.Attempts)==null) return;
             await CheckArchiveScope(db,job.Owner,o.Scope,false);
             int produced=job.Produced;
+            // Imported cards do not share the prepared_cards unique index.
+            // Recheck them at write time even with an older PC connector.
+            var imported=items.Count==0 || job.Kind=="song" ? new HashSet<string>() :
+                (await db.Rows("""
+                    SELECT data::text FROM cards WHERE owner_id=$1 AND data->>'game'=$2
+                    """,r=>
+                    {
+                        var card=Decode<MoscoGame.Core.Card>(r.GetString(0));
+                        return job.Kind=="words"?PersonSheet.Key(card.Answer):CardService.Fingerprint(card);
+                    },job.Owner.Id,job.Kind)).ToHashSet();
             foreach(var item in items)
             {
                 if(produced>=o.Target) break;
+                if(imported.Contains(item.Key)) continue;
                 produced+=await db.Exec("""
                     INSERT INTO prepared_cards(id,owner_id,kind,batch_id,scope,card,answer_key,difficulty,genre,decade,amazon,ordinal,deck,editorial_summary)
                     SELECT $1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11::jsonb,$12,$13,$14

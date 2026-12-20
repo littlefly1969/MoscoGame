@@ -746,11 +746,12 @@ static void OrganizerSecrecy()
         True(!state.Contains(key.ToString()) && !state.Contains(answer));
         Equal("",live.Card!.Prompt);
         var window=live.Window;
-        object? Secret(string actor,Guid access,string w) =>
+        PerformerView? Secret(string actor,Guid access,string w) =>
             Engine.PerformerCard(shared.Match,actor,access,w,shared.At(2));
         True(Secret("tv",key,window)==null && Secret("owner",Guid.NewGuid(),window)==null);
         True(Secret("owner",key,"stale")==null);
-        True(JsonSerializer.Serialize(Secret("owner",key,window)).Contains(answer.Split(' ')[0]));
+        Equal(answer,Secret("owner",key,window)!.Answer);
+        Equal(game=="words" ? 5 : 0,Secret("owner",key,window)!.Forbidden.Length);
         True(Engine.PerformerCard(shared.Match,"owner",key,window,shared.At(11))==null);
         True(Engine.Tick(shared.Match,shared.At(11)));
         True(shared.Match.PerformerKey==null && Secret("owner",key,window)==null);

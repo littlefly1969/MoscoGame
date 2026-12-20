@@ -20,7 +20,7 @@
     SSLProxyCheckPeerExpire On
     SSLProxyCACertificateFile /etc/moscogame/ca.pem
 @SSL_END@
-    ProxyTimeout 120
+    ProxyTimeout 360
     <Location "/">
         Require @ACCESS@
     </Location>

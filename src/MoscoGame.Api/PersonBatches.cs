@@ -77,6 +77,7 @@ public sealed partial class Rooms
     private async Task<object> Batches(Actor actor)
     {
         await using var db=await pool.OpenConnectionAsync();
+        await using var tx=await db.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
         var batches=await db.Rows("""
             SELECT b.id,b.state,b.reason,b.options::text,
                 (SELECT count(*) FROM person_drafts d WHERE d.batch_id=b.id AND d.state='approved'),
@@ -95,6 +96,7 @@ public sealed partial class Rooms
             AND d.state NOT IN ('approved','rejected') ORDER BY d.position,d.id
             """,r=>new {id=r.GetString(0),name=r.GetString(1),state=r.GetString(2),revision=r.GetInt32(3),note=r.GetString(4),
                 batch=r.GetString(6),answer=r.GetString(1),withoutPhoto=r.GetBoolean(5),recoverable=r.GetBoolean(5) && r.GetString(2)=="missing"},actor.Id);
+        await tx.CommitAsync();
         return new {batches,drafts,canPublish=actor.CanInvite,defaults=PlanCards.DefaultInstructions("people")};
     }
 
@@ -103,11 +105,15 @@ public sealed partial class Rooms
         if(action=="delete")
         {
             await using var connection=await pool.OpenConnectionAsync();
-            // Cancellation keeps all results. Deleting drafts is an explicit, separate action.
+            await using var tx=await connection.BeginTransactionAsync();
+            await LockQueue(connection,actor.Id);
+            // Old clients expect cancellation to empty the batch. Never let a
+            // subsequent history cleanup remove the results now kept for review.
             if(await connection.Exec("""
                 DELETE FROM person_batches b WHERE b.id=$1 AND b.owner_id=$2 AND b.state='cancelled'
-                AND NOT EXISTS(SELECT 1 FROM person_drafts d WHERE d.batch_id=b.id AND d.state='approved')
+                AND NOT EXISTS(SELECT 1 FROM person_drafts d WHERE d.batch_id=b.id)
                 """,id,actor.Id)!=1) throw Changed();
+            await tx.CommitAsync();
             return new {deleted=true};
         }
         return await ChangeBatch(actor,id,action,null,"people");

@@ -13,6 +13,8 @@ Una serata di giochi a squadre con regia, telefoni e schermo condiviso. Il tabel
 ## Note di aggiornamento
 
 - Prima di aggiornare salva un backup del database PostgreSQL e verifica di poterlo ripristinare.
+- Aggiorna insieme gioco, servizio AI e [connettore sul PC](tools/plus/README.md), se lo usi. La pianificazione dei soggetti e il controllo della difficoltà richiedono il connettore aggiornato.
+- La [pulizia dei contenuti sul server 180](docs/RESET-CONTENUTI.md) è facoltativa e separata dall’aggiornamento. Solo la conferma esplicita dell’operatore cancella partite e contenuti di **tutti gli account**. Restano account, configurazioni e dispositivi registrati.
 - I mazzi iniziali sono stati rimossi. Le installazioni nuove partono con gli archivi vuoti. Le carte personali già salvate restano nel database. In **Carte e archivi** importa un mazzo o collega ChatGPT per i giochi compatibili.
 - Per il Morphing si usano solo le foto attive dei Personaggi approvati. Le sequenze importate in passato restano archiviate e sono escluse dalla pesca. Se una scheda aveva più foto, in **Personaggi → Schede approvate** controlla il contatore **Foto da scegliere**. Seleziona la scheda e usa **Aggiungi foto** per indicare il ritratto da usare.
 - Le carte importate hanno un limite per account di 5.000 carte e 128 MiB. Il limite complessivo predefinito è 1.024 MiB di contenuti JSONB memorizzati. Puoi regolarlo da 1 a 16.384 MiB con `MOSCO_CARDS_TOTAL_MIB` nell’ambiente di Compose. Se il limite viene superato, il server rifiuta l’intera importazione o modifica senza eliminare carte.
@@ -63,7 +65,14 @@ In sala d’attesa scegli chi comanda le prove e chi decide i turni. Le due scel
 
 Sotto la squadra inserisci **Nome senza telefono** e premi **Aggiungi giocatore**. Chi ha un telefono può invece entrare via QR o codice e scegliere la squadra. Per collegare una persona già inserita a mano, rimuovi il suo nome prima che entri, sempre in sala d’attesa. Per Disegno e Mimo servono due persone nella squadra di turno, anche senza dispositivi personali.
 
-Prima di **Avvia** passa il telefono che riceve la carta a chi deve eseguire la prova. Sul telefono condiviso chi gioca deve confermare di averlo ricevuto. Solo dopo può premere **Avvia**. Usa **Nascondi** sulle carte riservate prima di restituirlo. Se usi **Solo regia**, ogni conferma delle sezioni seguenti viene registrata sul telefono della regia per la squadra indicata. La regia deve quindi restare disponibile anche durante il tabellone automatico.
+### Passare il telefono per una prova di squadra
+
+La regia in partita vede gli indizi pubblici, i tempi e i comandi. La soluzione della prova in corso rimane fuori dalla sua schermata anche se l’organizzatore fa parte di una squadra avversaria. Gli archivi dell’account mostrano invece le soluzioni. Chiudi le pagine di gestione prima di prestare il telefono.
+
+1. Se l’esecutore ha un telefono collegato, usa quello. Altrimenti, con **Telefoni ufficiali** usa il telefono della squadra. Con **Solo regia** il gioco indica un altro telefono disponibile della squadra o, in mancanza, quello della regia.
+2. Passa il telefono indicato a chi gioca. Sul dispositivo condiviso l’esecutore spunta **Ho ricevuto il telefono e sono io a eseguire la prova** e preme **Avvia**. Solo allora parte il tempo.
+3. Su quello della regia si apre una vista riservata. Per **Disegno**, **Mimo** e **Lettura delle labbra** memorizza il contenuto e premi **Nascondi** prima di restituire il telefono. La carta non si riapre e ricaricare la pagina fa perdere l’accesso. Se la rete cade, attendi la riconnessione.
+4. Per **Parole vietate** chi descrive tiene il telefono della regia fino alla fine del turno e registra le decisioni comunicate a voce dagli avversari. Se la carta è su un altro telefono, la regia mantiene i comandi. In **Solo regia** le conferme di tutte le squadre passano sempre dal dispositivo dell’organizzatore.
 
 ## Simulare più telefoni sullo stesso PC
 
@@ -107,7 +116,7 @@ Apri MoscoGame via HTTPS e scegli **Installa MoscoGame**. Su iPhone usa Safari, 
 | Prova | Chi gioca | Regola adottata nel prototipo |
 | --- | --- | --- |
 | Domande | Tutti | +3 alla squadra di turno, +2 a un'altra, −1 per risposta errata |
-| Parole vietate | Squadra di turno | Chi descrive e tutti gli avversari vedono la carta completa. +1 per successo, −1 per violazione concordata |
+| Parole vietate | Squadra di turno | Carta completa per chi descrive e sui telefoni avversari, esclusa la vista di regia. +1 per successo, −1 per violazione concordata |
 | Disegno | Squadra di turno | Carta e penna oppure un telefono come foglio. Il caposquadra segnala la risposta a voce. +3 con una conferma avversaria |
 | [Indovina cosa disegno](docs/DISEGNI.md) | Tutti | La matita traccia un disegno approvato. La prenotazione lo ferma. Punteggio come nelle domande |
 | Morphing | Tutti | La maschera si trasforma nella foto di un personaggio, un fotogramma al secondo. Una prenotazione ferma fotogramma e timer totale. Resta attivo il solo tempo di risposta |
@@ -163,8 +172,8 @@ Il gioco alterna le squadre. Un successo fuori turno non sposta la rotazione. In
 Apri **Regia → Carte e archivi** (`/archivi`). Una nuova installazione ha gli archivi vuoti. Dopo un aggiornamento trovi le tue carte, i lotti e le approvazioni precedenti. Il server elimina le sole carte iniziali fornite con le vecchie versioni. Consulta la [procedura di aggiornamento](docs/ESERCIZIO.md#aggiornare-gli-archivi).
 
 1. In **Panoramica** controlla per gioco quante carte puoi usare, quante sono in preparazione e quante attendono la revisione. Il totale disponibile include le carte condivise con te.
-2. In **Generazione** scegli il gioco. Per i lotti AI collega il tuo piano in **Configurazione AI**, imposta tema, difficoltà e pubblico e indica eventuali istruzioni. Puoi seguire il lavoro in **Attività**, mettere in pausa e riprendere un lotto.
-3. In **Revisione** controlla le bozze. In **Gestione mazzi** organizza le carte e verifica quali sono disponibili per il gioco. Per caricare materiale tuo usa **Importa ed esporta** o l'archivio dedicato alle immagini.
+2. In **Configurazione AI** collega il tuo piano. In **Generazione** scegli il gioco e [aggiungi i lotti alla coda](#coda-di-generazione).
+3. In **Revisione** controlla le bozze. In **Gestione mazzi** organizza le carte e verifica quali sono disponibili. Gli elenchi di generazione, revisione e gestione mostrano direttamente le soluzioni, compresi i nomi dei personaggi e i titoli con gli artisti. Per caricare materiale tuo usa **Importa ed esporta** o l’archivio delle immagini.
 4. In partita scegli la fonte per ogni prova. **Mazzo** usa le carte disponibili nei mazzi scelti. Senza restrizioni sono ammessi tutti i mazzi accessibili per quella fonte. **AI dinamica · ChatGPT** richiede la generazione per la prova imminente. Un errore lascia la prova in attesa, anche se esistono altre carte.
 
 | Gioco | Da dove vengono le carte | AI in partita |
@@ -176,13 +185,36 @@ Apri **Regia → Carte e archivi** (`/archivi`). Una nuova installazione ha gli 
 | [Morphing](docs/MORPHING.md) | Maschera neutra e foto attive dei Personaggi approvati | No |
 | [Indovina la canzone](docs/PROVA_MUSICALE.md) | Schede musicali approvate o brani del lettore | Sì, per scegliere un brano dal lettore o proporre titolo e artista per Echo |
 
-Ogni proposta AI passa dai controlli della prova prima della revisione e al termine. Il revisore riceve le regole da correggere, senza mostrare le soluzioni in archivio. Per i disegni con verifica visiva il riconoscimento resta alla cieca. Le varianti equivalenti vengono accorpate. Se una proposta viene scartata il server può richiedere sostituzioni al piano personale, fino a tre tentativi consecutivi senza carte nuove. Una carta salvata azzera il conteggio. Errori di accesso, rete o quota mettono subito il lotto in pausa.
+### Coda di generazione
 
-Per togliere un lotto fermato o concluso senza carte approvate, selezionalo nel filtro **Lotto**, premi **Elimina lotto** e controlla il numero di bozze prima di confermare. Si eliminano definitivamente anche quelle nascoste dai filtri. I lotti in corso o in pausa e quelli con carte approvate sono protetti. Per i personaggi puoi rimuovere dalla cronologia i lotti annullati rimasti vuoti.
+1. Scegli da **1 a 1.000 carte** per lotto, con 100 come valore iniziale. Il paese di riferimento è l’Italia. Indica pubblico, tema e visibilità dopo l’approvazione. I gestori abilitati possono condividere le carte con tutte le regie.
+2. Scegli una difficoltà fissa oppure **Mista**. Le percentuali iniziali sono 40% facile, 45% media e 15% difficile. Puoi cambiarle purché sommino a 100. Per 20 carte corrispondono a 8 facili, 9 medie e 3 difficili. Per le quantità frazionarie il server assegna i posti residui ai resti maggiori.
+3. Premi **Aggiungi alla coda**. Puoi inserire altri lotti dello stesso gioco o di giochi diversi. In **Coda di generazione** il server ne prepara uno alla volta per organizzatore. Puoi chiudere la regia. Con il connettore locale, lascia il PC acceso e il programma aperto.
+4. Usa **Su**, **Giù**, **Modifica** ed **Elimina** per i lotti ancora da avviare. **Duplica** aggiunge un nuovo lotto con le stesse impostazioni. **Pausa lotto** lascia proseguire gli altri. **Pausa coda** sospende l’intera sequenza. **Ferma e conserva le carte** e **Ferma tutta la coda** chiudono definitivamente i lavori interessati conservando i risultati. Una richiesta già inviata può consumare il piano.
 
-Per **Parole vietate** il server prepara gruppi di massimo sei carte. Se una carta è duplicata o non rispetta le regole, salva le altre bozze valide e chiede solo quelle mancanti alla stessa difficoltà. Dopo tre gruppi consecutivi senza nuove carte il lotto va in pausa. Anche per un lotto avviato prima dell’aggiornamento, scegli **Riprendi lotto** per proseguire con le bozze e le approvazioni già salvate. **Ferma e conserva le carte** chiude definitivamente il lotto.
+Con il [connettore aggiornato](tools/plus/README.md#pianificazione-dei-lotti) il server pianifica i soggetti per difficoltà, fino a 120 proposte per volta. Per limitare i doppioni può inviare al modello fino a 2.000 sintesi da escludere, comprese le risposte. Il revisore stima la difficoltà rispetto al pubblico senza conoscere il livello richiesto. Pianificazione, generazione, revisione e sostituzioni consumano la disponibilità del piano. Le richieste di partita hanno precedenza alla fine della chiamata in corso.
 
-Per **Disegno** si genera il soggetto che il giocatore deve disegnare. Per **Indovina cosa disegno** si preparano i tratti che verranno mostrati durante la prova. Per i [lotti di personaggi](docs/MORPHING.md#preparare-un-lotto-di-personaggi), se le proposte fotografiche non sono adatte scegli **Solo senza foto → Carica una foto**. Verifica volto e diritti prima di approvare.
+Il server conserva le bozze valide di ogni gruppo. Dopo tre tentativi consecutivi senza nuove carte il lotto diventa **Parziale** e la coda prosegue. Puoi usare **Riprendi lotto** per le carte mancanti. Per un problema di rete o di quota controlla **Nuovo tentativo previsto**. Se manca l’accesso, verifica il collegamento in **Configurazione AI** e premi **Riprendi coda**.
+
+### Approvazione a fine coda
+
+Ogni nuova carta nasce in bozza. Puoi controllarla subito con **Rivedi carte**. Per approvare in blocco, attendi che tutti i lotti della stessa coda siano completati, parziali o fermati. Riprendi o ferma gli eventuali lotti in pausa.
+
+In **Coda di generazione → Cronologia** scegli la **Coda conclusa**. Con **Applica a** seleziona tutta la coda o un lotto. Il riepilogo mostra carte richieste, generate, approvate, in bozza e segnalate. Apri **Segnalazioni** per leggere i motivi e passare alla singola carta.
+
+| Scelta | Effetto dopo la conferma |
+| --- | --- |
+| Manuale | Lascia le bozze invariate. Apri **Rivedi bozze** e approva una carta alla volta. |
+| Automatica | Approva tutte le bozze idonee, comprese quelle con espressioni di incertezza o senza conferma del brano su Amazon Music. |
+| Selettiva | Approva le bozze idonee prive di segnalazioni e lascia le altre alla revisione manuale. |
+
+La scelta vale solo per i risultati esaminati. Se cambiano, premi **Aggiorna riepilogo**. Le carte modificate in bozza, ritirate o rigenerate e i disegni dei lotti fermati richiedono una decisione individuale. I controlli di validità, duplicati e permessi restano attivi. Per i [personaggi con foto](docs/MORPHING.md#preparare-un-lotto-di-personaggi) scegli e verifica sempre il ritratto e conferma i diritti. Le segnalazioni sul testo sono indicative e possono sfuggire errori di fatto.
+
+Per rimuovere un lotto testuale, musicale o di disegni concluso, parziale o fermato senza approvazioni, selezionalo nel filtro **Lotto** e premi **Elimina lotto**. La conferma elimina definitivamente anche le bozze escluse dai filtri. Termina prima gli eventuali ridisegni.
+
+### Statistiche delle carte
+
+Per le carte d’archivio usate nelle partite reali il server registra gli esiti a turno concluso, il tempo di gioco e gli indizi mostrati dove previsti. In **Parole vietate** conta separatamente ogni carta, anche se saltata. Le simulazioni e i turni annullati sono esclusi. Le [statistiche aggregate](docs/ESERCIZIO.md#statistiche-delle-carte) non modificano la difficoltà impostata.
 
 ### Guidare le prossime prove
 

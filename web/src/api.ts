@@ -141,7 +141,7 @@ export async function api<T>(path: string, body?: unknown, signal?: AbortSignal,
   const echoSong = path.startsWith('/api/echo/') && path.endsWith('/command') &&
     typeof body === 'object' && body !== null && 'action' in body &&
     (body.action === 'track' || body.action === 'advance');
-  const timeout = window.setTimeout(close, generating ? 110000 : echoSong ? 32000 : 15000);
+  const timeout = window.setTimeout(close, generating ? 350000 : echoSong ? 32000 : 15000);
   try {
     const response = await fetch(path, {
       method: method ?? (body === undefined ? 'GET' : 'POST'),

@@ -125,12 +125,14 @@ public sealed partial class ChatLink
                 cards.GetArrayLength()>groupRequest.Count) throw new CardRuleException("fields");
             var result=new List<Card>();
             var seen=new HashSet<string>();
+            var answers=new HashSet<string>();
             foreach(var entry in cards.EnumerateArray())
             {
                 try
                 {
                     var item=PlanCards.ParseGenerated(game,entry.GetRawText(),[]).Single();
-                    if(!groupRequest.Allows(game,item.Answer) || !seen.Add(CardService.Fingerprint(item))) continue;
+                    if(!groupRequest.Allows(game,item.Answer) || !seen.Add(CardService.Fingerprint(item)) ||
+                        !answers.Add(PersonSheet.Key(item.Answer))) continue;
                     item.Id=Identity.Id();
                     result.Add(item);
                 }
@@ -143,7 +145,8 @@ public sealed partial class ChatLink
         {
             if (people.Model.Length>0 && people.Model!=model) throw new InvalidOperationException();
             var group=PersonSheet.ReadDelivery(value,people);
-            var accepted=group.People.Where(c=>job.Editorial?.Allows(game,c.Name)!=false).ToArray();
+            var accepted=group.People.Where(c=>job.Editorial?.Allows(game,c.Name)!=false &&
+                (job.Editorial is not {FaceDifficulty:>0} p || p.FaceDifficulty==c.Difficulty)).ToArray();
             if(accepted.Length==0 && group.People.Length>0) throw new CardRuleException("fields");
             return new([],model,accepted,Skipped:group.Skipped);
         }
@@ -202,7 +205,8 @@ public sealed partial class ChatLink
         }
         catch (Exception ex) when (ex is InvalidOperationException or JsonException or ArgumentException or FormatException)
         {
-            throw new Fault(503,"Controlla il modello e il formato della risposta del connettore.");
+            throw new Fault(503,"Controlla il modello e il formato della risposta del connettore.")
+                {Report=job.Editorial==null?null:new PlanReport(result.Model,"validate","format",null,null,0)};
         }
     }
 

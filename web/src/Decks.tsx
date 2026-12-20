@@ -62,16 +62,16 @@ function Overview({data,go}:{data:Summary[];go:Go}) {
       <div><strong>{totals('draft')}</strong><span>Da approvare</span></div>
       <div><strong>{totals('pending')}</strong><span>Da preparare</span></div>
     </div>
-      <div className="deck-search">
-        <label><span><Search size={16}/> Cerca gioco o mazzo</span>
-          <input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Es. Domande, cinema…"/></label>
-        <label>Mostra<select value={filter} onChange={e=>setFilter(e.target.value)}>
-          <option value="all">Tutti i giochi</option>
-          <option value="active">Con carte disponibili</option>
-          <option value="review">Con bozze da approvare</option>
-          <option value="empty">Senza carte disponibili</option>
-        </select></label>
-      </div>
+    <div className="deck-search">
+      <label><span><Search size={16}/> Cerca gioco o mazzo</span>
+        <input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Es. Domande, cinema…"/></label>
+      <label>Mostra<select value={filter} onChange={e=>setFilter(e.target.value)}>
+        <option value="all">Tutti i giochi</option>
+        <option value="active">Con carte disponibili</option>
+        <option value="review">Con bozze da approvare</option>
+        <option value="empty">Senza carte disponibili</option>
+      </select></label>
+    </div>
     {list.length?<ul className="deck-games" aria-label="Archivi per gioco">
       {list.map(row=>{
         const {game,approved,draft,pending,paused}=row;

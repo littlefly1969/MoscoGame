@@ -116,7 +116,7 @@ function Approval({jobs,initial,refresh}:{jobs:Job[]; initial?:string; refresh:(
               <strong>{name(job)} · {topic(job)}</strong>
               <a href={reviewLink(job)} className={btn}>Rivedi bozze ({row.drafts})</a>
             </div>
-            {!!row.flags.length && <details>
+            {!!row.flags.length && <details open>
               <summary>Segnalazioni · {row.flags.length}</summary>
               <ul>{row.flags.map(flag=><li key={flag.id}>
                 <a className="inline-link" href={reviewLink(job,flag.id)}>{flag.answer}</a> · {flag.blocked && 'Solo manuale · '}{flag.reasons.join(', ')}
@@ -178,11 +178,16 @@ export function GenerationQueue({initialBatch,generate}:{initialBatch:string;gen
   const active=jobs.filter(job=>pending(job.state));
   const waiting=active.filter(job=>job.state==='queued');
   const movable=active.filter(job=>job.editable);
-  const history=jobs.filter(job=>job.ready);
-  const waves=[...new Set(history.map(job=>job.wave))].sort((a,b)=>
-    Date.parse(history.find(job=>job.wave===b)!.created)-Date.parse(history.find(job=>job.wave===a)!.created));
-  const selected=waves.includes(wave)?wave:waves[0];
-  const finished=history.filter(job=>job.wave===selected);
+  const history=new Map<string,Job[]>();
+  for(const job of jobs) {
+    if(!job.ready)continue;
+    const group=history.get(job.wave);
+    if(group)group.push(job);
+    else history.set(job.wave,[job]);
+  }
+  const waves=[...history.values()].sort((a,b)=>Date.parse(b[0].created)-Date.parse(a[0].created));
+  const finished=history.get(wave)??waves[0]??[];
+  const selected=finished[0]?.wave;
   const current=jobs.filter(job=>!job.ready);
   const produced=current.reduce((sum,job)=>sum+job.produced,0);
   const target=current.reduce((sum,job)=>sum+job.target,0);
@@ -244,7 +249,7 @@ export function GenerationQueue({initialBatch,generate}:{initialBatch:string;gen
     {notice && <Notice>{notice}</Notice>}
     {!queue?!error && <Loading/>:<>
       <div className="stack queue-overview">
-        <h3><ListOrdered size={20} aria-hidden="true"/> {queue.paused?'Coda in pausa':active.length?'Coda attiva':'Nessun lotto in attesa'}</h3>
+        <h3><ListOrdered size={20} aria-hidden="true"/> {queue.paused?'Coda in pausa':active.some(job=>job.state!=='paused')?'Coda attiva':active.length?'Lotti in pausa':'Nessun lotto in attesa'}</h3>
         {target>0 && <>
           <div className="queue-counts">
             <span><b>{produced} / {target}</b> carte</span>
@@ -255,6 +260,7 @@ export function GenerationQueue({initialBatch,generate}:{initialBatch:string;gen
           <p className="hint">Al termine di tutti i lotti potrai scegliere l’approvazione manuale, automatica o selettiva.</p>
         </>}
         {queue.reason && <p role="status">{queue.reason}</p>}
+        {active.some(job=>job.state==='paused') && <p className="hint">I lotti sospesi singolarmente si riavviano con «Riprendi lotto».</p>}
         {queue.retryAt && <p>Nuovo tentativo previsto · {date(queue.retryAt)}</p>}
         {(queue.paused||active.length>0) && <div className="button-row">
           <button className={btn} disabled={busy} onClick={()=>void act(queue.paused?'resume':'pause')}>
@@ -267,10 +273,9 @@ export function GenerationQueue({initialBatch,generate}:{initialBatch:string;gen
       {finished.length>0 && <>
         <h3>Cronologia</h3>
         <label>Coda conclusa<select value={selected} onChange={e=>setWave(e.target.value)}>
-          {waves.map((id,i)=>{
-            const first=history.find(job=>job.wave===id)!;
-            return <option value={id} key={id}>{i+1} · {date(first.created)} · {name(first)} · {topic(first)}</option>;
-          })}
+          {waves.map(([first],i)=><option value={first.wave} key={first.wave}>
+            {i+1} · {date(first.created)} · {name(first)} · {topic(first)}
+          </option>)}
         </select></label>
         <Approval key={selected} jobs={finished} initial={finished.find(job=>job.id===initialBatch)?.id} refresh={refresh}/>
         {finished.map(card)}

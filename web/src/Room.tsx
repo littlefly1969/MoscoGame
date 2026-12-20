@@ -244,7 +244,7 @@ function TeamStart({room,syncedAt,live,disabled,send}: StageProps) {
             : candidates.length ? 'Puoi usare anche uno dei telefoni disponibili nell’elenco, di qualsiasi squadra.'
             : 'Non ci sono altri telefoni disponibili come foglio.'}</p>
         </>}
-        {room.isOwner && <p className="hint">La regia non vede la carta. Passa il telefono a chi gioca prima di avviare la prova.</p>}
+        {room.isOwner && <p className="hint">La carta si apre solo per chi gioca su questo telefono. Se ricarichi la pagina, non potrai riaprirla.</p>}
         {shared && <label className="handoff-check">
           <input type="checkbox" checked={received} onChange={event=>setReceived(event.target.checked)}/>
           Ho ricevuto il telefono e sono io a eseguire la prova
@@ -397,7 +397,7 @@ export function RoundStage(props: StageProps) {
             </div>
           : <div className="empty-stage">
               <LockKeyhole size={32} aria-hidden="true" />
-              <p>Ascolta gli indizi e rispondi a voce.</p>
+              <p>{room.isOwner ? 'La carta è riservata a chi gioca. Segui il tempo e le decisioni delle squadre.' : 'Ascolta gli indizi e rispondi a voce.'}</p>
             </div>)}
         {room.game === 'draw' && room.phase==='playing' && <p className="hint">{executor
           ? <>Disegna {ownSheet?'qui sotto':sheet?'sul telefono di '+sheet.name:'su carta'}, senza lettere né numeri.</>
@@ -524,6 +524,7 @@ function WordConsole({ room, send, disabled,summary=true }: Controls & {summary?
   const { actions, proposal } = room;
   if ((!room.card?.answer && !room.isOwner) || !['playing', 'verdict'].includes(room.phase)) return null;
   const executor = room.controlMode==='organizer' ? room.teamId===room.currentTeamId : controlsCard(room);
+  if (room.isOwner && !actions.some(action=>['pass','propose','accept','reject','withdraw'].includes(action))) return null;
   const canAccept = actions.includes('accept');
   const canPropose = actions.includes('propose');
   const contested = proposal?.contested;
@@ -752,8 +753,14 @@ function PerformerPhone({room,send,disabled,access,hide,live,syncedAt}: Controls
         {(!words || failed) && <button className="button button-primary" onClick={finish}><EyeOff size={20} aria-hidden="true"/>Nascondi</button>}
       </div>
     </section>
+    {!live && <Notice error>Connessione interrotta. Attendi la riconnessione senza ricaricare la pagina.</Notice>}
     {words && <GameControls room={room} send={send} disabled={disabled || room.phase==='playing' && !card}/>}
-    {words && <ConsultationPanel room={room} send={send} disabled={disabled}/>}
+    {room.phase==='suspended' ? <section className="sheet">
+      <h2>Partita sospesa</h2>
+      <p>Tieni il telefono. La carta tornerà visibile quando riprende la prova.</p>
+      {room.actions.includes('restore') && <button className="button button-outline" disabled={disabled}
+        onClick={()=>void send({type:'restore'})}>Riprendi partita</button>}
+    </section> : <ConsultationPanel room={room} send={send} disabled={disabled}/>}
   </main>;
 }
 
@@ -777,6 +784,12 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
   const wake=useScreenWake(!labScreen && !!room && !room.lab && room.phase!=='finished' && (small || navigator.maxTouchPoints>0));
   const [finishConfirm, setFinishConfirm] = useState(false);
   const [handoff,setHandoff] = useState<{turn:number; key:string} | null>(null);
+  useEffect(()=>{
+    // Don't automatically redisplay a secret on returning to play after a verdict.
+    if (handoff && (!room || room.turn!==handoff.turn || !controlsCard(room) ||
+        room.phase==='roundEnd' || room.phase==='finished' || room.phase==='verdict' && room.game!=='words'))
+      setHandoff(null);
+  },[room,handoff]);
   const connected = link === 'connected';
   const disabled = busy || !connected;
   const back = !labScreen && !guest && <button className="button button-plain back-link" onClick={onBack}><ArrowLeft size={17} aria-hidden="true" />Le tue partite</button>;
@@ -800,7 +813,7 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
     return started;
   }};
   if (handoff && room.turn===handoff.turn && controlsCard(room) &&
-      (room.phase==='playing' || room.phase==='verdict' && room.game==='words')) {
+      (['playing','pauseVote','paused','suspended'].includes(room.phase) || room.phase==='verdict' && room.game==='words')) {
     return <PerformerPhone key={room.window} {...controls} access={handoff.key}
       hide={()=>setHandoff(null)} syncedAt={syncedAt} live={connected}/>;
   }

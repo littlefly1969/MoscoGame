@@ -213,6 +213,7 @@ function ArchivePanel({kind,view='all',initialCard='',initialBatch,onChange}: Pr
       setLot(previous=>previous===undefined?(fresh.batches[0]?.produced?fresh.batches[0].id:''):
         fresh.batches.some(b=>b.id===previous)?previous:'');
       if(!data && view==='all' && !fresh.batches.length)setShowForm(true);
+      if(!data && initialBatch && !fresh.cards.some(c=>c.batch===initialBatch && c.state==='draft'))setFilter('');
       return fresh;
     } catch (issue) { if (current===version.current) setError(message(issue)); }
   }
@@ -262,6 +263,10 @@ function ArchivePanel({kind,view='all',initialCard='',initialBatch,onChange}: Pr
   if (lot) cards.sort((a,b)=>a.ordinal-b.ordinal);
   const current = cards.find(c=>c.id===selected)??cards.find(c=>c.state==='draft')??cards[0];
 
+  // Keep the editor on the same card when the polling request brings in new drafts.
+  useEffect(()=>{
+    if(current && !selected)setSelected(current.id);
+  },[current,selected]);
   const heading = 'Archivio '+title(kind).toLocaleLowerCase('it');
   const Icon = song ? Disc3 : Layers;
   const drafts=data?.cards.filter(c=>c.state==='draft').length??0;
@@ -334,7 +339,7 @@ function ArchivePanel({kind,view='all',initialCard='',initialBatch,onChange}: Pr
             </option>)}
           </select></label>
           <Editor key={current.id+':'+current.revision+':'+revision} item={current} root={root}
-            kind={kind} running={!!active}
+            kind={kind} running={active?.id===current.batch}
             configured={data.amazonConfigured} submit={submit} busy={busy}/>
         </> : <p className="hint">{batch&&pending(batch.state)?'Le nuove carte compariranno qui.':'Nessuna carta con questi filtri.'}</p>}
       </>}

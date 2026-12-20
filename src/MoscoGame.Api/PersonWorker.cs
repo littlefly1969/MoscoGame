@@ -84,11 +84,13 @@ public sealed partial class Rooms
                 return;
             }
             var upgraded=await chat.SupportsEditorial(task.Owner);
+            var direct=upgraded && await chat.SupportsDirect(task.Owner);
+            var open=direct && options.Difficulty==0 ? await OpenBands(task.Id,options.Target,options.Mix,true) : null;
             var (band,left)=Segment(options.Target,options.Target-task.Needed,0,options.Mix);
             var difficulty=options.Difficulty;
             // Older clients sent a mixed portrait group without a distribution
             // and assigned each face its own rating. Preserve those existing jobs.
-            if(difficulty==0 && (upgraded || options.Mix!=null))
+            if(!direct && difficulty==0 && (upgraded || options.Mix!=null))
             {
                 // Both extremes of the 1–5 portrait scale participate in mixed lots.
                 var start=options.Target-task.Needed;
@@ -106,16 +108,21 @@ public sealed partial class Rooms
                     new PeopleRequest(step?.Count??Math.Min(left,4),step==null?exclude:[],options.Model),
                     editorial:step,background:true);
             ReviewedDeck? result=null;
+            PlanReport? failure=null;
             string detail="";
             try
             {
-                var assignment=upgraded ? await Reserve(task.Owner,task.Id,task.Generation,"people",difficulty,left,4,
+                var assignment=direct
+                    ? await DirectRequest(task.Owner,task.Id,"people",left,task.Attempts,open,exclude,difficulty)
+                    : upgraded ? await Reserve(task.Owner,task.Id,task.Generation,"people",difficulty,left,4,
                     task.Attempts,Generate,ct,difficulty) : null;
                 result=await Generate(assignment);
-                if(result.Skipped is {Length:>0} rejected)
+                if(direct && result.Report?.Counts is {} counts && counts.Valid(4,result.People?.Length))
+                    detail=counts.Describe();
+                else if(result.Skipped is {Length:>0} rejected)
                     detail=string.Join(". ",rejected.Select(s=>s.Describe()))+".";
             }
-            catch(Fault f) when(f.Report?.CanReplace()==true) { detail=f.Report.Describe(); }
+            catch(Fault f) when(f.Report?.CanReplace()==true) { failure=f.Report; detail=f.Report.Describe(); }
             await using var db=await pool.OpenConnectionAsync(ct);
             await using var tx=await db.BeginTransactionAsync(ct);
             await LockQueue(db,task.Owner.Id);
@@ -127,15 +134,26 @@ public sealed partial class Rooms
                 SELECT d.sheet->>'name' FROM person_drafts d JOIN person_batches b ON b.id=d.batch_id
                 WHERE b.owner_id=$1 AND (d.batch_id=$2 OR d.state NOT IN ('approved','rejected'))
                 """,r=>r.GetString(0),task.Owner.Id,task.Id)) known.Add(PersonSheet.Key(name));
-            int added=0;
+            int added=0,full=0;
             foreach (var person in result?.People ?? [])
             {
                 if(added>=left) break;
+                int index=FaceBand(person.Difficulty);
+                if(open!=null && open[index]==0) { full++; continue; }
                 if (!known.Add(PersonSheet.Key(person.Name))) continue;
+                if(open!=null) open[index]--;
                 await db.Exec("""
                     INSERT INTO person_drafts(id,batch_id,sheet,model) VALUES($1,$2,$3::jsonb,$4)
                     """,Identity.Id(),task.Id,Encode(difficulty==0 ? person : person with {Difficulty=difficulty}),result!.Model);
                 added++;
+            }
+            if(direct)
+            {
+                var delivered=result?.People?.Length??0;
+                if(full>0) detail+=$" Quota già completa · {full}.";
+                if(delivered-added-full>0) detail+=$" Personaggi già presenti · {delivered-added-full}.";
+                await RecordGroup(db,task.Id,result?.Model??failure?.Model??options.Model,result?.Report??failure,
+                    delivered,added,full,detail.Trim(),4);
             }
             int attempts=added>0 ? 0 : task.Attempts+1;
             if(added==0 && detail=="") detail="Personaggi già presenti in archivio.";

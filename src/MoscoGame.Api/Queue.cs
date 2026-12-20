@@ -50,14 +50,17 @@ public sealed partial class Rooms
         var batches=await db.Rows("""
             SELECT id,kind,state,reason,options::text,target,produced,attempts,revision,wave,created,approved,
                 NOT started AND state IN ('queued','paused'),
-                NOT bool_or(state IN ('queued','running','paused')) OVER(PARTITION BY wave)
+                NOT bool_or(state IN ('queued','running','paused')) OVER(PARTITION BY wave),
+                (SELECT last_rejection FROM prepared_batches p WHERE p.id=generation_queue.id),
+                (SELECT stats::text FROM generation_stats s WHERE s.batch_id=generation_queue.id)
             FROM generation_queue WHERE owner_id=$1 ORDER BY queue_order
             """,r=>new {
                 id=r.GetString(0),kind=r.GetString(1),state=r.GetString(2),
                 reason=r.GetString(1)=="sketch"?SketchReason(r.GetString(3),false):r.GetString(3),
                 options=Decode<JsonElement>(r.GetString(4)),target=r.GetInt32(5),produced=r.GetInt32(6),
                 attempts=r.GetInt32(7),revision=r.GetInt32(8),wave=r.GetString(9),created=r.GetDateTime(10),
-                approved=r.GetInt32(11),editable=r.GetBoolean(12),ready=r.GetBoolean(13)
+                approved=r.GetInt32(11),editable=r.GetBoolean(12),ready=r.GetBoolean(13),lastRejection=r.IsDBNull(14)?null:r.GetString(14),
+                stats=r.IsDBNull(15)?null:Decode<GenerationStats>(r.GetString(15))
             },actor.Id);
         await tx.CommitAsync();
         return new {paused=controls?.paused??false,reason=controls?.reason??"",retryAt=controls?.retryAt,
@@ -204,7 +207,7 @@ public sealed partial class Rooms
                     """,id,state);
                 if(state=="cancelled") await StopPendingEdits(db,actor.Id,[id]);
                 if(action=="resume" && batch.kind=="people") await FinishPeople(db,actor.Id,id);
-                if(action=="resume" && batch.kind=="quiz" && batch.state=="partial")
+                if(action=="resume" && batch.kind is ("quiz" or "guillotine") && batch.state=="partial")
                     // Keep the spent subjects for deduplication, but replace a
                     // stalled plan even when this batch predates recovery.
                     await db.Exec("UPDATE editorial_plans SET remaining='{}' WHERE batch_id=$1",id);

@@ -13,21 +13,37 @@ public sealed partial class Rooms
             throw Fault.Invalid("Seleziona Italia e tre percentuali di difficoltà per un totale di 100.");
     }
 
-    // Largest remainders give exactly the requested total. Separate plans per
-    // difficulty let the reviewer assess one level without a mixed prompt.
-    internal static (int Level,int Left) Segment(int target,int produced,int difficulty,int[]? mix)
+    // Largest remainders give exactly the requested total, also for short batches.
+    internal static int[] LevelTargets(int target,int[]? mix)
     {
-        if(difficulty>0) return (difficulty,target-produced);
         mix??=[40,45,15];
         var slots=mix.Select(percent=>target*percent/100).ToArray();
         foreach(var i in Enumerable.Range(0,3).OrderByDescending(i=>target*mix[i]%100).Take(target-slots.Sum()))
             slots[i]++;
+        return slots;
+    }
+
+    internal static (int Level,int Left) Segment(int target,int produced,int difficulty,int[]? mix)
+    {
+        if(difficulty>0) return (difficulty,target-produced);
+        var slots=LevelTargets(target,mix);
         for(int i=0;i<slots.Length;i++)
         {
             if(produced<slots[i]) return (i+1,slots[i]-produced);
             produced-=slots[i];
         }
         throw new InvalidOperationException("Lotto già completato.");
+    }
+
+    // Compare the fraction still missing in each band. On a resumed 40/7/0
+    // batch the hard band is entirely missing, even though medium needs more cards.
+    internal static int NextOpenLevel(int target,int[]? mix,int[] remaining,int attempts)
+    {
+        var goals=LevelTargets(target,mix);
+        var open=Enumerable.Range(0,3).Where(i=>remaining[i]>0)
+            .OrderByDescending(i=>(decimal)remaining[i]/goals[i])
+            .ThenByDescending(i=>goals[i]).ToArray();
+        return open[attempts%open.Length]+1;
     }
 
     private static string Compact(string value,int limit=EditorialRequest.MaxSummary)
@@ -90,7 +106,8 @@ public sealed partial class Rooms
                 .SingleOrDefault()??new(0,[],[]);
             // After two empty groups request a new plan. Never reassign a
             // candidate already used for a failed or successful attempt.
-            if(plan.Level!=level || game=="quiz" && attempts>0 && attempts%2==0)
+            if((game!="guillotine" && plan.Level!=level) ||
+                (game is "quiz" or "guillotine") && attempts>0 && attempts%2==0)
                 plan=plan with {Level=level,Remaining=[]};
             if(plan.Remaining.Length==0)
             {
@@ -103,18 +120,21 @@ public sealed partial class Rooms
         {
             // A small remainder must not reduce the replacement pool to one
             // or two subjects. The planner may still return fewer usable facts.
-            var count=Math.Clamp((left*6+4)/5,game=="quiz"?15:1,EditorialRequest.MaxPlan);
+            var count=game=="guillotine" ? Math.Clamp((left*3+1)/2,12,48)
+                : Math.Clamp((left*6+4)/5,game=="quiz"?15:1,EditorialRequest.MaxPlan);
             var request=new EditorialRequest(memory,[],PlanCount:count,Attempt:attempts,FaceDifficulty:face);
             var result=await generate(request);
             if(result.Topics is not {Length:>0} available)
                 throw new Fault(422,"Nessun nuovo soggetto compatibile con i filtri.")
                     {Report=new PlanReport(result.Model,"validate","rejected",null,null,0)
-                        {QuizIssue=game=="quiz"?new QuizIssue("plan"):null}};
+                        {QuizIssue=game=="quiz"?new QuizIssue("plan"):null,
+                         GuillotineIssue=game=="guillotine"?new GuillotineIssue("plan"):null}};
             plan=plan with {Remaining=available};
         }
-        // For quizzes allow extra candidates through blind review. The
-        // transaction in PrepareNext caps inserts at this level's open slots.
-        var candidates=game=="quiz" && (attempts>0 || plan.Spent.Length>0) ? group : Math.Min(group,left);
+        // For small remainders review a few alternatives in one request.
+        // PrepareNext enforces the available slots inside the write transaction.
+        var candidates=(game is "quiz" or "guillotine") && (attempts>0 || plan.Spent.Length>0)
+            ? group : Math.Min(group,left);
         var assigned=plan.Remaining.Take(candidates).ToArray();
         await using(var db=await pool.OpenConnectionAsync(ct))
         {

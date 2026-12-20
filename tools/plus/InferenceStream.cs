@@ -9,7 +9,7 @@ internal sealed partial class OpenAiPlan
 {
     // A gateway can remove or replace Content-Type. Require actual SSE framing
     // and a completed Responses event, regardless of the advertised media type.
-    private static async Task<string> ReadInferenceAsync(HttpResponseMessage response, int textLimit, CancellationToken ct)
+    private static async Task<string> ReadInferenceAsync(HttpResponseMessage response, int textLimit, CancellationToken ct,PlanTrace? trace)
     {
         int status = (int)response.StatusCode;
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(ct), Encoding.UTF8);
@@ -74,6 +74,14 @@ internal sealed partial class OpenAiPlan
                     if (root.TryGetProperty("response", out var result) &&
                         (result.ValueKind != JsonValueKind.Object || String(result, "status") is not (null or "completed") || HasError(result)))
                         throw new PlanFailure("incomplete", "Risposta non completata.", ErrorCode(result), status);
+                    if(trace!=null && result.ValueKind==JsonValueKind.Object)
+                    {
+                        var name=String(result,"model");
+                        if(PlanReport.ModelName(name)) trace.ResponseModel=name;
+                        if(result.TryGetProperty("reasoning",out var reasoning) &&
+                            String(reasoning,"effort") is {} effort && PlanReport.KnownEffort(effort))
+                            trace.Effort=effort;
+                    }
                     if (content.Length > 0) return content.ToString();
                     throw new PlanFailure("empty", "Nessuna carta nel flusso completato.", httpStatus: status);
                 case "response.failed":

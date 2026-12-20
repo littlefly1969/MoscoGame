@@ -289,6 +289,30 @@ async function run() {
     assert.equal(await table.locator('[aria-pressed=true]').count(),0);
     await fits();
     console.log('OK: desktop grid, 1000 summaries, sort, filter, range and cross-page selection.');
+    // The local legacy connector has no stats or catalog. Exercise these optional
+    // fields with an existing batch and a simulated server profile on mobile.
+    const report=await snapshot();
+    const wordsBatch=report.batches.find(job=>job.id===queued[0].id);
+    wordsBatch.stats={proposed:7,saved:6,corrected:1,groups:1,reasons:{weak:1},
+      model:'simulato',responseModel:'simulato-v2',effort:'high',lastRejection:''};
+    await page.route('**/api/queue',route=>route.fulfill({json:report}));
+    await page.setViewportSize({width:360,height:800});
+    await page.goto('/archivi?view=queue&batch='+wordsBatch.id);
+    const stats=queue.locator('.queue-selected .group-stats');
+    await stats.locator('summary').click();
+    const details=await stats.innerText();
+    for(const text of ['7 proposte','6 salvate','1 corretta','1 scartata','1 gruppo analizzato',
+      'Collegamenti deboli · 1','simulato-v2 (richiesto simulato)','Ragionamento high'])assert.ok(details.includes(text),text);
+    assert.ok(!(await queue.innerText()).includes(cards[0].answer));
+    await fits();
+    await page.route('**/api/chat',route=>route.fulfill({json:{server:true,linked:true,model:'simulato',online:true}}));
+    await page.route('**/api/chat/models?details=true',route=>route.fulfill({json:[
+      {slug:'simulato',label:'Modello di prova',efforts:['high','xhigh']},{slug:'altro',label:'Altro',efforts:[]}]}));
+    await page.goto('/archivi/guillotine?view=generate');
+    await page.getByText('Livelli di ragionamento disponibili · high, xhigh').waitFor();
+    await page.locator('select[name=model]').selectOption('altro');
+    await page.getByText('Il catalogo non indica i livelli di ragionamento.').waitFor();
+    await fits();
     assert.deepEqual(errors,[]);
     console.log('OK: lotti parole, canzoni e domande, verifica manuale, coda mista, soluzioni in chiaro, importazione, ritiro, riapprovazione ed export filtrato.');
   } finally { await browser.close(); }

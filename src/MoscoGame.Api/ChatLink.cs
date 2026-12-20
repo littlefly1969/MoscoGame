@@ -31,6 +31,7 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
     {
         internal long LastPoll;
         internal bool Editorial;
+        internal bool Direct;
         internal Job? Pending;
         internal string Model = "";
         internal bool Online => Environment.TickCount64 - LastPoll < 12000;
@@ -178,6 +179,7 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
             slot.LastPoll=Environment.TickCount64;
             slot.Model=input.Model;
             slot.Editorial=ctx.Request.Query["editorial"]=="true";
+            slot.Direct=slot.Editorial && ctx.Request.Query["individual"]=="true";
             if (job==null || job.ClaimedModel!=null) return new { job=(object?)null };
             job.ClaimedModel=input.Model;
             var p=job.Profile;
@@ -243,6 +245,7 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
                     { DrawingIssue=rejectedDrawing,WordIssue=rejectedWord,CardIssue=rejectedCard,Issue=rejectedPerson };
             else if (!invalid && input.Model==pending.ClaimedModel && input.Report is {} report &&
                 (report.QuizIssue==null || pending.Game=="quiz") &&
+                (report.GuillotineIssue==null || pending.Game=="guillotine") &&
                 (report.Issue==null || pending.Game=="people") &&
                 (report.DrawingIssue==null || pending.Game=="sketch") &&
                 (report.WordIssue==null || pending.Game=="words") && report.Matches(pending.ClaimedModel!,deck!=null))

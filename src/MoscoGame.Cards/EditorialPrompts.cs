@@ -21,7 +21,18 @@ public static partial class PlanCards
         "person" => "Valuta la notorietà della persona in Italia e dopo quanti indizi la si può riconoscere.",
         "people" => "Per la riconoscibilità del volto usa la scala specifica da 1 a 5. 1 riconoscimento immediato per quasi tutti, 2 molto noto, 3 familiare a molti, 4 richiede interesse nel settore, 5 noto soprattutto agli appassionati. Distingui la notorietà del nome da quella del viso.",
         "order" => "Valuta la familiarità con il criterio e la facilità dei confronti fra elementi vicini nell'ordine.",
-        "guillotine" => "Valuta l'uso corrente in Italia delle cinque associazioni e quante convergono subito su una soluzione.",
+        "guillotine" => """
+            Per ogni soluzione considera prima almeno sette locuzioni attestate in italiano e scegli le cinque
+            più naturali che insieme la identificano. Puoi usare preposizioni, articoli e accordi grammaticali.
+            Per esempio «partenza» e «linea» formano «linea di partenza». Evita legami solo tematici,
+            parole inventate, indizi derivati dalla soluzione e serie di cinque sinonimi. Verifica l'unicità
+            sull'insieme dei cinque indizi. È normale che un singolo indizio ammetta più risposte.
+            Livello 1, almeno tre abbinamenti quotidiani che suggeriscono subito la soluzione.
+            Livello 2, uno o due agganci evidenti e gli altri da incrociare fra usi diversi della parola.
+            Livello 3, cinque espressioni riconoscibili a posteriori ma nessun indizio risolutivo da solo.
+            Alterna significati letterali e figurati, senza ricorrere a espressioni oscure o forzate.
+            In revisione ripara un abbinamento debole cambiando quell'indizio e la sua spiegazione.
+            """,
         "songbook" or "music" or "echoSong" => "Valuta la notorietà del brano in Italia nella generazione indicata e la facilità di risalire al titolo, tenendo conto degli eventuali indizi.",
         _ => throw Invalid()
     };
@@ -50,7 +61,13 @@ public static partial class PlanCards
             "order" => "Concludi con quattro etichette brevi in ordine corretto separate da « → ». Metti il criterio nel secondo campo.",
             "lips" => "Concludi con l'intera frase italiana di 1–6 parole, massimo 48 caratteri.",
             "discover" => "Concludi con la frase italiana esatta di 3–9 parole, massimo 55 caratteri.",
-            "guillotine" => "Concludi con la parola comune a cinque associazioni italiane verificabili.",
+            "guillotine" => """
+                Per ogni voce indica due ambiti d'uso diversi nei primi due campi e la sola parola soluzione
+                nel terzo. Pianifica parole versatili che ammettano più serie di indizi. La difficoltà
+                dipende dagli indizi scelti nella fase successiva. Varia i campi semantici, per esempio
+                casa, sport, natura, strumenti, lavoro, cibo, teatro, viaggio e modi di dire.
+                Evita anche le soluzioni già proposte con altri ambiti o flessioni.
+                """,
             "quiz" => "Usa soggetto specifico | relazione precisa | risposta. Per esempio «Divina Commedia | autore | Dante Alighieri». La stessa relazione in senso inverso costituisce un duplicato.",
             _ => "Concludi con il soggetto esatto da rappresentare o far indovinare, massimo 80 caratteri."
         };
@@ -71,8 +88,15 @@ public static partial class PlanCards
             Ogni voce è una sola riga compatta di tre campi non vuoti separati da « | », al massimo
             240 caratteri complessivi, senza numerazione o indicazione di difficoltà. L'ultimo campo
             è la soluzione definitiva, distinta per ciascuna proposta, entro 160 caratteri.
-            """, answer);
+            """, answer, RejectionFormat(game, review));
     }
+
+    private static string RejectionFormat(string game, bool review) => game=="guillotine" && review ? """
+        Se e solo se nessuna proposta è recuperabile, restituisci {"valid":false,"reason":"weak"}.
+        Scegli per reason il solo codice principale fra weak (legami forzati), ambiguous (altra soluzione
+        per tutti e cinque gli indizi), duplicate (già usata), theme (fuori tema o pubblico), reveal
+        (soluzione rivelata). Nessun testo libero. Una difficoltà diversa da quella attesa non è un difetto.
+        """ : "";
 
     public static string EditorialPrompt(string game, bool multiple, bool review)
     {
@@ -99,12 +123,17 @@ public static partial class PlanCards
             ciascuna e nello stesso ordine. Mantieni esattamente il soggetto e il fatto. Copia il terzo
             campo come answer, name o title, per i brani copia anche il primo come artist. Non cambiare
             domanda invertendo soggetto e soluzione. Se non ci sono assegnazioni varia i soggetti.
-            """, multiple ? """
+            """, game=="guillotine" && !review ? """
+            Se attempt è positivo, cambia gli indizi e il tipo di locuzione. Al livello 1 inserisci
+            due completamenti quasi automatici. Al livello 2 evita di regalare la soluzione con
+            una coppia fissa troppo ovvia. Al livello 3 cambia il contesto fra un indizio e il
+            successivo e sfrutta i significati meno immediati di parole note.
+            """ : "", multiple ? """
             L'oggetto del gruppo ha formato {"cards":[...]}. Crea count carte diverse. In revisione
             conserva solo quelle verificabili, fino a count. Valuta ciascuna proposta separatamente.
             Se una non va bene conserva le altre e riporta una valutazione per ogni carta restituita,
             nello stesso ordine. Basta una carta valida per restituire valid=true. Non includere campi
             comuni fuori da cards.
-            """ : "", Format(game, multiple, review), envelope);
+            """ : "", Format(game, multiple, review), envelope, RejectionFormat(game, review));
     }
 }

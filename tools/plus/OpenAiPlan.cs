@@ -260,7 +260,22 @@ internal sealed partial class OpenAiPlan(HttpClient http)
             tags.Contains("pro") ? 1 : 0);
     }
 
-    internal async Task<string[]> SupportedModels(Session session,CancellationToken ct)
+    internal sealed record ModelInfo(string Slug,string Label,string[] Efforts);
+
+    // This metadata is optional. Do not guess supported efforts from a model name.
+    private static string[] Efforts(JsonElement entry)
+    {
+        if(!(entry.TryGetProperty("supported_reasoning_levels",out var values) ||
+             entry.TryGetProperty("supported_reasoning_efforts",out values)) ||
+            values.ValueKind!=JsonValueKind.Array) return [];
+        return values.EnumerateArray().Select(e=>e.ValueKind==JsonValueKind.String ? e.GetString() : String(e,"effort"))
+            .OfType<string>().Where(PlanReport.KnownEffort).Distinct().ToArray();
+    }
+
+    internal async Task<string[]> SupportedModels(Session session,CancellationToken ct) =>
+        (await Catalog(session,ct)).Select(item=>item.Slug).ToArray();
+
+    internal async Task<ModelInfo[]> Catalog(Session session,CancellationToken ct)
     {
         using var request = Authorized(HttpMethod.Get, Resource + "/models", session);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
@@ -271,13 +286,15 @@ internal sealed partial class OpenAiPlan(HttpClient http)
             !models.RootElement.TryGetProperty("models", out var items) || items.ValueKind != JsonValueKind.Array)
             throw new InvalidOperationException("L'elenco dei modelli del piano ChatGPT non è disponibile.");
         var available = items.EnumerateArray().Where(item => String(item, "visibility") == "list")
-            .Select(item => new { Slug = String(item, "slug"), Label = String(item, "display_name") })
+            .Select(item => new { Slug = String(item, "slug"), Label = String(item, "display_name"), Levels=Efforts(item) })
             .Where(item => item.Slug is { Length: > 0 and <= 100 } slug &&
                 slug.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.') &&
                 !slug.ToLowerInvariant().Split('-').Any(tag => tag is
                     "image" or "audio" or "tts" or "realtime" or "transcribe" or "embedding" or "moderation"))
             .ToArray();
-        return available.Select(item=>item.Slug!).Distinct().OrderByDescending(Rank).ToArray();
+        return available.Select(item=>new ModelInfo(item.Slug!,
+                item.Label is {Length:>0 and <=100} label && !label.Any(char.IsControl) ? label : item.Slug!,item.Levels))
+            .DistinctBy(item=>item.Slug).OrderByDescending(item=>Rank(item.Slug)).ToArray();
     }
 
     internal async Task<string> SelectModelAsync(Session session, string? requested, CancellationToken ct)
@@ -291,7 +308,7 @@ internal sealed partial class OpenAiPlan(HttpClient http)
     }
 
     internal async Task<string> CompleteAsync(Session session, string model, string instructions, string user,
-        CancellationToken ct, int textLimit = PlanCards.MaxCardChars, string? image = null)
+        CancellationToken ct, int textLimit = PlanCards.MaxCardChars, string? image = null, PlanTrace? trace=null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(textLimit > PlanCards.MaxCardChars ? 110 : 75));
@@ -308,7 +325,7 @@ internal sealed partial class OpenAiPlan(HttpClient http)
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
         await RequireSuccessAsync(response, "Generazione", deadline.Token);
-        return await ReadInferenceAsync(response, textLimit, deadline.Token);
+        return await ReadInferenceAsync(response, textLimit, deadline.Token,trace);
     }
 
     internal async Task RevokeAsync(Session session)

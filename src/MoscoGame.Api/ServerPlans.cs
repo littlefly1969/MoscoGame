@@ -40,7 +40,7 @@ public sealed class ServerPlans : IDisposable
         try
         {
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(action switch {"generate"=>240,"finish"=>50,"models"=>12,"revoke"=>35,_=>5}));
+            timeout.CancelAfter(TimeSpan.FromSeconds(action switch {"generate"=>240,"finish"=>50,"models" or "catalog"=>12,"revoke"=>35,_=>5}));
             using var response=await http.PostAsJsonAsync(action,input,timeout.Token);
             if (!response.IsSuccessStatusCode)
             {
@@ -119,27 +119,40 @@ public sealed partial class ChatLink
                 throw new InvalidOperationException();
             return new([],model,Topics:planning.ReadPlan(value,game));
         }
-        if(job.Editorial is {Count:>1} groupRequest && PlanCards.IsTextGame(game) && game!="words")
+        if(job.Editorial is {} groupRequest && PlanCards.IsTextGame(game) &&
+            (groupRequest.Direct || groupRequest.Count>1 && game!="words"))
         {
             if(!value.TryGetProperty("cards",out var cards) || cards.ValueKind!=JsonValueKind.Array ||
                 cards.GetArrayLength()>groupRequest.Count) throw new CardRuleException("fields");
+            // Legacy connectors only deliver exact matches and omit ratings.
+            bool rated=value.TryGetProperty("ratings",out var ratings);
+            if(groupRequest.Direct && !rated) throw new CardRuleException("fields");
+            if(rated && (!(groupRequest.ReturnRatings || groupRequest.Direct) || ratings.ValueKind!=JsonValueKind.Array ||
+                ratings.GetArrayLength()!=cards.GetArrayLength())) throw new CardRuleException("fields");
             var result=new List<Card>();
+            var levels=new List<int>();
             var seen=new HashSet<string>();
             var answers=new HashSet<string>();
-            foreach(var entry in cards.EnumerateArray())
+            for(int i=0;i<cards.GetArrayLength();i++)
             {
+                var level=job.Profile.Difficulty;
+                if(rated && (ratings[i].ValueKind!=JsonValueKind.Number || !ratings[i].TryGetInt32(out level)
+                    || level is <1 or >3)) continue;
                 try
                 {
-                    var item=PlanCards.ParseGenerated(game,entry.GetRawText()).Single();
+                    if(groupRequest.Direct && groupRequest.Targets==null && level!=job.Profile.Difficulty) continue;
+                    if(cards[i].ValueKind!=JsonValueKind.Object || cards[i].TryGetProperty("cards",out _)) continue;
+                    var item=PlanCards.ParseGenerated(game,cards[i].GetRawText()).Single();
                     if(!groupRequest.Allows(game,item.Answer) || !seen.Add(CardService.Fingerprint(item)) ||
-                        !answers.Add(PersonSheet.Key(item.Answer))) continue;
+                        !answers.Add(PersonSheet.Key(game=="quiz" && groupRequest.Direct ? item.Prompt : item.Answer))) continue;
                     item.Id=Identity.Id();
                     result.Add(item);
+                    levels.Add(level);
                 }
                 catch(Exception e) when(e is InvalidOperationException or JsonException or ArgumentException or FormatException) { }
             }
             if(result.Count==0) throw new CardRuleException("fields");
-            return new(result,model);
+            return new(result,model,Ratings:rated ? levels.ToArray() : null);
         }
         if (game=="people" && people!=null)
         {
@@ -153,11 +166,20 @@ public sealed partial class ChatLink
         if (game=="songbook" && job.Songbook is {} request)
         {
             if (request.Model.Length>0 && request.Model!=model) throw new InvalidOperationException();
-            var song=SongSheet.Read(value,request,job.Profile.Difficulty);
+            var song=SongSheet.Read(value,request,job.Editorial?.Targets!=null ? 0 : job.Profile.Difficulty);
             if(job.Editorial?.Allows(game,song.Title,song.Artist)==false) throw new CardRuleException("songMetadata");
             return new([],model,Song:song);
         }
         if(job.Sketch?.Model is {Length:>0} drawingModel && drawingModel!=model) throw new InvalidOperationException();
+        if(game=="sketch" && job.Editorial?.Targets!=null)
+        {
+            if(!value.TryGetProperty("rating",out var rating) || rating.ValueKind!=JsonValueKind.Number ||
+                !rating.TryGetInt32(out int level) || level is <1 or >3 || !value.TryGetProperty("card",out var drawing))
+                throw new CardRuleException("fields");
+            var checkedDrawing=PlanCards.ParseGenerated(game,drawing.GetRawText()).Single();
+            checkedDrawing.Id=Identity.Id();
+            return new([checkedDrawing],model,Ratings:[level]);
+        }
         var parsed=job.Words is {} words
             ? WordBatch.Inspect(value.GetRawText(),words).RequireCards().Take(words.Count).ToList()
             : PlanCards.ParseGenerated(game,value.GetRawText());
@@ -236,6 +258,8 @@ public sealed partial class ChatLink
             var actor=await auth.Authenticate(c);
             var digest=await link.Digest(actor);
             if (!IsServer(digest)) throw Fault.Denied();
+            if(c.Request.Query["details"]=="true")
+                return (object)await plans.Call<JsonElement[]>("catalog",new {id=Binding(actor,digest!)},c.RequestAborted);
             return await plans.Call<string[]>("models",new {id=Binding(actor,digest!)},c.RequestAborted);
         });
         app.MapGet("/chatgpt-pair.py",async (HttpContext c,Identity auth)=>

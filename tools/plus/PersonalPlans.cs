@@ -185,7 +185,10 @@ internal sealed class PersonalPlans(PlanVault vault, OpenAiPlan plan)
         return new PlanError(503, report.Describe(), report);
     }
 
-    internal async Task<string[]> Models(string binding,CancellationToken ct)
+    internal async Task<string[]> Models(string binding,CancellationToken ct) =>
+        (await Catalog(binding,ct)).Select(item=>item.Slug).ToArray();
+
+    internal async Task<OpenAiPlan.ModelInfo[]> Catalog(string binding,CancellationToken ct)
     {
         var owner=Account(binding);
         CancellationTokenSource stop;
@@ -201,7 +204,7 @@ internal sealed class PersonalPlans(PlanVault vault, OpenAiPlan plan)
             if (saved==null || saved.NeedsLogin) throw LoginNeeded();
             var updated = await Refresh(binding,saved,trace);
             trace.Begin("models");
-            return await plan.SupportedModels(updated.Session,stop.Token);
+            return await plan.Catalog(updated.Session,stop.Token);
         }
         catch (Exception ex) when (ex is not PlanError && !ct.IsCancellationRequested)
         { throw Failure(binding, trace, ex); }

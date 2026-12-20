@@ -67,7 +67,7 @@ internal static class PlanConnector
                 while (true)
                 {
                     session = await plan.RenewIfDueAsync(session,ct);
-                    using var poll = await server.PostAsJsonAsync("/api/chat/poll?editorial=true", new { protocol = 2, model }, ct);
+                    using var poll = await server.PostAsJsonAsync("/api/chat/poll?editorial=true&individual=true", new { protocol = 2, model }, ct);
                     RequireSuccess(poll);
                     var claim = await poll.Content.ReadFromJsonAsync<Claim>(Json,ct);
                     if (claim?.Job is { } job)
@@ -134,7 +134,7 @@ internal static class PlanConnector
 
         async Task Heartbeat()
         {
-            using var check = await server.PostAsJsonAsync("/api/chat/poll?editorial=true", new { job.Id, protocol = 2, model }, stop.Token);
+            using var check = await server.PostAsJsonAsync("/api/chat/poll?editorial=true&individual=true", new { job.Id, protocol = 2, model }, stop.Token);
             if (check.StatusCode == HttpStatusCode.Conflict)
             {
                 expired = true;

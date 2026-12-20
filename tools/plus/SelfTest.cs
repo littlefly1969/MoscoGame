@@ -97,8 +97,8 @@ internal static partial class SelfTest
             provider.ExpectedRevocation = Refresh;
             provider.AllowPlan = false;
             await RejectAsync(() => openAi.SignInAsync(profile, consent: true, ct, CompleteInBrowser), "piano ChatGPT non è autorizzato");
-            // Include ten editorial cycles, a revoked draft and an incomplete response.
-            Check(provider.ExchangeAttempts == 3 && provider.Responses == 2 * sampleCount + 8 + 4 + 20 && provider.Revocations == 2,
+            // Include fifteen legacy and thirteen individual editorial cycles, a revoked draft and an incomplete response.
+            Check(provider.ExchangeAttempts == 3 && provider.Responses == 2 * sampleCount + 8 + 4 + 30 + 26 && provider.Revocations == 2,
                 "Richieste di scambio, inferenza e revoca delle sessioni");
 
             provider.AllowPlan=true;
@@ -369,7 +369,8 @@ internal static partial class SelfTest
                 case "GET " + Resource + "/models":
                     CheckBearer(request);
                     return Json(new { metadata = new string('x', CatalogPadding), models = new[] { "gpt-7","gpt-8-mini","gpt-6.9","gpt-6.10","gpt-6.10-pro","gpt-8-image" }
-                        .Select(slug => new { visibility = slug == "gpt-7" ? "hidden" : "list", slug, display_name = slug }) });
+                        .Select(slug => new { visibility = slug == "gpt-7" ? "hidden" : "list", slug, display_name = slug, supported_reasoning_levels = new[] {
+                            new { effort="high" }, new { effort="testo riservato" } } }) });
                 case "POST " + Resource + "/responses":
                     CheckBearer(request);
                     Check(request.Content?.Headers.ContentType?.ToString() == "application/json" &&

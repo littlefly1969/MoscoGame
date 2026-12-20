@@ -62,7 +62,7 @@ public sealed partial class Rooms
             ". Punta su fatti verificabili, senza enigmi o esercizi di logica.";
     }
 
-    private async Task<(List<PreparedItem> Items,string Amazon)> GeneratePrepared(
+    private async Task<(List<PreparedItem> Items,string Amazon,ReviewedDeck Result)> GeneratePrepared(
         PrepJob job,string[] exclude,AmazonCatalog catalog,CancellationToken ct,bool replacing=false)
     {
         var o=job.Options;
@@ -92,18 +92,23 @@ public sealed partial class Rooms
         {
             var words=job.Kind=="words" ? new WordRequest(step?.Count ?? (replacing?1:Math.Min(left,WordRequest.GroupSize)),
                 step==null?exclude:[]) : null;
-            var context=game=="quiz" && !replacing && (step==null || step.PlanCount>0)
+            var context=game=="quiz" && !replacing && (step==null || step.PlanCount>0 || step.Direct)
                 ? profile with {Topic=QuizTopic(job)} : profile;
             return chat.Generate(job.Owner,game,context,instructions,[],ct,
                 songbook:song?new SongRequest(o.Model,step==null?exclude:[],decade):null,
                 model:song?"":o.Model,words:words,editorial:step,background:!replacing);
         }
         EditorialRequest? assignment=null;
-        if(upgraded && !replacing)
+        if(job.Direct && !replacing)
+            assignment=await DirectRequest(job.Owner,job.Batch,game,o.Target-position,job.Attempts,job.Remaining,exclude);
+        else if(upgraded && !replacing)
         {
             int group=job.Kind switch {"song"=>1,"guillotine" or "order" or "person"=>4,
                 "words"=>WordRequest.GroupSize,_=>EditorialRequest.MaxCount};
-            assignment=await Reserve(job.Owner,job.Batch,job.Generation,game,difficulty,left,group,job.Attempts,Generate,ct);
+            assignment=await Reserve(job.Owner,job.Batch,job.Generation,game,difficulty,
+                game=="guillotine" ? o.Target-position : left,group,job.Attempts,Generate,ct);
+            if(job.Remaining!=null && assignment.Count>1)
+                assignment=assignment with {ReturnRatings=true};
         }
         else if(upgraded)
         {
@@ -117,17 +122,17 @@ public sealed partial class Rooms
         {
             var sheet=result.Song??throw Fault.Invalid("Nessuna scheda canzone ricevuta.");
             var item=ParsePrepared(job.Kind,Encode(sheet),difficulty);
-            return ([item],Encode(await catalog.Check(sheet.Title,sheet.Artist,ct)));
+            return ([item],Encode(await catalog.Check(sheet.Title,sheet.Artist,ct)),result);
         }
         if(result.Cards.Count==0) throw Fault.Invalid("Nessuna carta ricevuta.");
-        return (result.Cards.Select(card=>
+        return (result.Cards.Select((card,index)=>
         {
-            var item=ParsePrepared(job.Kind,Encode(card),difficulty);
-            if(job.Kind!="quiz" || assignment==null) return item;
+            var item=ParsePrepared(job.Kind,Encode(card),result.Ratings?[index]??difficulty);
+            if(job.Kind!="quiz" || assignment==null || assignment.Direct) return item;
             var summary=assignment.Topics.FirstOrDefault(topic=>
                 PersonSheet.Key(topic.Split('|')[2])==PersonSheet.Key(card.Answer));
             return item with {Summary=summary??""};
-        }).ToList(),"{}");
+        }).ToList(),"{}",result);
     }
 
     // A replacement is generated outside the transaction. Until it has passed
@@ -150,7 +155,7 @@ public sealed partial class Rooms
                 .SingleOrDefault()??throw Changed();
             exclude=await RecentTopics(db,job);
         }
-        var (items,amazon)=await ReplaceInvalid(()=>GeneratePrepared(job,exclude,catalog,ct,replacing:true),ct);
+        var (items,amazon,_)=await ReplaceInvalid(()=>GeneratePrepared(job,exclude,catalog,ct,replacing:true),ct);
         await using var verify=await pool.OpenConnectionAsync(ct);
         foreach(var item in items)
             if(item.Key!=oldKey && await verify.Scalar("""

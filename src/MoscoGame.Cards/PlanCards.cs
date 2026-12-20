@@ -18,15 +18,17 @@ public static partial class PlanCards
     // Existing batches snapshot the default text. Upgrade only an exact match,
     // leaving the saved options and all custom guidance untouched.
     private const string PreviousQuizDefault = "Proponi una domanda breve che si possa discutere in squadra. Alterna cultura generale e ragionamento. Preferisci fatti verificabili senza conoscere la data di oggi. Spiega perché la risposta è corretta.";
+    private const string PreviousGuillotineDefault = "Trova un collegamento naturale e univoco fra cinque parole italiane, con spiegazione per ciascuna associazione.";
 
     public static string EffectiveInstructions(string game, string? saved) =>
-        string.IsNullOrWhiteSpace(saved) || game == "quiz" && saved.Trim() == PreviousQuizDefault
+        string.IsNullOrWhiteSpace(saved) || game == "quiz" && saved.Trim() == PreviousQuizDefault ||
+        game == "guillotine" && saved.Trim() == PreviousGuillotineDefault
             ? DefaultInstructions(game) : saved;
 
     // Only this editorial layer is editable. Format, privacy and age constraints are constant.
     public static string DefaultInstructions(string game) => game switch
     {
-        "guillotine" => "Trova un collegamento naturale e univoco fra cinque parole italiane, con spiegazione per ciascuna associazione.",
+        "guillotine" => "Parti da una parola italiana con più usi. Cerca espressioni comuni in contesti diversi e scegline cinque che insieme portino a una sola soluzione. Spiega ogni abbinamento con la locuzione completa.",
         "person" => "Scegli un personaggio storico o pubblico noto. Usa cinque fatti verificabili, dal meno rivelatore al più riconoscibile. Non inventare biografie o dati privati.",
         "mime" => "Scegli un’azione concreta, una professione o un animale riconoscibile con il corpo, senza parole, oggetti o azioni pericolose.",
         "order" => "Scegli quattro elementi con un ordine oggettivo, un solo criterio e nessuna parità. Verifica valori o date e spiegali.",
@@ -182,7 +184,7 @@ public static partial class PlanCards
         {
             var rule = game switch
             {
-                "guillotine" => "In items scrivi esattamente cinque singole parole distinte (massimo 40 caratteri, niente spazi). In answer scrivi la parola comune, in explanation le cinque associazioni idiomatiche; rifiuta alternative plausibili o collegamenti forzati. Prompt fisso: Trova la parola che collega i cinque indizi.",
+                "guillotine" => "In items scrivi esattamente cinque singole parole distinte (massimo 40 caratteri, niente spazi). In answer scrivi una sola parola. Lascia variants vuoto. In explanation scrivi su una riga i cinque abbinamenti nello stesso ordine degli indizi. Usa un punto fra le espressioni. Prompt fisso: Trova la parola che collega i cinque indizi.",
                 "person" => "In items scrivi esattamente cinque indizi fattuali distinti (massimo 100 caratteri ciascuno), dal più difficile al più facile. In answer scrivi il nome pubblico di un personaggio realmente esistito o vivente noto; usa solo fatti pubblici, stabili e verificabili. In variants aggiungi solo nomi equivalenti non ambigui. Nessun nome o cognome negli indizi. In explanation spiega i fatti, correggi errori e incertezze. Prompt fisso: Chi è il personaggio?",
                 _ => "In prompt indica un criterio oggettivo e la direzione (crescente, decrescente o cronologica). In items inserisci esattamente quattro etichette distinte, massimo 32 caratteri, NELL’ORDINE CORRETTO; non scrivere valori o date nelle etichette. In answer ripeti gli elementi separati esattamente da spazio, freccia →, spazio. In explanation riporta valori o date che dimostrano l’ordine univoco. Lascia variants vuoto. Evita stime, classifiche variabili e parità."
             };

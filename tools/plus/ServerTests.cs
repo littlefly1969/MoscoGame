@@ -246,6 +246,8 @@ internal static partial class SelfTest
             Check(generated.Card.GetProperty("answer").GetString()=="cinque","Solo il token del secondo organizzatore");
             Check(generated.Report.Matches(generated.Model,true), "Tempi di generazione e revisione");
             var beforeTest=provider.Responses;
+            Check((await api.Catalog(second,ct)).Single(m=>m.Slug==generated.Model).Efforts.SequenceEqual(["high"]),
+                "Livelli di ragionamento comunicati dal catalogo");
             Check((await api.Models(second,ct)).Contains(generated.Model) && provider.Responses==beforeTest,
                 "Controllo modelli senza inferenza");
             async Task CheckFailure(string stage,string reason,string? code=null,int? status=null)

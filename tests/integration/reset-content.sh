@@ -59,6 +59,7 @@ INSERT INTO prepared_batches(id,owner_id,kind,options,target,wave) VALUES ('batc
 INSERT INTO prepared_cards(id,owner_id,kind,batch_id,scope,state,card,answer_key,difficulty,ordinal)
     VALUES ('song','a','song','batch','global','approved','{}','song',1,1);
 INSERT INTO editorial_plans(batch_id,remaining) VALUES ('batch',ARRAY['next']);
+INSERT INTO generation_stats(batch_id,stats) VALUES ('batch','{"proposed":2,"saved":1,"reasons":{"duplicate":1}}');
 INSERT INTO card_statistics(origin,card_id,game,plays) VALUES ('import','imp','quiz',5);
 SQL
 
@@ -77,6 +78,7 @@ check_unchanged() {
     [[ $(sql -c 'SELECT count(*) FROM cards') == 1 ]]
     [[ $(sql -c 'SELECT count(*) FROM person_photos') == 1 ]]
     [[ $(sql -c 'SELECT count(*) FROM generation_queue') == 3 ]]
+    [[ $(sql -c "SELECT stats->>'saved' FROM generation_stats WHERE batch_id='batch'") == 1 ]]
 }
 sql < deploy/reset-content.sql
 check_unchanged

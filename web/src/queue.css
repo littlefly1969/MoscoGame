@@ -32,3 +32,6 @@
   .queue-add label { flex-basis:100%; }
   .queue-add .button { flex:1 1 auto; }
 }
+.group-stats {font-size:.92rem;line-height:1.55;overflow-wrap:anywhere;margin:.45rem 0}
+.group-stats summary {cursor:pointer;font-weight:650;padding:.3rem 0}
+.group-stats p,.group-stats ul {margin:.3rem 0}

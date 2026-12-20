@@ -29,6 +29,22 @@ internal static class SourceTests
         Check(Rooms.Segment(100,99,0,null)==(3,1));
         Check(Rooms.Segment(6,2,0,null)==(2,3));
         Check(Rooms.Segment(100,80,0,[0,100,0])==(2,20));
+        Check(Rooms.NextOpenLevel(100,null,[0,38,15],0)==3);
+        Check(Rooms.GroupTargets([40,45,15],12).SequenceEqual([5,5,2]));
+        Check(Rooms.GroupTargets([0,38,15],12).SequenceEqual([0,9,3]));
+        Check(Rooms.GroupTargets([0,0,1],3).SequenceEqual([0,0,3]));
+        foreach(var size in new[]{1,2,6,47,100,300,1000})
+        foreach(var mix in new[]{new[]{40,45,15},new[]{0,0,100},new[]{33,33,34},new[]{0,67,33}})
+        {
+            var slots=Rooms.LevelTargets(size,mix);
+            Check(slots.Sum()==size);
+            while(slots.Sum()>0)
+            {
+                var level=Rooms.NextOpenLevel(size,mix,slots,0);
+                Check(slots[level-1]>0);
+                slots[level-1]-=Math.Min(4,slots[level-1]);
+            }
+        }
 
         // Exercise the embedded schema only in the isolated integration database.
         if(Environment.GetEnvironmentVariable("ConnectionStrings__Postgres") is not {Length:>0} cs) return;

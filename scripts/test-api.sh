@@ -55,7 +55,7 @@ scenario() {
 }
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then scenario reset bash tests/integration/reset-content.sh; fi
 suite
-for check in generation_queue queue_review editorial echo guests screens chatlink portraits management labs words_prepare prepared_control song_bulk songbook batches_text decks repeat drawing roster; do
+for check in generation_queue queue_review editorial guillotine individual echo guests screens chatlink portraits management labs words_prepare prepared_control song_bulk songbook batches_text decks repeat drawing roster; do
   scenario "$check" python3 -B "tests/integration/$check.py" --ca-file "$tmp/localhost.pem"
 done
 scenario people python3 -B tests/integration/people.py --ca-file "$tmp/localhost.pem" --mock-photo-socket "$MOSCO_FACES_SOCKET"

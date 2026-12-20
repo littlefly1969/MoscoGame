@@ -91,3 +91,5 @@
   .resource-menu-review .resource-link:has(p) { flex-basis:100%; }
   .resource-menu-review .resource-link:has(p) .button { width:fit-content; }
 }
+
+.deck-select .deck-question { display:block; font-size:.94rem; margin-bottom:.2rem; }

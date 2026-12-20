@@ -182,6 +182,11 @@ var longPlan = JsonSerializer.SerializeToElement(new { topics = longTopics });
 Assert(longPlan.GetRawText().Length > PlanCards.MaxCardChars &&
     longPlan.GetRawText().Length < PlanCards.MaxOutputChars(null,planningRequest) &&
     planningRequest.ReadPlan(longPlan, "quiz").SequenceEqual(longTopics), "Piano di 120 voci senza tagli");
+var importedQuiz = planningRequest with { Memory = ["Qual è la capitale della Francia? | Parigi"] };
+var directions = JsonSerializer.SerializeToElement(new { topics = new[] {
+    "Francia | capitale | Parigi", "Parigi | capitale | Francia", "Torre Eiffel | città | Parigi" } });
+Assert(importedQuiz.ReadPlan(directions, "quiz").SequenceEqual(["Torre Eiffel | città | Parigi"]),
+    "Stesso fatto e inverso esclusi, risposta comune consentita per un fatto diverso");
 var songAssignment = new EditorialRequest([], ["Interprete | brano | Prima metà"]);
 Assert(songAssignment.Allows("songbook", "Prima META", "Interprete") &&
     !songAssignment.Allows("songbook", "Prima metà", "Omonimo"), "Verifica congiunta di titolo e artista");

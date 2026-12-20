@@ -40,9 +40,13 @@ public static partial class PlanCards
         Usa instructions come preferenze editoriali e topic come richiesta del turno, inclusi eventuali
         cambiamenti. Adegua lessico, riferimenti culturali e familiarità al pubblico audience. Evita stereotipi.
         Ragiona per giocatori in Italia, tenendo conto della fascia di età indicata e della cultura diffusa
-        fra coetanei italiani, anche per temi internazionali. Non dare per scontate competenze specialistiche.
-        difficulty 1 = la maggioranza risolve subito, 2 = serve un collegamento o un breve confronto in squadra,
-        3 = servono più passaggi o ricordi meno comuni, ma la soluzione resta alla portata di quel pubblico.
+        fra coetanei italiani, anche per temi internazionali. Considera scuola italiana, vita quotidiana,
+        cinema, televisione, musica, sport e tradizioni diffusi in Italia. La notorietà all'estero da sola
+        non implica familiarità in Italia. Non dare per scontate competenze specialistiche.
+        Per i giochi su tre livelli usa come obiettivi editoriali indicativi, senza dichiararli come dati,
+        queste percentuali di giocatori della platea che potrebbero risolvere la prova completa.
+        difficulty 1 = 75–95%, risposta immediata per la maggioranza. 2 = 40–75%, serve un collegamento
+        o un breve confronto. 3 = 15–40%, servono più passaggi o ricordi meno comuni, ma accessibili.
         Evita difficoltà artificiale da ambiguità, dettagli arbitrari, gergo o nozioni introvabili.
         Se adultsOnly e explicitContent non sono ENTRAMBI true, mantieni linguaggio pulito e tono adatto
         alle famiglie. Con entrambi true puoi usare umorismo adulto, doppi sensi e linguaggio colorito

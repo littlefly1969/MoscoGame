@@ -41,6 +41,8 @@ sha256sum deploy/.env > "$tmp/credentials"
 sha256sum -c "$tmp/credentials"
 test ! -e deploy/certs
 bash deploy/run.sh "$archive"
+# Exercise the read-only inventory against the disposable deployment with the game running.
+bash deploy/reset-content.sh
 # SSH upgrades must be possible from the tested image alone. No .env,
 # key material or generated files may be part of the deploy directory.
 container=$(docker create "$image")

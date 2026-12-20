@@ -83,6 +83,7 @@ def archive(case):
     case.assertEqual(post("export", selected_ids, user=other)["cards"], [])
     labels = get(owner, "/quiz?reveal=true&labelsOnly=true")["cards"]
     case.assertTrue(all("answer" in row and "card" not in row for row in labels))
+    case.assertEqual(next(c for c in labels if c["id"] == first["id"])["prompt"], quiz["prompt"])
     change = {"deck": "Serata", "ids": [first["id"]]}
     case.expect(other.request("POST", path + "/quiz/move", change), 403, 409)
     case.assertEqual({c["deck"] for c in cards()}, {"Calcolo"})

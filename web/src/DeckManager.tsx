@@ -12,7 +12,7 @@ const small='button button-outline button-small';
 type Entry = {
   id:string; deck:string; state:keyof typeof states; origin:keyof typeof origins;
   revision:number; uses:number; scope:string; difficulty:number;
-  answer?:string; category?:string; card?:Card;
+  answer?:string; prompt?:string; category?:string; card?:Card;
 };
 type Listing = {cards:Entry[]};
 const endpoint = (game:Game)=>'/api/decks/'+game;
@@ -89,7 +89,7 @@ export function DeckManager({game,review,changed}:{
   const names=[...new Set(all.map(c=>c.deck))].sort((a,b)=>a.localeCompare(b,'it'));
   const search=query.toLocaleLowerCase('it').trim();
   const matches=all.filter(c=>(!deck||c.deck===deck)&&(!origin||c.origin===origin)&&(!state||c.state===state)&&
-    (!search||[c.answer,c.category,c.card?.prompt].join(' ').toLocaleLowerCase('it').includes(search)));
+    (!search||[c.answer,c.category,c.prompt,c.card?.prompt].join(' ').toLocaleLowerCase('it').includes(search)));
   const visible=matches.slice(page*pageSize,(page+1)*pageSize);
   const checked=new Set(selected);
   function reset() {setPage(0);setSelected([]);setEdit(undefined);setError('');setNotice('');}
@@ -168,7 +168,7 @@ export function DeckManager({game,review,changed}:{
             <option key={v} value={v}>{label}</option>)}
         </select></label>
       </div>
-      <label>Cerca per soggetto<input type="search" value={query} placeholder="Soluzione o categoria"
+      <label>Cerca per soggetto<input type="search" value={query} placeholder={game==='quiz'?'Domanda, risposta o categoria':'Soluzione o categoria'}
         onChange={e=>{reset();setQuery(e.target.value);}}/></label>
       <div className="button-row deck-found">
         <strong>{matches.length} di {all.length} {all.length===1?'carta':'carte'}</strong>
@@ -199,7 +199,7 @@ export function DeckManager({game,review,changed}:{
             <label className="deck-select">
               <input type="checkbox" aria-label={title} checked={checked.has(c.id)}
                 onChange={e=>setSelected(e.target.checked?[...selected,c.id]:selected.filter(id=>id!==c.id))}/>
-              <span><strong>{c.answer||title}</strong>
+              <span>{c.prompt && <span className="deck-question">{c.prompt}</span>}<strong>{c.answer||title}</strong>
                 <small>{c.deck} · {origins[c.origin]} · {c.scope==='global'?'Condivisa':c.scope==='room'?'Solo per la partita':'Privata'}</small>
                 <small>{states[c.state]} · Utilizzi {c.uses}{c.difficulty>0?' · Difficoltà '+c.difficulty:''}</small>
               </span>

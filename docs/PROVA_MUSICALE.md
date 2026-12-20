@@ -6,13 +6,13 @@ Le fonti disponibili sono **Catalogo del lettore**, **Archivio canzoni approvate
 
 ## Giocare con le schede già pronte
 
-1. Apri **Carte e archivi → Canzoni** e prepara il lotto. Puoi specificare un tema, un genere, un decennio e la difficoltà. Se lasci le scelte miste, il server alterna le richieste a ChatGPT tra generi, periodi dagli anni Cinquanta a oggi e livelli di difficoltà.
-2. Controlla un campione di schede, per esempio tre o quattro. Dopo la prima approvazione puoi usare **Approva le restanti** senza vedere i titoli. Durante la generazione la scelta copre anche le nuove carte dello stesso lotto. Le carte ritirate o salvate in bozza dopo una modifica restano escluse. Puoi tornare alla revisione manuale. Pausa, errore, fine lotto e riavvio azzerano la scelta. Il testo e le curiosità generati possono contenere errori.
+1. In **Carte e archivi → Canzoni** apri un nuovo lotto. Imposta tema, pubblico, eventuale genere e decennio. Scegli la difficoltà fissa o le percentuali per quella mista. Premi **Aggiungi alla coda**. L’elenco mostra subito titolo e artista.
+2. Verifica gli indizi e le curiosità. Puoi approvare una scheda alla volta oppure scegliere l’[approvazione a fine coda](../README.md#approvazione-a-fine-coda). **Selettiva** lascia il brano in bozza se mancano sia la corrispondenza esatta nel catalogo Amazon Music sia la conferma manuale. **Automatica** può approvare anche i brani privi di verifica musicale. Le schede ritirate, rigenerate o modificate in bozza richiedono sempre una decisione individuale.
 3. Per giocare senza audio scegli la prova dei personaggi con **Canzoni dagli indizi**. Si indovina il titolo, con un massimo di cinque punti al primo indizio e un punto all’ultimo. La prenotazione ferma la rivelazione. Artista e curiosità appaiono alla soluzione.
 4. Per l’ascolto scegli **Indovina la canzone → Archivio canzoni approvate**, un lettore e il consenso alla riproduzione. Con un lettore locale serve un file autorizzato di durata sufficiente con titolo e artista corrispondenti. Per Echo basta una scheda approvata. Il controllo preventivo di titolo e artista su Amazon Music è facoltativo.
 5. Le due opzioni si possono combinare sul tabellone. Servono abbastanza brani distinti per i turni programmati.
 
-La preparazione non invia comandi a Echo. La ricerca automatica è disattivata per impostazione predefinita e richiede [accesso specifico al catalogo Amazon Music](AMAZON_CATALOGO.md). Puoi aprire **Cerca su Amazon Music** dalla scheda e confermare personalmente la corrispondenza. Modificare titolo o artista invalida la verifica precedente. Il risultato della ricerca non garantisce la versione scelta da Alexa al momento della riproduzione.
+La preparazione non invia comandi a Echo. La ricerca automatica è disattivata per impostazione predefinita e richiede [accesso specifico al catalogo Amazon Music](AMAZON_CATALOGO.md). Apri **Verifica Amazon Music (facoltativa)** nella scheda. Se il catalogo è configurato, usa **Verifica senza riprodurre**. Puoi anche scegliere **Cerca su Amazon Music** e, dopo aver controllato titolo e artista, spuntare la casella e premere **Conferma verifica manuale**. Modificare titolo o artista invalida la verifica precedente. Il risultato della ricerca non garantisce la versione scelta da Alexa al momento della riproduzione.
 
 ### Se Alexa trova un altro brano
 

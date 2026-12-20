@@ -85,7 +85,8 @@ public sealed partial class Rooms
             SELECT origin||':'||id,origin,deck,state,revision,plays,scope,difficulty,
                 CASE WHEN $4 THEN coalesce(body->>'answer',body->>'name',concat_ws(' · ',body->>'title',body->>'artist')) END,
                 CASE WHEN $4 THEN coalesce(category,'') END,
-                CASE WHEN $5 THEN body::text END
+                CASE WHEN $5 THEN body::text END,
+                CASE WHEN $4 AND game='quiz' THEN body->>'prompt' END
             FROM deck_entries WHERE (room_id IS NULL OR room_id=$7) AND owner_id=$1 AND game=$2 AND ($3='' OR origin||':'||id=$3)
                 AND (cardinality($6::text[])=0 OR origin||':'||id=ANY($6))
             ORDER BY deck,origin,id
@@ -98,6 +99,7 @@ public sealed partial class Rooms
                     item["answer"]=r.GetString(8);
                     item["category"]=r.GetString(9);
                     if(!labelsOnly) item["card"]=JsonNode.Parse(r.GetString(10));
+                    else if(!r.IsDBNull(11)) item["prompt"]=r.GetString(11);
                 }
                 return item;
             },actor.Id,game,cardId,reveal,reveal && !labelsOnly,ids??Array.Empty<string>(),room);

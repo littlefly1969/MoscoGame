@@ -87,7 +87,7 @@ async function run() {
     await jobs.nth(2).waitFor();
     await jobButton(2,'Modifica').click();
     await jobs.nth(2).getByLabel('Nome del mazzo').fill('Copia di prova');
-    await jobs.nth(2).getByLabel('Difficoltà',{exact:true}).selectOption('0');
+    await jobs.nth(2).getByRole('combobox',{name:'Difficoltà',exact:true}).selectOption('0');
     await jobs.nth(2).getByLabel('Facile %').fill('45');
     await jobs.nth(2).getByLabel('Difficile %').fill('10');
     await jobButton(2,'Salva modifiche').click();
@@ -163,7 +163,7 @@ async function run() {
     await button('Conferma approvazione').click();
     await approval.getByText(/Carte approvate ora · 6/).waitFor();
     assert.deepEqual((await snapshot()).batches.map(job=>job.approved),[6,1]);
-    await approval.getByLabel('Applica a').selectOption(queued[1].id);
+    await approval.getByRole('combobox',{name:'Applica a',exact:true}).selectOption(queued[1].id);
     await mode('Automatica').check();
     await approval.getByText(/Da approvare ora · 3/).waitFor();
     await button('Conferma approvazione').click();
@@ -209,6 +209,7 @@ async function run() {
     await button('Sposta selezione').click();
     await page.getByText('Carte spostate · Le stelle',{exact:true}).waitFor();
     assert.ok((await quizDecks()).some(d=>d.name==='Le stelle' && d.count===1));
+    await page.getByText(quiz[1].prompt,{exact:true}).waitFor();
     await page.getByText(quiz[1].answer,{exact:true}).waitFor();
     assert.equal(await button('Mostra soluzioni').count(),0);
     await fits();

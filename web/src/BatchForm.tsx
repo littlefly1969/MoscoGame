@@ -146,8 +146,8 @@ export function BatchForm({kind,canPublish,busy,decks,defaults,initial,save,canc
       {sketch && <label className="check-label"><input type="checkbox" name="blindReview" defaultChecked={initial?.blindReview}/>
         Fai riconoscere il disegno al modello durante il controllo AI. Servono un modello e un collegamento che accettano immagini.</label>}
       {people && <p className="hint">Foto da Wikipedia e Wikimedia Commons. Per ogni personaggio puoi scegliere fra cinque proposte o caricare una foto. La verifica della foto e del consenso resta manuale.</p>}
-      {prepared && <p className="hint">Senza un nome, il mazzo sarà «{song?'Canzoni':'Carte preparate'}». Per limitare i duplicati, il modello riceve anche
-        {song?' i titoli e gli artisti recenti.':kind==='quiz'?' le domande recenti.':' i soggetti recenti.'}</p>}
+      {prepared && <p className="hint">Senza un nome, il mazzo sarà «{song?'Canzoni':'Carte preparate'}».</p>}
+      <p className="hint">Per evitare doppioni, ChatGPT riceve una sintesi delle carte del gioco, incluse le soluzioni.</p>
       <p className="hint">Da 1 a 1.000 carte per lotto. Il server usa il tuo piano ChatGPT e può richiedere sostituzioni per scarti e duplicati.
         Puoi chiudere la regia. Se usi il connettore locale, lascialo acceso.</p>
       {!chat?.online && <p className="hint">Controlla il collegamento in Configurazione AI per avviare la generazione.</p>}

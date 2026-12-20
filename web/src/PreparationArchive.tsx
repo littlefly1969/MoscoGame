@@ -15,7 +15,7 @@ type Batch = {
 };
 type Item = {
   id: string; batch: string; state: 'draft' | 'approved'; revision: number; ordinal: number;
-  difficulty: number; genre: string; decade: number; amazonStatus: string; answer:string; deck: string;
+  difficulty: number; genre: string; decade: number; amazonStatus: string; answer:string; prompt?:string; deck: string;
 };
 type Archive = { canPublish: boolean; amazonConfigured: boolean; batches: Batch[]; cards: Item[] };
 type TextCard = {
@@ -258,7 +258,7 @@ function ArchivePanel({kind,view='all',initialCard='',initialBatch,onChange}: Pr
   const items = data?.cards.filter(c=>c.batch===lot)??[];
   const approved = data?.cards.filter(c=>c.state==='approved')??[];
   const cards = (data?.cards??[]).filter(c=>(!lot || c.batch===lot) && (!filter || filter===c.state)
-    && c.answer.toLocaleLowerCase('it').includes(search.trim().toLocaleLowerCase('it')) && (!deck || deck===c.deck)
+    && [c.prompt,c.answer].join(' ').toLocaleLowerCase('it').includes(search.trim().toLocaleLowerCase('it')) && (!deck || deck===c.deck)
     && (!level || c.difficulty===Number(level)) && (!genre || genre===c.genre) && (!decade || c.decade===Number(decade)));
   if (lot) cards.sort((a,b)=>a.ordinal-b.ordinal);
   const current = cards.find(c=>c.id===selected)??cards.find(c=>c.state==='draft')??cards[0];
@@ -327,13 +327,13 @@ function ArchivePanel({kind,view='all',initialCard='',initialBatch,onChange}: Pr
           <button type="button" className={btn} disabled={busy} onClick={()=>{reset();setLot('');setFilter('draft');}}>
             Mostra tutte le bozze ({drafts})</button>
         </div>}
-        <label>Cerca nella soluzione<input type="search" value={search} disabled={busy}
+        <label>{kind==='quiz'?'Cerca nella domanda o nella risposta':'Cerca nella soluzione'}<input type="search" value={search} disabled={busy}
           onChange={event=>{setSelected('');setSearch(event.target.value);}}/></label>
         {current ? <>
           <label>Carte trovate · {cards.length}<select value={current.id} disabled={busy}
             onChange={event=>{setSelected(event.target.value);}}>
             {cards.map(c=><option key={c.id} value={c.id}>
-              {c.answer} · {!lot?'Lotto '+(data.batches.findIndex(b=>b.id===c.batch)+1)+' · ':''}Carta n. {c.ordinal}
+              {c.prompt && c.prompt+' · '}{c.answer} · {!lot?'Lotto '+(data.batches.findIndex(b=>b.id===c.batch)+1)+' · ':''}Carta n. {c.ordinal}
               {' · '+(c.state==='draft'?'Da approvare':'Approvata')+' · '+levels[c.difficulty]}
               {song && verifiedOnAmazon(c.amazonStatus) && ' · Verificata'}
             </option>)}

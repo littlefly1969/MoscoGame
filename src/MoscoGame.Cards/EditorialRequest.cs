@@ -63,10 +63,26 @@ public sealed record EditorialRequest(string[] Memory, string[] Topics, int Plan
             throw new InvalidOperationException("Piano editoriale non valido.");
 
         var known = new HashSet<string>();
+        // Older and imported quizzes have only a prompt and an answer. Require
+        // both the other entity and the relation, never just a shared answer.
+        var oldQuestions = new Dictionary<string, List<string>>();
         foreach (var entry in Memory)
         {
             if (Parts(entry) is {} p) known.Add(Identity(game, p[0], p[2]));
+            else if (game == "quiz" && entry.Split('|', StringSplitOptions.TrimEntries) is [var prompt, var solution])
+            {
+                var key = PersonSheet.Key(solution);
+                if (!oldQuestions.TryGetValue(key, out var questions)) oldQuestions[key] = questions = [];
+                questions.Add(" " + CardValidation.Normalize(prompt) + " ");
+            }
             else known.Add(PersonSheet.Key(entry));
+        }
+        bool AlreadyAsked(string solution, string other, string relation)
+        {
+            if (!oldQuestions.TryGetValue(PersonSheet.Key(solution), out var questions)) return false;
+            var subject = " " + CardValidation.Normalize(other) + " ";
+            var fact = CardValidation.Normalize(relation);
+            return fact.Length >= 4 && questions.Any(q => q.Contains(subject) && q.Contains(" " + fact + " "));
         }
         var result = new List<string>();
         var answers = new HashSet<string>();
@@ -77,7 +93,8 @@ public sealed record EditorialRequest(string[] Memory, string[] Topics, int Plan
             var key = PersonSheet.Key(p[2]);
             if (summary.Length > MaxSummary || p[2].Length > (game switch
                 { "people" or "sketch" => 80, "songbook" => 100, _ => 160 }) ||
-                known.Contains(key) || !known.Add(Identity(game, p[0], p[2])) ||
+                known.Contains(key) || AlreadyAsked(p[0], p[2], p[1]) || AlreadyAsked(p[2], p[0], p[1]) ||
+                !known.Add(Identity(game, p[0], p[2])) ||
                 game != "songbook" && !answers.Add(key)) continue;
             result.Add(summary);
         }

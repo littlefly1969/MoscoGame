@@ -40,6 +40,8 @@ for _ in {1..100}; do if [[ -S "$MOSCO_PLAN_SOCKET" ]]; then break; fi; sleep .1
 [[ -S "$MOSCO_PLAN_SOCKET" ]] || { cat "$tmp/worker.log"; exit 1; }
 export MOSCO_KNOWN_PROXIES='' MOSCO_MORPH_CPUS='' MOSCO_FACES_SOCKET="$tmp/photos-test.sock"
 start_api
+# Check the complete batch workflow with a fresh account before restart fixtures.
+if [[ "${MOSCO_BROWSER_TEST:-0}" == 1 ]]; then node tests/browser/preparation.cjs; fi
 # Independent scenarios use different accounts. Report all failures together
 # while keeping startup, restart checkpoints and proxy checks fail-fast.
 failures=()
@@ -93,7 +95,7 @@ suite --verify-checkpoint "$tmp/checkpoint.json"
 python3 -B tests/integration/sketches.py --ca-file "$tmp/localhost.pem" --verify-restart "$tmp/sketch-test.json"
 python3 -B tests/integration/concurrency.py --ca-file "$tmp/localhost.pem"
 if [[ "${MOSCO_BROWSER_TEST:-0}" == 1 ]]; then
-  for check in smoke board words drawing organizer song profile morph-archive people sketches labs wake preparation; do
+  for check in smoke board words drawing organizer song profile morph-archive people sketches labs wake; do
     scenario "browser/$check" node "tests/browser/$check.cjs"
   done
 fi

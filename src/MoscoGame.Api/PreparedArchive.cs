@@ -78,13 +78,14 @@ public sealed partial class Rooms
         var cards=await db.Rows("""
             SELECT c.id,c.batch_id,c.state,c.revision,c.ordinal,c.difficulty,c.genre,c.decade,coalesce(c.amazon->>'status',''),
                 c.needs_review,coalesce(nullif(c.deck,''),CASE WHEN c.kind='song' THEN 'Canzoni' ELSE 'Carte preparate' END),
-                CASE WHEN $3 THEN coalesce(c.card->>'answer',concat_ws(' · ',c.card->>'title',c.card->>'artist')) END
+                CASE WHEN $3 THEN coalesce(c.card->>'answer',concat_ws(' · ',c.card->>'title',c.card->>'artist')) END,
+                CASE WHEN $3 AND c.kind='quiz' THEN c.card->>'prompt' END
             FROM prepared_cards c JOIN prepared_batches b ON b.id=c.batch_id
             WHERE c.owner_id=$1 AND c.kind=$2 ORDER BY b.created DESC,c.ordinal
             """,r=>new {id=r.GetString(0),batch=r.GetString(1),state=r.GetString(2),revision=r.GetInt32(3),
                 ordinal=r.GetInt32(4),difficulty=r.GetInt32(5),genre=r.GetString(6),decade=r.GetInt32(7),
                 amazonStatus=r.GetString(8),@protected=r.GetBoolean(9),deck=r.GetString(10),
-                answer=r.IsDBNull(11)?null:r.GetString(11)},actor.Id,kind,reveal);
+                answer=r.IsDBNull(11)?null:r.GetString(11),prompt=r.IsDBNull(12)?null:r.GetString(12)},actor.Id,kind,reveal);
         var activeKind=await db.Scalar("""
             SELECT kind FROM prepared_batches WHERE owner_id=$1 AND state='running' LIMIT 1
             """,actor.Id);

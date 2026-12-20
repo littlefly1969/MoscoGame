@@ -130,7 +130,7 @@ Apri MoscoGame via HTTPS e scegli **Installa MoscoGame**. Su iPhone usa Safari, 
 
 ### Avvio delle prove di squadra
 
-In **Parole vietate**, **Disegno**, **Mimo** e **Lettura delle labbra**, il server prepara una carta e attende. Solo il telefono destinato all’esecutore mostra **Avvia**. Quando lo preme, la carta si scopre e parte il tempo. Sul tabellone automatico si arriva a questo passaggio dopo le conferme dei telefoni ufficiali e il conto alla rovescia. In manuale basta la preparazione da parte della regia. Per Parole vietate **Avvia** serve solo alla prima carta del turno.
+In **Parole vietate**, **Disegno**, **Mimo** e **Lettura delle labbra**, il server prepara una carta e attende. Nelle istruzioni seguenti, con **Solo regia** è l’organizzatore a premere i comandi dei capisquadra e dei telefoni ufficiali. Per le prove di squadra segui le indicazioni su [come passare il telefono](#passare-il-telefono-per-una-prova-di-squadra). Solo il telefono destinato all’esecutore mostra **Avvia**. Quando lo preme, la carta si scopre e parte il tempo. Sul tabellone automatico si arriva a questo passaggio dopo le conferme dei telefoni ufficiali e il conto alla rovescia. In manuale basta la preparazione da parte della regia. Per Parole vietate **Avvia** serve solo alla prima carta del turno.
 
 ### Disegno
 
@@ -200,7 +200,7 @@ Il server conserva le bozze valide di ogni gruppo. Dopo tre tentativi consecutiv
 
 Ogni nuova carta nasce in bozza. Puoi controllarla subito con **Rivedi carte**. Per approvare in blocco, attendi che tutti i lotti della stessa coda siano completati, parziali o fermati. Riprendi o ferma gli eventuali lotti in pausa.
 
-In **Coda di generazione → Cronologia** scegli la **Coda conclusa**. Con **Applica a** seleziona tutta la coda o un lotto. Il riepilogo mostra carte richieste, generate, approvate, in bozza e segnalate. Apri **Segnalazioni** per leggere i motivi e passare alla singola carta.
+In **Coda di generazione → Cronologia** scegli la **Coda conclusa**. Con **Applica a** seleziona tutta la coda o un lotto. Il riepilogo mostra carte richieste, generate, approvate, in bozza e segnalate. In **Segnalazioni** leggi i motivi e seleziona la soluzione per passare alla singola carta.
 
 | Scelta | Effetto dopo la conferma |
 | --- | --- |
@@ -208,7 +208,7 @@ In **Coda di generazione → Cronologia** scegli la **Coda conclusa**. Con **App
 | Automatica | Approva tutte le bozze idonee, comprese quelle con espressioni di incertezza o senza conferma del brano su Amazon Music. |
 | Selettiva | Approva le bozze idonee prive di segnalazioni e lascia le altre alla revisione manuale. |
 
-La scelta vale solo per i risultati esaminati. Se cambiano, premi **Aggiorna riepilogo**. Le carte modificate in bozza, ritirate o rigenerate e i disegni dei lotti fermati richiedono una decisione individuale. I controlli di validità, duplicati e permessi restano attivi. Per i [personaggi con foto](docs/MORPHING.md#preparare-un-lotto-di-personaggi) scegli e verifica sempre il ritratto e conferma i diritti. Le segnalazioni sul testo sono indicative e possono sfuggire errori di fatto.
+La scelta vale solo per i risultati esaminati. Se cambiano, premi **Aggiorna riepilogo**. Le carte modificate in bozza, ritirate o rigenerate e i disegni dei lotti fermati richiedono una decisione individuale. I controlli di validità, duplicati e permessi restano attivi. Per i [personaggi con foto](docs/MORPHING.md#preparare-un-lotto-di-personaggi) scegli e verifica sempre il ritratto e conferma i diritti. La ricerca di espressioni dubbie non verifica i fatti. Controlla le risposte prima di usare il mazzo.
 
 Per rimuovere un lotto testuale, musicale o di disegni concluso, parziale o fermato senza approvazioni, selezionalo nel filtro **Lotto** e premi **Elimina lotto**. La conferma elimina definitivamente anche le bozze escluse dai filtri. Termina prima gli eventuali ridisegni.
 

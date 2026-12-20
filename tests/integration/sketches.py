@@ -16,12 +16,12 @@ def exercise(case, checkpoint=None):
     def post(path, body, status=200, user=owner):
         return case.expect(user.request("POST", root+path, body), status)
 
-    def wait(read):
-        for _ in range(120):
+    def wait(read, interval=.1):
+        for _ in range(round(12 / interval)):
             value = read()
             if value:
                 return value
-            time.sleep(.1)
+            time.sleep(interval)
         raise AssertionError("Timeout waiting for sketch state")
 
     link = Connector(case, owner)
@@ -38,7 +38,9 @@ def exercise(case, checkpoint=None):
     ink = [[0,7,130,245,200,45,450,50,550,241],[0,6,550,241,130,245],
            [1,6,318,235,65,41,0],[2,5,392,248,354,375]]
     def propose(answer, lines=ink, code=200):
-        job = wait(link.poll)
+        # The worker runs every two seconds. Leave room for results within the
+        # connector’s 300 requests per minute, even on a fast loopback network.
+        job = wait(link.poll, interval=.25)
         case.assertEqual(job["game"],"sketch")
         case.assertEqual(job["sketch"]["model"],MODEL)
         link.result(job, dict(game="sketch",answer=answer,variants=[],ink=lines,review="Indizi graduali."),code)
@@ -255,12 +257,14 @@ def exercise(case, checkpoint=None):
     case.assertEqual(drawings()["Castagna"]["state"],"draft")
     post(approve,revision(),409)
     post(prefix+"delete",revision(),409)
+    # Polling claims a pending job. Refresh the connector before queuing it.
+    if checkpoint:
+        case.assertIsNone(link.poll())
     fresh=post("",{**options,"target":2})["id"]
     case.assertFalse(next(b for b in get()["batches"] if b["id"]==fresh)["autoApprove"])
     if checkpoint:
         # Keep a live opt-in across the CI server stop. The approved card must
         # survive in PostgreSQL while the permission to approve new cards ends.
-        link.poll()
         propose("Nuvola")
         wait(lambda:get()["batches"][0]["produced"]==1)
         batch_id=fresh

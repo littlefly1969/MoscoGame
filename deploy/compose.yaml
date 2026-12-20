@@ -64,6 +64,22 @@ services:
       timeout: 2s
       retries: 12
     restart: unless-stopped
+  tv-sign:
+    profiles: [tools]
+    image: ${MOSCO_IMAGE:?Usare bash run.sh}
+    entrypoint: ["bash", "/opt/mosco-tv/sign-release.sh"]
+    environment:
+      GAME_HOST: ${GAME_HOST:?Missing host}
+    network_mode: none
+    volumes:
+      - tv-key:/var/lib/mosco-tv-key
+      - tv-public:/var/lib/mosco-tv
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,noexec,nosuid,nodev,size=32m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
   game:
     extends:
       file: transport-${MOSCO_TRANSPORT:-tls}.yaml
@@ -73,6 +89,7 @@ services:
     volumes:
       - plan-socket:/run/mosco-ai:ro
       - faces-socket:/run/mosco-faces:ro
+      - tv-public:/var/lib/mosco-tv:ro
       - ./amazon-token:/run/mosco-amazon:ro
     depends_on:
       database:
@@ -111,6 +128,8 @@ networks:
         - subnet: "${MOSCO_NET:-172.30.78}.0/24"
           gateway: "${MOSCO_NET:-172.30.78}.1"
 volumes:
+  tv-key:
+  tv-public:
   faces-socket:
   plan-socket:
   plan-data:

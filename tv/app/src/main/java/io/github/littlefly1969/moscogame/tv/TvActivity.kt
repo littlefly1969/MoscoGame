@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -17,6 +18,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 
 class TvActivity : Activity() {
+    private val updates by lazy { TvUpdates(this, ::openDisplay) }
     private val origin = TvOrigin(BuildConfig.TV_ORIGIN)
     private lateinit var screen: FrameLayout
     private lateinit var statusPanel: View
@@ -42,14 +44,27 @@ class TvActivity : Activity() {
     override fun onStart() {
         super.onStart()
         openDisplay()
+        updates.start()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode != KeyEvent.KEYCODE_MENU) return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) updates.showMenu()
+        return true
     }
 
     override fun onStop() {
+        updates.stop()
         super.onStop()
         if (webView != null) {
             CookieManager.getInstance().flush()
         }
         closeDisplay()
+    }
+
+    override fun onDestroy() {
+        updates.close()
+        super.onDestroy()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

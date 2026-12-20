@@ -143,3 +143,9 @@ Per Nginx verificare che la regola distribuita dal pacchetto includa `/var/log/n
 
 Le sole fonti automatiche dei [ritratti](../docs/MORPHING.md) sono Wikipedia (italiano e inglese) e Wikimedia Commons. Servono connessioni HTTPS in uscita verso it.wikipedia.org, en.wikipedia.org, commons.wikimedia.org e upload.wikimedia.org. Nessuna credenziale del gioco viene inviata. I metadati indicizzati possono essere obsoleti. Verifica identità, autore, licenza e condizioni sulla pagina originale prima di approvare. Con **Riprova dalla prima pagina** si riavvia la ricerca della foto mantenendo la scheda, senza richiamare ChatGPT.
 
+
+## Aggiornamenti Fire TV
+
+Il pacchetto ufficiale include la release TV per `moscogame.littlefly.it`. Quando `GAME_HOST` corrisponde, `bash deploy/run.sh` firma e pubblica `/tv.apk` e `/tv.txt`. Per un altro dominio compilare la TV con l’origine corretta nel workflow. L’APK è pubblico e non contiene credenziali. Il collegamento alla partita richiede sempre l’abbinamento.
+
+Conserva il volume privato `moscogame-server_tv-key` anche in caso di migrazione. Contiene l’identità di firma delle installazioni esistenti. Il server web ha accesso solo in lettura a `tv-public`. La perdita della chiave impedisce futuri aggiornamenti compatibili. Il ripristino delle carte non tocca questi volumi. Per verificare la distribuzione apri `https://moscogame.littlefly.it/tv.txt` e controlla che mostri versione e SHA-256. Vedi la [guida TV](../tv/README.md).

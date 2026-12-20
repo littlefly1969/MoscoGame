@@ -47,7 +47,12 @@ COPY src/MoscoGame.Api/search.py src/MoscoGame.Api/check_search.py src/MoscoGame
 RUN /opt/faces/bin/python -I /opt/faces/search.py --check
 
 FROM noble
-RUN sh /tmp/install-ubuntu.sh python3 libglib2.0-0t64 libgomp1
+RUN sh /tmp/install-ubuntu.sh python3 libglib2.0-0t64 libgomp1 apksigner default-jre-headless
+# Only the unsigned, aligned release and public metadata enter the image.
+COPY tv/sign-release.sh tv/release/ /opt/mosco-tv/
+RUN mkdir -p /var/lib/mosco-tv /var/lib/mosco-tv-key && \
+    chown "$APP_UID" /var/lib/mosco-tv /var/lib/mosco-tv-key && \
+    chmod 700 /var/lib/mosco-tv /var/lib/mosco-tv-key
 COPY --from=faces /opt/faces /opt/faces
 RUN /opt/faces/bin/python -I /opt/faces/search.py --check && /opt/faces/bin/python -I /opt/faces/check_search.py
 LABEL org.opencontainers.image.source="https://github.com/littlefly1969/MoscoGame"

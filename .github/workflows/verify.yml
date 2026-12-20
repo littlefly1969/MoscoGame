@@ -42,6 +42,7 @@ jobs:
           npm test
           node index.mjs --help
   platform:
+    needs: tv
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
@@ -87,6 +88,11 @@ jobs:
         env:
           MOSCO_BROWSER_TEST: '1'
           ConnectionStrings__Postgres: Host=127.0.0.1;Database=test;Username=postgres;Password=disposable-local-ci;SSL Mode=Disable
+      - uses: actions/download-artifact@v4
+        with:
+          name: MoscoGame-TV-unsigned
+          path: tv/release
+      - run: test -s tv/release/tv.apk && test -s tv/release/version.txt && test -s tv/release/host
       - name: Verify container startup with a disposable HTTPS certificate
         run: |
           bash scripts/prepare-local.sh
@@ -135,6 +141,26 @@ jobs:
       - run: gradle -p tv :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
         env:
           MOSCOGAME_TV_ORIGIN: ${{ inputs.tv_origin || 'https://game.example.org' }}
+      - name: Build unsigned Fire TV package for the server
+        env:
+          MOSCOGAME_TV_ORIGIN: https://moscogame.littlefly.it
+        run: |
+          gradle -p tv :app:lintRelease :app:assembleRelease
+          mkdir -p tv/release
+          tools="$ANDROID_HOME/build-tools/34.0.0"
+          "$tools/zipalign" -f 4 tv/app/build/outputs/apk/release/app-release-unsigned.apk tv/release/tv.apk
+          "$tools/aapt" dump badging tv/release/tv.apk > "$RUNNER_TEMP/tv.txt"
+          grep -F "package: name='io.github.littlefly1969.moscogame.tv'" "$RUNNER_TEMP/tv.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/tv.txt"; then exit 1; fi
+          sed -nE "s/^package: .*versionCode='([0-9]+)'.*/\1/p" "$RUNNER_TEMP/tv.txt" > tv/release/version.txt
+          grep -xE '[1-9][0-9]*' tv/release/version.txt
+          echo "${MOSCOGAME_TV_ORIGIN#https://}" > tv/release/host
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MoscoGame-TV-unsigned
+          path: tv/release
+          if-no-files-found: error
+          retention-days: 1
       - name: Check optional private CA for a LAN debug build
         if: github.event_name != 'workflow_dispatch'
         env:

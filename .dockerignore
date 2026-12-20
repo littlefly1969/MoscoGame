@@ -34,3 +34,12 @@ deploy/**
 
 !deploy/reset-content.sql
 !deploy/reset-content.sh
+!tv/
+tv/**
+!tv/sign-release.sh
+!tv/release/
+tv/release/**
+!tv/release/.gitkeep
+!tv/release/tv.apk
+!tv/release/version.txt
+!tv/release/host

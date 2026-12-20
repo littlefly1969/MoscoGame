@@ -54,6 +54,7 @@ function Overview({data,go}:{data:Summary[];go:Go}) {
     (filter==='all'||filter==='review'&&d.draft||filter==='empty'&&!d.approved||filter==='active'&&d.approved)&&
     [games[d.game].title,d.game==='person'?'Personaggi Morphing':'',d.game==='music'?'canzoni musica brani indizi':'',...d.decks.map(x=>x.name)]
       .some(v=>v.toLocaleLowerCase('it').includes(term)));
+  const portraits=data.find(row=>row.game==='morph')?.approved??0;
   const totals=(key:'approved'|'draft'|'pending')=>data.reduce((sum,d)=>d.game==='morph'?sum:sum+d[key],0);
   return <section className="stack">
     <div className="deck-metrics">
@@ -87,6 +88,7 @@ function Overview({data,go}:{data:Summary[];go:Go}) {
           </div>
           <div className="deck-counts">
             <span><b>{approved}</b> {available(approved)}</span>
+            {game==='person' && approved>0 && <span>di cui <b>{portraits}</b> con foto per il Morphing</span>}
             {shared>0 && <span>di cui <b>{shared}</b> {shared===1?'condivisa':'condivise'}</span>}
             {draft>0 && <span className="deck-highlight"><b>{draft}</b> da approvare</span>}
             {!!row.peopleDraft && <span>di cui <b>{row.peopleDraft}</b> dai lotti con foto</span>}
@@ -116,6 +118,7 @@ function Prepare({game,review,changed,go,initialCard,initialBatch,verifySongs}: 
   if(game==='sketch') return <SketchArchive view={view} initialBatch={initialBatch} initialCard={initialCard} changed={changed}/>;
   return <div className="stack">
     {game==='person' && <div className="button-row">
+      <strong>Archivio dei vecchi lotti con soli indizi</strong>
       <button className={chip} onClick={()=>go('people')}>Lotti personaggi con foto</button>
     </div>}
     <PreparationArchive verifySongs={verifySongs} kind={game==='music'?'song':game} view={view} initialBatch={initialBatch} onChange={changed} initialCard={initialCard}/>
@@ -144,6 +147,9 @@ export function Decks({navigate,url}:{navigate:(to:string)=>void;url:URL}) {
     const choice=gamePage(view)?'/'+(id??game):id?'/'+id:'';
     navigate('/archivi'+choice+(view==='overview'?'':'?view='+view)+(card?'&card='+encodeURIComponent(card):''));
   };
+  // Sidebar navigation always opens the general generator, even from an
+  // old character URL. A specific "Prepara carte" action opens photo review.
+  const section=(key:Page)=>go(key,key==='generate' && isCharacter(game)?'quiz':undefined);
   const tracks=page==='overview'||gamePage(page);
   useEffect(()=>{
     if(!tracks) return;
@@ -172,13 +178,13 @@ export function Decks({navigate,url}:{navigate:(to:string)=>void;url:URL}) {
     <div className="deck-layout">
       <nav className="deck-nav" aria-label="Carte e archivi">
         <label className="deck-mobile-menu">Sezione
-          <select value={page} onChange={e=>go(e.target.value as Page)}>
+          <select value={page} onChange={e=>section(e.target.value as Page)}>
             {sections.map(([key,title])=><option key={key} value={key}>{title}</option>)}
           </select>
         </label>
         <div className="deck-links">
           {sections.map(([key,title,Icon])=><button type="button" key={key}
-            aria-current={page===key?'page':undefined} onClick={()=>go(key)}>
+            aria-current={page===key?'page':undefined} onClick={()=>section(key)}>
             <Icon size={18} aria-hidden="true"/>{title}
           </button>)}
         </div>
@@ -187,7 +193,7 @@ export function Decks({navigate,url}:{navigate:(to:string)=>void;url:URL}) {
         <div className="section-heading">
           <h2>{heading}</h2>
           {gamePage(page) && <label className="deck-game-picker"><span className="visually-hidden">Gioco</span>
-            <select value={game} onChange={e=>go(page,e.target.value as Game)}><GameOptions generation={page==='generate'}/></select>
+            <select value={game} onChange={e=>go(page,e.target.value as Game)}><GameOptions generation={page==='generate'} review={page==='review'}/></select>
           </label>}
         </div>
         {tracks && error && <Notice error>{error}</Notice>}
@@ -210,9 +216,8 @@ export function Decks({navigate,url}:{navigate:(to:string)=>void;url:URL}) {
             </small>}
             <div className="button-row">
               {page!=='generate' && <button className={chip} onClick={()=>go('generate')}>Prepara carte</button>}
-              {page!=='review' && <button className={chip} onClick={()=>go('review')}>Rivedi carte</button>}
+              {page!=='review' && <button className={chip} onClick={()=>go(isCharacter(game)?'people':'review')}>Rivedi carte</button>}
               {page!=='manage' && <button className={chip} onClick={()=>go('manage')}>Gestisci mazzi</button>}
-              {(game==='person'||game==='morph') && page==='manage' && <button className={chip} onClick={()=>go('people')}>Personaggi con foto</button>}
             </div>
           </div>
           {page==='manage'?<DeckManager game={game} key={game} changed={refresh} review={(origin,id)=>
@@ -226,7 +231,7 @@ export function Decks({navigate,url}:{navigate:(to:string)=>void;url:URL}) {
             <button className={chip} onClick={()=>go('manage','person')}>Mazzi dei personaggi</button>
             <button className={chip} onClick={()=>go('review','person')}>Vecchi lotti con soli indizi</button>
           </div>
-          <PersonBatches key={initialCard+initialBatch+view+url.search} expanded initialCard={initialCard} initialBatch={initialBatch}
+          <PersonBatches key={url.search} expanded initialCard={initialCard} initialBatch={initialBatch}
             generate={view==='generate'||url.searchParams.get('new')==='1'}/>
         </>}
         {page==='ai' && <PersonalChat/>}

@@ -144,13 +144,14 @@ internal sealed class Player(Amazon amazon,Device device)
     }
     // Only resume a stationary, positively identified Amazon track. Check the
     // game again after the second snapshot: someone may have buzzed or paused.
-    private async Task<bool> Recover(Snapshot paused,int target,Func<CancellationToken,Task<int?>>? confirm,CancellationToken ct)
+    private async Task<bool?> Recover(Snapshot paused,int target,Func<CancellationToken,Task<int?>>? confirm,CancellationToken ct)
     {
         if(recoveryUsed || confirm==null || paused.Muted || paused.State!="PAUSED" || paused.Duration-paused.Position<1000 ||
             Math.Abs(paused.Position-target)>1000)return false;
         var current=await confirm(ct);
         ct.ThrowIfCancellationRequested();
-        if(current==null || Math.Abs(paused.Position-current.Value)>1000)return false;
+        if(current==null)return null; // Another command now owns the window.
+        if(Math.Abs(paused.Position-current.Value)>1000)return false;
         recoveryUsed=true;
         await Command("play",ct);
         return true;
@@ -170,10 +171,17 @@ internal sealed class Player(Amazon amazon,Device device)
         var second=await Read(token);
         if(!expected.Same(second)||second.Muted)throw new AlexaFailure("brano o volume cambiato");
         if(OnTime(second))return;
-        if(first.State=="PAUSED" && first.Position==second.Position && await Recover(second,target,confirm,token))
+        if(first.State=="PAUSED" && first.Position==second.Position)
         {
-            await Verify(expected,"PLAYING",second.Position,1450,token);
-            return;
+            var resumed=await Recover(second,target,confirm,token);
+            // A buzz superseded this observation. Let the next poll process
+            // the new command without sending a stale failure or extra pause.
+            if(resumed==null)return;
+            if(resumed.Value)
+            {
+                await Verify(expected,"PLAYING",second.Position,1450,token);
+                return;
+            }
         }
         throw new AlexaFailure("ascolto non confermato");
     }

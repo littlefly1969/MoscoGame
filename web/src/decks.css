@@ -46,6 +46,9 @@
 .deck-context .button-row { margin-top:.35rem; }
 .deck-context .button-outline,.deck-tools .button-outline { border-color:#65587a; }
 .deck-found { justify-content:space-between; }
+.deck-selection { color:var(--mint); font-variant-numeric:tabular-nums; }
+.deck-tools.stack { gap:.45rem; padding:.7rem 1rem; }
+.deck-tools .hint { margin:0; font-size:.8rem; }
 .deck-edit { margin-top:.7rem; }
 .deck-content .portrait-archive.sheet { padding:0; border:0; margin-bottom:0; }
 .deck-content .portrait-archive[open] > summary { margin-bottom:.7rem; }

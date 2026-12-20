@@ -71,7 +71,10 @@ async function run() {
       await page.getByLabel('Carte da approvare').waitFor();
       assert.equal(await panel.count(),0);
     }
-    await page.goto('/archivi/music?view=generate');
+    await page.getByRole('combobox',{name:'Sezione',exact:true}).selectOption('generate');
+    await panel.getByLabel('Numero di carte').waitFor();
+    await page.getByRole('combobox',{name:'Gioco',exact:true}).selectOption('music');
+    await field('Genere').waitFor();
     const picker=page.getByRole('combobox',{name:'Gioco',exact:true});
     assert.equal(await picker.inputValue(),'music');
     assert.equal(await picker.locator('option[value="morph"],option[value="person"]').count(),0);

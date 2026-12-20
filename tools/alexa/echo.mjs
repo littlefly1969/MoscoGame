@@ -80,6 +80,7 @@ export class Echo {
     if (!confirm || this.active.recovered || paused.state !== 'PAUSED' || paused.muted || paused.durationMs - paused.positionMs < 1000 ||
         Math.abs(paused.positionMs - target) > 1000) return false;
     const position = await confirm();
+    if (position === null) return null;
     if (!Number.isSafeInteger(position) || position < 0 || Math.abs(paused.positionMs - position) > 1000) return false;
     this.active.recovered = true;
     await this.send('play');
@@ -102,10 +103,13 @@ export class Echo {
     await sleep(220);
     const second = await read();
     if (playing(second)) return;
-    if (first?.state === 'PAUSED' && first.positionMs === second.positionMs &&
-        await this.recover(second, position, confirm)) {
-      await this.verify(track, 'PLAYING', second.positionMs, 1450);
-      return;
+    if (first?.state === 'PAUSED' && first.positionMs === second.positionMs) {
+      const resumed = await this.recover(second, position, confirm);
+      if (resumed === null) return; // A newer command superseded this observation.
+      if (resumed) {
+        await this.verify(track, 'PLAYING', second.positionMs, 1450);
+        return;
+      }
     }
     throw new Notice('Ascolto non confermato.');
   }

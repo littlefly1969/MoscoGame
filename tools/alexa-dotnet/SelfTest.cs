@@ -211,12 +211,8 @@ internal static class SelfTest
         Assert(reads==0 && resumeCalls==1);
         paused=true;seconds=4;
         // A buzz changes the requested phase before the second poll.
-        try
-        {
-            await player.Apply("listen","recovery",song,4000,ct,_=>Task.FromResult<int?>(null));
-            throw new Exception("Stale resume");
-        }
-        catch(AlexaFailure){Assert(resumeCalls==1 && paused);}
+        var stale=await player.Apply("listen","recovery",song,4000,ct,_=>Task.FromResult<int?>(null));
+        Assert(stale==null && resumeCalls==1 && paused);
         await player.Apply("listen","recovery",song,4000,ct,Confirm);
         Assert(resumeCalls==2 && !paused && reads==1 && sequenceCalls==searches+2);
         await player.ReleaseIdle(ct);

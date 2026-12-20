@@ -187,25 +187,23 @@ export function DeckManager({game,review,changed}:{
         onChange={e=>{reset();setQuery(e.target.value);}}/></label>
       <div className="button-row deck-found">
         <strong>{matches.length} di {all.length} {all.length===1?'carta':'carte'}</strong>
+        <strong className="deck-selection" aria-live="polite">Selezionate · {selected.length}</strong>
         {!!matches.length && <button className={small} onClick={()=>setSelected(
           selected.length===matches.length?[]:matches.map(c=>c.id))}>
           {selected.length===matches.length?'Deseleziona tutte':'Seleziona tutte le filtrate'}</button>}
       </div>
-      {!!selected.length && <div className="stack deck-tools">
-        <strong>Selezionate · {selected.length}</strong>
+      <div className="stack deck-tools">
         <div className="compact-form">
           <label>Mazzo di destinazione<input maxLength={80} list="existing-decks" value={dest}
             onChange={e=>setDest(e.target.value)} placeholder="Nome del mazzo"/></label>
           <datalist id="existing-decks">{names.map(n=><option value={n} key={n}/>)}</datalist>
-          <button className="button button-primary" disabled={!dest.trim()||selected.length>5000} onClick={move}><FolderInput size={17}/>Sposta selezione</button>
-          {game!=='morph' && <button className={small} disabled={selected.length>100} onClick={download}><Download size={16}/>Esporta JSON</button>}
+          <button className="button button-primary" disabled={!selected.length||!dest.trim()||selected.length>5000} onClick={move}><FolderInput size={17}/>Sposta selezione</button>
+          {game!=='morph' && <button className={small} disabled={!selected.length||selected.length>100} onClick={download}><Download size={16}/>Esporta JSON</button>}
         </div>
         {selected.length>5000 && <p className="hint">Sposta al massimo 5.000 carte per volta.</p>}
-        {game!=='morph' && <p className="hint">Esporta fino a 100 carte per volta. Il file include le soluzioni.
-          Le esportazioni di personaggi, disegni AI e brani sono per consultazione.</p>}
-        {matches.some(c=>checked.has(c.id)&&c.origin==='people') && <p className="hint">Spostando un personaggio cambi il suo mazzo sia per gli indizi sia per il Morphing.
-          Le fotografie restano nell’archivio e non sono esportabili.</p>}
-      </div>}
+        {game!=='morph' && <p className="hint">Esporta fino a 100 carte con soluzioni. Personaggi, disegni AI e brani sono per consultazione.</p>}
+        {matches.some(c=>c.origin==='people') && <p className="hint">Il mazzo dei personaggi vale per entrambi i giochi. Le fotografie restano in archivio.</p>}
+      </div>
       {!matches.length && <p className="hint">Nessuna carta con questi filtri.</p>}
       <CardGrid key={JSON.stringify([deck,origin,state,query,level])}
         label="Carte del mazzo" rows={matches} selected={checked} busy={busy} selectMany={selectMany}

@@ -146,7 +146,7 @@ test('one confirmed resume for an unexpected pause, none after a buzz or a posit
   await echo.apply(cmd('play',1),track);
   info.progress.mediaProgress=4;
   info.state='PAUSED';
-  await assert.rejects(echo.apply(cmd('listen',2,4000),track,async()=>null));
+  assert.equal(await echo.apply(cmd('listen',2,4000),track,async()=>null),null);
   await assert.rejects(echo.apply(cmd('listen',2,4000),track,async()=>6000));
   assert.deepEqual(calls,[['start',null]]);
   await echo.apply(cmd('listen',2,4000),track,async()=>4250);
@@ -172,6 +172,7 @@ test('the bridge rechecks the live game window before recovering an unexpected p
   const sequence = [cmd('play',1),cmd('listen',2),cmd('pause',3),cmd('stop',4)];
   const post = async (path, body) => {
     if(path==='poll')return {...sequence.shift(),song:track};
+    assert.notEqual(body.state,'failed','a buzz must not trigger a late failure');
     if(body.state==='playing')info.state='PAUSED';
     if(body.state==='stopped')controller.abort();
     return true;

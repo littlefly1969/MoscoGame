@@ -17,11 +17,13 @@ internal static partial class CardDraft
     };
     private static readonly JsonDocumentOptions DraftOptions = new() { MaxDepth = 12, AllowDuplicateProperties = false };
 
-    private static string Prompt(PlanJob job, bool review) => job.Individual
-        ? PlanCards.IndividualPrompt(job.Game,review)
-        : job.Planning
-        ? PlanCards.PlanningPrompt(job.Game, review)
-        : PlanCards.EditorialPrompt(job.Game, job.Multiple, review);
+    private static string Prompt(PlanJob job, bool review)
+    {
+        var prompt=job.Individual ? PlanCards.IndividualPrompt(job.Game,review)
+            : job.Planning ? PlanCards.PlanningPrompt(job.Game,review)
+            : PlanCards.EditorialPrompt(job.Game,job.Multiple,review);
+        return review ? prompt : prompt+"\n"+PlanCards.WriterGuidance(job.Game,job.Difficulty,job.Editorial!);
+    }
 
     // In particular, people requests can encode a second numeric level in the
     // topic ("..., difficoltà volto 3/5"). Do not leak it or explicit preferences.
@@ -52,12 +54,13 @@ internal static partial class CardDraft
             job.Game, job.Audience, job.AdultsOnly, job.ExplicitContent,
             topic = review ? WithoutLevel(job.Topic) : job.Topic,
             instructions = review ? WithoutLevel(job.Instructions) : job.Instructions,
-            request.Country, request.Memory, request.Topics, request.Attempt, request.PlanCount,
+            request.Country, request.Memory, request.Topics, request.PlanCount,
             count = job.Count, decade = job.Songbook?.Decade,
             exclude = job.People?.Exclude ?? job.Sketch?.Exclude ?? job.Songbook?.Exclude ?? job.Words?.Exclude
         }, ModelJson)!.AsObject();
         if (!review)
         {
+            input["attempt"]=request.Attempt;
             if (request.Targets!=null && job.Individual) input["targets"]=JsonSerializer.SerializeToNode(request.Targets);
             if (job.Game == "people") input["faceDifficulty"] = request.FaceDifficulty;
             else if ((!job.Individual || request.Targets==null) && (!job.Planning || job.Game!="guillotine"))
@@ -163,16 +166,24 @@ internal static partial class CardDraft
             : JsonSerializer.SerializeToElement(new { cards });
     }
 
-    private static (string,int) ReadGuess(string reply, int target)
+    private static (string,int) ReadGuess(string reply)
     {
         using var doc = JsonDocument.Parse(reply, DraftOptions);
         var root = doc.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("rating", out var rating) ||
-            rating.ValueKind != JsonValueKind.Number || !rating.TryGetInt32(out int level) || level is <1 or >3 || target!=0 && level!=target ||
+            rating.ValueKind != JsonValueKind.Number || !rating.TryGetInt32(out int level) || level is <1 or >3 ||
             !root.TryGetProperty("guess", out var guess) || guess.ValueKind != JsonValueKind.String ||
-            guess.GetString() is not { Length: > 0 and <= 100 } text || string.IsNullOrWhiteSpace(text))
+            guess.GetString() is not { Length: > 0 and <= 100 } text || string.IsNullOrWhiteSpace(text) ||
+            PersonSheet.Key(text)==PersonSheet.Key("Incerto"))
             throw Rejected();
         return (text,level);
+    }
+
+    private static void CheckSketchLevel(PlanJob job,int level,PlanTrace? trace)
+    {
+        if(job.Editorial!.Targets!=null || level==job.Difficulty) return;
+        if(job.Editorial.Direct && trace!=null) trace.Counts=new(1,0,new(){{"level",1}});
+        throw Rejected();
     }
 
     private static JsonElement Group(JsonElement card, int count)
@@ -198,7 +209,7 @@ internal static partial class CardDraft
         return matches;
     }
 
-    private static JsonElement DeliverEditorial(PlanJob job, JsonElement root, JsonElement card)
+    private static JsonElement DeliverEditorial(PlanJob job, JsonElement root, JsonElement card,PlanTrace? trace)
     {
         var request = job.Editorial!;
         if (job.Planning)
@@ -252,12 +263,15 @@ internal static partial class CardDraft
         }
         if(job.Game=="guillotine") return Guillotine(job,root,card);
         bool quiz=job.Game=="quiz";
-        if (job.Sketch!=null && request.Targets!=null)
+        if (job.Sketch!=null)
         {
             if(!root.TryGetProperty("ratings",out var values) || values.ValueKind!=JsonValueKind.Array ||
                 values.GetArrayLength()!=1 || values[0].ValueKind!=JsonValueKind.Number ||
                 !values[0].TryGetInt32(out int rating) || rating is <1 or >3) throw Rejected();
-            return JsonSerializer.SerializeToElement(new {card=Reviewed(job,card),rating});
+            var drawing=Reviewed(job,card);
+            if(!request.Allows(job.Game,drawing.GetProperty("answer").GetString()!)) throw Rejected();
+            CheckSketchLevel(job,rating,trace);
+            return request.Targets!=null ? JsonSerializer.SerializeToElement(new {card=drawing,rating}) : drawing;
         }
         if (!job.Multiple)
         {

@@ -30,9 +30,24 @@ internal static class SourceTests
         Check(Rooms.Segment(6,2,0,null)==(2,3));
         Check(Rooms.Segment(100,80,0,[0,100,0])==(2,20));
         Check(Rooms.NextOpenLevel(100,null,[0,38,15],0)==3);
-        Check(Rooms.GroupTargets([40,45,15],12).SequenceEqual([5,5,2]));
-        Check(Rooms.GroupTargets([0,38,15],12).SequenceEqual([0,9,3]));
+        Check(Rooms.GroupTargets([40,45,15],12).SequenceEqual([3,3,6]));
+        Check(Rooms.GroupTargets([0,38,15],12).SequenceEqual([0,6,6]));
+        Check(Rooms.GroupTargets([40,45,1],12).SequenceEqual([5,6,1]));
+        Check(Rooms.GroupTargets([0,38,15],1).SequenceEqual([0,0,1]));
+        Check(Rooms.GroupTargets([0,38,15],1,1).SequenceEqual([0,1,0]));
         Check(Rooms.GroupTargets([0,0,1],3).SequenceEqual([0,0,3]));
+        for(int easy=0;easy<=8;easy++)
+        for(int medium=0;medium<=8;medium++)
+        for(int hard=0;hard<=8;hard++)
+        for(int group=1;group<=12 && easy+medium+hard>0;group++)
+        {
+            int[] open=[easy,medium,hard];
+            var targets=Rooms.GroupTargets(open,group);
+            Check(targets.Sum()==group);
+            for(int i=0;i<3;i++)
+                Check(targets[i]>=0 && (group<=open.Sum() ? targets[i]<=open[i] : targets[i]>=open[i])
+                    && (open[i]>0 || targets[i]==0));
+        }
         foreach(var size in new[]{1,2,6,47,100,300,1000})
         foreach(var mix in new[]{new[]{40,45,15},new[]{0,0,100},new[]{33,33,34},new[]{0,67,33}})
         {

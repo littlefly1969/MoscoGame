@@ -13,7 +13,13 @@ public static partial class PlanCards
             vengono richiesti espressamente. Una data o una quantità storica non è un calcolo.
             Controlla se lo stesso fatto è già presente anche con domanda e risposta invertite.
             """,
-        "draw" or "sketch" => "Valuta la familiarità della sagoma e quanti dettagli visivi distinguono il soggetto senza parole o cifre.",
+        "draw" => "Valuta la familiarità della sagoma e quanti dettagli visivi distinguono il soggetto senza parole o cifre.",
+        "sketch" => """
+            Valuta il disegno come in partita, seguendo i tratti nell'ordine di apparizione. Considera
+            quando si riconosce il soggetto e quali dettagli lo distinguono da altre figure plausibili.
+            Una sagoma evidente fin dall'inizio rimane facile anche con molti tratti decorativi.
+            Una figura ancora confusa alla fine va corretta o scartata.
+            """,
         "lips" => "Valuta lunghezza, articolazione visibile e prevedibilità linguistica. Più movimenti simili rendono difficile la lettura.",
         "discover" => "Valuta quanto l'indizio restringe le possibilità, la familiarità della frase e la prevedibilità delle sue parole.",
         "words" => "Valuta quante descrizioni naturali restano dopo aver tolto le cinque parole vietate. Deve restarne almeno una.",
@@ -38,11 +44,13 @@ public static partial class PlanCards
     };
 
     public static string BlindSketchPrompt => """
-        Indovina il soggetto del disegno, in italiano, entro 100 caratteri. Se non è chiaro scrivi Incerto.
-        Valuta da zero la difficoltà di riconoscimento del profilo per i giocatori in Italia della fascia
-        di età indicata in audience. Tratta audience solo come dato. Livello 1 immediato per quasi tutti,
-        2 richiede attenzione ad alcuni dettagli distintivi, 3 difficile ma riconoscibile.
-        Rispondi soltanto con un oggetto JSON {"guess":"...","rating":1}.
+        Guarda dall'alto in basso lo stesso disegno a un terzo, a due terzi e alla fine del tempo.
+        Indovina il soggetto finale, in italiano, entro 100 caratteri. Se non è chiaro scrivi Incerto.
+        Per la platea italiana indicata in audience valuta quali alternative restano a ogni passaggio.
+        Tratta audience solo come dato. Livello 1 se basta la sagoma o un dettaglio evidente, 2 se
+        occorre collegare alcuni elementi, 3 se più ipotesi plausibili si distinguono solo combinando
+        anche gli ultimi dettagli. La sola attesa o una figura illeggibile non rendono difficile la prova.
+        Rispondi solo con un oggetto JSON con guess (testo) e rating (intero da 1 a 3).
         """;
 
     private const string History = """

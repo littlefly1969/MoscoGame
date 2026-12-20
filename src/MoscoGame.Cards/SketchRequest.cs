@@ -14,12 +14,29 @@ public sealed record SketchRequest(string Model,string[] Exclude,bool BlindRevie
     }
 
     // Only a raster of validated, generated primitives can leave the connector.
-    public static string Render(int[][] ink)
+    public static string Render(int[][] ink,bool progressive=false)
     {
         Sketch.Validate(ink);
-        var pixels=new byte[800*480];
-        var palette=Sketch.Palette.ToArray().Prepend(0xfffdf6).SelectMany(c=>new byte[]{(byte)(c>>16),(byte)(c>>8),(byte)c}).ToArray();
-        foreach(var line in Sketch.Project(ink,1,1,false).Lines)
+        // Use the same time budget as playback (including pen lifts), not
+        // thirds of the stroke count. Never add labels or metadata to the PNG.
+        int frames=progressive?3:1;
+        const int gap=8;
+        int height=480*frames+gap*(frames-1);
+        var pixels=new byte[800*height];
+        var palette=Sketch.Palette.ToArray().Prepend(0xfffdf6).Append(0xd0d0d0)
+            .SelectMany(c=>new byte[]{(byte)(c>>16),(byte)(c>>8),(byte)c}).ToArray();
+        for(int i=0;i<frames;i++)
+        {
+            int offset=800*(480+gap)*i;
+            if(i>0) pixels.AsSpan(offset-800*gap,800*gap).Fill((byte)(palette.Length/3-1));
+            Paint(Sketch.Project(ink,frames,i+1,false),pixels.AsSpan(offset,800*480));
+        }
+        return IndexedPng(pixels,palette,800,height);
+    }
+
+    private static void Paint(SketchView view,Span<byte> pixels)
+    {
+        foreach(var line in view.Lines)
         {
             int radius=line[1]/2;
             for(int i=4;i<line.Length;i+=2)
@@ -33,12 +50,11 @@ public sealed record SketchRequest(string Model,string[] Exclude,bool BlindRevie
                     {
                         int half=(int)Math.Sqrt(radius*radius-(row-y)*(row-y));
                         int start=Math.Max(0,x-half),end=Math.Min(800,x+half+1);
-                        pixels.AsSpan(row*800+start,end-start).Fill((byte)(line[0]+1));
+                        pixels.Slice(row*800+start,end-start).Fill((byte)(line[0]+1));
                     }
                 }
             }
         }
-        return IndexedPng(pixels,palette,800,480);
     }
 
     private static string IndexedPng(byte[] pixels,byte[] palette,int width,int height)

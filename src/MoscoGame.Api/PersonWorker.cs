@@ -135,11 +135,12 @@ public sealed partial class Rooms
                 WHERE b.owner_id=$1 AND (d.batch_id=$2 OR d.state NOT IN ('approved','rejected'))
                 """,r=>r.GetString(0),task.Owner.Id,task.Id)) known.Add(PersonSheet.Key(name));
             int added=0,full=0;
+            var closed=new List<string>();
             foreach (var person in result?.People ?? [])
             {
-                if(added>=left) break;
+                if(added>=left) { full++; continue; }
                 int index=FaceBand(person.Difficulty);
-                if(open!=null && open[index]==0) { full++; continue; }
+                if(open!=null && open[index]==0) { full++; closed.Add(person.Name); continue; }
                 if (!known.Add(PersonSheet.Key(person.Name))) continue;
                 if(open!=null) open[index]--;
                 await db.Exec("""
@@ -149,6 +150,7 @@ public sealed partial class Rooms
             }
             if(direct)
             {
+                if(added<left) await RememberFull(db,task.Id,closed);
                 var delivered=result?.People?.Length??0;
                 if(full>0) detail+=$" Quota già completa · {full}.";
                 if(delivered-added-full>0) detail+=$" Personaggi già presenti · {delivered-added-full}.";

@@ -29,17 +29,23 @@ public sealed partial class Rooms
         var delay=RetryMinutes(error);
         var reason=diagnostic??(error is Fault fault?fault.Message:"Preparazione interrotta. Verifica il lotto e riprova.");
         var retry=error is Fault f && f.Report?.CanReplace()==true;
+        // A valid drawing at the wrong fixed level never leaves the connector.
+        // Use the same bounded budget as a mixed drawing in a closed band.
+        var miss=kind=="sketch" && retry && error is Fault {Report:{Reason:"rejected",Counts:{} counts} report}
+            && counts.Valid(1,0) && counts.Reasons.ContainsKey("level") ? report : null;
+        if(miss!=null) reason="sketch:level";
         var store=StoreFor(kind);
         await using var db=await pool.OpenConnectionAsync(ct);
         await using var tx=await db.BeginTransactionAsync(ct);
         await LockQueue(db,owner);
         var state=await db.Scalar($"""
             UPDATE {store.Table} SET reason=$4,{store.Invalidate},attempts=attempts+CASE WHEN $5 THEN 1 ELSE 0 END,
-                turn_at=now(),state=CASE WHEN $6 THEN 'paused' WHEN $5 AND attempts<2 THEN 'running' ELSE 'partial' END
+                turn_at=now(),state=CASE WHEN $6 THEN 'paused' WHEN $5 AND attempts+1<$7 THEN 'running' ELSE 'partial' END
             WHERE owner_id=$1 AND id=$2 AND {store.Generation}=$3 AND state='running' RETURNING state
-            """,owner,id,generation,reason,retry,delay.HasValue);
+            """,owner,id,generation,reason,retry,delay.HasValue,miss!=null?SketchLevelAttempts:3);
         // Never install a delayed retry for a job cancelled or changed mid-flight.
         if(state==null) return;
+        if(miss!=null) await RecordGroup(db,id,miss.Model,miss,0,0,0,SketchReason(reason,false),1);
         if(delay is int minutes)
         {
             await db.Exec("""

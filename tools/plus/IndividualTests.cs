@@ -17,7 +17,7 @@ internal static partial class SelfTest
             var report=trace.Finish();
             Check(report.Matches(model,true),"Diagnostica valida");
             using var input=JsonDocument.Parse(provider.Inputs[^1].Input);
-            foreach(var key in new[]{"difficulty","targets","faceDifficulty"})
+            foreach(var key in new[]{"difficulty","targets","faceDifficulty","attempt"})
                 Check(!input.RootElement.TryGetProperty(key,out _),"Revisione senza obiettivi");
             return (result,report);
         }
@@ -36,6 +36,12 @@ internal static partial class SelfTest
             Check(report.Counts?.Valid(1,1)==true && (game=="people"
                 ? PersonSheet.ReadDelivery(result,job.People!).People.Single().Difficulty==5
                 : result.GetProperty("ratings")[0].GetInt32()==rating),"Valutazione indipendente "+game);
+            var review=provider.Inputs[^1].Instructions;
+            var hard=job with {Editorial=job.Editorial! with {Targets=[0,0,1],Attempt=2}};
+            await Simulate(hard,new {cards=new[]{card}},new {decisions=new[]{new {id=1,action="keep",rating}}});
+            Check(provider.Inputs[^2].Instructions.Contains("due risposte plausibili") &&
+                provider.Inputs[^1].Instructions==review && !review.Contains("due risposte plausibili"),
+                "Cambio strategia riservato alla generazione "+game);
         }
         var batch=PlanJob.Local("guillotine","") with {Editorial=new([],[],Count:12){Direct=true,Targets=[5,5,2]}};
         var cards=Enumerable.Range(1,12).Select(i=>new{game="guillotine",answer="Risposta"+i,

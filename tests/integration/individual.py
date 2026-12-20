@@ -49,6 +49,7 @@ def exercise(case):
         case.assertEqual(len(levels), step["count"])
         if i == 0:
             case.assertEqual(set(levels), {1, 2, 3})
+            case.assertEqual(step["targets"], [3, 3, 6])
         if i == 3:
             levels.pop(2)  # 47 saved. Preserve the other eleven, including a correction.
         if i == 4:
@@ -91,6 +92,7 @@ def exercise(case):
     for level, title in [(3,"Vetri azzurri"), (1,"Spirale verde")]:
         job = wait(poll)
         case.assertEqual(job["game"], "songbook")
+        case.assertEqual(job["difficulty"], level)
         case.assertTrue(job["editorial"]["direct"])
         link.result(job, dict(title=title, artist="Lidia Fontana", genre="Pop", year=1995, difficulty=level,
             clues=["Un successo estivo", "Una melodia al pianoforte", "Pubblicata negli anni novanta",
@@ -101,16 +103,48 @@ def exercise(case):
 
     current = case.expect(owner.request("POST", "/api/sketches", dict(opts, target=2, mix=[50,0,50],
         topic="Natura", style="A mano", instructions="Usa pochi colori", color=True, blindReview=True)))["id"]
-    for level, answer in [(3,"Casa"), (1,"Rosa")]:
+    # A good easy sketch can fill the easy slot. Further easy drawings
+    # cannot be promoted. Even after three misses the hard slot is open.
+    missed = set()
+    for level, answer in [(1,"Casa"), (1,"Pero"), (2,"Melo"), (1,"Rosa"), (3,"Quercia")]:
         job = wait(poll)
         case.assertEqual(job["game"], "sketch")
         case.assertTrue(job["editorial"]["direct"])
+        case.assertEqual((job["difficulty"], job["editorial"]["targets"]), (3,[0,0,1]))
+        case.assertEqual(job["editorial"]["attempt"], len(missed))
+        case.assertTrue(missed.issubset(job["editorial"]["memory"]))
+        if answer not in ("Casa", "Quercia"):
+            missed.add(answer)
         ink = [[0,7,130,245,200,45,450,50,550,241],[0,6,550,241,130,245],
                [1,6,318,235,65,41,0],[2,5,392,248,354,375]]
         link.result(job, dict(rating=level, card=dict(game="sketch", answer=answer,
             variants=[], ink=ink, review="Indizi graduali.")))
     wait(lambda: batch()["state"] == "complete")
-    case.assertEqual(batch()["stats"]["saved"], 2)
+    stats = batch()["stats"]
+    case.assertEqual((stats["saved"], stats["reasons"]), (2, {"full": 3}))
+    case.assertEqual({c["answer"]: c["difficulty"] for c in get("/api/sketches")["cards"]},
+                     {"Casa": 1, "Quercia": 3})
+
+    # A fixed-level mismatch is rejected by the PC. Only a count reaches
+    # the API. The retry budget is finite and an explicit resume still works.
+    current = case.expect(owner.request("POST", "/api/sketches", dict(opts, target=1, difficulty=3,
+        topic="Natura", style="A mano", instructions="", color=True, blindReview=True)))["id"]
+    for attempt in range(5):
+        job = wait(poll)
+        case.assertEqual(job["editorial"]["attempt"], attempt)
+        case.assertIsNone(job["editorial"].get("targets"))
+        link.call("result", dict(id=job["id"], model=MODEL, card=None, reviewed=False,
+            report=dict(model=MODEL, stage="validate", reason="rejected", totalMs=5,
+                        counts=dict(proposed=1, corrected=0, reasons=dict(level=1)))))
+    wait(lambda: batch()["state"] == "partial")
+    case.assertEqual((batch()["produced"], batch()["stats"]["reasons"]), (0, {"level": 5}))
+    case.assertIn("livello", batch()["reason"])
+    case.expect(owner.request("POST", "/api/sketches/batch/"+current+"/resume", {}))
+    job = wait(poll)
+    case.assertEqual(job["difficulty"], 3)
+    link.result(job, dict(game="sketch", answer="Girasole", variants=[], ink=ink, review="Indizi graduali."))
+    wait(lambda: batch()["state"] == "complete")
+    case.assertEqual(batch()["stats"]["saved"], 1)
 
     current = case.expect(owner.request("POST", "/api/people", dict(opts, target=3, mix=[34,33,33],
         topic="Teatro", category="Teatro", nationality="Italia", era="Anni 90", instructions="Scegli un attore")))["id"]

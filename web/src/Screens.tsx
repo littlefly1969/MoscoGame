@@ -92,3 +92,39 @@ export function Screens({ roomId }: { roomId?: string }) {
     </div>
   </details>;
 }
+
+export function RoomScreens({ roomId, disabled }: { roomId: string; disabled: boolean }) {
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [sent, setSent] = useState(false);
+
+  async function pair(event: FormEvent) {
+    event.preventDefault();
+    if (busy || disabled) return;
+    setBusy(true);
+    setError('');
+    setSent(false);
+    try {
+      await api('/api/rooms/' + roomId + '/pair', { code });
+      setCode('');
+      setSent(true);
+    } catch (issue) {
+      setError(message(issue));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <>
+    <Screens roomId={roomId} />
+    <h3>Associazione TV temporanea</h3>
+    <form className="compact-form" onSubmit={pair}>
+      <label>Codice visualizzato sulla TV<input value={code} onChange={event => setCode(getCode(event.target.value))}
+        required minLength={8} maxLength={8} autoComplete="off" autoCapitalize="characters" /></label>
+      <button className="button button-outline" disabled={disabled || busy || code.length !== 8}>
+        <Monitor size={17} aria-hidden="true" />Associa TV</button>
+    </form>
+    {error ? <Notice error>{error}</Notice> : sent && <Notice>TV associata.</Notice>}
+  </>;
+}

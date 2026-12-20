@@ -99,8 +99,18 @@ def check_labs(case):
     move(mario, room, "join", 403, teamId=players["Anna"]["teamId"])
     move(mario, room, "team", 403, value="Negata")
     move(tvs[0], room, "team", 403, value="Negata")
-    pairing = expect(case.browser().request("POST", "/api/tv/pair", {}))
-    expect(owner.request("POST", f"/api/rooms/{room_id}/pair", {"code": pairing["code"]}), 403)
+    # A real screen sees the same public view as a simulated one. It gets neither
+    # access to private seats nor an invitation for external players.
+    physical = case.pair_tv(owner, room, unauthorised=stranger)
+    lobby = case.room_view(physical, room_id)
+    case.assertTrue(lobby["lab"])
+    case.assertFalse(lobby["code"])
+    case.assertFalse(lobby["isOwner"])
+    case.assertEqual(lobby["actions"], [])
+    expect(physical.request("GET", path), 403)
+    expect(physical.request("GET", url), 403)
+    expect(physical.request("GET", f"/api/rooms/{real['id']}"), 403)
+    case.move(physical, room, "finish", status=403)
     expect(owner.request("POST", f"/api/rooms/{room_id}/device", {"teamId": mario["teamId"]}), 403)
     case.move(owner, room, "start", status=403, game="music", seconds=45, playerId="player")
     case.move(owner, room, "board", status=403, rounds=1, board={
@@ -118,7 +128,26 @@ def check_labs(case):
     expect(owner.request("GET", foreign), 403)
     expect(owner.request("POST", foreign + "/connection", {"online": False}), 403)
     expect(owner.request("POST", foreign + "/moves", case.payload(room, "official", memberId=mario["id"])), 403)
+    # Register directly in a lab with zero virtual televisions. Deletion frees
+    # the registration for the next lab without requiring a second code.
+    saved_tv = case.browser()
+    pairing = expect(saved_tv.request("POST", "/api/tv/pair", {}))
+    register = {"code": pairing["code"], "name": "Salotto", "roomId": other["id"]}
+    expect(stranger.request("POST", "/api/screens", register), 403)
+    saved = expect(owner.request("POST", "/api/screens", register))
+    expect(saved_tv.request("POST", "/api/tv/check", {"secret": pairing["secret"]}))
+    case.assertTrue(case.room_view(saved_tv, other["id"])["lab"])
+    screen = "/api/screens/" + saved["id"]
+    target = {"roomId": room_id}
+    expect(owner.request("POST", screen + "/assign", target), 409)
     expect(owner.request("DELETE", f"/api/rooms/{other['id']}?revision={other['revision']}"), 204, json_body=False)
+    case.assertEqual(expect(saved_tv.request("GET", "/api/me"))["roomId"], "")
+    expect(stranger.request("POST", screen + "/assign", target), 403)
+    expect(owner.request("POST", screen + "/assign", target))
+    case.assertFalse(case.room_view(saved_tv, room_id)["code"])
+    expect(owner.request("POST", screen + "/release", target))
+    expect(saved_tv.request("GET", f"/api/rooms/{room_id}"), 403)
+    expect(owner.request("POST", screen + "/assign", target))
 
     # Closing one lab frees its slot, even under concurrent creation.
     pair = case.parallel(*(lambda: owner.request("POST", "/api/labs", setup) for _ in range(2)))
@@ -147,6 +176,12 @@ def check_labs(case):
     for seat in seats:
         if seat != actor:
             case.assertFalse(view(seat)["card"]["answer"])
+    for screen_client in (physical, saved_tv):
+        public = case.room_view(screen_client, room_id)
+        case.assertTrue(public["lab"])
+        case.assertFalse(public["code"])
+        case.assertFalse(public["card"]["answer"])
+        case.assertNotIn("controllers", public)
     move(actor, room, "submit", 403, value=secret)
     move(tvs[0], room, "submit", 403, value=secret)
     url = endpoint(guesser)
@@ -168,6 +203,7 @@ def check_labs(case):
     case.assertEqual(team_by_id(closed, guesser["teamId"])["score"], 3)
     for tv in tvs:
         case.assertEqual(view(tv)["card"]["answer"], secret)
+    case.assertEqual(case.room_view(physical, room_id)["card"]["answer"], secret)
     case.assertEqual(expect(owner.request("GET", "/api/me")), owner.identity)
     case.assertEqual(case.room_view(guest, real["id"])["viewerId"], real_guest["id"])
 
@@ -213,6 +249,8 @@ def check_labs(case):
     expect(owner.request("DELETE", f"/api/rooms/{room_id}?revision={suspended['revision']}"), 204, json_body=False)
     expect(owner.request("GET", path), 403)
     expect(owner.request("GET", url), 403)
+    expect(physical.request("GET", "/api/me"), 401)
+    case.assertEqual(expect(saved_tv.request("GET", "/api/me"))["roomId"], "")
     case.assertEqual([x["id"] for x in expect(owner.request("GET", "/api/rooms"))], [real["id"]])
 
     # The 20 standard rooms and two simulations use independent slots.

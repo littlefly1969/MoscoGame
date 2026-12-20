@@ -85,13 +85,15 @@ La regia in partita vede gli indizi pubblici, i tempi e i comandi. La soluzione 
 ## Simulare più telefoni sullo stesso PC
 
 1. Accedi in **Regia** e prepara i mazzi per le prove che vuoi simulare in **Carte e archivi**. Poi scegli **Simula una partita**. Funziona anche in una finestra in incognito.
-2. Scegli da 2 a 6 squadre, da 1 a 4 giocatori per squadra e fino a 2 TV. Puoi cambiare i nomi e variare il numero di giocatori di ogni squadra. Il primo di ciascuna parte come telefono ufficiale.
+2. Scegli da 2 a 6 squadre, da 1 a 4 giocatori per squadra e da 0 a 2 TV simulate. Puoi cambiare i nomi e variare il numero di giocatori di ogni squadra. Il primo di ciascuna parte come telefono ufficiale.
 3. Premi **Avvia simulazione**. Dal riquadro **Regia** scegli il tabellone o la regia manuale. Agisci in ciascun telefono per confermare, prenotarti, rispondere o votare.
 4. Usa le icone del riquadro per ingrandirlo, aprirlo in una finestra separata oppure disconnettere e riconnettere la postazione. Per riprendere la prova vai in **Regia → Mostra → Collaudi**.
 
 Ogni finestra aperta dal pannello conserva il proprio ruolo anche dopo un aggiornamento. Aprire due volte lo stesso riquadro mostra lo stesso giocatore. Per giocatori diversi scegli riquadri diversi. Tutte le finestre richiedono la sessione dell’organizzatore. Tieni il pannello sul tuo PC perché include anche le carte private.
 
-La simulazione comprende **tutte le prove**, anche **Indovina la canzone**. Tieni aperta una TV simulata e autorizza la [riproduzione reale della musica](docs/PROVA_MUSICALE.md#musica-in-simulazione) prima di avviare questa prova.
+Per usare il televisore, apri [Modalità TV](https://moscogame.littlefly.it/tv) in Silk o avvia MoscoGame TV. Dopo **Avvia simulazione** premi **TV reale**. Se lo schermo è salvato, scegli **Le mie TV → Assegna TV**. Per un solo test scegli **Mostra codice TV** sul televisore e inserisci il codice in **Associazione TV temporanea**. Puoi tenere le TV simulate oppure impostarle a zero. Il televisore mostra solo il tabellone pubblico. Per liberare una TV registrata scegli **Rimuovi dalla partita**.
+
+La simulazione comprende **tutte le prove**, anche **Indovina la canzone**. Tieni aperta una TV reale o simulata e autorizza la [riproduzione reale della musica](docs/PROVA_MUSICALE.md#musica-in-simulazione) prima di avviare questa prova.
 
 Ogni organizzatore può tenere aperte due simulazioni oltre alle 20 partite reali. Puoi sospendere, terminare o eliminare il collaudo dalla regia. I telefoni e le TV del pannello funzionano senza codici d’ingresso o pulsanti fisici. Se scegli la generazione con IA, la richiesta è reale e può consumare credito.
 

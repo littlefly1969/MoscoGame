@@ -1,13 +1,13 @@
-import { ArrowRight, Clipboard, KeyRound, Monitor, Plus, Settings2 } from 'lucide-react';
+import { ArrowRight, Clipboard, KeyRound, Plus, Settings2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, message, type Game, type Trials, type GenerationProfile, type Move, type RoomView, type Team, type VisibilityRule } from './api';
-import { getCode, makeQr, Notice } from './ui';
+import { makeQr, Notice } from './ui';
 import { games } from './visuals';
 import { gameIds } from './GameOptions';
 import { guidanceIssue, RoundSourcesPanel, useRoundSources } from './RoundSources';
 import { TrialEditor, defaultsFor, initialPolicies } from './GamePolicies';
 import { PortraitSource } from './PortraitSource';
-import { Screens } from './Screens';
+import { RoomScreens } from './Screens';
 import { family, GenerationPanel, useChatSettings } from './Generation';
 import { SketchSource, emptyFilter } from './Sketch';
 import { BoardEditor, defaults, GameChoice, TeamInstructions, type GameAvailability } from './Board';
@@ -320,7 +320,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
             {status && <p className="hint" role="status">{status}</p>}
             {playerReady && <strong>Uscita audio · {remote?.output || 'Uscita configurata sul telecomando'}</strong>}
             <p className="hint">Per cambiare altoparlante o gruppo usa Le mie risorse → Telecomando Echo → Cambia uscita.
-              Tieni collegata la TV{room.lab ? ' simulata' : ''}. Il tempo parte quando Echo conferma il brano.</p>
+              Tieni aperta una TV{room.lab ? ' reale o simulata' : ''}. Il tempo parte quando Echo conferma il brano.</p>
             <label className="check-label">
               <input type="checkbox" required disabled={!playerReady} checked={musicConsent}
                 onChange={event => setMusicConsent(event.target.checked)} />
@@ -408,7 +408,6 @@ const ruleChoices = {
 };
 
 export function OrganizerPanel({ room, disabled, refresh }: Controls & { refresh: () => Promise<void> }) {
-  const [pairCode, setPairCode] = useState('');
   const [teamId, setTeamId] = useState('');
   const [controllerId, setControllerId] = useState('');
   const [controllerName, setControllerName] = useState('');
@@ -431,14 +430,6 @@ export function OrganizerPanel({ room, disabled, refresh }: Controls & { refresh
     } finally {
       setBusy(false);
     }
-  };
-  const submitPair = (event: FormEvent) => {
-    event.preventDefault();
-    void run(async () => {
-      await api(`/api/rooms/${room.id}/pair`, { code: pairCode });
-      setPairCode('');
-      setMessageText('TV associata.');
-    });
   };
   const controllers = room.controllers ?? [];
   const selected = controllers.find(item => item.id === controllerId);
@@ -482,14 +473,8 @@ export function OrganizerPanel({ room, disabled, refresh }: Controls & { refresh
       <div className="stack organizer-controls">
         {error && <Notice error>{error}</Notice>}
         {messageText && <Notice>{messageText}</Notice>}
+        <RoomScreens roomId={room.id} disabled={blocked} />
         {!room.lab && <>
-        <Screens roomId={room.id} />
-        <h3>Associazione TV temporanea</h3>
-        <form className="compact-form" onSubmit={submitPair}>
-          <label>Codice visualizzato sulla TV<input value={pairCode} onChange={event => setPairCode(getCode(event.target.value))}
-            required minLength={4} maxLength={12} autoComplete="off" autoCapitalize="characters" /></label>
-          <button className="button button-outline" disabled={blocked}><Monitor size={17} aria-hidden="true" />Associa TV</button>
-        </form>
         <h3>Pulsanti ESP32</h3>
         {central ? <p className="hint">In «Solo regia» i pulsanti ESP32 sono inattivi. Le associazioni restano valide per la modalità «Telefoni ufficiali».</p>
           : <p className="hint">Registra ogni scheda una volta. Dopo 25 secondi senza segnale, il telefono ufficiale diventa il pulsante di riserva. Le associazioni temporanee precedenti richiedono lo scollegamento manuale.</p>}

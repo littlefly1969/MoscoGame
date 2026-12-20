@@ -36,17 +36,16 @@ Aggiorna prima la versione di MoscoGame su Ubuntu. Verifica che il dominio pubbl
 
 ## 2. Prova di Indovina la canzone
 
-- In **Telecomando Echo** seleziona la partita e apri **Brani per la prova**. Scrivi fino a 100 righe, ciascuna nel formato `Titolo - Artista`. Premi **Salva brani**. Inizia con un solo brano di durata superiore alla prova e disponibile nella tua versione di Amazon Music.
-- Apri la TV associata e lasciala in primo piano. Nella partita seleziona **Indovina la canzone**, **Catalogo del lettore** e il lettore **Echo · Salotto**. La scelta avviene fra i titoli salvati. Non devi aprire l’app Alexa per avviare ogni singola canzone.
-- Se scegli ChatGPT, la selezione può usare i titoli e gli artisti scritti da te solo col consenso esplicito in regia. L’AI non riceve audio, cronologia né informazioni restituite da Alexa.
-- Il servizio chiede al dispositivo di cercare il titolo e l’artista. Verifica il brano e lo stato prima di dare conferma. La prima prenotazione fa partire la pausa. Il tempo di risposta decorre dopo il riscontro del dispositivo. In caso di errore, dopo le conferme di ripresa si continua dalla posizione salvata. Alla chiusura il lettore conferma la pausa finale. I comandi manuali e lo spostamento sono disattivati durante la prova.
-- Se Alexa sceglie una versione diversa, non espone i metadati, cambia coda o risponde in ritardo, può intervenire un fermo tecnico. Il controllo non garantisce il silenzio istantaneo, né può impedire ad Alexa di pronunciare il titolo. Prima di giocare con le squadre collauda un brano, prenotazione, ripresa e chiusura. Se necessario ferma l’Echo dall’app o a voce. Per file autorizzati rimane disponibile il [lettore su PC](README.md).
+- In **Telecomando Echo** controlla l’uscita configurata. Per cambiarla seleziona **Cambia uscita** e conferma l’Echo o il gruppo desiderato.
+- Apri la TV associata e lasciala in primo piano. Nella partita seleziona **Indovina la canzone**, scegli **Archivio canzoni approvate** o **AI dinamica · ChatGPT** e autorizza la riproduzione sul telecomando. Vedi la [guida alla prova](../../docs/PROVA_MUSICALE.md).
+- Il servizio chiede al dispositivo di cercare il titolo e l’artista. Verifica il brano e lo stato prima di dare conferma. La prima prenotazione fa partire la pausa. Il tempo di risposta decorre dopo il riscontro del dispositivo. In caso di errore, dopo le conferme di ripresa si continua dalla posizione salvata. Alla chiusura Echo conferma la pausa finale. I comandi manuali e lo spostamento sono disattivati durante la prova.
+- Se Alexa sceglie una versione diversa, non espone i metadati, cambia coda o risponde in ritardo, può intervenire un fermo tecnico. Il controllo non garantisce il silenzio istantaneo, né può impedire ad Alexa di pronunciare il titolo. Prima di giocare con le squadre collauda un brano, prenotazione, ripresa e chiusura. Se necessario ferma l’Echo dall’app o a voce.
 
 ## 3. Aggiornamento e rimozione
 
 Dopo un aggiornamento di MoscoGame riesegui `bash deploy/echo.sh start salotto` per ricreare il servizio con l’immagine installata. Il profilo cifrato e la chiave risiedono in volumi Docker distinti. Il processo di associazione usa temporaneamente il loopback di Ubuntu. Il servizio ordinario usa solo connessioni in uscita.
 
-- Per spostare l’Echo, seleziona un’altra partita. Per toglierlo dal gioco scegli **Nessuna · solo telecomando**.
+- L’assegnazione della partita riguarda solo le risposte vocali. La musica usa il telecomando scelto in regia.
 - Per fermare il processo senza eliminare l’associazione usa `bash deploy/echo.sh stop salotto`.
 - Per eliminare il collegamento ferma l’audio, scegli **Revoca Echo** nella regia e poi esegui `bash deploy/echo.sh forget salotto`. Il comando chiede di digitare `ELIMINA` prima di cancellare i due volumi. Rimuovi anche l’autorizzazione nelle impostazioni dei dispositivi Amazon. Un servizio spento non può ricevere la revoca fino al riavvio.
-- Se Amazon richiede una nuova autenticazione, conserva le tue righe di brani, rimuovi il collegamento scaduto e ripeti l’associazione.
+- Se Amazon richiede una nuova autenticazione, rimuovi il collegamento scaduto e ripeti l’associazione.

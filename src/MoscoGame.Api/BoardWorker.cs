@@ -83,7 +83,7 @@ public sealed partial class Rooms
                 if(game!="morph" && Selection(b,game).Mode=="deck")
                 {
                     // Selection is inexpensive. Keep only a source marker while waiting for the teams.
-                    var marker=new Preparation(new(profile,game=="music" && !b.SongArchive ? new("player","Brano del lettore selezionato.","",false) : ArchiveSource(),[]),null);
+                    var marker=new Preparation(new(profile,UsesSongSheet(b,game) ? SongSource() : ArchiveSource(),[]),null);
                     await db.Exec("UPDATE board_jobs SET payload=$3::jsonb WHERE room_id=$1 AND ticket=$2",id,ticket,Encode(marker));
                     return;
                 }
@@ -94,9 +94,10 @@ public sealed partial class Rooms
                 }
                 settings=await ReadSettings(db,m.OwnerId);
 
-                echoSong=game=="music" && b.EchoSong;
+                echoSong=game=="music";
+                if(echoSong && (!b.EchoSong || !b.MusicConsent)) throw Fault.Denied();
                 if(game=="music")
-                    choices=await Choices(db,m,b.Player,0,echoSong);
+                    choices=await EchoHistory(db,m,b.Player);
             }
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
             // A live request can wait for one outstanding editorial call.
@@ -119,7 +120,7 @@ public sealed partial class Rooms
         "quiz"=>"Domande", "words"=>"Parole vietate", "music"=>"Indovina la canzone",
         "draw"=>"Disegno", "sketch"=>"Indovina cosa disegno", "lips"=>"Lettura delle labbra", "discover"=>"Scova la parola",
         "morph"=>"Morphing", "guillotine"=>"Ghigliottina",
-        "mime"=>"Mimo", "person"=>"Indovina chi sono", "order"=>"Metti in ordine", _=>game
+        "songClues"=>"Indovina la canzone dagli indizi", "mime"=>"Mimo", "person"=>"Indovina chi sono", "order"=>"Metti in ordine", _=>game
     };
 
     private static async Task BeginBoard(NpgsqlConnection db,Match m,RequestInfo info)
@@ -135,6 +136,11 @@ public sealed partial class Rooms
             var selection=info.Sources==null
                 ? new GameSource(info.Generate && Dynamic(game) && !dedicated ? "ai":"deck",[])
                 : Selection(info,game);
+            if(selection.Mode=="deck")
+            {
+                var fallback=game=="sketch" ? info.SketchFilter?.Difficulty ?? 0 : profile.Difficulty;
+                selection=selection with {Difficulty=SourceDifficulty.Archive(selection.Difficulty,fallback)};
+            }
             if(selection.Mode=="ai")
             {
                 if(dedicated) throw Fault.Invalid("Seleziona una sola fonte per la prova.");
@@ -149,15 +155,13 @@ public sealed partial class Rooms
         b.SongClues=info.SongClues;
         b.SongArchive=info.SongArchive;
         if(!b.Options.Weights.ContainsKey("music")) b.Player="";
-        if(b.Player.Length>128) throw Fault.Invalid("Seleziona un lettore valido.");
-        if(b.SongClues || b.SongArchive)
+        if(b.Player.Length>128) throw Fault.Invalid("Controlla l’uscita audio selezionata.");
+        if(b.SongClues || b.SongArchive || b.Options.Weights.Keys.Any(game=>UsesSongSheet(b,game)))
             await PickSong(db,m,profile,"",b.Player,b.EchoSong,0,b.MusicConsent);
         if(b.Options.Weights.ContainsKey("music") && !b.SongArchive)
         {
-            if(Selection(b,"music").Mode=="ai" && !b.MusicConsent) throw Fault.Invalid("Autorizza l’invio dei metadati dei brani a ChatGPT.");
-            var tracks=await Choices(db,m,b.Player,0,b.EchoSong);
-            if(!b.EchoSong && tracks.Count<b.Schedule.Count(g=>g=="music"))
-                throw Fault.Invalid("Il lettore non ha abbastanza brani per tutti i turni musicali.");
+            if(Selection(b,"music").Mode!="ai" || !b.MusicConsent) throw Fault.Invalid("Autorizza la scelta con ChatGPT e la riproduzione su Echo.");
+            await EchoHistory(db,m,b.Player);
         }
         var sketches=b.Schedule.Count(g=>g=="sketch");
         if(sketches>0)
@@ -182,10 +186,10 @@ public sealed partial class Rooms
         if(m.Board is not {} b || m.Phase is not ("preparing" or "roundEnd" or "countdown")
             || m.CancelVote!=null || !(b.Due<=now)) return null;
         // Keep the music checkpoint intact until the player acknowledges stop.
-        if (m.Game=="music" && await db.Scalar("SELECT id FROM music_players WHERE room_id=$1",m.Id)!=null)
+        if (m.Game=="music" && await db.Scalar("SELECT p.id FROM music_players p JOIN echo_remotes e ON e.id=p.id WHERE p.room_id=$1",m.Id)!=null)
         {
             b.Due=now.AddSeconds(2);
-            b.Notice="Attendo lo stop audio. Se il lettore è scollegato, fermalo e revocalo in regia.";
+            b.Notice="Attendo lo stop audio. Se Echo è scollegato, fermalo e revoca il telecomando in regia.";
             return m;
         }
         var raw=await db.Scalar("SELECT payload::text FROM board_jobs WHERE room_id=$1 AND slot=$2 AND game=$3",
@@ -205,9 +209,7 @@ public sealed partial class Rooms
             var source=Selection(b,game);
             // Never play old prefetched catalogue content, even after a rolling upgrade.
             if(source.Mode=="deck" && game!="morph")
-                prepared=new(new(profile,game=="music" && !b.SongArchive
-                    ? new("player","Brano del lettore selezionato.","",false)
-                    : UsesSongSheet(b,game) ? SongSource() : ArchiveSource()),null);
+                prepared=new(new(profile,UsesSongSheet(b,game) ? SongSource() : ArchiveSource()),null);
             if(prepared==null || source.Mode=="ai" && (prepared.Deck.Result?.SourceName!="chatgpt" || prepared.Card==null))
                 throw Fault.Invalid("Preparazione non disponibile.");
             // Older saved countdowns may predate the all-team readiness gate.
@@ -219,6 +221,7 @@ public sealed partial class Rooms
             await RequireReleased(db,m.Id);
             var card=prepared.Card;
             await db.Exec("DELETE FROM portrait_frames WHERE room_id=$1",m.Id);
+            if(game=="music" && (!b.EchoSong || !b.MusicConsent)) throw Fault.Denied();
             if(game=="words")
             {
                 var needed=b.Schedule.Skip(m.Turn).Count(g=>g=="words");
@@ -232,7 +235,7 @@ public sealed partial class Rooms
                 card=await PickSong(db,m,profile,game,b.Player,b.EchoSong,0,b.MusicConsent)
                     ?? throw Fault.Invalid("Nessuna canzone disponibile.");
             else if(game=="music")
-                card=await Acquire(db,m,b.Player,0,false,card,b.EchoSong);
+                card=await Acquire(db,m,b.Player,0,false,card);
             else if(source.Mode=="deck")
                 card=await DrawCard(db,m,game,profile,Names(b,game));
             if(card==null || !Engine.CardAvailable(m,card)) throw Fault.Invalid("Carta non disponibile.");
@@ -250,8 +253,9 @@ public sealed partial class Rooms
             var failed=board.Schedule[m.Turn];
             board.Notice=GameName(failed)+" · "+(Selection(board,failed).Mode=="ai"
                 ? "Generazione non riuscita. Controlla ChatGPT e le istruzioni, poi riprova."
+                : failed=="songClues" ? "Controlla le canzoni approvate nei mazzi scelti, poi riprova."
                 : failed=="music" || UsesSongSheet(board,failed)
-                    ? "Controlla brani disponibili, schede e lettore, poi riprova."
+                    ? "Controlla brani disponibili, schede e telecomando Echo, poi riprova."
                     : failed=="morph" ? "Controlla le foto dei personaggi approvati e i filtri, poi riprova."
                     : "Controlla i mazzi selezionati, aggiungi carte disponibili e riprova.");
         }

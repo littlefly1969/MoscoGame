@@ -72,7 +72,7 @@ In regia scegli la fonte per ciascuna prova. Il gioco parte senza mazzi iniziali
 | Parole vietate | Lotti di più parole o importazione JSON | Solo mazzo. Se le carte finiscono durante il turno, il turno termina |
 | Indovina cosa disegno | Disegni AI da verificare e approvare prima di giocare | Solo disegni pronti |
 | Morphing | Maschera neutra e foto attive dei Personaggi approvati | Solo immagini pronte |
-| Indovina la canzone | Schede in Canzoni o brani disponibili sul lettore | ChatGPT può scegliere fra i brani del lettore o proporre titolo e artista per Echo. Gli indizi usano schede già pronte |
+| Indovina la canzone | Schede in Canzoni | ChatGPT può proporre titolo e artista per Echo |
 
 Per guidare le prove dinamiche indica tema, difficoltà e istruzioni per gioco. La regia combina il tema generale e quello della prova fino a 300 caratteri complessivi, e le istruzioni generali e quelle della partita fino a 1.200. Puoi modificare queste indicazioni per le prossime prove anche a tabellone avviato.
 
@@ -84,7 +84,7 @@ Con il servizio sul server o un connettore PC aggiornato, la regia chiede un pia
 
 Ogni gruppo successivo richiede una generazione e una revisione. Il revisore stima la difficoltà per la fascia di età indicata e la familiarità dei giocatori in Italia, senza ricevere il livello richiesto. Il connettore confronta questa stima con il livello scelto e conserva le carte valide coerenti con i soggetti assegnati. La valutazione resta una stima. I connettori PC precedenti usano la modalità di generazione già disponibile.
 
-Per la scelta musicale dal lettore, OpenAI riceve titoli, artisti e identificativi temporanei. L’audio resta sul lettore. Abilita il linguaggio esplicito solo per una platea interamente adulta. Evita dati sensibili o segreti nelle descrizioni.
+Per la scelta musicale OpenAI riceve i titoli e gli artisti già giocati da escludere. La riproduzione avviene su Echo. Abilita il linguaggio esplicito solo per una platea interamente adulta. Evita dati sensibili o segreti nelle descrizioni.
 
 ## Generazione e importazione da file
 
@@ -123,7 +123,7 @@ Dopo il nome del file puoi indicare un profilo locale (predefinito `personale`) 
 dotnet run --project tools/plus -- --self-test
 ```
 
-Il test usa una callback su `127.0.0.1`, un servizio OpenAI simulato e una cartella temporanea. Verifica registrazione, PKCE, rifiuto di uno `state` errato, recupero da `invalid_grant`, controllo del consenso, rinnovo, rotazione del token e revoca, completamento dello stream e validità del JSON per l’importazione. Verifica anche la scelta del modello per lotto, la correzione di una bozza malformata, il rifiuto di brani assenti dal lettore, il blocco della generazione di Morphing e la revoca fra le due chiamate. Usa soltanto credenziali simulate e lascia chiuso il browser.
+Il test usa una callback su `127.0.0.1`, un servizio OpenAI simulato e una cartella temporanea. Verifica registrazione, PKCE, rifiuto di uno `state` errato, recupero da `invalid_grant`, controllo del consenso, rinnovo, rotazione del token e revoca, completamento dello stream e validità del JSON per l’importazione. Verifica anche la scelta del modello per lotto, la correzione di una bozza malformata, il rifiuto della vecchia selezione da elenco, il blocco della generazione di Morphing e la revoca fra le due chiamate. Usa soltanto credenziali simulate e lascia chiuso il browser.
 
 ### Archivio disegni AI
 

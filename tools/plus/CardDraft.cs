@@ -44,12 +44,12 @@ internal sealed record PlanJob(string Id, string Game, string Topic, int Difficu
             Model.Length>0 && (People!=null || Sketch!=null || Songbook!=null))
             throw new InvalidOperationException("Modello del lotto non valido.");
         if (!Guid.TryParseExact(Id, "N", out _) ||
-            (!PlanCards.IsTextGame(Game) && Game is not ("music" or "echoSong" or "people" or "sketch" or "songbook")) ||
+            (!PlanCards.IsTextGame(Game) && Game is not ("echoSong" or "people" or "sketch" or "songbook")) ||
             Topic is not { Length: <= 300 } || Topic.Any(char.IsControl) ||
             Difficulty is < 1 or > 3 || !Text(Audience, 100) || (ExplicitContent && !AdultsOnly) ||
             Instructions is not { Length: <= 1200 } ||
             Instructions.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')) ||
-            Choices is null || (Game == "music" ? Choices.Length is < 1 or > 100 : Game=="echoSong" ? Choices.Length>100 : Choices.Length != 0) ||
+            Choices is null || (Game=="echoSong" ? Choices.Length>100 : Choices.Length != 0) ||
             Choices.Any(c => c is null || !Text(c.Id, 128) || !Text(c.Title, 100) || !Text(c.Artist, 100)) ||
             (Game == "echoSong" && Choices.Any(c => !Metadata(c.Title) || !Metadata(c.Artist) ||
                 c.Id.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch is not '-' and not '_'))) ||
@@ -85,7 +85,7 @@ internal static partial class CardDraft
     }
 
     private static List<Card> Parse(PlanJob job, string raw) =>
-        PlanCards.ParseGenerated(job.Game, raw, job.Choices.Select(choice => choice.Id));
+        PlanCards.ParseGenerated(job.Game, raw);
 
     private static string[] ReviewChecks(string draft, PlanJob job, WordRequest? words)
     {

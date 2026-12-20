@@ -87,8 +87,8 @@ public sealed partial class Rooms
             // Generation always saves a draft. Review happens separately.
             if(await db.Scalar("""
                 SELECT id FROM sketch_batches WHERE id=$1 AND revision=$2 AND owner_id=$3 AND options->>'scope'=$4
-                    AND state='running' AND produced<target FOR UPDATE
-                """,job.Batch,job.Revision,job.Owner.Id,o.Scope)==null) return;
+                    AND state='running' AND produced=$5 AND produced<target FOR UPDATE
+                """,job.Batch,job.Revision,job.Owner.Id,o.Scope,job.Produced)==null) return;
             await CheckArchiveScope(db,job.Owner,o.Scope,false);
             var json=Encode(card);
             var key=PersonSheet.Key(card.Answer);

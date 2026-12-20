@@ -76,6 +76,7 @@ def archive(case):
     case.assertEqual(cards(True, other), [])
     first = next(c for c in cards(True) if c["answer"] == quiz["answer"])
     case.assertEqual(first["card"]["prompt"], quiz["prompt"])
+    case.assertEqual(first["difficulty"], 0)
     case.assertEqual(first["origin"], "import")
     case.assertEqual(first["deck"], "Calcolo")
     selected_ids = {"ids": [first["id"]]}
@@ -99,13 +100,16 @@ def archive(case):
     first = next(c for c in cards() if c["deck"] == "Serata")
     case.assertEqual(first["state"], "withdrawn")
     quiz = fixture_quiz(13)
-    post("edit", {**metadata(first), "card": quiz})
+    post("edit", {**metadata(first), "card": quiz, "difficulty": 3})
     first = next(c for c in cards(True) if c["deck"] == "Serata")
     case.assertEqual(first["card"]["prompt"], quiz["prompt"])
+    case.assertEqual(first["difficulty"], 3)
+    # Accept the preferred interval but never widen the selected deck.
+    source["quiz"]["difficulty"] = 4
     post("approve", metadata(first))
     case.move(owner, room, "start", game="quiz", cardId=card_id, sources={"quiz": mode("Calcolo")}, status=403)
     for invalid in [{"mode": "unknown"}, {"mode": "ai", "decks": ["Calcolo"]},
-                    mode(" "), {"mode": "ai", "topic": "T" * 151}, {"mode": "ai", "difficulty": 4}]:
+                    mode(" "), {"mode": "ai", "topic": "T" * 151}, {"mode": "ai", "difficulty": 7}, {"mode": "deck", "difficulty": -2}]:
         case.move(owner, room, "start", game="quiz", sources={"quiz": invalid}, status=400)
     # A full first page is insufficient. Capacity must include the next
     # page, and the same 39 cards must not satisfy a 40-turn schedule.
@@ -175,6 +179,9 @@ def board(case):
     case.expect(other.request("GET", url), 403)
     case.expect(other.request("POST", url, guide), 403)
     case.expect(owner.request("POST", url, {**guide, "instructions": "X" * 601}), 400)
+    for code, expected in [(-1, 6), (0, 0), (4, 4), (5, 5), (6, 6)]:
+        updated = case.expect(owner.request("POST", url, {**guide, "difficulty": code}))
+        case.assertEqual(updated["sources"]["quiz"]["difficulty"], expected)
     changed = case.expect(owner.request("POST", url, {**guide, "instructions": "Una operazione"}))
     case.assertEqual(changed["sources"]["quiz"]["instructions"], "Una operazione")
     case.assertEqual(case.expect(owner.request("GET", url))["sources"]["quiz"]["topic"], guide["topic"])

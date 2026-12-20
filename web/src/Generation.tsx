@@ -12,7 +12,7 @@ export type LinkStatus = {
   serverAvailable?: boolean; server?: boolean; pending?: boolean; needsLogin?: boolean; unavailable?: boolean;
 };
 const savedEvent = 'mosco-chat-settings-saved';
-const gamesList = Object.keys(games).filter(id => !['sketch','morph'].includes(id)) as Game[];
+const gamesList = Object.keys(games).filter(id => !['sketch','morph','songClues','words'].includes(id)) as Game[];
 
 export const family: GenerationProfile = {
   topic: '', difficulty: 2, audience: 'Famiglie', adultsOnly: false, explicitContent: false,
@@ -64,7 +64,7 @@ export function ProfileFields({ profile, change }: Fields) {
       <label>Difficoltà
         <select name="difficulty" value={profile.difficulty} onChange={event =>
           change({ ...profile, difficulty: Number(event.target.value) as GenerationProfile['difficulty'] })}>
-          <option value="1">Facile</option><option value="2">Media</option><option value="3">Difficile</option>
+          <option value="0">Tutte</option><option value="1">Facile</option><option value="2">Media</option><option value="3">Difficile</option>
         </select>
       </label>
       <label>Pubblico e generazione
@@ -185,8 +185,6 @@ export function GenerationPanel({ game, profile, change, instructions, echoSong,
       ? 'Questo profilo guida tutte le prove con AI dinamica. Per differenziare un gioco usa Personalizza accanto alla sua fonte.'
       : echoSong
       ? 'ChatGPT propone titolo e artista e li verifica con una seconda richiesta. La disponibilità dipende da Amazon Music.'
-      : game === 'music'
-      ? 'ChatGPT sceglie e verifica un brano del lettore. Controlla tu che la selezione musicale sia adatta al pubblico.'
       : 'Il tuo piano ChatGPT genera una carta. Una seconda richiesta la verifica e può correggerla.'}</p>
     <p className="hint">Se il controllo scarta la proposta, il server può richiedere fino a due sostituzioni al tuo piano.</p>
     {status && (!status.linked || !status.online || status.compatible === false) &&
@@ -226,7 +224,7 @@ export function GenerationBadge({ result }: { result?: GenerationResult }) {
   if (!result) return null;
   const labels = {
     archive:'Archivio approvato', deck:'Dal mazzo', manual:'Carta scelta dalla regia',
-    player:'Lettore musicale', chatgpt:'ChatGPT · verifica completata',
+    chatgpt:'ChatGPT · verifica completata',
   };
   if (!Object.hasOwn(labels,result.source)) return null;
   return <div role="status" className="gen-result">

@@ -237,7 +237,7 @@ function TvRoom({ roomId, unlink, persistent }: { roomId: string; unlink: () => 
             <Trophy aria-hidden="true" size={52} /><h2>{room.lab ? 'Squadre al completo' : <>In attesa<br />delle squadre.</>}</h2><p>La regia darà il via alla prima prova.</p>
           </section> : room.phase === 'finished' ? <Winners room={room} />
             : room.phase === 'suspended' ? <section className="tv-lobby"><h2>Partita sospesa</h2>
-                <p>{room.game === 'music' ? 'Se senti ancora il brano, ferma il lettore. Attendi la regia.' : 'In attesa della ripresa dalla regia.'}</p>
+                <p>{room.game === 'music' ? 'Se senti ancora il brano, ferma Echo. Attendi la regia.' : 'In attesa della ripresa dalla regia.'}</p>
               </section>
               : <>
                 <RoundStage room={room} syncedAt={syncedAt} live={link === 'connected'} />

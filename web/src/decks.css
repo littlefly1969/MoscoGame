@@ -58,7 +58,6 @@
 .deck-content .notice { margin:0; }
 .deck-content .catalog-sheet { margin-bottom:0; }
 .resource-menu-review .resource-link .button { width:100%; }
-.resource-menu-review .resource-link p { font-size:.8rem; padding:.6rem 0; }
 @media (max-height:650px) {
   .deck-nav { position:static; }
 }
@@ -88,8 +87,6 @@
   .deck-buttons .button { flex:1; }
   .deck-context,.deck-tools,.deck-edit { padding:.75rem; }
   .deck-select input { margin-left:0; }
-  .resource-menu-review .resource-link:has(p) { flex-basis:100%; }
-  .resource-menu-review .resource-link:has(p) .button { width:fit-content; }
 }
 
 .deck-select .deck-question { display:block; font-size:.94rem; margin-bottom:.2rem; }

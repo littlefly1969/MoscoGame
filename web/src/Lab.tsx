@@ -121,7 +121,7 @@ export function LabSetup({ onCreated, ownerName = '' }: { onCreated: (id: string
         <p className="hint">Usa nomi diversi per tutti, incluso l’organizzatore. Il primo giocatore di ogni squadra parte con il telefono ufficiale.</p>
         {error && <Notice error>{error}</Notice>}
         <div className="lab-setup-summary">
-          <p className="hint">Puoi provare tutti e 12 i giochi. Per la musica serve un lettore locale con file audio e la tua autorizzazione. Echo e pulsanti fisici restano esclusi. La generazione con IA può consumare credito reale.</p>
+          <p className="hint">Puoi provare tutti e 12 i giochi. Per la musica serve un telecomando Echo e la tua autorizzazione all’audio reale. I pulsanti fisici restano esclusi. La generazione con IA può consumare credito reale.</p>
           <button type="submit" className="button button-primary">
             <Play size={17} aria-hidden="true" />{busy ? 'Preparazione…' : 'Avvia simulazione'}
           </button>

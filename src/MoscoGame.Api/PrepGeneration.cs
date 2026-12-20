@@ -64,15 +64,15 @@ public sealed partial class Rooms
             if(genre!="") topic=(topic+" · "+genre).Trim(' ','·');
             if(decade!=0) topic=(topic+$" · {decade}–{Math.Min(DateTime.UtcNow.Year,decade+9)}").Trim(' ','·');
         }
-        int index=job.Kind=="words"?position/WordRequest.GroupSize:position;
+        int index=job.Kind=="words"?position/job.WordGroupSize:position;
         int difficulty=o.Difficulty==0?1+(index+index/9)%3:o.Difficulty;
-        int left=1;
-        if(upgraded && !replacing)
+        int left=job.WordCount;
+        if(!replacing && (upgraded || o.Mix!=null))
             (difficulty,left)=Segment(o.Target,position,o.Difficulty,o.Mix);
         var profile=new PartyProfile(topic,difficulty,o.Audience).Checked();
         Task<ReviewedDeck> Generate(EditorialRequest? step)
         {
-            var words=job.Kind=="words" ? new WordRequest(step?.Count ?? (replacing?1:job.WordCount),
+            var words=job.Kind=="words" ? new WordRequest(step?.Count ?? (replacing?1:Math.Min(left,WordRequest.GroupSize)),
                 step==null?exclude:[]) : null;
             return chat.Generate(job.Owner,game,profile,instructions,[],ct,
                 songbook:song?new SongRequest(o.Model,step==null?exclude:[],decade):null,

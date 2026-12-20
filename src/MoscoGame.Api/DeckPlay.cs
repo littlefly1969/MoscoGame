@@ -10,12 +10,13 @@ public sealed partial class Rooms
 
     // One pool for both capacity checks and play. Never silently broaden the selection.
     private static async Task<Card?> DrawCard(NpgsqlConnection db,Match m,string game,PartyProfile profile,
-        string[] decks,int needed=1,bool peopleOnly=false)
+        string[] decks,int needed=1,bool peopleOnly=false,int? preference=null,string? category=null)
     {
         if(!PlanCards.IsTextGame(game)) return null;
         var keys=new HashSet<string>();
         Card? selected=null;
-        await foreach(var entry in Candidates(db,m.OwnerId,game,decks,peopleOnly,profile.Difficulty))
+        await foreach(var entry in Candidates(db,m.OwnerId,game,decks,peopleOnly,preference ?? (m.Board==null ? profile.Difficulty : Selection(m.Board,game).Difficulty),
+            category ?? (m.Board==null ? "" : Selection(m.Board,game).Category)))
         {
             Card card;
             if(entry.Origin=="people")
@@ -62,17 +63,19 @@ public sealed partial class Rooms
     // One stable shuffle per draw. Load only a bounded page of bodies at a
     // time and recheck scope, deck and revision before using each page.
     private static async IAsyncEnumerable<(string Origin,string Id,string Json,int Revision)> Candidates(
-        NpgsqlConnection db,string owner,string game,string[] decks,bool peopleOnly,int difficulty)
+        NpgsqlConnection db,string owner,string game,string[] decks,bool peopleOnly,int difficulty,string category)
     {
+        var (low,high)=SourceDifficulty.Bounds(difficulty);
         var order=await db.Rows("""
             SELECT origin,id,revision FROM deck_entries
             WHERE (owner_id=$1 OR scope='global') AND game=$2 AND state='approved'
               AND (cardinality($3::text[])=0 OR deck=ANY($3))
-              AND origin IN ('import','people','prepared') AND (NOT $4 OR origin='people')
-            ORDER BY abs(CASE WHEN difficulty=0 THEN $5 WHEN origin='people' THEN (difficulty+1)/2
-                        ELSE difficulty END-$5),random()
+              AND ($6='' OR category=$6) AND origin IN ('import','people','prepared') AND (NOT $4 OR origin='people')
+            ORDER BY CASE WHEN $5=0 THEN 0 WHEN difficulty=0 THEN 4 ELSE
+                greatest(0,(CASE WHEN origin='people' THEN (difficulty+1)/2 ELSE difficulty END)-$7,
+                    $5-(CASE WHEN origin='people' THEN (difficulty+1)/2 ELSE difficulty END)) END,random()
             """,r=>(Origin:r.GetString(0),Id:r.GetString(1),Revision:r.GetInt32(2)),
-            owner,game,decks,peopleOnly,difficulty);
+            owner,game,decks,peopleOnly,low,category,high);
         foreach(var page in order.Chunk(32))
         {
             var entries=await db.Rows("""
@@ -80,11 +83,11 @@ public sealed partial class Rooms
                 FROM unnest($1::text[],$2::text[],$3::int[]) WITH ORDINALITY AS k(origin,id,revision,pos)
                 JOIN deck_entries d USING(origin,id,revision)
                 WHERE (d.owner_id=$4 OR d.scope='global') AND d.game=$5 AND d.state='approved'
-                  AND (cardinality($6::text[])=0 OR d.deck=ANY($6))
+                  AND ($7='' OR d.category=$7) AND (cardinality($6::text[])=0 OR d.deck=ANY($6))
                 ORDER BY k.pos
                 """,r=>(r.GetString(0),r.GetString(1),r.GetString(2),r.GetInt32(3)),
                 page.Select(k=>k.Origin).ToArray(),page.Select(k=>k.Id).ToArray(),
-                page.Select(k=>k.Revision).ToArray(),owner,game,decks);
+                page.Select(k=>k.Revision).ToArray(),owner,game,decks,category);
             foreach(var entry in entries) yield return entry;
         }
     }

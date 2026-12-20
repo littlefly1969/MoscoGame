@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { Echo, snapshot, invoke, Notice } from './echo.mjs';
+import { Echo, invoke, Notice } from './echo.mjs';
 
 const label = value => typeof value==='string' && value.length>0 && value.length<=100 &&
   !/[\p{Cc}\p{Cf}]/u.test(value) && !value.includes('://') && /[\p{L}\p{N}]/u.test(value);
@@ -11,10 +11,6 @@ const matches = (song,actual) => normalize(song.title)===normalize(actual.title)
 // The organizer supplies the title and artist. Only a music operation is possible.
 // No voice command interpreter, login prompt, streaming URL or microphone is used.
 export class PersonalEcho extends Echo {
-  async read(timeout) {
-    return snapshot(await invoke(this.remote,'getPlayerInfo',[this.serial],timeout),true);
-  }
-
   async apply(cmd,song) {
     if (!label(song?.title) || !label(song.artist) || !Number.isSafeInteger(song.durationMs) ||
         (cmd.command!=='stop' && song.durationMs<1) || song.durationMs>3600000) throw new Notice('Titolo o durata non validi.');

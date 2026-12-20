@@ -35,7 +35,7 @@ const chip='button button-outline button-small';
 const gamePage=(page:Page)=>page==='manage'||page==='generate'||page==='review';
 const available=(count:number)=>count===1?'disponibile':'disponibili';
 function sources(game:Game) {
-  if (game==='music') return 'Lettore, mazzo o AI in partita';
+  if (game==='music') return 'Archivio o AI dinamica con Echo';
   if (game==='morph') return 'Personaggi approvati con foto';
   return ['sketch','words'].includes(game)?'Solo mazzo':'Mazzo o AI in partita';
 }
@@ -44,7 +44,7 @@ const subheading:Partial<Record<Game,string>>={
   sketch:'La matita riproduce solo i disegni approvati.',
   morph:'Il Morphing parte dalla maschera neutra e rivela solo foto attive di personaggi approvati. Usa gli stessi mazzi delle schede Personaggi.',
   person:'Prepara carte di indizi oppure usa i personaggi approvati con fotografia.',
-  music:'L’archivio contiene le schede dei brani. Per ascoltarli serve un lettore o un Echo.'
+  music:'L’archivio contiene le schede dei brani. Per ascoltarli serve un telecomando Echo.'
 };
 
 function Overview({data,go}:{data:Summary[];go:Go}) {
@@ -111,12 +111,12 @@ function Prepare({game,review,changed,go,initialCard,initialBatch}: {
   game:Game;review:boolean;changed:()=>void;go:Go;initialCard?:string;initialBatch?:string;
 }) {
   const view=review?'review':'generate';
+  if(game==='songClues') game='music';
   if(game==='morph') return <PersonBatches expanded changed={changed} generate={!review} initialBatch={initialBatch} initialCard={initialCard}/>;
   if(game==='sketch') return <SketchArchive view={view} initialBatch={initialBatch} initialCard={initialCard} changed={changed}/>;
   return <div className="stack">
     {game==='person' && <div className="button-row">
       <button className={chip} onClick={()=>go('people')}>Lotti personaggi con foto</button>
-      <button className={chip} onClick={()=>go('songs')}>Canzoni dagli indizi</button>
     </div>}
     <PreparationArchive kind={game==='music'?'song':game} view={view} initialBatch={initialBatch} onChange={changed} initialCard={initialCard}/>
   </div>;
@@ -124,7 +124,7 @@ function Prepare({game,review,changed,go,initialCard,initialBatch}: {
 
 export function Decks({navigate,url}:{navigate:(to:string)=>void;url:URL}) {
   const path=url.pathname.split('/')[2] as Game;
-  const game=gameIds.includes(path)?path:'quiz';
+  const game=path==='songClues'?'music':gameIds.includes(path)?path:'quiz';
   const initialPage=gameIds.includes(path)?'manage':'overview';
   const view=url.searchParams.get('view');
   const page=view==='activity'?'queue':sections.find(([key])=>key===view)?.[0]??initialPage;

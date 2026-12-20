@@ -56,6 +56,8 @@ public sealed partial class Rooms
     // teams and completed turns. An incompatible plan continues under manual control.
     internal async Task ReconcileCatalog(NpgsqlConnection db)
     {
+        // The clues round shares the music archive but is a distinct, playable game.
+        string[] playable=[..AllGames,"songClues"];
         var ids=await db.Rows("""
             WITH catalog AS (
                 SELECT id,state, (state->>'game'='morph' AND state#>>'{card,frames,0}' IS NOT NULL
@@ -68,15 +70,15 @@ public sealed partial class Rooms
                 OR EXISTS (SELECT FROM jsonb_array_elements_text(state#>'{board,schedule}')
                     WITH ORDINALITY AS s(game,n) WHERE n>(state->>'turn')::int AND game<>ALL($1))
                 OR EXISTS (SELECT FROM jsonb_object_keys(state#>'{policies,overrides}') k WHERE k<>ALL($1))
-            """, r=>(r.GetString(0),r.GetBoolean(1)), (object)AllGames);
+            """, r=>(r.GetString(0),r.GetBoolean(1)), (object)playable);
         foreach (var (id,incompatible) in ids)
         {
             await using var tx=await db.BeginTransactionAsync();
             var m=await Load(db,id,true);
-            foreach(var key in m.Policies.Overrides.Keys.Except(AllGames).ToArray())
+            foreach(var key in m.Policies.Overrides.Keys.Except(playable).ToArray())
                 m.Policies.Overrides.Remove(key);
-            var retired=incompatible || m.Game!="" && !AllGames.Contains(m.Game);
-            if(retired || m.Board?.Schedule.Skip(m.Turn).Except(AllGames).Any()==true)
+            var retired=incompatible || m.Game!="" && !playable.Contains(m.Game);
+            if(retired || m.Board?.Schedule.Skip(m.Turn).Except(playable).Any()==true)
             {
                 m.Board=null;
                 await db.Exec("DELETE FROM board_jobs WHERE room_id=$1",id);

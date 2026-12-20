@@ -68,7 +68,7 @@ public sealed class ClockWorker(NpgsqlDataSource pool, Rooms rooms, Recovery rec
                             await db.Exec("""
                                 DELETE FROM rooms WHERE state->>'phase'='finished'
                                     AND updated < now()-make_interval(days => $1)
-                                    AND NOT EXISTS (SELECT 1 FROM music_players WHERE room_id=rooms.id)
+                                    AND NOT EXISTS (SELECT 1 FROM music_players p JOIN echo_remotes e ON e.id=p.id WHERE p.room_id=rooms.id)
                                 """,retention);
                         history = DateTimeOffset.UtcNow.AddHours(6);
                     }

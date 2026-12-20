@@ -128,12 +128,7 @@ public sealed partial class Rooms
         await using var db=await pool.OpenConnectionAsync();
         var row=await ReadPrepared(db,actor,kind,id);
         var card=Decode<JsonElement>(row.Json);
-        bool listed=kind=="song" && await db.Scalar("""
-            SELECT p.id FROM music_players p JOIN echo_remotes e ON e.id=p.id,
-                jsonb_array_elements(p.tracks) t
-            WHERE p.owner_id=$1 AND lower(t->>'title')=lower($2) AND lower(t->>'artist')=lower($3) LIMIT 1
-            """,actor.Id,card.GetProperty("title").GetString()!,card.GetProperty("artist").GetString()!)!=null;
-        return new {id,row.Revision,card,listed,amazon=kind=="song"?Decode<AmazonMatch>(row.Amazon):null};
+        return new {id,row.Revision,card,amazon=kind=="song"?Decode<AmazonMatch>(row.Amazon):null};
     }
 
     private static PreparedItem ParsePrepared(string kind,string json,int difficulty)

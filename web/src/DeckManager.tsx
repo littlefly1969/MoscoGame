@@ -18,8 +18,8 @@ type Listing = {cards:Entry[]};
 const endpoint = (game:Game)=>'/api/decks/'+game;
 const pageSize = 25;
 
-function ImportEditor({card,busy,save,cancel}: {
-  card:Card;busy:boolean;save:(value:Card)=>void;cancel:()=>void;
+function ImportEditor({card,difficulty,busy,save,cancel}: {
+  difficulty:number;card:Card;busy:boolean;save:(value:Card,level:number)=>void;cancel:()=>void;
 }) {
   const {game}=card;
   const hasPrompt=['quiz','order','discover'].includes(game);
@@ -32,10 +32,13 @@ function ImportEditor({card,busy,save,cancel}: {
     const items=list('items');
     const answer=game==='order'?items.join(' → '):get('answer');
     save({...card,answer,items,prompt:same?answer:hasPrompt?get('prompt'):card.prompt,
-      variants:list('variants'),forbidden:list('forbidden'),explanation:get('explanation')});
+      variants:list('variants'),forbidden:list('forbidden'),explanation:get('explanation')},Number(get('difficulty')));
   };
   return <form className="stack deck-edit" onSubmit={submit}>
     <fieldset className="stack" disabled={busy}>
+      <label>Difficoltà<select name="difficulty" defaultValue={difficulty}>
+        {['Non classificata','Facile','Media','Difficile'].map((label,i)=><option key={i} value={i}>{label}</option>)}
+      </select></label>
       {hasPrompt && <label>{game==='discover'?'Indizio':game==='order'?'Criterio':'Domanda'}
         <textarea name="prompt" defaultValue={card.prompt} required rows={2} maxLength={500}/></label>}
       {game!=='order' && <label>Soluzione<input name="answer" defaultValue={card.answer} required maxLength={160}/></label>}
@@ -104,11 +107,11 @@ export function DeckManager({game,review,changed}:{
     catch(e){setError(message(e));}
     finally{setBusy(false);}
   }
-  function change(c:Entry,action:'edit'|'delete'|'withdraw'|'approve',card?:Card) {
+  function change(c:Entry,action:'edit'|'delete'|'withdraw'|'approve',card?:Card,difficulty?:number) {
     if(action==='delete' && !confirm('Eliminare definitivamente questa carta importata?')) return;
     void run(async()=>{
       if(action==='delete') await api('/api/cards/'+encodeURIComponent(c.id.slice('import:'.length)),undefined,undefined,'DELETE');
-      else await api(path+'/'+action,{id:c.id,revision:c.revision,card});
+      else await api(path+'/'+action,{id:c.id,revision:c.revision,card,difficulty});
       reload();setNotice(action==='delete'?'Carta eliminata.':'Carta aggiornata.');
     });
   }
@@ -201,7 +204,7 @@ export function DeckManager({game,review,changed}:{
                 onChange={e=>setSelected(e.target.checked?[...selected,c.id]:selected.filter(id=>id!==c.id))}/>
               <span>{c.prompt && <span className="deck-question">{c.prompt}</span>}<strong>{c.answer||title}</strong>
                 <small>{c.deck} · {origins[c.origin]} · {c.scope==='global'?'Condivisa':c.scope==='room'?'Solo per la partita':'Privata'}</small>
-                <small>{states[c.state]} · Utilizzi {c.uses}{c.difficulty>0?' · Difficoltà '+c.difficulty:''}</small>
+                <small>{states[c.state]} · Utilizzi {c.uses}{c.difficulty>0?' · Difficoltà '+c.difficulty:' · Non classificata'}</small>
               </span>
             </label>
             <div className="button-row">
@@ -214,7 +217,7 @@ export function DeckManager({game,review,changed}:{
             </div>
           </div>
           {c.origin==='import' && edit?.card && c.id===edit.id &&
-            <ImportEditor card={edit.card} save={card=>change(c,'edit',card)} busy={busy} cancel={()=>setEdit(undefined)}/>}
+            <ImportEditor card={edit.card} difficulty={c.difficulty} save={(card,level)=>change(c,'edit',card,level)} busy={busy} cancel={()=>setEdit(undefined)}/>}
         </li>;
       })}</ul>
       {matches.length>pageSize && <div className="button-row">

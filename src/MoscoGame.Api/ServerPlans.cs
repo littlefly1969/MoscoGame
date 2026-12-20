@@ -130,7 +130,7 @@ public sealed partial class ChatLink
             {
                 try
                 {
-                    var item=PlanCards.ParseGenerated(game,entry.GetRawText(),[]).Single();
+                    var item=PlanCards.ParseGenerated(game,entry.GetRawText()).Single();
                     if(!groupRequest.Allows(game,item.Answer) || !seen.Add(CardService.Fingerprint(item)) ||
                         !answers.Add(PersonSheet.Key(item.Answer))) continue;
                     item.Id=Identity.Id();
@@ -160,13 +160,13 @@ public sealed partial class ChatLink
         if(job.Sketch?.Model is {Length:>0} drawingModel && drawingModel!=model) throw new InvalidOperationException();
         var parsed=job.Words is {} words
             ? WordBatch.Inspect(value.GetRawText(),words).RequireCards().Take(words.Count).ToList()
-            : PlanCards.ParseGenerated(game,value.GetRawText(),job.Choices.Select(t=>t.Id));
+            : PlanCards.ParseGenerated(game,value.GetRawText());
         if(job.Editorial is {} requestDetails)
         {
             parsed.RemoveAll(c=>!requestDetails.Allows(game,c.Answer));
             if(parsed.Count==0) throw new CardRuleException("fields");
         }
-        if (game!="music") foreach (var card in parsed) card.Id=Identity.Id();
+        foreach (var card in parsed) card.Id=Identity.Id();
         return new(parsed,model);
     }
 

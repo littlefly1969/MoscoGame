@@ -67,10 +67,11 @@ async function serve(origin) {
   if (!remote.serialNumbers[profile.serial]) throw new Error();
   console.log('Telecomando pronto. Nessuna porta di ascolto.');
   const echo=activeEcho=new PersonalEcho(remote,profile.serial);
-  const player=client(origin,profile.token);
+  const output=remote.serialNumbers[profile.serial];
+  const player=client(origin,profile.token,fetch,clean(output.accountName || ''));
   const automatic=(async()=>{
     while (!abort.signal.aborted) {
-      try { await run(player,echo,null,abort.signal,msg=>{
+      try { await run(player,echo,abort.signal,msg=>{
         if (!msg.startsWith('Echo disponibile')) console.log(msg);
       }); }
       catch { if (!abort.signal.aborted) await sleep(1800); }

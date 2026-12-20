@@ -5,7 +5,7 @@
 **Riferimento:** [progetto generale v0.5](PROGETTO_MOSCOGAME.md), in particolare §§ 5, 6.4, 6.6 (estensioni), 7 e 9; [TV](../tv/README.md), [esercizio](ESERCIZIO.md).  
 **Perimetro confermato dal committente:** due apparati distinti: Fire TV Stick con MoscoGame per il video e un dispositivo Echo/Alexa per il suono. L'eventuale convergenza audio/video sullo stesso apparato è rinviata. Nessun Home Assistant, nessun comando vocale dei giocatori, nessuna implementazione in questa PR.
 
-> Per il modulo disponibile consulta la [guida al lettore locale](PROVA_MUSICALE.md). È disponibile il [controllo remoto Echo sperimentale](../tools/alexa/README.md) sulle tracce autorizzate preparate localmente. Il modulo non esegue ricerche musicali. Amazon Music è disattivato. La proposta originale segue come riferimento storico.
+> Per il modulo disponibile consulta la [guida alla prova musicale](PROVA_MUSICALE.md) e la [configurazione del telecomando Echo](../tools/alexa/SERVER.md). La proposta originale segue come riferimento storico.
 
 ## 1. Obiettivi e decisioni
 

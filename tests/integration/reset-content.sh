@@ -26,8 +26,10 @@ INSERT INTO rooms(id,owner_id,code,state) VALUES ('room','a','ABCD','{"score":42
 INSERT INTO screens(id,owner_id,name,digest,room_id) VALUES ('tv','a','TV','screen-secret','room');
 INSERT INTO controllers(id,owner_id,name,digest) VALUES ('esp','a','ESP32','esp-secret');
 INSERT INTO devices(digest,room_id,team_id,controller_id,binding_id) VALUES ('device','room','team','esp','nonce');
-INSERT INTO music_players(id,owner_id,name,digest,client,tracks,room_id)
-    VALUES ('player','a','Echo','player-secret','pc','[{"title":"keep"}]','room');
+-- Existing deployments retain their old catalogs even though new ones use Echo only.
+ALTER TABLE music_players ADD COLUMN IF NOT EXISTS tracks jsonb NOT NULL DEFAULT '[]';
+INSERT INTO music_players(id,owner_id,name,digest,client,tracks,room_id,output_name)
+    VALUES ('player','a','Echo','player-secret','pc','[{"title":"keep"}]','room','Echo Sala');
 INSERT INTO echo_remotes(id,owner_id,name,digest,voice_key,voice_output,room_id)
     VALUES ('player','a','Echo','echo-secret','voice','output','room');
 INSERT INTO pairing(digest,code,screen_id) VALUES ('pending','1234','tv');
@@ -118,7 +120,7 @@ BEGIN
         OR NOT EXISTS (SELECT FROM screens WHERE digest='screen-secret' AND room_id IS NULL)
         OR NOT EXISTS (SELECT FROM echo_remotes WHERE digest='echo-secret' AND voice_key='voice'
             AND voice_output='output' AND room_id IS NULL)
-        OR NOT EXISTS (SELECT FROM music_players WHERE digest='player-secret' AND client='pc'
+        OR NOT EXISTS (SELECT FROM music_players WHERE digest='player-secret' AND client='pc' AND output_name='Echo Sala'
             AND tracks->0->>'title'='keep' AND room_id IS NULL)
         OR NOT EXISTS (SELECT FROM service_clock)
         OR (SELECT count(*) FROM sessions)<>1 OR NOT EXISTS (SELECT FROM sessions WHERE digest='login')

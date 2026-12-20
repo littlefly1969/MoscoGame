@@ -16,12 +16,12 @@ def exercise(case, checkpoint=None):
     def post(path, body, status=200, user=owner):
         return case.expect(user.request("POST", root+path, body), status)
 
-    def wait(read):
-        for _ in range(120):
+    def wait(read, interval=.1):
+        for _ in range(round(12 / interval)):
             value = read()
             if value:
                 return value
-            time.sleep(.1)
+            time.sleep(interval)
         raise AssertionError("Timeout waiting for sketch state")
 
     link = Connector(case, owner)
@@ -30,14 +30,17 @@ def exercise(case, checkpoint=None):
                    instructions="Usa pochi colori", color=True, scope="private", blindReview=False)
     post("", {**options, "target":1001}, 400)
     post("", {**options, "scope":"global"}, 403)
-    batch = "/batch/"+post("", options)["id"]+"/"
+    post("", {**options, "difficulty":4}, 400)
+    batch = "/batch/"+post("", {**options, "difficulty":0})["id"]+"/"
     post(batch+"pause", {}, 409, other)
     post(batch+"pause", {})
     post(batch+"resume", {})
     ink = [[0,7,130,245,200,45,450,50,550,241],[0,6,550,241,130,245],
            [1,6,318,235,65,41,0],[2,5,392,248,354,375]]
     def propose(answer, lines=ink, code=200):
-        job = wait(link.poll)
+        # The worker runs every two seconds. Leave room for results within the
+        # connector’s 300 requests per minute, even on a fast loopback network.
+        job = wait(link.poll, interval=.25)
         case.assertEqual(job["game"],"sketch")
         case.assertEqual(job["sketch"]["model"],MODEL)
         link.result(job, dict(game="sketch",answer=answer,variants=[],ink=lines,review="Indizi graduali."),code)
@@ -53,7 +56,7 @@ def exercise(case, checkpoint=None):
     case.assertFalse(get()["cards"])
     post(batch+"resume",{})
     case.assertFalse(get("?blind=true")["batches"][0]["reason"])
-    propose("Luna")
+    case.assertEqual(propose("Luna")["difficulty"],1)
     wait(lambda:len(get()["cards"])==1)
     post(batch+"pause",{})
     first=get()["cards"][0]
@@ -61,10 +64,13 @@ def exercise(case, checkpoint=None):
     time.sleep(2.3)
     case.assertIsNone(link.poll())
     post(batch+"resume",{})
-    propose("Luna")
-    case.assertIn("Luna",propose("Sole")["sketch"]["exclude"])
+    case.assertEqual(propose("Luna")["difficulty"],1)
+    second=propose("Sole")
+    case.assertEqual(second["difficulty"],2)
+    case.assertIn("Luna",second["sketch"]["exclude"])
     wait(lambda:get()["batches"][0]["state"]=="complete")
     case.assertEqual(len(get()["cards"]),2)
+    case.assertEqual(sorted(c["difficulty"] for c in get()["cards"]),[1,2])
     case.assertEqual(get(user=other)["cards"],[])
     room, _ = case.teams(owner,[[owner],[other]])
     tv = case.pair_tv(owner,room)
@@ -257,11 +263,13 @@ def exercise(case, checkpoint=None):
     case.assertEqual(drawings()["Castagna"]["state"],"draft")
     post(approve,revision(),409)
     post(prefix+"delete",revision(),409)
+    # Polling claims a pending job. Refresh the connector before queuing it.
+    if checkpoint:
+        case.assertIsNone(link.poll())
     fresh=post("",{**options,"target":2})["id"]
     case.assertFalse(next(b for b in get()["batches"] if b["id"]==fresh)["autoApprove"])
     if checkpoint:
         # The approved sample survives a restart. No rolling approval exists.
-        link.poll()
         propose("Nuvola")
         wait(lambda:get()["batches"][0]["produced"]==1)
         batch_id=fresh

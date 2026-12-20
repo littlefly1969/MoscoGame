@@ -21,7 +21,7 @@ async function run() {
     const connector = await localConnector(page);
     const hold=await page.request.post('/api/queue/pause',{headers:{'X-Mosco':'1'},data:{}});
     assert.ok(hold.ok());
-    await page.getByText('Le mie risorse',{exact:true}).click();
+    await page.getByRole('link',{name:'Carte e archivi',exact:true}).click();
     const button = name=>page.getByRole('button',{name,exact:true});
     const panel = page.locator('.prep-archive');
     const field = name=>panel.getByLabel(name,{exact:true});
@@ -43,7 +43,7 @@ async function run() {
       await fits();
     }
 
-    await button('Archivio parole vietate').click();
+    await button('Prepara · Parole vietate').click();
     assert.equal(await field('Numero di carte').inputValue(),'100');
     assert.equal(await field('Numero di carte').getAttribute('max'),'1000');
     assert.equal(await field('Paese di riferimento').inputValue(),'Italia');
@@ -65,7 +65,7 @@ async function run() {
     ].map(([answer,...forbidden])=>({game:'words',prompt:answer,answer,forbidden}));
     await button('Aggiungi alla coda').click();
     await panel.getByText('Lotto aggiunto alla coda.',{exact:true}).waitFor();
-    await button('Archivio canzoni').click();
+    await page.goto('/archivi?view=songs');
     await field('Genere').fill('Pop');
     await select('Decennio').selectOption('1990');
     await field('Numero di carte').fill('4');

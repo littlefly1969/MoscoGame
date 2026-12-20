@@ -26,7 +26,7 @@ type Song = {
   clues: string[]; facts: string[];
 };
 type Detail = {
-  id: string; revision: number; card: TextCard | Song; listed: boolean;
+  id: string; revision: number; card: TextCard | Song;
   amazon?: { status: string; title: string; artist: string; message: string } | null;
 };
 type Submit = (path: string, data: object) => Promise<void>;
@@ -41,7 +41,7 @@ function Amazon({ detail, song, dirty, configured, act }: {
   detail: Detail; song: Song; dirty: boolean; configured: boolean; act: (action: string) => void;
 }) {
   const [verified,setVerified] = useState(false);
-  const { amazon, listed } = detail;
+  const { amazon } = detail;
   const status = amazon?.status ?? '';
   return <details className="prep-amazon">
     <summary><VolumeX aria-hidden="true" size={18} /> Verifica Amazon Music (facoltativa)
@@ -50,7 +50,6 @@ function Amazon({ detail, song, dirty, configured, act }: {
       {!dirty && !verifiedOnAmazon(status) && <p>{amazonLabels[status] || 'Brano non verificato'}</p>}
       {status==='mismatch' && amazon && <p>Risultato della ricerca · {amazon.title} · {amazon.artist}</p>}
       {amazon?.message && <p className="hint">{amazon.message}</p>}
-      {listed && <p>Il brano compare nella lista Echo salvata. La presenza in lista da sola non verifica il brano.</p>}
       {dirty ? <p className="hint">Salva le modifiche prima della verifica. Cambiare titolo o artista annulla la verifica precedente.</p> :
         <div className="button-row">
           {configured && <button className={btn} type="button" onClick={() => act('check')}>Verifica senza riprodurre</button>}

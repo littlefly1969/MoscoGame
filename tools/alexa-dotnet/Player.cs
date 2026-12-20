@@ -56,7 +56,6 @@ internal sealed record Snapshot(string Title,string Artist,string Id,string Queu
 }
 internal sealed record Outcome(string state,int positionMs);
 // Allow the provider to replace stale metadata without issuing another play command.
-// Both the game and manual auditions get the full confirmation window after submission.
 internal static class EchoStart
 {
     internal const int ConfirmationSeconds=15;
@@ -203,90 +202,5 @@ internal sealed class Player(Amazon amazon,Device device)
             if((await Read(ct)).State!="PAUSED")throw new AlexaFailure("ferma Echo manualmente");
         }
         // Only stop or idle may release the reservation after confirming the pause.
-    }
-}
-
-internal sealed record TrackLabel(string Title,string Artist);
-
-// Auditions are separate from the game clock. Only the open owner page can ask
-// us to advance, and only while its previously verified recording still plays.
-internal sealed class Audition(Amazon amazon,Device device)
-{
-    private Snapshot? recording;
-    private string? session;
-    internal void Reset(){recording=null;session=null;}
-
-    internal static string Diagnostic(Exception error) => error switch
-    {
-        OperationCanceledException => "timeout",
-        AlexaFailure {Status:401 or 403} => "auth",
-        AlexaFailure a => a.Stage switch
-        {
-            "servizi musicali Alexa" or "Amazon Music non disponibile" => "provider",
-            "validazione brano Alexa" or "ricerca musicale non validata" => "search",
-            "avvio brano Alexa" => "launch",
-            "gruppo diverso dall'uscita selezionata" => "group",
-            "sorgente musicale non riconosciuta" => "source",
-            "tempo Echo non valido" or "metadati Echo incompleti" => "metadata",
-            "brano diverso" => "different",
-            "audio disattivato" => "muted",
-            "inizio non confermato" => "restart",
-            "sequenza interrotta" => "changed",
-            _ => "state"
-        },
-        _ => "network"
-    };
-
-    private async Task<Snapshot> Read(CancellationToken ct)
-    {
-        using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(1400);
-        return Snapshot.From(await amazon.Player(device,limit.Token),device);
-    }
-
-    internal static void Verify(Song song,Snapshot current,long elapsed)
-    {
-        if(current.State!="PLAYING")throw new AlexaFailure("stato musicale non utilizzabile");
-        if(!song.Matches(current))throw new AlexaFailure("brano diverso");
-        if(current.Muted)throw new AlexaFailure("audio disattivato");
-        if(current.Position>elapsed+5000 || current.Position>=current.Duration)
-            throw new AlexaFailure("inizio non confermato");
-    }
-
-    internal async Task<(string Code,int RemainingMs)> Start(string request,Song song,string? after,CancellationToken ct,
-        Action<TrackLabel>? mismatch=null)
-    {
-        using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(TimeSpan.FromSeconds(EchoStart.SubmitSeconds+EchoStart.ConfirmationSeconds+4));
-        if(after!=null)
-        {
-            if(after!=session || recording==null)throw new AlexaFailure("sequenza interrotta");
-            var playing=await Read(limit.Token);
-            if(!recording.Same(playing) || playing.State!="PLAYING" || playing.Muted)
-                throw new AlexaFailure("sequenza interrotta");
-            int remaining=playing.Duration-playing.Position;
-            if(remaining>2000)return ("waiting",remaining);
-            await Task.Delay(remaining,limit.Token);
-        }
-        Reset();
-        // Keep only display labels, only for this request. A transient mismatch
-        // followed by a confirmed match must not be reported.
-        TrackLabel? observed=null;
-        try
-        {
-            var current=await EchoStart.Start(amazon,device,song,Read,(candidate,elapsed)=>{
-                observed=candidate.State=="PLAYING" && mismatch!=null &&
-                    candidate.Title.Length<=256 && candidate.Artist.Length<=256
-                    ? new TrackLabel(candidate.Title,candidate.Artist) : null;
-                Verify(song,candidate,elapsed);
-            },limit.Token);
-            recording=current;session=request;
-            return ("verified",current.Duration-current.Position);
-        }
-        catch(AlexaFailure ex) when(ex.Stage=="brano diverso" && observed!=null)
-        {
-            mismatch?.Invoke(observed);
-            throw;
-        }
     }
 }

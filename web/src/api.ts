@@ -2,7 +2,13 @@ import { roomEndpoint, simulated } from './labClient';
 import { HubConnectionBuilder } from '@microsoft/signalr';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-export type Game = 'quiz' | 'words' | 'draw' | 'sketch' | 'morph' | 'lips' | 'discover' | 'music' | 'guillotine' | 'mime' | 'person' | 'order';
+export type Game = 'quiz' | 'words' | 'draw' | 'sketch' | 'morph' | 'lips' | 'discover' | 'music' | 'guillotine' | 'mime' | 'person' | 'songClues' | 'order';
+export type TrialRule = {
+  seconds:number; responseSeconds:number; points:number; otherPoints:number; passes:number;
+  violation:number; confirm:boolean; opponents:boolean; declining:boolean; partialCredit:boolean;
+  spoken:boolean; paper:string; pace:number; sequential:boolean; phones:boolean;
+};
+export type Trials = Partial<Record<Game,TrialRule>>;
 export type BoardOptions = {
   weights: Partial<Record<Game, number>>; interval: number; countdown: number;
   confirmation: 'auto' | 'executor' | 'all'; rotate: boolean; variety: boolean; wordPasses?: number; sketchSeconds?: number;
@@ -39,7 +45,7 @@ export type VisibilityRule = {
 };
 
 export type GenerationProfile = {
-  topic: string; audience: string; difficulty: 1 | 2 | 3;
+  topic: string; audience: string; difficulty: 0 | 1 | 2 | 3;
   adultsOnly: boolean; explicitContent: boolean;
 };
 
@@ -48,7 +54,8 @@ export type RoundSource = {
   decks?: string[];
   topic?: string;
   instructions?: string;
-  difficulty?: 0 | 1 | 2 | 3;
+  difficulty?: 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  songArchive?:boolean; category?:string; audience?:string; period?:string; exclusions?:string;
 };
 export type RoundSources = Partial<Record<Game, RoundSource>>;
 
@@ -60,7 +67,7 @@ export type PlanReport = {
 
 export type GenerationResult = {
   report?: PlanReport | null;
-  source: 'chatgpt' | 'deck' | 'player' | 'manual' | 'archive';
+  source: 'chatgpt' | 'deck' | 'manual' | 'archive';
   model: string; message: string; requestedAI?: boolean;
 };
 
@@ -72,6 +79,7 @@ export type PortraitScope = 'mine' | 'all' | 'global' | 'private';
 
 export type Move = {
   performerKey?: string;
+  trials?:Trials;
   type: Action; board?: BoardOptions; sources?: RoundSources;
   teamId?: string;
   memberId?: string;
@@ -93,6 +101,7 @@ export type Move = {
 };
 
 export type RoomView = RoomSummary & {
+  trial?:TrialRule; trialSettings?:Trials; sourceSettings?:RoundSources;
   voiceAvailable?: boolean;
   turnMode: 'auto' | 'team';
   controlMode: 'officials' | 'organizer';
@@ -138,10 +147,7 @@ export async function api<T>(path: string, body?: unknown, signal?: AbortSignal,
   const generating = (path.startsWith('/api/prepared/') && path.endsWith('/regenerate')) ||
     path === '/api/generate' || path === '/api/chat/test' || (typeof body === 'object' && body !== null &&
     (('type' in body && body.type === 'repeat') || ('generate' in body && body.generate === true) || ('game' in body && body.game === 'morph')));
-  const echoSong = path.startsWith('/api/echo/') && path.endsWith('/command') &&
-    typeof body === 'object' && body !== null && 'action' in body &&
-    (body.action === 'track' || body.action === 'advance');
-  const timeout = window.setTimeout(close, generating ? 350000 : echoSong ? 32000 : 15000);
+  const timeout = window.setTimeout(close, generating ? 350000 : 15000);
   try {
     const response = await fetch(path, {
       method: method ?? (body === undefined ? 'GET' : 'POST'),
@@ -231,7 +237,7 @@ export function useRoom(id: string, television = false) {
       fetching = false;
       if (scope.signal.aborted) return;
       const view = current.current;
-      const progressive = !!view && ['morph', 'discover', 'person', 'sketch'].includes(view.game) && view.phase === 'playing';
+      const progressive = !!view && ['morph', 'discover', 'person', 'songClues', 'guillotine', 'sketch'].includes(view.game) && view.phase === 'playing';
       const interval = view?.phase==='feedback' ? 350
         : view?.game==='draw' && view.drawingMemberId && view.phase==='playing' ? 1000
         : view?.board?.delayMs != null ? Math.min(1000, Math.max(300, view.board.delayMs + 40))

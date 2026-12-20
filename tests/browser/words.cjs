@@ -51,6 +51,14 @@ async function run() {
     await button(host,'Deseleziona tutte').click();
     await host.getByRole('checkbox',{name:'Parole vietate',exact:true}).check();
     await host.getByLabel('Giri per squadra').fill('1');
+    assert.equal(await limit.inputValue(),'0');
+    const confirm=host.getByLabel('Richiedi conferma avversaria');
+    await confirm.uncheck();
+    await host.getByText(/La squadra di turno si assegna i punti da sola.*Superata/).waitFor();
+    await button(host,'Ripristina valori predefiniti').click();
+    assert.equal(await limit.inputValue(),'3');
+    assert.ok(await confirm.isChecked());
+    await host.getByText(/Basta la conferma di una sola squadra avversaria/).waitFor();
     await limit.selectOption('1');
     await host.getByLabel('Conto alla rovescia (s)').fill('1');
     await button(host,'Avvia il tabellone').click();

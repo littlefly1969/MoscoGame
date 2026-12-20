@@ -31,8 +31,7 @@ public sealed partial class Rooms
             await PickSong(db,m,profile,"",b.Player,b.EchoSong,0,b.MusicConsent);
         else if(game=="music")
         {
-            if(!b.EchoSong && (await Choices(db,m,b.Player,0)).Count<remaining)
-                throw Fault.Invalid("Servono altri brani per ripetere la prova e completare il tabellone.");
+            await RequireEcho(db,b.Player,m);
         }
         else if(source.Mode!="ai")
         {

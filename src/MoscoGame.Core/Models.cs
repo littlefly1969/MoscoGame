@@ -45,6 +45,8 @@ public sealed class Match
     public bool SamplesRecorded { get; set; }
     // Private to the performer on a borrowed organizer handset. Never projected to the room.
     public Guid? PerformerKey { get; set; }
+    public Dictionary<string,TrialRule> Trials { get; set; } = [];
+    public TrialRule? ActiveTrial => Trials.GetValueOrDefault(Game);
     public RejectedAnswer? LastError { get; set; }
     public List<string> PerformerHistory { get; set; } = [];
     public BoardState? Board { get; set; }
@@ -115,9 +117,15 @@ public sealed class Match
     public Dictionary<string, string> SimultaneousAnswers { get; set; } = [];
 }
 
+public sealed record TrialRule(int Seconds, int ResponseSeconds, int Points, int OtherPoints=2,
+    int Passes=3, int Violation=1, bool Confirm=true, bool Opponents=true, bool Declining=true,
+    bool PartialCredit=false, bool Spoken=false, string Paper="choose", int Pace=100,
+    bool Sequential=false, bool Phones=true);
+
 public sealed class Move
 {
     public Guid? PerformerKey { get; set; }
+    public Dictionary<string,TrialRule>? Trials { get; set; }
     public BoardOptions? Board { get; set; }
     public PublicPolicies? Policies { get; set; }
     public string Type { get; set; } = "";
@@ -198,6 +206,7 @@ public sealed class RoomView
     public string ControllerId { get; set; } = "";
     public bool SongClues { get; set; }
     public bool SongArchive { get; set; }
+    public TrialRule? Trial { get; set; }
     public int WordPasses { get; set; }
     public BoardView? Board { get; set; }
     public string Id { get; set; } = "";

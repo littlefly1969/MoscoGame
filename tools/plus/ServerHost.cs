@@ -23,7 +23,7 @@ internal static class ServerHost
         var key=Environment.GetEnvironmentVariable("MOSCO_PLAN_KEY_DIR")??"/var/lib/mosco-key";
         using var vault=new PlanVault(data,key);
         using var http=new HttpClient(new HttpClientHandler {AllowAutoRedirect=false,UseCookies=false})
-            {Timeout=TimeSpan.FromSeconds(80),MaxResponseContentBufferSize=256*1024};
+            {Timeout=TimeSpan.FromSeconds(120),MaxResponseContentBufferSize=256*1024};
         var plans=new PersonalPlans(vault,new OpenAiPlan(http));
 
         var builder=WebApplication.CreateSlimBuilder();
@@ -32,7 +32,7 @@ internal static class ServerHost
         builder.WebHost.ConfigureKestrel(server=>
         {
             server.Configure(new ConfigurationBuilder().Build(),reloadOnChange:false);
-            server.Limits.MaxRequestBodySize=256*1024;
+            server.Limits.MaxRequestBodySize=MoscoGame.Cards.EditorialRequest.MaxJobBytes;
             server.ListenUnixSocket(path);
         });
         await using var app=builder.Build();

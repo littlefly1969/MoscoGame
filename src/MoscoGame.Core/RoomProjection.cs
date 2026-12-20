@@ -9,9 +9,10 @@ public static partial class Engine
         var phase = VisiblePhase(match);
         var remainingTotal = CurrentTotal(match, now);
         var concealed = BetweenTurns(phase) || phase == "teamReady";
+        var liveOwner = actorId == match.OwnerId && phase != "closed";
         var guessing = match.Game == "words" && phase != "closed" && teamId == match.CurrentTeamId
-            && teamId.Length > 0 && actorId != controller;
-        var showSubmission = !concealed && match.Game is not ("words" or "draw") && Allows(match, "submission", phase, actorId, teamId)
+            && teamId.Length > 0 && actorId != controller && !(liveOwner && match.ControlMode=="organizer");
+        var showSubmission = !concealed && !liveOwner && match.RoundOutcome!="cancelled" && match.Game is not ("words" or "draw") && Allows(match, "submission", phase, actorId, teamId)
             && (!IsPublic(match) || (phase == "closed" && match.RoundOutcome == "correct"));
         var actions = Actions(match, actorId);
         var delegated = DelegatedActions(match, actorId);
@@ -58,18 +59,28 @@ public static partial class Engine
             CanProposeCorrect = (actions.Contains("propose") || delegated.Values.Any(a=>a.Contains("propose")))
                 && Module(match.Game).CanCredit(match) && (match.Game != "words" || actorId == controller),
             Card = concealed ? null : match.RoundOutcome=="cancelled" ? new CardView() : ProjectCard(match, visibleCard, phase, actorId, teamId, remainingTotal),
-            LastCard = concealed || guessing || phase=="closed" ? null : ProjectCard(match, match.LastCard, "closed", actorId, teamId, remainingTotal),
+            LastCard = concealed || liveOwner || guessing || phase=="closed" ? null : ProjectCard(match, match.LastCard, "closed", actorId, teamId, remainingTotal),
             DrawingMemberId = concealed ? "" : match.DrawingMemberId,
             Strokes = !concealed && Allows(match, "drawing", phase, actorId, teamId)
                 ? match.Strokes.Select(stroke => stroke.Select(point => point.ToList()).ToList()).ToList() : [],
             Submission = showSubmission ? match.Submission : "", AnswerMatches = showSubmission ? match.AnswerMatches : null,
             TimedOut = match.TimedOut,
-            Proposal = !concealed && !guessing && match.Proposal is { } proposal ? CopyProposal(proposal) : null,
+            Proposal = !concealed && !guessing && match.Proposal is { } proposal ? CopyProposal(proposal, liveOwner) : null,
             PauseVote = match.Game == "music" && match.Phase != "pauseVote" ? null : CopyVote(match.PauseVote),
             CancelVote = CopyVote(match.CancelVote), ResumeTeamIds = [.. resumeVotes],
             VisibilityVersion = match.Turn > 0 ? match.ActivityVisibility.Version : 0,
             VisibilityProfiles = actorId == match.OwnerId ? Games.Select(module => ConfiguredVisibility(match, module)).ToList() : [],
         };
+    }
+
+    // Separate from View: the key is chosen at the handoff, lives only in
+    // the performer's tab and is cleared on return or at the end of the turn.
+    public static object? PerformerCard(Match match, string actorId, Guid key, string window, DateTimeOffset now)
+    {
+        if (actorId!=match.OwnerId || Controller(match)!=actorId || match.PerformerKey!=key ||
+            key==Guid.Empty || match.Window!=window || match.Phase!="playing" ||
+            CurrentTotal(match,now)<=0 || match.Card is not {} card) return null;
+        return new { answer=card.Answer, forbidden=card.Game=="words" ? card.Forbidden.ToArray() : Array.Empty<string>() };
     }
 
     private static List<string> Actions(Match match, string actorId)
@@ -360,6 +371,11 @@ public static partial class Engine
 
     private static bool Allows(Match match, string content, string phase, string actorId, string teamId)
     {
+        // An organizer may also be an opponent, a captain or the owner of the
+        // borrowed phone. None of those grants a live secret in the room view.
+        if (actorId == match.OwnerId && phase != "closed" &&
+            (content is "answer" or "forbidden" or "submission" || content == "prompt" && !IsPublic(match)))
+            return false;
         // Enforce the live card boundary even for saved rooms with older custom profiles.
         if (match.Game == "words" && phase != "closed" && content is "answer" or "forbidden" or "prompt")
             return actorId.Length > 0 && actorId == Controller(match)
@@ -440,10 +456,10 @@ public static partial class Engine
         WindowNumber = move.WindowNumber, ProposalVersion = move.ProposalVersion,
     };
 
-    private static Proposal CopyProposal(Proposal proposal) => new()
+    private static Proposal CopyProposal(Proposal proposal, bool hideReason) => new()
     {
         Version = proposal.Version, TeamId = proposal.TeamId, SubjectTeamId = proposal.SubjectTeamId,
-        Value = proposal.Value, Contested = proposal.Contested, Reason = proposal.Reason, AcceptedBy = proposal.AcceptedBy,
+        Value = proposal.Value, Contested = proposal.Contested, Reason = hideReason ? "" : proposal.Reason, AcceptedBy = proposal.AcceptedBy,
     };
 
     private static Vote? CopyVote(Vote? vote) => vote is null ? null : new Vote

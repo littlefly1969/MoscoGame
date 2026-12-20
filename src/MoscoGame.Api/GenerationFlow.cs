@@ -22,7 +22,7 @@ public sealed record PartyProfile(string Topic = "", int Difficulty = 2, string 
 public sealed record SettingsChange(PartyProfile? Profile, Dictionary<string,string>? Instructions);
 internal sealed record MusicChoice(string Id,string Title,string Artist);
 internal sealed record ReviewedDeck(List<Card> Cards,string Model,PersonSheet[]? People=null, PlanReport? Report=null,
-    PersonIssue[]? Skipped=null, SongSheet? Song=null);
+    PersonIssue[]? Skipped=null, SongSheet? Song=null,string[]? Topics=null);
 
 public sealed partial class Rooms
 {

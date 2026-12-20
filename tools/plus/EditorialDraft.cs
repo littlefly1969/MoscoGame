@@ -1,0 +1,221 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using System.Text.Unicode;
+using MoscoGame.Cards;
+
+namespace MoscoGame.Plus;
+
+internal static partial class CardDraft
+{
+    // Keep Italian text legible in the model's input even with a long memory.
+    private static readonly JsonSerializerOptions ModelJson = new(JsonSerializerDefaults.Web)
+    {
+        Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
+        MaxDepth = 16
+    };
+    private static readonly JsonDocumentOptions DraftOptions = new() { MaxDepth = 12, AllowDuplicateProperties = false };
+
+    private static string Prompt(PlanJob job, bool review) => job.Planning
+        ? PlanCards.PlanningPrompt(job.Game, review)
+        : PlanCards.EditorialPrompt(job.Game, job.Multiple, review);
+
+    // In particular, people requests can encode a second numeric level in the
+    // topic ("..., difficoltà volto 3/5"). Do not leak it or explicit preferences.
+    private static string WithoutLevel(string text) => string.Join(", ",
+        Regex.Split(text, @"[,;\r\n]+").Where(part => !Regex.IsMatch(part,
+            @"\b(diffic\w*|facil\w*|medi[ao]|livello|easy|hard|medium|rating|faceDifficulty)\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)));
+
+    private static void HideRatings(JsonNode? node)
+    {
+        if (node is JsonArray array)
+            foreach (var child in array) HideRatings(child);
+        if (node is not JsonObject obj) return;
+        foreach (var (name, value) in obj.ToArray())
+        {
+            if (name.ToLowerInvariant() is "difficulty" or "facedifficulty" or "ratings" or "rating" or "review")
+                obj.Remove(name);
+            else HideRatings(value);
+        }
+    }
+
+    private static string EditorialInput(PlanJob job, string? candidate)
+    {
+        var request = job.Editorial!;
+        bool review = candidate != null;
+        var input = JsonSerializer.SerializeToNode(new
+        {
+            job.Game, job.Audience, job.AdultsOnly, job.ExplicitContent,
+            topic = review ? WithoutLevel(job.Topic) : job.Topic,
+            instructions = review ? WithoutLevel(job.Instructions) : job.Instructions,
+            request.Country, request.Memory, request.Topics, request.Attempt, request.PlanCount,
+            count = job.Count, decade = job.Songbook?.Decade,
+            exclude = job.People?.Exclude ?? job.Sketch?.Exclude ?? job.Songbook?.Exclude ?? job.Words?.Exclude
+        }, ModelJson)!.AsObject();
+        if (!review)
+        {
+            if (job.Game == "people") input["faceDifficulty"] = request.FaceDifficulty;
+            else input["difficulty"] = job.Difficulty;
+        }
+        else
+        {
+            string[] checks;
+            try
+            {
+                using var draft = JsonDocument.Parse(candidate!, DraftOptions);
+                checks = EditorialChecks(job, draft.RootElement);
+                var clean = JsonNode.Parse(draft.RootElement.GetRawText());
+                HideRatings(clean);
+                input["draft"] = clean;
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
+            {
+                // A malformed draft could contain arbitrary instructions or the
+                // requested rating. Allow reconstruction from the assigned topics.
+                checks = ["Bozza non leggibile. Ricostruisci il contenuto richiesto."];
+            }
+            input["validation"] = JsonSerializer.SerializeToNode(checks, ModelJson);
+        }
+        return input.ToJsonString(ModelJson);
+    }
+
+    private static string[] EditorialChecks(PlanJob job, JsonElement draft)
+    {
+        if (job.Planning)
+        {
+            var valid = job.Editorial!.ReadPlan(draft, job.Game);
+            return valid.Length == draft.GetProperty("topics").GetArrayLength()
+                ? [] : ["Scarta ripetizioni, esclusioni e sintesi incomplete."];
+        }
+        if (!job.Multiple) return ReviewChecks(draft.GetRawText(), job, job.Words);
+        var issues = new List<string>();
+        var cards = Group(draft, job.Count);
+        if (cards.GetArrayLength() != job.Count) issues.Add($"Il gruppo deve contenere {job.Count} carte.");
+        int index = 0;
+        foreach (var item in cards.EnumerateArray())
+        {
+            index++;
+            foreach (var check in ReviewChecks(item.GetRawText(), job, null))
+                issues.Add($"Carta {index} · {check}");
+        }
+        return issues.ToArray();
+    }
+
+    private static PlanFailure Rejected() =>
+        new("rejected", "La revisione automatica ha respinto le proposte per il piano richiesto.");
+
+    private static string ReadGuess(string reply, int target)
+    {
+        using var doc = JsonDocument.Parse(reply, DraftOptions);
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("rating", out var rating) ||
+            rating.ValueKind != JsonValueKind.Number || !rating.TryGetInt32(out int level) || level != target ||
+            !root.TryGetProperty("guess", out var guess) || guess.ValueKind != JsonValueKind.String ||
+            guess.GetString() is not { Length: > 0 and <= 100 } text || string.IsNullOrWhiteSpace(text))
+            throw Rejected();
+        return text;
+    }
+
+    private static JsonElement Group(JsonElement card, int count)
+    {
+        if (card.ValueKind != JsonValueKind.Object || card.EnumerateObject().Count() != 1 ||
+            !card.TryGetProperty("cards", out var items) || items.ValueKind != JsonValueKind.Array ||
+            items.GetArrayLength() < 1 || items.GetArrayLength() > count)
+            throw new CardRuleException("fields");
+        return items;
+    }
+
+    // Ratings always align with the raw review, before any invalid item is
+    // dropped. Reordering here could approve the wrong card after a rejection.
+    private static bool[] Matches(JsonElement root, int count, int target)
+    {
+        if (!root.TryGetProperty("ratings", out var ratings) || ratings.ValueKind != JsonValueKind.Array ||
+            ratings.GetArrayLength() != count) throw Rejected();
+        return ratings.EnumerateArray().Select(value => value.ValueKind == JsonValueKind.Number &&
+            value.TryGetInt32(out int rating) && rating == target).ToArray();
+    }
+
+    private static JsonElement DeliverEditorial(PlanJob job, JsonElement root, JsonElement card)
+    {
+        var request = job.Editorial!;
+        if (job.Planning)
+        {
+            var topics = request.ReadPlan(card, job.Game);
+            if (topics.Length == 0) throw Rejected();
+            return JsonSerializer.SerializeToElement(new { topics });
+        }
+        if (job.Songbook != null)
+        {
+            // The reviewer assigned difficulty independently inside the sheet.
+            var song = SongSheet.Read(card, job.Songbook, job.Difficulty);
+            if (!request.Allows(job.Game, song.Title, song.Artist)) throw Rejected();
+            return JsonSerializer.SerializeToElement(song, JsonSerializerOptions.Web);
+        }
+        if (job.People != null)
+        {
+            var group = PersonSheet.Inspect(card, job.People);
+            if (group.People.Length == 0) throw new PersonValidationException(group.Skipped[0]);
+            var accepted = new List<PersonSheet>();
+            var skipped = group.Skipped.ToList();
+            var seen = job.People.Exclude.Select(PersonSheet.Key).ToHashSet();
+            int next = 0;
+            for (var position = 1; position <= job.Count; position++)
+            {
+                if (group.Skipped.Any(s => s.Sheet == position)) continue;
+                var person = group.People[next++];
+                if (request.FaceDifficulty > 0 && person.Difficulty != request.FaceDifficulty)
+                    skipped.Add(new(position, "level"));
+                else if (!request.Allows(job.Game, person.Name) || !seen.Add(PersonSheet.Key(person.Name)))
+                    skipped.Add(new(position, "subject"));
+                else accepted.Add(person);
+            }
+            if (accepted.Count == 0) throw Rejected();
+            return JsonSerializer.SerializeToElement(new { people = accepted, skipped }, JsonSerializerOptions.Web);
+        }
+        if (job.Words != null)
+        {
+            var batch = WordBatch.Inspect(card.GetRawText(), job.Words);
+            int total = batch.Cards.Count + batch.Skipped.Count;
+            if (total > job.Count) throw Rejected();
+            var matches = Matches(root, total, job.Difficulty);
+            var positions = Enumerable.Range(0, total).Where(i => !batch.Skipped.Any(s => s.Position == i + 1));
+            var cards = batch.RequireCards().Zip(positions)
+                .Where(pair => matches[pair.Second] && request.Allows(job.Game, pair.First.Answer))
+                .Select(pair => new { game = "words", answer = pair.First.Answer, forbidden = pair.First.Forbidden })
+                .ToArray();
+            if (cards.Length == 0) throw Rejected();
+            return JsonSerializer.SerializeToElement(new { game = "words", cards });
+        }
+        if (!job.Multiple)
+        {
+            if (!Matches(root, 1, job.Difficulty)[0]) throw Rejected();
+            var result = Reviewed(job, card);
+            if (!request.Allows(job.Game, result.GetProperty("answer").GetString()!)) throw Rejected();
+            return result;
+        }
+
+        var items = Group(card, job.Count);
+        var levels = Matches(root, items.GetArrayLength(), job.Difficulty);
+        var valid = new List<JsonElement>();
+        var answers = new HashSet<string>();
+        int index = 0;
+        foreach (var item in items.EnumerateArray())
+        {
+            if (!levels[index++]) continue;
+            try
+            {
+                var result = Reviewed(job, item);
+                var answer = result.GetProperty("answer").GetString()!;
+                if (request.Allows(job.Game, answer) && answers.Add(PersonSheet.Key(answer))) valid.Add(result);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or JsonException or ArgumentException)
+            {
+                // Only locally valid members of the positive review can be delivered.
+            }
+        }
+        if (valid.Count == 0) throw Rejected();
+        return JsonSerializer.SerializeToElement(new { cards = valid });
+    }
+}

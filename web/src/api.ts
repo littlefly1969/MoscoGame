@@ -71,6 +71,7 @@ export type GamePolicies = { defaults: GamePolicy; overrides: Partial<Record<Gam
 export type PortraitScope = 'mine' | 'all' | 'global' | 'private';
 
 export type Move = {
+  performerKey?: string;
   type: Action; board?: BoardOptions; sources?: RoundSources;
   teamId?: string;
   memberId?: string;

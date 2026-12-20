@@ -294,10 +294,10 @@ internal sealed partial class OpenAiPlan(HttpClient http)
         CancellationToken ct, int textLimit = PlanCards.MaxCardChars, string? image = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(TimeSpan.FromSeconds(75));
+        deadline.CancelAfter(TimeSpan.FromSeconds(textLimit > PlanCards.MaxCardChars ? 110 : 75));
         using var request = Authorized(HttpMethod.Post, Resource + "/responses", session);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
-        // The JSON body is small. Send a known Content-Length, also over HTTP/1.1.
+        // Send a known Content-Length, also over HTTP/1.1.
         request.Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(new
         {
             model, instructions,

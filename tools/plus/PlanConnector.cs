@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using MoscoGame.Cards;
 
 namespace MoscoGame.Plus;
 
@@ -46,14 +47,14 @@ internal static class PlanConnector
             Console.WriteLine("La regia potrà richiedere carte con il tuo piano ChatGPT fino a Ctrl+C o alla revoca.");
             Console.WriteLine("Ogni ciclo usa due richieste sul tuo piano, per generare e poi verificare la bozza.");
             Console.WriteLine("OpenAI riceve le preferenze di gioco e, per la musica, titoli, artisti e identificativi temporanei.");
-            Console.WriteLine("Per la preparazione dei lotti invii anche i soggetti da escludere. Per la verifica visiva invii il disegno senza soluzione.");
+            Console.WriteLine("Per i lotti invii anche i riepiloghi da escludere e i temi pianificati. La verifica visiva invia il disegno senza soluzione e la platea.");
             Console.WriteLine("La regia riceve il nome del modello e la carta rivista. Non includere dati sensibili nei temi.");
             Console.WriteLine("Controlla i limiti su https://chatgpt.com/settings/usage");
             Console.Write("È la tua regia e vuoi collegarla? Scrivi SI per continuare: ");
             if (!string.Equals(Console.ReadLine()?.Trim(), "SI", StringComparison.OrdinalIgnoreCase)) return 0;
 
             using var provider = Client();
-            provider.Timeout = TimeSpan.FromSeconds(80);
+            provider.Timeout = TimeSpan.FromSeconds(120);
             var plan = new OpenAiPlan(provider);
             var settings = ProfileStore.Open(profile, Json);
             using var login = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -66,7 +67,7 @@ internal static class PlanConnector
                 while (true)
                 {
                     session = await plan.RenewIfDueAsync(session,ct);
-                    using var poll = await server.PostAsJsonAsync("/api/chat/poll", new { protocol = 2, model }, ct);
+                    using var poll = await server.PostAsJsonAsync("/api/chat/poll?editorial=true", new { protocol = 2, model }, ct);
                     RequireSuccess(poll);
                     var claim = await poll.Content.ReadFromJsonAsync<Claim>(Json,ct);
                     if (claim?.Job is { } job)
@@ -89,7 +90,7 @@ internal static class PlanConnector
 
     private static HttpClient Client() => new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     {
-        Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 256 * 1024
+        Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = EditorialRequest.MaxJobBytes
     };
 
     private static string ReadSecret(CancellationToken ct)
@@ -128,12 +129,12 @@ internal static class PlanConnector
             throw new InvalidOperationException("Identificativo della richiesta non valido.");
 
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        stop.CancelAfter(TimeSpan.FromSeconds(85));
+        stop.CancelAfter(TimeSpan.FromSeconds(job.Editorial == null ? 85 : 230));
         var expired = false;
 
         async Task Heartbeat()
         {
-            using var check = await server.PostAsJsonAsync("/api/chat/poll", new { job.Id, protocol = 2, model }, stop.Token);
+            using var check = await server.PostAsJsonAsync("/api/chat/poll?editorial=true", new { job.Id, protocol = 2, model }, stop.Token);
             if (check.StatusCode == HttpStatusCode.Conflict)
             {
                 expired = true;

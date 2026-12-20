@@ -30,6 +30,8 @@ public sealed partial class Rooms
             await rooms.Enter(body,await auth.Authenticate(c)));
         app.MapGet("/api/rooms/{id}", async (string id, HttpContext c, Identity auth, Rooms rooms) =>
             await rooms.View(id,await auth.Authenticate(c,allowTv:true,allowGuest:true)));
+        app.MapPost("/api/rooms/{id}/performer", async (string id, PerformerRequest body, HttpContext c,
+            Identity auth, Rooms rooms) => await rooms.Performer(id,await auth.Authenticate(c),body));
         app.MapPost("/api/rooms/{id}/moves", async (string id, JsonElement body, HttpContext c,
             Identity auth, Rooms rooms) =>
         {

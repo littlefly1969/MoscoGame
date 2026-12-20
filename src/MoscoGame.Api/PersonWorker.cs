@@ -48,7 +48,10 @@ public sealed partial class Rooms
                         count(*) FILTER(WHERE state='search')::int AS waiting
                     FROM person_drafts WHERE batch_id=b.id
                 ) counts
-                WHERE b.state='running' AND (($1 AND counts.waiting>0) OR (NOT $1 AND counts.waiting=0 AND counts.filled<b.target))
+                WHERE (b.state='running' AND (($1 AND counts.waiting>0)
+                    OR (NOT $1 AND counts.waiting=0 AND counts.filled<b.target)))
+                    OR ($1 AND counts.waiting>0 AND b.state IN ('complete','partial','cancelled')
+                        AND NOT EXISTS(SELECT 1 FROM generation_controls g WHERE g.owner_id=b.owner_id AND g.paused))
                 ORDER BY b.turn_at LIMIT 1
                 """,r=>new BatchTask(r.GetString(0),new Actor(r.GetString(1),r.GetString(2),"user","",
                     config.GetValue("MOSCO_INVITE_ONLY",false) && r.GetBoolean(3)),Decode<BatchOptions>(r.GetString(4)),
@@ -76,22 +79,40 @@ public sealed partial class Rooms
             options.Validate(task.Owner);
             if (image!=null)
             {
-                await SearchPhotos(task.Id,image,ct);
+                await SearchPhotos(task,image,ct);
                 return;
             }
-            var request=new PeopleRequest(Math.Min(task.Needed,4),exclude,options.Model);
+            var upgraded=await chat.SupportsEditorial(task.Owner);
+            var (band,left)=Segment(options.Target,options.Target-task.Needed,0,options.Mix);
+            var difficulty=options.Difficulty;
+            if(upgraded && difficulty==0)
+            {
+                // Both extremes of the 1–5 portrait scale participate in mixed lots.
+                var offset=(options.Target-task.Needed)/4%2;
+                difficulty=band switch {1=>1+offset,2=>3,_=>4+offset};
+                left=Math.Min(left,4-(options.Target-task.Needed)%4);
+            }
+            else left=task.Needed;
+            Task<ReviewedDeck> Generate(EditorialRequest? step) =>
+                chat.Generate(task.Owner,"people",new PartyProfile((options with {Difficulty=difficulty}).Criteria,
+                    difficulty switch {1 or 2=>1,4 or 5=>3,_=>2},options.Audience),
+                    options.Instructions+"\n"+options.Topic,[],ct,
+                    new PeopleRequest(step?.Count??Math.Min(task.Needed,4),step==null?exclude:[],options.Model),
+                    editorial:step,background:true);
             ReviewedDeck? result=null;
             string detail="";
             try
             {
-                result=await chat.Generate(task.Owner,"people",new PartyProfile(options.Criteria,2,options.Audience),
-                    options.Instructions+"\n"+options.Topic,[],ct,request);
+                var assignment=upgraded ? await Reserve(task.Owner,task.Id,"people",difficulty,left,4,
+                    task.Attempts,Generate,ct,difficulty) : null;
+                result=await Generate(assignment);
                 if(result.Skipped is {Length:>0} rejected)
                     detail=string.Join(". ",rejected.Select(s=>s.Describe()))+".";
             }
             catch(Fault f) when(f.Report?.CanReplace()==true) { detail=f.Report.Describe(); }
             await using var db=await pool.OpenConnectionAsync(ct);
             await using var tx=await db.BeginTransactionAsync(ct);
+            await LockQueue(db,task.Owner.Id);
             if (await db.Scalar("""
                 SELECT id FROM person_batches WHERE state='running' AND id=$1 AND generation=$2 AND attempts=$3 FOR UPDATE
                 """,task.Id,task.Generation,task.Attempts)==null) return;
@@ -104,7 +125,7 @@ public sealed partial class Rooms
                 if (!known.Add(PersonSheet.Key(person.Name))) continue;
                 await db.Exec("""
                     INSERT INTO person_drafts(id,batch_id,sheet,model) VALUES($1,$2,$3::jsonb,$4)
-                    """,Identity.Id(),task.Id,Encode(options.Difficulty==0?person:person with {Difficulty=options.Difficulty}),result!.Model);
+                    """,Identity.Id(),task.Id,Encode(difficulty==0?person:person with {Difficulty=difficulty}),result!.Model);
                 added++;
             }
             int attempts=added>0 ? 0 : task.Attempts+1;
@@ -114,16 +135,15 @@ public sealed partial class Rooms
                 : attempts>=3 ? $"Tre tentativi consecutivi senza nuovi personaggi. {detail}"
                 : $"{detail} Tentativi senza nuove schede · {attempts} su 3. Il server riprova.";
             await db.Exec("""
-                UPDATE person_batches SET attempts=$2,state=CASE WHEN $2>=3 THEN 'paused' ELSE state END,
+                UPDATE person_batches SET attempts=$2,state=CASE WHEN $2>=3 THEN 'partial' ELSE state END,
                     reason=$3 WHERE id=$1
                 """,task.Id,attempts,reason);
+            await QueueProgress(db,task.Owner.Id,attempts>=3);
             await tx.CommitAsync(ct);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            await using var db=await pool.OpenConnectionAsync(ct);
-            await db.Exec("UPDATE person_batches SET state='paused',reason=$2 WHERE id=$1 AND generation=$3 AND state='running'",
-                task.Id,ex is Fault f?f.Message:"Preparazione interrotta. Verifica il connettore e riprendi il lotto.",task.Generation);
+            await FailBatch(task.Owner.Id,task.Id,"people",task.Generation,ex,ct);
         }
     }
 
@@ -173,8 +193,9 @@ public sealed partial class Rooms
         return reply?.Photos != null ? reply : throw new JsonException();
     }
 
-    private async Task SearchPhotos(string batch,ImageTask image,CancellationToken ct)
+    private async Task SearchPhotos(BatchTask task,ImageTask image,CancellationToken ct)
     {
+        var batch=task.Id;
         PhotoResult[] results=[];
         var message="Nessuna nuova foto idonea. Riprova o carica un ritratto.";
 
@@ -203,7 +224,11 @@ public sealed partial class Rooms
         }
         await using var db=await pool.OpenConnectionAsync(ct);
         await using var tx=await db.BeginTransactionAsync(ct);
-        if (await db.Scalar("SELECT id FROM person_batches WHERE id=$1 AND state='running' FOR UPDATE",batch)==null ||
+        await LockQueue(db,task.Owner.Id);
+        if (await db.Scalar("""
+                SELECT id FROM person_batches WHERE id=$1 AND generation=$2
+                  AND state IN ('running','complete','partial','cancelled') FOR UPDATE
+                """,batch,task.Generation)==null ||
             await db.Scalar("SELECT id FROM person_drafts WHERE id=$1 AND state='search' AND revision=$2",
                 image.Id,image.Revision)==null) return;
         var valid=results.Where(p=>p.Jpeg.Length is >0 and <=500000 && ValidPoints(p.Info.Points) &&
@@ -233,6 +258,19 @@ public sealed partial class Rooms
         if (valid.Count==0 && await db.Scalar("SELECT id FROM person_photos WHERE draft_id=$1 LIMIT 1",image.Id)!=null)
             message+=" Restano disponibili le foto della ricerca precedente.";
         await db.Exec("UPDATE person_drafts SET state=$2,note=$3,revision=revision+1 WHERE id=$1",image.Id,state,message);
+        await FinishPeople(db,task.Owner.Id,batch);
         await tx.CommitAsync(ct);
+    }
+
+    // Finishing the photo pass releases the next batch without waiting for
+    // human review. Missing photos remain recoverable in the archive.
+    private static async Task FinishPeople(NpgsqlConnection db,string owner,string batch)
+    {
+        if(await db.Exec("""
+            UPDATE person_batches b SET state='complete',generation=generation+1,reason=''
+            WHERE id=$1 AND owner_id=$2 AND state='running'
+              AND target<=(SELECT count(*) FROM person_drafts d WHERE d.batch_id=b.id AND d.state<>'rejected')
+              AND NOT EXISTS(SELECT 1 FROM person_drafts d WHERE d.batch_id=b.id AND d.state='search')
+            """,batch,owner)==1) await QueueProgress(db,owner,true);
     }
 }

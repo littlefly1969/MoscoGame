@@ -295,12 +295,16 @@ public static partial class Engine
         match.ResponseSeconds = timing.ResponseSeconds;
         match.WindowNumber = module.Public ? 1 : 0;
         match.RoundOutcome = "";
+        match.CardStartedTicks = null;
+        match.CardSamples.Clear();
+        match.SamplesRecorded = false;
         match.PausedPhase = "";
         match.ResumeTeamIds.Clear();
         match.PauseResumeTeamIds.Clear();
         match.LastCard = null;
         match.Strokes.Clear();
         match.DrawingMemberId = "";
+        match.PerformerKey = null;
         match.ActivityVisibility = ConfiguredVisibility(match, module);
         ResetAttempt(match);
         match.OrderOptions.Clear();
@@ -322,6 +326,11 @@ public static partial class Engine
                 && (match.ControlMode!="organizer" || move.MemberId!=match.OwnerId),
                 "Scegli come foglio il telefono di un partecipante che non sia caposquadra.");
         }
+        if (move.PerformerKey is {} key)
+        {
+            Require(key != Guid.Empty && Controller(match) == match.OwnerId, "Consegna del telefono non disponibile.");
+            match.PerformerKey = key;
+        }
         match.DrawingMemberId = sheet ? move.MemberId : "";
         SetPhase(match, "playing", now);
     }
@@ -333,8 +342,9 @@ public static partial class Engine
     private static string Controller(Match m)
     {
         if (m.Game.Length==0 || IsPublic(m)) return "";
-        if (m.ControlMode=="organizer") return m.OwnerId;
         if (m.ExecutorId.Length>0 && m.Members.Any(p=>p.Id==m.ExecutorId && !p.Offline)) return m.ExecutorId;
+        if (m.ControlMode=="organizer")
+            return m.Members.Find(p=>p.TeamId==m.CurrentTeamId && !p.Offline && p.Id!=m.OwnerId)?.Id ?? m.OwnerId;
         return m.Teams.Find(t=>t.Id==m.CurrentTeamId)?.OfficialId ?? "";
     }
 
@@ -440,6 +450,7 @@ public static partial class Engine
         {
             Id = card.Id, Game = card.Game, Prompt = card.Game == "music" ? "Ascolta il brano" : card.Prompt,
             Answer = card.Answer, Explanation = card.Explanation, SongFacts = card.SongFacts?.ToArray(),
+            ArchiveSongId = card.SongFacts == null ? null : card.ArchiveSongId,
             Ink = card.Game=="sketch" ? card.Ink!.Select(line=>line.ToArray()).ToArray() : null,
             Forbidden = [.. card.Forbidden], Frames = [.. card.Frames], Variants = [.. card.Variants], Items = [.. card.Items],
         };
@@ -466,6 +477,7 @@ public static partial class Engine
             return;
         }
 
+        Sample(match, match.Proposal?.Value ?? "skipped", now);
         match.LastCard = match.Card;
         AssignCard(match, selected);
         ResetAttempt(match);
@@ -568,7 +580,9 @@ public static partial class Engine
     internal static void Close(Match match, string outcome, DateTimeOffset now)
     {
         match.LastError = null;
+        Sample(match, outcome is "deckExhausted" or "timeLimit" ? match.Proposal?.Value ?? "skipped" : outcome, now);
         match.RoundOutcome = outcome;
+        match.PerformerKey = null;
         if (match.Board is {} board) board.Due=now.AddSeconds(board.Options.Interval);
         match.ResumeTeamIds.Clear();
         match.PauseResumeTeamIds.Clear();

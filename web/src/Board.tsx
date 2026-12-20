@@ -54,7 +54,7 @@ export function GameChoice({id,selected,availability,choose,central,multiple=fal
 export function TeamInstructions({ room }: { room: RoomView }) {
   const central = room.controlMode === 'organizer';
   return <p className="hint">
-    {central ? 'Nelle prove di squadra l’esecutore usa il telefono della regia.'
+    {central ? 'Nelle prove di squadra la carta arriva sul telefono di chi gioca. Se manca un telefono di squadra, la regia presta il suo.'
       : room.turnMode === 'team' ? 'Nelle prove di squadra passate il telefono ufficiale a chi esegue la prova.'
       : 'Chi esegue la prova usa il proprio telefono. Se gioca senza telefono, usa quello ufficiale della squadra.'}
     {' '}Con «Avvia» si scopre la carta e parte il tempo. Tenete lo schermo nascosto a chi deve indovinare.

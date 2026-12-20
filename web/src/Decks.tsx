@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Activity, ArrowLeft, ArrowRight, BookOpenCheck, CirclePlus, FolderOpen, LayoutGrid,
+import { ListOrdered, ArrowLeft, ArrowRight, BookOpenCheck, CirclePlus, FolderOpen, LayoutGrid,
   RefreshCw, Settings2, Music2, ArrowLeftRight, UsersRound, Search } from 'lucide-react';
 import { api, message, type Game } from './api';
 import { Loading, Notice } from './ui';
@@ -11,6 +11,7 @@ import { PreparationArchive } from './PreparationArchive';
 import { CardLibrary } from './CardLibrary';
 import { GameOptions, gameIds } from './GameOptions';
 import { DeckManager, origins } from './DeckManager';
+import { GenerationQueue } from './GenerationQueue';
 import './decks.css';
 
 type Summary={
@@ -20,12 +21,12 @@ type Summary={
 const sections=[
   ['overview','Panoramica',LayoutGrid],
   ['generate','Generazione',CirclePlus],
+  ['queue','Coda di generazione',ListOrdered],
   ['review','Revisione',BookOpenCheck],
   ['manage','Gestione mazzi',FolderOpen],
   ['import','Importa ed esporta',ArrowLeftRight],
   ['people','Personaggi',UsersRound],
   ['songs','Canzoni',Music2],
-  ['activity','Attività',Activity],
   ['ai','Configurazione AI',Settings2]
 ] as const;
 type Page=typeof sections[number][0];
@@ -46,11 +47,11 @@ const subheading:Partial<Record<Game,string>>={
   music:'L’archivio contiene le schede dei brani. Per ascoltarli serve un lettore o un Echo.'
 };
 
-function Overview({data,go,activity}:{data:Summary[];go:Go;activity:boolean}) {
+function Overview({data,go}:{data:Summary[];go:Go}) {
   const [query,setQuery]=useState('');
   const [filter,setFilter]=useState('all');
   const term=query.toLocaleLowerCase('it').trim();
-  const list=data.filter(d=>(!activity||d.draft||d.pending||d.paused)&&
+  const list=data.filter(d=>
     (filter==='all'||filter==='review'&&d.draft||filter==='empty'&&!d.approved||filter==='active'&&d.approved)&&
     [games[d.game].title,d.game==='music'?'canzoni musica brani indizi':'',...d.decks.map(x=>x.name)]
       .some(v=>v.toLocaleLowerCase('it').includes(term)));
@@ -61,7 +62,6 @@ function Overview({data,go,activity}:{data:Summary[];go:Go;activity:boolean}) {
       <div><strong>{totals('draft')}</strong><span>Da approvare</span></div>
       <div><strong>{totals('pending')}</strong><span>Da preparare</span></div>
     </div>
-    {activity?<p className="hint">Lotti in corso, in pausa e carte da approvare. Apri il gioco per proseguire o controllare un errore.</p>:
       <div className="deck-search">
         <label><span><Search size={16}/> Cerca gioco o mazzo</span>
           <input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Es. Domande, cinema…"/></label>
@@ -71,7 +71,7 @@ function Overview({data,go,activity}:{data:Summary[];go:Go;activity:boolean}) {
           <option value="review">Con bozze da approvare</option>
           <option value="empty">Senza carte disponibili</option>
         </select></label>
-      </div>}
+      </div>
     {list.length?<ul className="deck-games" aria-label="Archivi per gioco">
       {list.map(row=>{
         const {game,approved,draft,pending,paused}=row;
@@ -101,25 +101,24 @@ function Overview({data,go,activity}:{data:Summary[];go:Go;activity:boolean}) {
           </div>
         </li>;
       })}
-    </ul>:<p className="empty-copy">{activity?'Nessun lotto in attesa e nessuna bozza da approvare.':'Nessun gioco con questi filtri.'}</p>}
+    </ul>:<p className="empty-copy">Nessun gioco con questi filtri.</p>}
     <p className="hint">Il totale include le carte condivise con te. I mazzi non includono carte di esempio.
       Le schede Personaggi con foto si usano sia con gli indizi sia nel Morphing. Il totale le conta una sola volta.</p>
-    {activity && <button className={chip} onClick={()=>go('ai')}>Diagnostica ChatGPT</button>}
   </section>;
 }
 
-function Prepare({game,review,changed,go,initialCard}: {
-  game:Game;review:boolean;changed:()=>void;go:Go;initialCard?:string;
+function Prepare({game,review,changed,go,initialCard,initialBatch}: {
+  game:Game;review:boolean;changed:()=>void;go:Go;initialCard?:string;initialBatch?:string;
 }) {
   const view=review?'review':'generate';
-  if(game==='morph') return <PersonBatches expanded changed={changed}/>;
-  if(game==='sketch') return <SketchArchive view={view} initialCard={initialCard} changed={changed}/>;
+  if(game==='morph') return <PersonBatches expanded changed={changed} generate={!review} initialBatch={initialBatch} initialCard={initialCard}/>;
+  if(game==='sketch') return <SketchArchive view={view} initialBatch={initialBatch} initialCard={initialCard} changed={changed}/>;
   return <div className="stack">
     {game==='person' && <div className="button-row">
       <button className={chip} onClick={()=>go('people')}>Lotti personaggi con foto</button>
       <button className={chip} onClick={()=>go('songs')}>Canzoni dagli indizi</button>
     </div>}
-    <PreparationArchive kind={game==='music'?'song':game} view={view} onChange={changed} initialCard={initialCard}/>
+    <PreparationArchive kind={game==='music'?'song':game} view={view} initialBatch={initialBatch} onChange={changed} initialCard={initialCard}/>
   </div>;
 }
 
@@ -127,7 +126,9 @@ export function Decks({navigate,url}:{navigate:(to:string)=>void;url:URL}) {
   const path=url.pathname.split('/')[2] as Game;
   const game=gameIds.includes(path)?path:'quiz';
   const initialPage=gameIds.includes(path)?'manage':'overview';
-  const page=sections.find(([key])=>key===url.searchParams.get('view'))?.[0]??initialPage;
+  const view=url.searchParams.get('view');
+  const page=view==='activity'?'queue':sections.find(([key])=>key===view)?.[0]??initialPage;
+  const initialBatch=url.searchParams.get('batch')??'';
   const initialCard=url.searchParams.get('card')??'';
   const [data,setData]=useState<Summary[]>();
   const [error,setError]=useState('');
@@ -137,7 +138,7 @@ export function Decks({navigate,url}:{navigate:(to:string)=>void;url:URL}) {
     const choice=gamePage(view)?'/'+(id??game):id?'/'+id:'';
     navigate('/archivi'+choice+(view==='overview'?'':'?view='+view)+(card?'&card='+encodeURIComponent(card):''));
   };
-  const tracks=page==='overview'||page==='activity'||gamePage(page);
+  const tracks=page==='overview'||gamePage(page);
   useEffect(()=>{
     if(!tracks) return;
     const c=new AbortController();
@@ -148,7 +149,7 @@ export function Decks({navigate,url}:{navigate:(to:string)=>void;url:URL}) {
         if(c.signal.aborted) return;
         setData(summary.filter(row=>gameIds.includes(row.game)));setError('');
       } catch(e) {if(!c.signal.aborted)setError(message(e));}
-      if(!c.signal.aborted) timer=window.setTimeout(update,page==='activity'?5000:15000);
+      if(!c.signal.aborted) timer=window.setTimeout(update,15000);
     }
     void update();
     return ()=>{c.abort();window.clearTimeout(timer);};
@@ -184,7 +185,8 @@ export function Decks({navigate,url}:{navigate:(to:string)=>void;url:URL}) {
           </label>}
         </div>
         {tracks && error && <Notice error>{error}</Notice>}
-        {(page==='overview'||page==='activity') && (data?<Overview data={data} go={go} key={page} activity={page==='activity'}/>:!error && <Loading/>)}
+        {page==='overview' && (data?<Overview data={data} go={go}/>:!error && <Loading/>)}
+        {page==='queue' && <GenerationQueue key={initialBatch} initialBatch={initialBatch} generate={id=>go('generate',id)}/>}
         {gamePage(page) && <>
           <div className="deck-context">
             <p>{subheading[game]??games[game].description}</p>
@@ -207,11 +209,11 @@ export function Decks({navigate,url}:{navigate:(to:string)=>void;url:URL}) {
           </div>
           {page==='manage'?<DeckManager game={game} key={game} changed={refresh} review={(origin,id)=>
             go(origin==='people'?'people':'review',game,id)}/>:
-            <Prepare key={game+page+initialCard} game={game} review={page==='review'} changed={refresh} go={go}
+            <Prepare key={game+page+initialCard+initialBatch} initialBatch={initialBatch} game={game} review={page==='review'} changed={refresh} go={go}
               initialCard={initialCard}/>}
         </>}
         {page==='import' && <CardLibrary key={game} initial={game} manage={id=>go('manage',id)} generate={id=>go('generate',id)}/>}
-        {page==='people' && <PersonBatches key={initialCard} expanded initialCard={initialCard}/>}
+        {page==='people' && <PersonBatches key={initialCard+initialBatch} expanded initialCard={initialCard} initialBatch={initialBatch}/>}
         {page==='songs' && <PreparationArchive kind="song"/>}
         {page==='ai' && <PersonalChat/>}
       </div>

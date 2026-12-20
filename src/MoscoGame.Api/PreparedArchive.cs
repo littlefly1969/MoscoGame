@@ -7,14 +7,16 @@ namespace MoscoGame.Api;
 
 public sealed partial class Rooms
 {
-    internal record PrepOptions(int Target,string Audience,string Scope,int Difficulty=0,string Topic="",
+    internal record PrepOptions(string Audience,string Scope,int Difficulty=0,string Topic="",
         string Genre="",int Decade=0,string Instructions="",string Model="",string Deck="",
-        string Category="",string Subcategory="",string Age="",string Language="")
+        string Category="",string Subcategory="",string Age="",string Language="",
+        int Target=100,int[]? Mix=null,string Country="Italia")
     {
         public void Validate(Actor actor,string kind)
         {
+            CheckEditorial(Mix,Country);
             if(Scope=="global" && !actor.CanInvite) throw Fault.Denied();
-            if(Target is <1 or >200 || Scope is not ("private" or "global") || Difficulty is <0 or >3 ||
+            if(Target is <1 or >1000 || Scope is not ("private" or "global") || Difficulty is <0 or >3 ||
                 !SketchLabel(Audience) || Topic is not {Length: <=100} || Topic.Any(char.IsControl) ||
                 Genre is not {Length: <=60} || Genre.Any(char.IsControl) ||
                 Decade!=0 && (Decade is <1950 or >2020 || Decade%10!=0) ||
@@ -32,16 +34,17 @@ public sealed partial class Rooms
     }
 
     internal record PrepEdit(int Revision,JsonElement? Card=null);
-    private record PreparedItem(string Json,string Key,int Difficulty,string Genre="",int Decade=0,SongSheet? Song=null);
+    private record PreparedItem(string Json,string Key,int Difficulty,string Genre="",int Decade=0,SongSheet? Song=null,string Summary="");
     private record PrepRow(string Batch,string State,string Scope,int Revision,int Difficulty,string Json,string Amazon);
     private static string PrepKind(string kind)=>kind=="song" || PlanCards.IsTextGame(kind)
         ? kind : throw Fault.Invalid("Archivio sconosciuto.");
 
     internal static void MapPrepared(WebApplication app)
     {
+        MapQueue(app);
         var g=app.MapGroup("/api/prepared/{kind}");
-        g.MapGet("",async (Identity auth,HttpContext c,Rooms r,string kind,AmazonCatalog amazon)=>
-            await r.PreparedList(await auth.Authenticate(c),PrepKind(kind),amazon.Configured));
+        g.MapGet("",async (Identity auth,HttpContext c,Rooms r,string kind,AmazonCatalog amazon,bool? reveal)=>
+            await r.PreparedList(await auth.Authenticate(c),PrepKind(kind),amazon.Configured,reveal==true));
         g.MapPost("",async (Identity auth,HttpContext c,Rooms r,string kind,PrepOptions body)=>
             await r.CreatePrep(await auth.Authenticate(c),PrepKind(kind),body));
         g.MapPost("/batch/{id}/{action}",async (Identity auth,HttpContext c,Rooms r,string kind,string id,string action,PrepEdit body)=>
@@ -57,47 +60,33 @@ public sealed partial class Rooms
     {
         options.Validate(actor,kind);
         options=options with { Deck=options.Deck.Trim() };
-        await using var db=await pool.OpenConnectionAsync();
-        var id=Identity.Id();
-        if(await db.Exec("""
-            INSERT INTO prepared_batches(id,owner_id,kind,options,target) VALUES($1,$2,$3,$4::jsonb,$5)
-            ON CONFLICT DO NOTHING
-            """,id,actor.Id,kind,Encode(options),options.Target)!=1)
-            throw new Fault(409,"Completa o ferma il lotto già attivo in Carte e archivi prima di avviarne un altro.");
-        return new {id};
+        return await QueueBatch(actor,kind,Encode(options),options.Target);
     }
 
-    private async Task<object> PreparedList(Actor actor,string kind,bool amazonConfigured)
+    private async Task<object> PreparedList(Actor actor,string kind,bool amazonConfigured,bool reveal)
     {
         await using var db=await pool.OpenConnectionAsync();
         await using var tx=await db.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
-        // Take the list snapshot and the in-memory decision together.
-        object batches;
-        await reviewGate.WaitAsync();
-        try
-        {
-            var active=batchApprovals.GetValueOrDefault((actor.Id,kind));
-            batches=await db.Rows("""
-                SELECT b.id,b.state,b.reason,b.options::text,b.produced,b.revision,
-                    (SELECT count(*)::int FROM prepared_cards c WHERE c.batch_id=b.id AND c.state='approved'),b.created<$3
-                FROM prepared_batches b WHERE b.owner_id=$1 AND b.kind=$2 ORDER BY b.created DESC
-                """,r=>new {id=r.GetString(0),state=r.GetString(1),reason=r.GetString(2),options=Decode<PrepOptions>(r.GetString(3)),
-                    produced=r.GetInt32(4),revision=r.GetInt32(5),approved=r.GetInt32(6),
-                    beforeRestart=r.GetBoolean(7),approving=active==r.GetString(0) && r.GetString(1)=="running"},
-                    actor.Id,kind,reviewSessionStart);
-        }
-        finally { reviewGate.Release(); }
-
+        var batches=await db.Rows("""
+            SELECT b.id,b.state,b.reason,b.options::text,b.produced,b.revision,
+                (SELECT count(*)::int FROM prepared_cards c WHERE c.batch_id=b.id AND c.state='approved'),b.created<$3
+            FROM prepared_batches b WHERE b.owner_id=$1 AND b.kind=$2 ORDER BY b.created DESC
+            """,r=>new {id=r.GetString(0),state=r.GetString(1),reason=r.GetString(2),options=Decode<PrepOptions>(r.GetString(3)),
+                produced=r.GetInt32(4),revision=r.GetInt32(5),approved=r.GetInt32(6),
+                beforeRestart=r.GetBoolean(7),approving=false},
+                actor.Id,kind,reviewSessionStart);
         var cards=await db.Rows("""
             SELECT c.id,c.batch_id,c.state,c.revision,c.ordinal,c.difficulty,c.genre,c.decade,coalesce(c.amazon->>'status',''),
-                c.needs_review,coalesce(nullif(c.deck,''),CASE WHEN c.kind='song' THEN 'Canzoni' ELSE 'Carte preparate' END)
+                c.needs_review,coalesce(nullif(c.deck,''),CASE WHEN c.kind='song' THEN 'Canzoni' ELSE 'Carte preparate' END),
+                CASE WHEN $3 THEN coalesce(c.card->>'answer',concat_ws(' · ',c.card->>'title',c.card->>'artist')) END
             FROM prepared_cards c JOIN prepared_batches b ON b.id=c.batch_id
             WHERE c.owner_id=$1 AND c.kind=$2 ORDER BY b.created DESC,c.ordinal
             """,r=>new {id=r.GetString(0),batch=r.GetString(1),state=r.GetString(2),revision=r.GetInt32(3),
                 ordinal=r.GetInt32(4),difficulty=r.GetInt32(5),genre=r.GetString(6),decade=r.GetInt32(7),
-                amazonStatus=r.GetString(8),@protected=r.GetBoolean(9),deck=r.GetString(10)},actor.Id,kind);
+                amazonStatus=r.GetString(8),@protected=r.GetBoolean(9),deck=r.GetString(10),
+                answer=r.IsDBNull(11)?null:r.GetString(11)},actor.Id,kind,reveal);
         var activeKind=await db.Scalar("""
-            SELECT kind FROM prepared_batches WHERE owner_id=$1 AND state IN ('running','paused') LIMIT 1
+            SELECT kind FROM prepared_batches WHERE owner_id=$1 AND state='running' LIMIT 1
             """,actor.Id);
         await tx.CommitAsync();
         return new {canPublish=actor.CanInvite,amazonConfigured,batches,cards,activeKind};
@@ -105,60 +94,24 @@ public sealed partial class Rooms
 
     private async Task<object> PrepDecision(Actor actor,string kind,string id,string action,int revision)
     {
+        if(action is "pause" or "resume" or "cancel") return await ChangeBatch(actor,id,action,revision,kind);
+        if(action is "approve-rest" or "manual") return await LegacyReview(actor,kind,id,action,revision);
+        if(action!="delete") throw Fault.Invalid("Comando non valido.");
         await using var db=await pool.OpenConnectionAsync();
         await using var tx=await db.BeginTransactionAsync();
-        var batch=(await db.Rows("""
-            SELECT options->>'scope',state FROM prepared_batches
-            WHERE id=$1 AND owner_id=$2 AND kind=$3 AND revision=$4 FOR UPDATE
-            """,r=>new {scope=r.GetString(0),state=r.GetString(1)},id,actor.Id,kind,revision)).SingleOrDefault()??throw Changed();
-        var scope=batch.scope;
-        bool enable=kind=="song" && action=="approve-rest" && batch.state=="running";
-        int approved=0;
-        if(action=="delete")
-        {
-            // Card edits and approvals acquire the same batch lock. Never let
-            // the cascading foreign key remove a playable card.
-            if(batch.state is not ("cancelled" or "complete")) throw Changed();
-            if(await db.Exec("""
-                DELETE FROM prepared_batches WHERE id=$1 AND NOT EXISTS(
-                    SELECT 1 FROM prepared_cards WHERE batch_id=$1 AND state='approved')
-                """,id)!=1) throw new Fault(409,"Il lotto contiene carte approvate.");
-        }
-        else if(action=="approve-rest")
-        {
-            if(await ApprovingBatch(actor.Id,id,kind)) throw Changed();
-            await CheckArchiveScope(db,actor,scope,true);
-            if(await db.Scalar("SELECT id FROM prepared_cards WHERE batch_id=$1 AND state='approved' LIMIT 1",id)==null)
-                throw new Fault(409,"Approva prima almeno una carta di questo lotto singolarmente.");
-            approved=await db.Exec("""
-                UPDATE prepared_cards c SET state='approved',revision=revision+1
-                WHERE c.batch_id=$1 AND c.state='draft'
-                    AND NOT c.needs_review
-                    AND NOT EXISTS(SELECT 1 FROM prepared_cards p WHERE p.kind=c.kind AND p.scope='global'
-                        AND p.state='approved' AND p.answer_key=c.answer_key)
-                """,id);
-            if(approved==0 && !enable) throw Changed();
-            await db.Exec("UPDATE prepared_batches SET revision=revision+1 WHERE id=$1",id);
-        }
-        else if(action=="manual" && kind=="song")
-        {
-            if(!await ApprovingBatch(actor.Id,id,kind)) throw Changed();
-            await db.Exec("UPDATE prepared_batches SET revision=revision+1 WHERE id=$1",id);
-        }
-        else
-        {
-            var next=action switch {"pause"=>"paused","resume"=>"running","cancel"=>"cancelled",
-                _=>throw Fault.Invalid("Comando non valido.")};
-            if(next=="running") await CheckArchiveScope(db,actor,scope,false);
-            if(await db.Exec("""
-                UPDATE prepared_batches SET state=$2,revision=revision+1,generation=generation+1,
-                    attempts=0,reason='',turn_at=now()
-                WHERE id=$1 AND state IN ('running','paused') AND state<>$2
-                """,id,next)!=1) throw Changed();
-        }
-        if(kind=="song") await CommitBatchDecision(tx,actor.Id,id,enable,kind);
-        else await tx.CommitAsync();
-        return new {approved,approving=enable};
+        // Card edits and approvals acquire the same batch lock. Never let
+        // the cascading foreign key remove a playable card.
+        if(await db.Scalar("""
+            SELECT id FROM prepared_batches
+            WHERE id=$1 AND owner_id=$2 AND kind=$3 AND revision=$4
+                AND state IN ('cancelled','complete','partial') FOR UPDATE
+            """,id,actor.Id,kind,revision)==null) throw Changed();
+        if(await db.Exec("""
+            DELETE FROM prepared_batches WHERE id=$1 AND NOT EXISTS(
+                SELECT 1 FROM prepared_cards WHERE batch_id=$1 AND state='approved')
+            """,id)!=1) throw new Fault(409,"Il lotto contiene carte approvate.");
+        await tx.CommitAsync();
+        return new {deleted=true};
     }
 
     private static async Task<PrepRow> ReadPrepared(NpgsqlConnection db,Actor actor,string kind,string id)=>
@@ -252,10 +205,7 @@ public sealed partial class Rooms
         }
         catch(PostgresException e) when(e.SqlState==PostgresErrorCodes.UniqueViolation)
         { throw new Fault(409,"Carta già presente nell’archivio."); }
-        if(kind=="song" && row.State=="approved" && action is "withdraw" or "save" or "delete" or "regenerate" &&
-            await db.Scalar("SELECT id FROM prepared_cards WHERE batch_id=$1 AND state='approved' LIMIT 1",row.Batch)==null)
-            await CommitBatchDecision(tx,actor.Id,row.Batch,false,kind);
-        else await tx.CommitAsync(ct);
+        await tx.CommitAsync(ct);
         return new {id};
     }
 }

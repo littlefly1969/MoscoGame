@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Download, Eye, EyeOff, FolderInput, RefreshCw } from 'lucide-react';
+import { Download, FolderInput, RefreshCw } from 'lucide-react';
 import { api, ApiError, message, type Card, type Game } from './api';
 import { Loading, Notice } from './ui';
 
@@ -58,7 +58,6 @@ export function DeckManager({game,review,changed}:{
 }) {
   const [data,setData]=useState<Listing>();
   const [refresh,setRefresh]=useState(0);
-  const [reveal,setReveal]=useState(false);
   const [deck,setDeck]=useState('');
   const [query,setQuery]=useState('');
   const [state,setState]=useState('');
@@ -75,7 +74,7 @@ export function DeckManager({game,review,changed}:{
   useEffect(()=>{
     const c=new AbortController();
     setData(undefined);setError('');
-    void api<Listing>(path+(reveal?'?reveal=true&labelsOnly=true':''),undefined,c.signal)
+    void api<Listing>(path+'?reveal=true&labelsOnly=true',undefined,c.signal)
       .then(result=>{
         if(c.signal.aborted) return;
         setData(result);
@@ -84,7 +83,7 @@ export function DeckManager({game,review,changed}:{
       })
       .catch(e=>{if(!c.signal.aborted)setError(message(e));});
     return ()=>c.abort();
-  },[path,refresh,reveal]);
+  },[path,refresh]);
 
   const all=data?.cards??[];
   const names=[...new Set(all.map(c=>c.deck))].sort((a,b)=>a.localeCompare(b,'it'));
@@ -94,10 +93,8 @@ export function DeckManager({game,review,changed}:{
   const visible=matches.slice(page*pageSize,(page+1)*pageSize);
   const checked=new Set(selected);
   function reset() {setPage(0);setSelected([]);setEdit(undefined);setError('');setNotice('');}
-  function reload() {reset();setReveal(false);setQuery('');setRefresh(n=>n+1);changed();}
+  function reload() {reset();setQuery('');setRefresh(n=>n+1);changed();}
   function openArchive(c:Entry) {
-    if(!reveal && c.origin==='people' &&
-      !confirm('L’archivio dei personaggi mostra i nomi e le soluzioni. Vuoi continuare?')) return;
     review(c.origin,c.id.slice(c.origin.length+1));
   }
   async function run(operation:()=>Promise<void>) {
@@ -132,7 +129,6 @@ export function DeckManager({game,review,changed}:{
     });
   }
   function download() {
-    if(!confirm('Il file conterrà le soluzioni delle carte selezionate. Scaricarlo?')) return;
     void run(async()=>{
       const {cards:rows}=await api<Listing>(path+'/export',{ids:selected});
       const chosen=rows.filter(c=>checked.has(c.id));
@@ -149,9 +145,6 @@ export function DeckManager({game,review,changed}:{
   return <section className="stack deck-manager" aria-label="Gestione mazzi">
     <div className="button-row">
       <button className={small} disabled={busy} onClick={reload}><RefreshCw size={16}/>Aggiorna elenco</button>
-      <button className={small} disabled={busy} onClick={()=>{
-        reset();setData(undefined);setReveal(!reveal);setQuery('');
-      }}>{reveal?<><EyeOff size={16}/>Nascondi soluzioni</>:<><Eye size={16}/>Mostra soluzioni</>}</button>
     </div>
     <p className="hint">Gestisci le tue carte. Selezionale e indica un nome per creare un mazzo o spostarle in un mazzo esistente.
       Per rinominare un mazzo, spostane tutte le carte. Un mazzo vuoto scompare dall’elenco.</p>
@@ -175,8 +168,8 @@ export function DeckManager({game,review,changed}:{
             <option key={v} value={v}>{label}</option>)}
         </select></label>
       </div>
-      {reveal && <label>Cerca per soggetto<input type="search" value={query} placeholder="Soluzione o categoria"
-        onChange={e=>{reset();setQuery(e.target.value);}}/></label>}
+      <label>Cerca per soggetto<input type="search" value={query} placeholder="Soluzione o categoria"
+        onChange={e=>{reset();setQuery(e.target.value);}}/></label>
       <div className="button-row deck-found">
         <strong>{matches.length} di {all.length} {all.length===1?'carta':'carte'}</strong>
         {!!matches.length && <button className={small} onClick={()=>setSelected(
@@ -206,21 +199,21 @@ export function DeckManager({game,review,changed}:{
             <label className="deck-select">
               <input type="checkbox" aria-label={title} checked={checked.has(c.id)}
                 onChange={e=>setSelected(e.target.checked?[...selected,c.id]:selected.filter(id=>id!==c.id))}/>
-              <span><strong>{reveal?c.answer||title:title}</strong>
+              <span><strong>{c.answer||title}</strong>
                 <small>{c.deck} · {origins[c.origin]} · {c.scope==='global'?'Condivisa':c.scope==='room'?'Solo per la partita':'Privata'}</small>
                 <small>{states[c.state]} · Utilizzi {c.uses}{c.difficulty>0?' · Difficoltà '+c.difficulty:''}</small>
               </span>
             </label>
             <div className="button-row">
               {c.origin==='import'?<>
-                {reveal && <button className={small} onClick={()=>inspect(c)}>Modifica</button>}
+                <button className={small} onClick={()=>inspect(c)}>Modifica</button>
                 <button className={small} onClick={()=>change(c,c.state==='approved'?'withdraw':'approve')}>
                   {c.state==='approved'?'Ritira':'Approva'}</button>
-                {reveal && <button className="button button-plain button-small" onClick={()=>change(c,'delete')}>Elimina</button>}
+                <button className="button button-plain button-small" onClick={()=>change(c,'delete')}>Elimina</button>
               </>:<button className={small} onClick={()=>openArchive(c)}>Apri archivio</button>}
             </div>
           </div>
-          {reveal && c.origin==='import' && edit?.card && c.id===edit.id &&
+          {c.origin==='import' && edit?.card && c.id===edit.id &&
             <ImportEditor card={edit.card} save={card=>change(c,'edit',card)} busy={busy} cancel={()=>setEdit(undefined)}/>}
         </li>;
       })}</ul>

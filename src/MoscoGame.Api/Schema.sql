@@ -161,13 +161,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS echo_voice_key ON echo_remotes(voice_key) WHER
 -- Only the reviewed person record and committed portraits survive publication.
 CREATE TABLE IF NOT EXISTS person_batches (
     id text PRIMARY KEY, owner_id text NOT NULL REFERENCES accounts ON DELETE CASCADE,
-    options jsonb NOT NULL, target integer NOT NULL CHECK(target BETWEEN 1 AND 200),
+    options jsonb NOT NULL, target integer NOT NULL CHECK(target BETWEEN 1 AND 1000),
     state text NOT NULL DEFAULT 'running' CHECK(state IN ('running','paused','complete','cancelled')),
     reason text NOT NULL DEFAULT '', attempts integer NOT NULL DEFAULT 0,
     turn_at timestamptz NOT NULL DEFAULT now(), created timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE person_batches ADD COLUMN IF NOT EXISTS generation int NOT NULL DEFAULT 1;
-CREATE UNIQUE INDEX IF NOT EXISTS pending_batch ON person_batches(owner_id) WHERE state IN ('running','paused');
 CREATE TABLE IF NOT EXISTS person_drafts (
     id text PRIMARY KEY, batch_id text NOT NULL REFERENCES person_batches ON DELETE CASCADE,
     sheet jsonb NOT NULL, model text NOT NULL, state text NOT NULL DEFAULT 'search',
@@ -217,14 +216,13 @@ CREATE TABLE IF NOT EXISTS seat_codes (
 -- room keeps its active snapshot even if a future draw is withdrawn.
 CREATE TABLE IF NOT EXISTS sketch_batches (
     id text PRIMARY KEY, owner_id text NOT NULL REFERENCES accounts ON DELETE CASCADE,
-    options jsonb NOT NULL, target int NOT NULL CHECK(target BETWEEN 1 AND 200),
+    options jsonb NOT NULL, target int NOT NULL CHECK(target BETWEEN 1 AND 1000),
     produced int NOT NULL DEFAULT 0, attempts int NOT NULL DEFAULT 0,
     state text NOT NULL DEFAULT 'running' CHECK(state IN ('running','paused','complete','cancelled')),
     revision int NOT NULL DEFAULT 1, reason text NOT NULL DEFAULT '',
     created timestamptz NOT NULL DEFAULT now(), turn_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE(id,owner_id)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS sketch_active ON sketch_batches(owner_id) WHERE state IN ('running','paused');
 -- Generation has its own revision so a review decision does not discard an
 -- in-flight drawing.
 ALTER TABLE sketch_batches ADD COLUMN IF NOT EXISTS review_revision int NOT NULL DEFAULT 1;
@@ -246,14 +244,13 @@ CREATE INDEX IF NOT EXISTS sketch_redraw ON sketches(created) WHERE state='redra
 CREATE TABLE IF NOT EXISTS prepared_batches (
     id text PRIMARY KEY, owner_id text NOT NULL REFERENCES accounts ON DELETE CASCADE,
     kind text NOT NULL, options jsonb NOT NULL,
-    target int NOT NULL CHECK(target BETWEEN 1 AND 200),
+    target int NOT NULL CHECK(target BETWEEN 1 AND 1000),
     produced int NOT NULL DEFAULT 0 CHECK(produced BETWEEN 0 AND target), attempts int NOT NULL DEFAULT 0,
     state text NOT NULL DEFAULT 'running' CHECK(state IN ('running','paused','cancelled','complete')),
     revision int NOT NULL DEFAULT 1, generation int NOT NULL DEFAULT 1, reason text NOT NULL DEFAULT '',
     created timestamptz NOT NULL DEFAULT now(), turn_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE(id,owner_id,kind)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS prepared_active ON prepared_batches(owner_id) WHERE state IN ('running','paused');
 CREATE TABLE IF NOT EXISTS prepared_cards (
     id text PRIMARY KEY, owner_id text NOT NULL, kind text NOT NULL, batch_id text NOT NULL,
     scope text NOT NULL CHECK(scope IN ('private','global')),
@@ -267,6 +264,77 @@ CREATE TABLE IF NOT EXISTS prepared_cards (
 CREATE UNIQUE INDEX IF NOT EXISTS prepared_public ON prepared_cards(kind,answer_key)
     WHERE state='approved' AND scope='global';
 ALTER TABLE prepared_cards ADD COLUMN IF NOT EXISTS needs_review boolean NOT NULL DEFAULT false;
+
+-- Generation is one persistent FIFO across all three archives for each owner.
+-- Keep progress and state on the original rows so card writes, invalidation of
+-- late responses and activation of the next batch share one transaction.
+DROP INDEX IF EXISTS pending_batch;
+DROP INDEX IF EXISTS sketch_active;
+DROP INDEX IF EXISTS prepared_active;
+CREATE SEQUENCE IF NOT EXISTS generation_position;
+CREATE TABLE IF NOT EXISTS generation_controls (
+    owner_id text PRIMARY KEY REFERENCES accounts ON DELETE CASCADE,
+    paused boolean NOT NULL DEFAULT false, reason text NOT NULL DEFAULT '',
+    blocked_id text NOT NULL DEFAULT '', retry_at timestamptz, failures int NOT NULL DEFAULT 0
+);
+DO $queue$
+DECLARE
+    t text;
+    old record;
+BEGIN
+    FOREACH t IN ARRAY ARRAY['prepared_batches','person_batches','sketch_batches'] LOOP
+        EXECUTE format('ALTER TABLE %I
+            DROP CONSTRAINT IF EXISTS %I, DROP CONSTRAINT IF EXISTS %I,
+            ADD COLUMN IF NOT EXISTS queue_order bigint,
+            ADD COLUMN IF NOT EXISTS started boolean NOT NULL DEFAULT false,
+            ADD COLUMN IF NOT EXISTS wave text', t, t||'_target_check', t||'_state_check');
+        EXECUTE format('ALTER TABLE %I
+            ADD CONSTRAINT %I CHECK(target BETWEEN 1 AND 1000),
+            ADD CONSTRAINT %I CHECK(state IN (''queued'',''running'',''paused'',''partial'',''complete'',''cancelled'')),
+            ALTER COLUMN state SET DEFAULT ''queued'',
+            ALTER COLUMN queue_order SET DEFAULT nextval(''generation_position'')',
+            t,t||'_target_check',t||'_state_check');
+    END LOOP;
+
+    -- Older servers could have three running batches for the same owner.
+    -- Migrate those rows once in creation order, leaving manual pauses intact.
+    UPDATE person_batches b SET state='complete'
+        WHERE queue_order IS NULL AND state='running'
+          AND (SELECT count(*) FROM person_drafts d WHERE d.batch_id=b.id AND d.state<>'rejected')>=target
+          AND NOT EXISTS(SELECT 1 FROM person_drafts d WHERE d.batch_id=b.id AND d.state='search');
+    FOR old IN
+        SELECT *,first_value(id) OVER (PARTITION BY owner_id,state IN ('running','paused') ORDER BY created,id) AS group_id,
+            row_number() OVER (PARTITION BY owner_id,state ORDER BY created,id) AS position
+        FROM (
+            SELECT 'prepared_batches' AS src,id,owner_id,state,created FROM prepared_batches WHERE queue_order IS NULL
+            UNION ALL SELECT 'person_batches',id,owner_id,state,created FROM person_batches WHERE queue_order IS NULL
+            UNION ALL SELECT 'sketch_batches',id,owner_id,state,created FROM sketch_batches WHERE queue_order IS NULL
+        ) legacy ORDER BY created,id
+    LOOP
+        EXECUTE format('UPDATE %I SET queue_order=nextval(''generation_position''),started=true,wave=$2,state=$3 WHERE id=$1',old.src)
+        USING old.id,CASE WHEN old.state IN ('running','paused') THEN old.group_id ELSE old.id END,
+            CASE WHEN old.state='running' AND old.position>1 THEN 'queued' ELSE old.state END;
+    END LOOP;
+    FOREACH t IN ARRAY ARRAY['prepared_batches','person_batches','sketch_batches'] LOOP
+        EXECUTE format('ALTER TABLE %I ALTER COLUMN queue_order SET NOT NULL, ALTER COLUMN wave SET NOT NULL',t);
+        EXECUTE format('CREATE INDEX IF NOT EXISTS %I ON %I(owner_id,queue_order)',t||'_fifo',t);
+    END LOOP;
+END $queue$;
+
+CREATE OR REPLACE VIEW generation_queue AS
+SELECT id,owner_id,kind,state,reason,options,target,produced,attempts,revision,wave,created,queue_order,started,
+    (SELECT count(*)::int FROM prepared_cards c WHERE c.batch_id=b.id AND c.state='approved') AS approved
+FROM prepared_batches b
+UNION ALL
+SELECT id,owner_id,'sketch',state,reason,options,target,produced,attempts,review_revision,wave,created,queue_order,started,
+    (SELECT count(*)::int FROM sketches s WHERE s.batch_id=b.id AND s.state='approved')
+FROM sketch_batches b
+UNION ALL
+SELECT id,owner_id,'people',state,reason,options,target,
+    (SELECT count(*)::int FROM person_drafts d WHERE d.batch_id=b.id AND d.state<>'rejected'),
+    attempts,generation,wave,created,queue_order,started,
+    (SELECT count(*)::int FROM person_drafts d WHERE d.batch_id=b.id AND d.state='approved')
+FROM person_batches b;
 
 -- User decks. Rerunning the migration never rewrites personal cards or approvals.
 ALTER TABLE prepared_batches DROP CONSTRAINT IF EXISTS prepared_batches_kind_check;
@@ -337,3 +405,50 @@ SELECT 'people',p.person_id,p.owner_id,g.game,coalesce(nullif(p.deck,''),'Person
 FROM people p LEFT JOIN portrait_catalog f ON p.portrait_id=f.id
 CROSS JOIN (VALUES ('person'),('morph')) AS g(game)
 WHERE g.game='person' OR f.id IS NOT NULL;
+
+-- Anonymous round outcomes. No account, room, participant, timestamp or submitted text.
+-- A song can be used either for listening or for progressive clues.
+CREATE TABLE IF NOT EXISTS card_statistics (
+    origin text NOT NULL,
+    card_id text NOT NULL,
+    game text NOT NULL,
+    plays bigint NOT NULL DEFAULT 0,
+    correct bigint NOT NULL DEFAULT 0,
+    incorrect bigint NOT NULL DEFAULT 0,
+    skipped bigint NOT NULL DEFAULT 0,
+    timeouts bigint NOT NULL DEFAULT 0,
+    elapsed_ms bigint NOT NULL DEFAULT 0,
+    clues_shown bigint NOT NULL DEFAULT 0,
+    PRIMARY KEY (origin,card_id,game)
+);
+
+-- Persist the unused reserve and attempted subjects across a pause or restart.
+CREATE TABLE IF NOT EXISTS editorial_plans (
+    batch_id text PRIMARY KEY, level int NOT NULL DEFAULT 0,
+    remaining text[] NOT NULL DEFAULT '{}', spent text[] NOT NULL DEFAULT '{}'
+);
+CREATE OR REPLACE FUNCTION delete_editorial_plan() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    DELETE FROM editorial_plans WHERE batch_id=OLD.id;
+    RETURN OLD;
+END $$;
+CREATE OR REPLACE TRIGGER clear_editorial_plan AFTER DELETE ON prepared_batches
+    FOR EACH ROW EXECUTE FUNCTION delete_editorial_plan();
+CREATE OR REPLACE TRIGGER clear_editorial_plan AFTER DELETE ON person_batches
+    FOR EACH ROW EXECUTE FUNCTION delete_editorial_plan();
+CREATE OR REPLACE TRIGGER clear_editorial_plan AFTER DELETE ON sketch_batches
+    FOR EACH ROW EXECUTE FUNCTION delete_editorial_plan();
+
+-- Existing/imported questions use their own prompt and answer. Invalidate the
+-- original fact on a manual rewrite so a later plan never sees stale exclusions.
+ALTER TABLE prepared_cards ADD COLUMN IF NOT EXISTS editorial_summary text NOT NULL DEFAULT '';
+CREATE OR REPLACE FUNCTION invalidate_question_summary() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.card->>'prompt' IS DISTINCT FROM OLD.card->>'prompt' OR
+       NEW.card->>'answer' IS DISTINCT FROM OLD.card->>'answer' THEN
+        NEW.editorial_summary='';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER clear_question_summary BEFORE UPDATE OF card ON prepared_cards
+    FOR EACH ROW EXECUTE FUNCTION invalidate_question_summary();

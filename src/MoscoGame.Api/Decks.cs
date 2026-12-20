@@ -57,16 +57,14 @@ public sealed partial class Rooms
             """,r=>new { game=r.GetString(0),origin=r.GetString(1),name=r.GetString(2),
                 shared=r.GetBoolean(3),state=r.GetString(4),count=r.GetInt32(5)},actor.Id,room,AllGames);
         var pending=await db.Rows("""
-            SELECT CASE WHEN kind='song' THEN 'music' ELSE kind END,target-produced,state='paused'
-                FROM prepared_batches WHERE owner_id=$1 AND state IN ('running','paused')
-            UNION ALL SELECT 'sketch',target-produced,state='paused' FROM sketch_batches WHERE owner_id=$1 AND state IN ('running','paused')
-            UNION ALL SELECT 'person',greatest(0,b.target-(SELECT count(*)::int FROM person_drafts d
-                WHERE d.batch_id=b.id AND d.state<>'rejected')),b.state='paused' FROM person_batches b
-                WHERE b.owner_id=$1 AND b.state IN ('running','paused')
+            SELECT CASE q.kind WHEN 'song' THEN 'music' WHEN 'people' THEN 'person' ELSE q.kind END,
+                greatest(0,q.target-q.produced),q.state='paused' OR coalesce(g.paused,false)
+            FROM generation_queue q LEFT JOIN generation_controls g ON g.owner_id=q.owner_id
+            WHERE q.owner_id=$1 AND q.state IN ('running','queued','paused')
             """,r=>(Game:r.GetString(0),Count:r.GetInt32(1),Paused:r.GetBoolean(2)),actor.Id);
         var people=await db.Scalar("""
             SELECT count(*)::text FROM person_drafts d JOIN person_batches b ON d.batch_id=b.id
-                WHERE b.owner_id=$1 AND d.state NOT IN ('approved','rejected') AND b.state<>'cancelled'
+                WHERE b.owner_id=$1 AND d.state NOT IN ('approved','rejected')
             """,actor.Id);
         return new {games=AllGames.Select(game=>{
             var subset=entries.Where(e=>e.game==game).ToList();
@@ -85,7 +83,7 @@ public sealed partial class Rooms
         if(room!="") await Identity.RequireOwner(db,room,actor);
         var cards=await db.Rows("""
             SELECT origin||':'||id,origin,deck,state,revision,plays,scope,difficulty,
-                CASE WHEN $4 THEN coalesce(body->>'answer',body->>'name',body->>'title','') END,
+                CASE WHEN $4 THEN coalesce(body->>'answer',body->>'name',concat_ws(' · ',body->>'title',body->>'artist')) END,
                 CASE WHEN $4 THEN coalesce(category,'') END,
                 CASE WHEN $5 THEN body::text END
             FROM deck_entries WHERE (room_id IS NULL OR room_id=$7) AND owner_id=$1 AND game=$2 AND ($3='' OR origin||':'||id=$3)

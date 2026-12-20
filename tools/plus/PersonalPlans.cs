@@ -221,7 +221,7 @@ internal sealed class PersonalPlans(PlanVault vault, OpenAiPlan plan)
         var trace = new PlanTrace();
         try
         {
-            stop.CancelAfter(TimeSpan.FromSeconds(85));
+            stop.CancelAfter(TimeSpan.FromSeconds(job.Editorial == null ? 85 : 230));
             job.Validate();
             var saved=vault.Find(binding);
             if (saved==null || saved.NeedsLogin) throw LoginNeeded();

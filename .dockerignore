@@ -31,3 +31,6 @@ deploy/**
 !deploy/echo.sh
 !deploy/echo-native.sh
 !deploy/upgrade.sh
+
+!deploy/reset-content.sql
+!deploy/reset-content.sh

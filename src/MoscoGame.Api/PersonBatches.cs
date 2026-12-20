@@ -6,13 +6,15 @@ namespace MoscoGame.Api;
 
 public sealed partial class Rooms
 {
-    internal record BatchOptions(int Target,string Scope,string Topic,string Audience,string Instructions,
-        string Model,string Category,string Nationality,string Era,int Difficulty)
+    internal record BatchOptions(string Scope,string Topic,string Audience,string Instructions,
+        string Model,string Category,string Nationality,string Era,int Difficulty,
+        int Target=100,int[]? Mix=null,string Country="Italia")
     {
         public void Validate(Actor actor)
         {
+            CheckEditorial(Mix,Country);
             if (Scope=="global" && !actor.CanInvite) throw Fault.Denied();
-            if (Target is <1 or >200 || Scope is not ("private" or "global") ||
+            if (Target is <1 or >1000 || Scope is not ("private" or "global") ||
                 string.IsNullOrWhiteSpace(Audience) || Audience.Length>100 || Audience.Any(char.IsControl) ||
                 new[]{Category,Nationality,Era}.Any(x=>x==null || x.Length>60 || x.Any(char.IsControl)) ||
                 Difficulty is <0 or >5 || Topic is not {Length: <=599} || Instructions is not {Length: <=600} ||
@@ -69,14 +71,7 @@ public sealed partial class Rooms
     private async Task<object> BeginBatch(Actor actor,BatchOptions options)
     {
         options.Validate(actor);
-        await using var db=await pool.OpenConnectionAsync();
-        var id=Identity.Id();
-        if (await db.Exec("""
-            INSERT INTO person_batches(id,owner_id,options,target) VALUES($1,$2,$3::jsonb,$4)
-            ON CONFLICT DO NOTHING
-            """,id,actor.Id,Encode(options),options.Target)!=1)
-            throw new Fault(409,"Hai già un lotto attivo. Completalo o annullalo prima di iniziare.");
-        return new {id};
+        return await QueueBatch(actor,"people",Encode(options),options.Target);
     }
 
     private async Task<object> Batches(Actor actor)

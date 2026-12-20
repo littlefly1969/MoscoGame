@@ -54,6 +54,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         string kind, string requestId, DeviceStatus? result=null)
     {
         m.Revision++;
+        await RecordStatistics(db,m);
         var due = NextCheck(m);
         await db.Exec("""
             UPDATE rooms SET state=$2::jsonb, updated=now(), due=$3::timestamptz WHERE id=$1

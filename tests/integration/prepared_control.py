@@ -34,7 +34,7 @@ def exercise(case):
     case.assertIsNone(link.poll())
     post("", setup, 401, user=case.browser())
     post("", {**setup, "target": 0}, 400)
-    post("", {**setup, "target": 201}, 400)
+    post("", {**setup, "target": 1001}, 400)
     batch_id = post("", setup)["id"]
     prefix = "/batch/" + batch_id + "/"
     pending = claim()
@@ -155,7 +155,7 @@ def exercise(case):
     fail(pending, stage="validate", reason="invalid")
     link.result(claim(), group(word(11)))
     fail(claim(), stage="validate", reason="invalid", wordIssue=dict(position=3, rule="terms"))
-    wait(lambda: batch()["state"] == "paused")
+    wait(lambda: batch()["state"] == "partial")
     paused = batch()
     case.assertEqual((paused["produced"], paused["approved"]), (12, 1))
     case.assertIn("Carta 3", paused["reason"])

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run only on an isolated CI runner. All certificates and proxy addresses are test fixtures.
 set -euo pipefail
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then bash tests/integration/reset-content.sh; fi
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 cleanup() {
@@ -46,7 +47,7 @@ bash deploy/run.sh "$archive"
 container=$(docker create "$image")
 docker cp "$container:/opt/mosco-deploy" "$tmp/bundle"
 docker rm "$container" >/dev/null
-files=(compose.yaml transport-http.yaml transport-tls.yaml run.sh echo.sh echo-native.sh upgrade.sh)
+files=(compose.yaml transport-http.yaml transport-tls.yaml run.sh echo.sh echo-native.sh upgrade.sh reset-content.sh reset-content.sql)
 [[ $(find "$tmp/bundle" -mindepth 1 | wc -l) == "${#files[@]}" ]]
 for file in "${files[@]}"; do cmp "deploy/$file" "$tmp/bundle/$file"; done
 bash -n "$tmp/bundle/upgrade.sh"

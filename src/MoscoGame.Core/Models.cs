@@ -3,6 +3,8 @@ namespace MoscoGame.Core;
 public sealed class Card
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ArchiveSongId { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int[][]? Ink { get; set; }
     public string Id { get; set; } = "";
     public string Game { get; set; } = "";
@@ -38,6 +40,11 @@ public sealed record RejectedAnswer(string TeamId,int WindowNumber,int Points,st
 
 public sealed class Match
 {
+    public long? CardStartedTicks { get; set; }
+    public List<CardSample> CardSamples { get; set; } = [];
+    public bool SamplesRecorded { get; set; }
+    // Private to the performer on a borrowed organizer handset. Never projected to the room.
+    public Guid? PerformerKey { get; set; }
     public RejectedAnswer? LastError { get; set; }
     public List<string> PerformerHistory { get; set; } = [];
     public BoardState? Board { get; set; }
@@ -110,6 +117,7 @@ public sealed class Match
 
 public sealed class Move
 {
+    public Guid? PerformerKey { get; set; }
     public BoardOptions? Board { get; set; }
     public PublicPolicies? Policies { get; set; }
     public string Type { get; set; } = "";

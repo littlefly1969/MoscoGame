@@ -119,6 +119,8 @@ public sealed partial class Rooms
             Prompt=listen ? "Ascolta il brano" : PartyGameRules.SongPrompt,
             Items=listen ? [] : [..sheet.Clues]
         };
-        return listen ? await Acquire(db,m,player,seconds,false,card,echo) : card;
+        if (listen) card=await Acquire(db,m,player,seconds,false,card,echo);
+        card.ArchiveSongId=selected.Id;
+        return card;
     }
 }

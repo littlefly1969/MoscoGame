@@ -88,9 +88,12 @@ public sealed partial class Rooms
             if(upgraded && difficulty==0)
             {
                 // Both extremes of the 1–5 portrait scale participate in mixed lots.
-                var offset=(options.Target-task.Needed)/4%2;
-                difficulty=band switch {1=>1+offset,2=>3,_=>4+offset};
-                left=Math.Min(left,4-(options.Target-task.Needed)%4);
+                var start=options.Target-task.Needed;
+                while(start>0 && Segment(options.Target,start-1,0,options.Mix).Level==band) start--;
+                var half=(Segment(options.Target,start,0,options.Mix).Left+1)/2;
+                var first=options.Target-task.Needed-start<half;
+                difficulty=band switch {1=>first?1:2,2=>3,_=>first?4:5};
+                if(first && band!=2) left=half-(options.Target-task.Needed-start);
             }
             else left=task.Needed;
             Task<ReviewedDeck> Generate(EditorialRequest? step) =>
@@ -103,7 +106,7 @@ public sealed partial class Rooms
             string detail="";
             try
             {
-                var assignment=upgraded ? await Reserve(task.Owner,task.Id,"people",difficulty,left,4,
+                var assignment=upgraded ? await Reserve(task.Owner,task.Id,task.Generation,"people",difficulty,left,4,
                     task.Attempts,Generate,ct,difficulty) : null;
                 result=await Generate(assignment);
                 if(result.Skipped is {Length:>0} rejected)
@@ -117,11 +120,14 @@ public sealed partial class Rooms
                 SELECT id FROM person_batches WHERE state='running' AND id=$1 AND generation=$2 AND attempts=$3 FOR UPDATE
                 """,task.Id,task.Generation,task.Attempts)==null) return;
             var known=await Known(db,task.Owner.Id);
-            foreach (var name in await db.Rows("SELECT sheet->>'name' FROM person_drafts WHERE batch_id=$1",
-                r=>r.GetString(0),task.Id)) known.Add(PersonSheet.Key(name));
+            foreach (var name in await db.Rows("""
+                SELECT d.sheet->>'name' FROM person_drafts d JOIN person_batches b ON b.id=d.batch_id
+                WHERE b.owner_id=$1 AND (d.batch_id=$2 OR d.state NOT IN ('approved','rejected'))
+                """,r=>r.GetString(0),task.Owner.Id,task.Id)) known.Add(PersonSheet.Key(name));
             int added=0;
             foreach (var person in result?.People ?? [])
             {
+                if(added>=task.Needed) break;
                 if (!known.Add(PersonSheet.Key(person.Name))) continue;
                 await db.Exec("""
                     INSERT INTO person_drafts(id,batch_id,sheet,model) VALUES($1,$2,$3::jsonb,$4)
@@ -268,7 +274,7 @@ public sealed partial class Rooms
     {
         if(await db.Exec("""
             UPDATE person_batches b SET state='complete',generation=generation+1,reason=''
-            WHERE id=$1 AND owner_id=$2 AND state='running'
+            WHERE id=$1 AND owner_id=$2 AND state IN ('running','queued','paused')
               AND target<=(SELECT count(*) FROM person_drafts d WHERE d.batch_id=b.id AND d.state<>'rejected')
               AND NOT EXISTS(SELECT 1 FROM person_drafts d WHERE d.batch_id=b.id AND d.state='search')
             """,batch,owner)==1) await QueueProgress(db,owner,true);

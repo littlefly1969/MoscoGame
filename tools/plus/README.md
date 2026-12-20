@@ -36,7 +36,7 @@ Un HTTP 2xx conferma la ricezione di una risposta. La generazione richiede event
 
 - **Diagnostica ChatGPT** nell’anteprima e nella partita dell’organizzatore mostra i tempi per generazione, revisione e l’esito del controllo finale. Le durate del connettore escludono il tragitto browser-server. Un connettore PC precedente resta compatibile ma va aggiornato per trasmettere i tempi. Il risultato della prova in corso viene sostituito dalla prova successiva.
 
-Per i personaggi si preparano fino a quattro schede per volta. Bozza e revisione hanno ciascuna un limite di 131.072 caratteri, comprese le sequenze di escape JSON. Per le altre prove restano 16.384 caratteri. `TEXT_SIZE` indica testo troppo lungo, `EVENT_SIZE` un singolo evento troppo grande, `STREAM_SIZE` il superamento del limite complessivo del flusso. Il comando **Riprendi** sul lotto in pausa conserva le schede già preparate e richiede quelle mancanti.
+Per i personaggi si preparano fino a quattro schede per volta. Bozza e revisione hanno ciascuna un limite di 131.072 caratteri, comprese le sequenze di escape JSON. Lo stesso limite si applica ai piani editoriali e ai gruppi di più carte. Per le singole carte testuali restano 16.384 caratteri. `TEXT_SIZE` indica testo troppo lungo, `EVENT_SIZE` un singolo evento troppo grande, `STREAM_SIZE` il superamento del limite complessivo del flusso. Il comando **Riprendi** sul lotto in pausa conserva le schede già preparate e richiede quelle mancanti.
 
 Per i lotti di personaggi, il revisore riceve gli errori locali della bozza nella seconda chiamata. Se la revisione contiene il numero previsto di schede ma alcune sono incompatibili, il server salva quelle valide e richiede solo quelle mancanti. La regia mostra la posizione nel gruppo, il campo e, quando disponibile, il numero dell’indizio. **Riprendi** richiede le sole schede mancanti. Una risposta con numero di schede errato o interamente invalida viene respinta. I messaggi di diagnosi non contengono nomi né testi delle schede.
 
@@ -54,7 +54,7 @@ Per eseguire le richieste dal PC usa **Usa il connettore sul PC** se disponibile
    ```
 
 3. Incolla il codice quando richiesto. Verifica dominio e nome dell’organizzatore, digita `SI` e autorizza il profilo nel browser. Avvia il connettore solo per una regia di tua fiducia, perché potrà inviare richieste che consumano il tuo piano. I parametri opzionali dopo il dominio sono il profilo locale, il modello e `--consent`.
-4. Lascia aperto il terminale. In regia premi **Controlla stato** e seleziona **ChatGPT personale** quando vuoi generare una carta. Per giocare con le carte già pronte scegli i mazzi in regia. Il connettore accetta una richiesta alla volta e invia la carta dopo la revisione. Il server scarta le risposte tardive o non valide. Il connettore dispone di 85 secondi per le due richieste, con una scadenza complessiva lato server di 90 secondi. Il piano non passa automaticamente alle API a pagamento.
+4. Lascia aperto il terminale. In regia premi **Controlla stato** e seleziona **ChatGPT personale** quando vuoi generare una carta. Per giocare con le carte già pronte scegli i mazzi in regia. Il connettore accetta una richiesta alla volta e invia la carta dopo la revisione. Il server scarta le risposte tardive o non valide. Per le richieste ordinarie il connettore dispone di 85 secondi, con una scadenza lato server di 90 secondi. Per ogni ciclo dei nuovi lotti editoriali i limiti sono rispettivamente 230 e 240 secondi. Il piano non passa automaticamente alle API a pagamento.
 5. Con **Ctrl+C** interrompi il servizio locale. Al riavvio usa lo stesso codice e autorizza di nuovo il profilo. Il codice di collegamento resta valido per le tue partite fino a **Revoca collegamento** o **Rigenera codice**. La revoca annulla anche la consegna di una carta in corso. Le richieste già inviate a OpenAI possono comunque consumare quota.
 
 Il server memorizza l’impronta del codice MoscoGame. Il computer dell’organizzatore mantiene i token OAuth in memoria e li rinnova durante l’uso. La regia vede il nome del modello e riceve il risultato della revisione. Aggiorna il connettore insieme alla regia per usare il protocollo 2. Proteggi anche la rete tra eventuali proxy interni perché il codice è un segreto di accesso.
@@ -76,9 +76,15 @@ In regia scegli la fonte per ciascuna prova. Il gioco parte senza mazzi iniziali
 
 Per guidare le prove dinamiche indica tema, difficoltà e istruzioni per gioco. La regia combina il tema generale e quello della prova fino a 300 caratteri complessivi, e le istruzioni generali e quelle della partita fino a 1.200. Puoi modificare queste indicazioni per le prossime prove anche a tabellone avviato.
 
-Il primo messaggio combina le regole del gioco con le preferenze dell’organizzatore. Il secondo invia i parametri e la bozza al revisore. Con la verifica visiva dei disegni, il secondo messaggio invia invece solo l’immagine con la richiesta di riconoscerla. Connettore e server validano il risultato prima dell’uso. La revisione automatica riduce gli errori senza garantire esattezza o adeguatezza al pubblico.
+Il primo messaggio combina le regole del gioco con le preferenze dell’organizzatore. Il secondo invia i parametri e la bozza al revisore. Con la verifica visiva il secondo messaggio invia il disegno senza soluzione. Nei nuovi lotti invia anche la platea per stimare la difficoltà del riconoscimento. Connettore e server validano il risultato prima dell’uso. La revisione automatica riduce gli errori senza garantire esattezza o adeguatezza al pubblico.
 
-Per i lotti, la richiesta può includere esempi di soggetti già usati da evitare. Per la scelta musicale dal lettore, OpenAI riceve titoli, artisti e identificativi temporanei. L’audio resta sul lettore. Abilita il linguaggio esplicito solo per una platea interamente adulta. Evita dati sensibili o segreti nelle descrizioni.
+### Pianificazione dei lotti
+
+Con il servizio sul server o un connettore PC aggiornato, la regia chiede un piano prima di sviluppare le carte. Ogni piano usa due richieste sul piano ChatGPT, una per proporre i soggetti e una per rivederli. Trasmette a OpenAI fino a 2.000 riepiloghi di contenuti da evitare, separati dal tema. Ogni riepilogo può includere soggetto, relazione e risposta. La pianificazione produce fino a 120 proposte, anche meno se il tema è ristretto. Quando si esauriscono può servire un altro piano.
+
+Ogni gruppo successivo richiede una generazione e una revisione. Il revisore stima la difficoltà per la fascia di età indicata e la familiarità dei giocatori in Italia, senza ricevere il livello richiesto. Il connettore confronta questa stima con il livello scelto e conserva le carte valide coerenti con i soggetti assegnati. La valutazione resta una stima. I connettori PC precedenti usano la modalità di generazione già disponibile.
+
+Per la scelta musicale dal lettore, OpenAI riceve titoli, artisti e identificativi temporanei. L’audio resta sul lettore. Abilita il linguaggio esplicito solo per una platea interamente adulta. Evita dati sensibili o segreti nelle descrizioni.
 
 ## Generazione e importazione da file
 

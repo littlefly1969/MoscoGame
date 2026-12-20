@@ -8,6 +8,8 @@ var tests = new (string Name, Action Run)[]
     ("Rotazione manuale e telefono di controllo", PlayerRotation),
     ("Turno per squadra e soluzione privata", TeamTurn),
     ("Regia unica, tabellone e Parole vietate", OrganizerBoard),
+    ("Segreti in regia, anche nei profili salvati", OrganizerSecrecy),
+    ("Statistiche della carta e tempi effettivi", CardStatistics),
     ("Regia unica, Disegno e conferma avversaria", OrganizerDrawing),
     ("Regia unica con esecutore collegato e organizzatore in squadra", OrganizerHandsets),
     ("Regia unica, prenotazioni e voti delle squadre", OrganizerVotes),
@@ -711,6 +713,76 @@ static TestRoom OfflineOrganizer()
     return room;
 }
 
+static void OrganizerSecrecy()
+{
+    var room = new TestRoom();
+    room.Join("owner",1);
+    room.Start("words",0);
+    room.Send("p0","beginTeam",0);
+    Equal("Soffitta",room.View("p1",0).Card!.Answer);
+    Equal("",room.View("owner",0).Card!.Answer);
+    Equal(0,room.View("owner",0).Card!.Forbidden.Count);
+    room.Send("p0","pass",1);
+    True(room.View("owner",1).LastCard==null);
+    room.Send("owner","suspend",2);
+    room.SaveAndLoad();
+    Equal("",room.View("owner",5).Card!.Answer);
+    room.Send("owner","restore",6);
+    Equal("Lanterna",room.View("p0",6).Card!.Answer);
+    True(!JsonSerializer.Serialize(room.View("owner",6)).Contains("Lanterna"));
+
+    foreach (var game in new[] {"words","mime","draw","lips"})
+    {
+        var shared=OfflineOrganizer();
+        shared.AddOffline(0,"Ciro");
+        shared.Start(game,0,seconds:10);
+        var key=Guid.NewGuid();
+        shared.Apply("owner",new Move {Type="beginTeam",PerformerKey=key},1);
+        shared.Match.ActivityVisibility.Rules.Add(new() {Content="answer",Phase="*",Audience="all"});
+        shared.SaveAndLoad();
+        var live=shared.View("owner",2);
+        var answer=shared.Match.Card!.Answer;
+        var state=JsonSerializer.Serialize(live);
+        True(!state.Contains(key.ToString()) && !state.Contains(answer));
+        Equal("",live.Card!.Prompt);
+        var window=live.Window;
+        object? Secret(string actor,Guid access,string w) =>
+            Engine.PerformerCard(shared.Match,actor,access,w,shared.At(2));
+        True(Secret("tv",key,window)==null && Secret("owner",Guid.NewGuid(),window)==null);
+        True(Secret("owner",key,"stale")==null);
+        True(JsonSerializer.Serialize(Secret("owner",key,window)).Contains(answer.Split(' ')[0]));
+        True(Engine.PerformerCard(shared.Match,"owner",key,window,shared.At(11))==null);
+        True(Engine.Tick(shared.Match,shared.At(11)));
+        True(shared.Match.PerformerKey==null && Secret("owner",key,window)==null);
+        if (game!="words") Equal(answer,shared.View("owner",11).Card!.Answer);
+    }
+}
+
+static void CardStatistics()
+{
+    var room=new TestRoom();
+    room.Start("words",0,seconds:10);
+    room.Send("p0","beginTeam",2);
+    room.Send("p0","pass",3);
+    room.Send("p0","propose",5,"correct");
+    room.Send("p1","accept",9);
+    room.SaveAndLoad();
+    True(Engine.Tick(room.Match,room.At(16)));
+    True(room.Match.CardSamples.SequenceEqual(new CardSample[] {
+        new("fixture-0","skipped",1000,0), new("fixture-1","correct",2000,0),
+        new("fixture-2","timeout",7000,0)
+    }));
+    True(!JsonSerializer.Serialize(room.View("owner",16)).Contains("fixture-"));
+    room.Start("person",17,seconds:50);
+    room.Send("p1","buzz",28);
+    room.Send("p1","submit",31,"Leonardo");
+    Equal(new CardSample("fixture-3","correct",11000,2),room.Match.CardSamples.Single());
+    room.Send("p0","cancel",33);
+    room.Send("p1","yes",34);
+    Equal("cancelled",room.Match.RoundOutcome);
+    Equal(1,room.Match.CardSamples.Count);
+}
+
 static void OrganizerBoard()
 {
     var room = OfflineOrganizer();
@@ -735,7 +807,7 @@ static void OrganizerBoard()
     True(waiting.Card is null && waiting.Actions.Contains("beginTeam"));
     True(!room.CanForTeam(0, "beginTeam", 5));
     room.Send("owner", "beginTeam", 6);
-    Equal("Ponte", room.View("owner", 6).Card!.Answer);
+    Equal("", room.View("owner", 6).Card!.Answer);
     Equal("", room.View("tv", 6).Card!.Answer);
     room.Illegal("owner", "pass", 7);
     MustReject(() => room.ForTeam(1, "pass", 7));
@@ -763,7 +835,7 @@ static void OrganizerDrawing()
     Equal("owner", room.View("tv", 0).ControllerId);
     room.Illegal("owner", "beginTeam", 1, "sheet", actor);
     room.Send("owner", "beginTeam", 1, "paper");
-    True(room.View("owner", 1).Card!.Answer.Length > 0);
+    Equal("",room.View("owner", 1).Card!.Answer);
     Equal("", room.View("tv", 1).Card!.Answer);
     room.Illegal("owner", "answered", 2);
     MustReject(() => room.ForTeam(1, "answered", 2));
@@ -784,16 +856,18 @@ static void OrganizerHandsets()
     room.Start("lips", 0, executor: "p0");
     var view = room.View("owner", 0);
     Equal("p0", view.ExecutorId);
-    Equal("owner", view.ControllerId);
-    room.Illegal("p0", "beginTeam", 0);
-    room.Send("owner", "beginTeam", 0);
-    Equal("", room.View("p0", 1).Card!.Answer);
-    Equal("Buona mattina", room.View("owner", 1).Card!.Answer);
+    Equal("p0", view.ControllerId);
+    room.Illegal("owner", "beginTeam", 0);
+    room.Send("p0", "beginTeam", 0);
+    Equal("Buona mattina", room.View("p0", 1).Card!.Answer);
+    Equal("", room.View("owner", 1).Card!.Answer);
     room.Illegal("p0", "submit", 1, "Buona mattina");
     room.Illegal("owner", "submit", 1, "Buona mattina");
     MustReject(() => room.ForTeam(1, "submit", 1, "Buona mattina"));
     room.ForTeam(0, "submit", 1, "Buona mattina");
     True(room.View("owner", 1).CanProposeCorrect);
+    Equal("",room.View("owner",1).Submission);
+    True(room.View("owner",1).AnswerMatches==null);
     MustReject(() => room.ForTeam(0, "propose", 1, "correct"));
     room.ForTeam(1, "propose", 1, "correct");
     MustReject(() => room.ForTeam(1, "accept", 2));

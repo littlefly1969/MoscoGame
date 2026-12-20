@@ -76,7 +76,7 @@ public sealed partial class Rooms
 
     // Allocate before the costly draft/review call. A rejected or interrupted
     // proposal goes into the exclusion list, so Resume advances to a new topic.
-    private async Task<EditorialRequest> Reserve(Actor actor,string batch,string game,int level,int left,
+    private async Task<EditorialRequest> Reserve(Actor actor,string batch,int generation,string game,int level,int left,
         int group,int attempts,Func<EditorialRequest,Task<ReviewedDeck>> generate,CancellationToken ct,
         int face=0)
     {
@@ -111,9 +111,11 @@ public sealed partial class Rooms
         {
             await using var tx=await db.BeginTransactionAsync(ct);
             await LockQueue(db,actor.Id);
-            if(await db.Scalar("""
-                SELECT id FROM generation_queue WHERE owner_id=$1 AND id=$2 AND state='running'
-                """,actor.Id,batch)==null) throw Changed();
+            var store=StoreFor(game);
+            if(await db.Scalar($"""
+                SELECT id FROM {store.Table} WHERE owner_id=$1 AND id=$2 AND state='running'
+                    AND {store.Generation}=$3 FOR UPDATE
+                """,actor.Id,batch,generation)==null) throw Changed();
             await db.Exec("""
                 INSERT INTO editorial_plans(batch_id,level,remaining,spent) VALUES($1,$2,$3,$4)
                 ON CONFLICT(batch_id) DO UPDATE SET level=excluded.level,remaining=excluded.remaining,spent=excluded.spent

@@ -166,6 +166,31 @@ foreach (var (game, payload) in fixtures)
         Assert(imported.Answer == playable.Answer, "carta direttamente importabile");
     }
 }
+var planningRequest = new EditorialRequest(["Dante | autore | Commedia"], [], PlanCount: 120);
+planningRequest.Validate("quiz");
+foreach (var badRequest in new[] {
+    planningRequest with { Memory = null! }, planningRequest with { Memory = [new string('x', 241)] },
+    planningRequest with { Memory = Enumerable.Repeat("a", 2001).ToArray() },
+    planningRequest with { Memory = ["riga\nnuova"] }, planningRequest with { Country = "USA" },
+    planningRequest with { PlanCount = 121 }, planningRequest with { Attempt = -1 },
+    planningRequest with { Count = 2 }, planningRequest with { Topics = ["uno | due | tre"] },
+    planningRequest with { PlanCount = 0, Count = 9 }, planningRequest with { PlanCount = 0, Topics = ["uno | | tre"] }
+})
+    await ExpectFailure(() => { badRequest.Validate("quiz"); return Task.CompletedTask; }, "editoriali");
+var longTopics = Enumerable.Range(1,120).Select(i => $"Autore {i} | {new string('x', 135)} | Opera {i}").ToArray();
+var longPlan = JsonSerializer.SerializeToElement(new { topics = longTopics });
+Assert(longPlan.GetRawText().Length > PlanCards.MaxCardChars &&
+    longPlan.GetRawText().Length < PlanCards.MaxOutputChars(null,planningRequest) &&
+    planningRequest.ReadPlan(longPlan, "quiz").SequenceEqual(longTopics), "Piano di 120 voci senza tagli");
+var songAssignment = new EditorialRequest([], ["Interprete | brano | Prima metà"]);
+Assert(songAssignment.Allows("songbook", "Prima META", "Interprete") &&
+    !songAssignment.Allows("songbook", "Prima metà", "Omonimo"), "Verifica congiunta di titolo e artista");
+foreach (var game in fixtures.Keys.Concat(new[]{"sketch", "people", "songbook", "echoSong"}))
+{
+    foreach (var prompt in new[] { PlanCards.GenerationPrompt(game), PlanCards.ReviewPrompt(game),
+        PlanCards.PlanningPrompt(game,false), PlanCards.PlanningPrompt(game,true) })
+        Assert(prompt.Contains("Italia") && prompt.Contains("età"), "Familiarità culturale e fascia di età");
+}
 var song=new SongSheet("L’estate","Banda Blu","Pop",1995,2,
     ["Una chitarra apre il brano.","Un gruppo italiano.","Ha vinto un premio.","Parla del mare.","Evoca una stagione."],
     ["Fu registrata a Roma."]);

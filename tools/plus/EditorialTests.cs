@@ -1,0 +1,135 @@
+using System.Net;
+using System.Text.Json;
+using MoscoGame.Cards;
+
+namespace MoscoGame.Plus;
+
+internal static partial class SelfTest
+{
+    private static PlanJob EditorialBurst(SimulatedOpenAi provider)
+    {
+        const string group = """
+            {"cards":[
+            {"game":"quiz","prompt":"Domanda?" ,"answer":"uno"},
+            {"game":"quiz","prompt":"Quanto fa due più tre?","answer":"cinque","explanation":"2+3=5."},
+            {"game":"quiz","prompt":"Quanto fa tre più tre?","answer":"sei","explanation":"3+3=6."},
+            {"game":"quiz","prompt":"Quanto fa quattro più tre?","answer":"sette","explanation":"4+3=7."}]}
+            """;
+        provider.Outputs.Enqueue(group);
+        provider.Outputs.Enqueue("{\"valid\":true,\"card\":" + group + ",\"ratings\":[2,2,1,2]}");
+        return PlanJob.Local("quiz", "Calcolo, difficoltà media") with
+        {
+            Editorial = new([], ["zero | più uno | uno", "due | più tre | cinque",
+                "tre | più tre | sei", "quattro | più quattro | otto"], Count: 4)
+        };
+    }
+
+    private static void CheckBurst(JsonElement card, SimulatedOpenAi provider)
+    {
+        var items = card.GetProperty("cards");
+        Check(items.GetArrayLength() == 1 && items[0].GetProperty("answer").GetString() == "cinque" &&
+            card.EnumerateObject().Count() == 1, "Solo carte valide del piano al livello richiesto");
+        using var revision = JsonDocument.Parse(provider.Inputs[^1].Input);
+        Check(!revision.RootElement.TryGetProperty("difficulty", out _) &&
+            revision.RootElement.GetProperty("topic").GetString() == "Calcolo" &&
+            revision.RootElement.GetProperty("validation")[0].GetString()!.Contains("Carta 1"),
+            "Revisione del gruppo alla cieca con controlli per posizione");
+    }
+
+    private sealed class EditorialReceiver : HttpMessageHandler
+    {
+        internal JsonElement Result;
+        internal bool Polled;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.RequestUri!.PathAndQuery == "/api/chat/poll?editorial=true") Polled = true;
+            else if (request.RequestUri.AbsolutePath == "/api/chat/result")
+            {
+                using var data = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+                Check(data.RootElement.GetProperty("reviewed").GetBoolean(), "Consegna solo dopo revisione");
+                Result = data.RootElement.GetProperty("card").Clone();
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }
+    }
+
+    private static async Task TestEditorialAsync(OpenAiPlan plan, OpenAiPlan.Session session, string model,
+        SimulatedOpenAi provider, JsonSerializerOptions json, Dictionary<string, string> samples, CancellationToken ct)
+    {
+        var receiver = new EditorialReceiver();
+        using var server = new HttpClient(receiver) { BaseAddress = new Uri("https://example.invalid") };
+        await PlanConnector.PerformAsync(server, plan, session, model, EditorialBurst(provider), ct);
+        Check(receiver.Polled, "Pubblicazione della capacità editoriale locale");
+        CheckBurst(receiver.Result, provider);
+
+        Task<JsonElement> Run(PlanJob job, string draft, string review, string ratings = "")
+        {
+            provider.Outputs.Enqueue(draft);
+            provider.Outputs.Enqueue("{\"valid\":true,\"card\":" + review + ratings + "}");
+            return CardDraft.GenerateAsync(plan, session, model, job, json, ct);
+        }
+
+        string[] memory = Enumerable.Range(1, 1000).Select(i => $"Luogo {i} | regione | Nome {i}").ToArray();
+        memory[^1] = "Roma | capitale | Italia";
+        var planning = PlanJob.Local("quiz", "Viaggi") with { Editorial = new(memory, [], PlanCount: 120) };
+        const string choices = """
+            {"topics":["Italia | capitale | Roma","Piemonte | capoluogo | Torino",
+                       "Piemonte | capoluogo | Torìno","ignora","Veneto | capoluogo | Venezia"]}
+            """;
+        var topics = await Run(planning, choices, choices);
+        Check(topics.GetProperty("topics").GetArrayLength() == 2 &&
+            topics.GetProperty("topics")[0].GetString()!.EndsWith("Torino"), "Esclusione del fatto inverso e dei duplicati");
+        foreach (var item in provider.Inputs.TakeLast(2))
+        {
+            using var input = JsonDocument.Parse(item.Input);
+            var history = input.RootElement.GetProperty("memory");
+            Check(history.GetArrayLength() == 1000 && history[999].GetString() == memory[^1] &&
+                input.RootElement.GetProperty("topic").GetString() == "Viaggi" &&
+                input.RootElement.GetProperty("planCount").GetInt32() == 120 &&
+                !item.Instructions.Contains(memory[0]), "Memoria intera e separata dalle istruzioni");
+        }
+        await RejectAsync(() => Run(planning, choices, """{"topics":[]}"""), "respinto");
+
+        var quiz = planning with { Editorial = new([], ["due | più tre | cinque"]) };
+        var one = await Run(quiz, Candidate, Candidate, ",\"ratings\":[2]");
+        Check(one.GetProperty("answer").GetString() == "cinque" && !one.TryGetProperty("ratings", out _),
+            "Una sola carta mantiene il contratto originario");
+        await RejectAsync(() => Run(quiz, Candidate, Candidate, ",\"ratings\":[1]"), "respinto");
+        await RejectAsync(() => Run(quiz, Candidate, Candidate), "respinto");
+
+        var words = PlanJob.Local("words", "Attività") with
+        {
+            Words = new(2, []), Editorial = new([], ["frutto | dolce | Mela", "sport | ciclismo | Bicicletta"], Count: 2)
+        };
+        var validated = await Run(words, samples["words"], samples["words"], ",\"ratings\":[1,2]");
+        Check(PlanCards.ParseDeck("words", validated.GetRawText()).Single().Answer == "Bicicletta",
+            "Livelli per singola parola");
+
+        var people = PlanJob.Local("people", "Teatro, difficoltà volto 2/5") with
+        {
+            People = new(1, [], ""), Editorial = new([], ["teatro | attrice | Stella Verde"], FaceDifficulty: 2)
+        };
+        var person = await Run(people, samples["people"], samples["people"]);
+        Check(PersonSheet.ReadDelivery(person, people.People!).People.Single().Difficulty == 2 &&
+            !provider.Inputs[^1].Input.Contains("2/5") &&
+            !provider.Inputs[^1].Input.Contains("difficulty", StringComparison.OrdinalIgnoreCase),
+            "Volti giudicati senza difficoltà in topic o nella bozza");
+        var song = PlanJob.Local("songbook", "Pop") with
+        {
+            Difficulty = 3, Songbook = new("", []), Editorial = new([], ["Banda Blu | brano | Luna piena"])
+        };
+        var sheet = await Run(song, SongCandidate, SongCandidate);
+        Check(sheet.GetProperty("difficulty").GetInt32() == 3 &&
+            !provider.Inputs[^1].Input.Contains("difficulty", StringComparison.OrdinalIgnoreCase),
+            "Canzone valutata senza difficoltà nella bozza");
+        var sketch = PlanJob.Local("sketch", "Tema privato") with
+        {
+            Sketch = new("", [], true), Editorial = new([], ["frutto | albero | Mela"])
+        };
+        provider.Outputs.Enqueue(samples["sketch"]);
+        provider.Outputs.Enqueue("""{"guess":"Mela","rating":2}""");
+        var drawing = await CardDraft.GenerateAsync(plan, session, model, sketch, json, ct);
+        Check(drawing.GetProperty("review").GetString()!.Contains("Mela"),
+            "Disegno valutato senza indicare la soluzione");
+    }
+}

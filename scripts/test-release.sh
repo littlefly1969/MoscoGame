@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Run only on an isolated CI runner. All certificates and proxy addresses are test fixtures.
 set -euo pipefail
-if [[ ${GITHUB_ACTIONS:-} == true ]]; then bash tests/integration/reset-content.sh; fi
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 cleanup() {

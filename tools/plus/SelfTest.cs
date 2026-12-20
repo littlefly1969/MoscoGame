@@ -97,8 +97,8 @@ internal static partial class SelfTest
             provider.ExpectedRevocation = Refresh;
             provider.AllowPlan = false;
             await RejectAsync(() => openAi.SignInAsync(profile, consent: true, ct, CompleteInBrowser), "piano ChatGPT non è autorizzato");
-            // Two requests per sample, three rejected reviews, one revoked draft and one incomplete response.
-            Check(provider.ExchangeAttempts == 3 && provider.Responses == 2 * sampleCount + 8 + 6 && provider.Revocations == 2,
+            // Include ten editorial cycles, a revoked draft and an incomplete response.
+            Check(provider.ExchangeAttempts == 3 && provider.Responses == 2 * sampleCount + 8 + 6 + 20 && provider.Revocations == 2,
                 "Richieste di scambio, inferenza e revoca delle sessioni");
 
             provider.AllowPlan=true;
@@ -275,6 +275,7 @@ internal static partial class SelfTest
         await PlanConnector.PerformAsync(server, plan, session, model, quiz, ct);
         Check(provider.Responses == before + 1 && revoked.Polls == 1 && revoked.Results == 0,
             "Revoca rispettata fra generazione e revisione");
+        await TestEditorialAsync(plan, session, model, provider, json, samples, ct);
         return samples.Count+1;
     }
 
@@ -393,7 +394,9 @@ internal static partial class SelfTest
                             input.TryGetProperty("instructions", out _), "Contratto Responses");
                         var content=input.GetProperty("input")[0].GetProperty("content");
                         if(content.ValueKind==JsonValueKind.Array)
-                            Check(content.GetArrayLength()==2 && content[0].GetProperty("text").GetString()=="Cosa vedi?" &&
+                            Check(content.GetArrayLength()==2 &&
+                                (content[0].GetProperty("text").GetString()=="Cosa vedi?" ||
+                                    content[0].GetProperty("text").GetString()=="""{"audience":"Famiglie"}""") &&
                                 content[1].GetProperty("image_url").GetString()!.StartsWith("data:image/png;base64,iVBOR") &&
                                 !body.RootElement.GetRawText().Contains("Tema privato"),"Solo PNG generato e domanda neutra");
                         Inputs.Add((input.GetProperty("instructions").GetString()!,

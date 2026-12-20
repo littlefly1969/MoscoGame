@@ -65,7 +65,7 @@ public sealed partial class Rooms
                     prompt,[],ct,sketch:new SketchRequest(o.Model,step==null?exclude:[],o.BlindReview),
                     editorial:step,background:job.Redraw=="");
             var assignment=job.Redraw=="" && await chat.SupportsEditorial(job.Owner)
-                ? await Reserve(job.Owner,job.Batch,"sketch",difficulty,left,1,job.Attempts,Generate,ct) : null;
+                ? await Reserve(job.Owner,job.Batch,job.Revision,"sketch",difficulty,left,1,job.Attempts,Generate,ct) : null;
             var result=job.Redraw=="" ? await Generate(assignment) : await ReplaceInvalid(()=>Generate(null),ct);
             if(o.Model!="" && o.Model!=result.Model) throw Fault.Invalid("Il modello ricevuto è diverso da quello scelto.");
             var card=result.Cards.Single();

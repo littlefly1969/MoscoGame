@@ -83,7 +83,7 @@ public sealed partial class Rooms
         {
             int group=job.Kind switch {"song"=>1,"guillotine" or "order" or "person"=>4,
                 "words"=>WordRequest.GroupSize,_=>EditorialRequest.MaxCount};
-            assignment=await Reserve(job.Owner,job.Batch,game,difficulty,left,group,job.Attempts,Generate,ct);
+            assignment=await Reserve(job.Owner,job.Batch,job.Generation,game,difficulty,left,group,job.Attempts,Generate,ct);
         }
         else if(upgraded)
         {

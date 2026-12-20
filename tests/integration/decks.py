@@ -224,9 +224,11 @@ def board(case):
         else:
             case.assertEqual(game, "words")
             actor = owner if current["executorId"] == owner.identity["id"] else other
-            current = case.begin_team(actor, current, owner)
-            case.assertEqual(current["generationResult"]["source"], "archive")
-            case.assertEqual(current["card"]["answer"], FIXTURE_WORDS[0]["answer"])
+            current = case.move(actor, current, "beginTeam", window=current["window"])
+            host_view = case.room_view(owner, current["id"])
+            case.assertEqual(host_view["generationResult"]["source"], "archive")
+            case.assertFalse(host_view["card"]["answer"])
+            case.assertEqual(case.room_view(other, current["id"])["card"]["answer"], FIXTURE_WORDS[0]["answer"])
             result = case.move(actor, current, "pass")
             case.assertEqual(result["roundOutcome"], "deckExhausted")
     case.assertEqual(played, {"quiz", "words"})

@@ -114,7 +114,7 @@ def exercise(case):
     case.assertEqual([failure("rejected"), failure("format"), good(30)], [3, 3, 3])
     case.assertEqual([failure("json"), failure("invalid")], [1, 1])
     link.result(wait(link.poll), dict(game="quiz", prompt="Test?", answer="Segreta"), 400)
-    wait(lambda: get()["batches"][0]["state"] == "paused")
+    wait(lambda: get()["batches"][0]["state"] == "partial")
     summary = get()
     batch = summary["batches"][0]
     case.assertEqual((batch["produced"], len(summary["cards"])), (3, 3))

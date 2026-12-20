@@ -2,6 +2,29 @@ using MoscoGame.Core;
 
 namespace MoscoGame.Cards;
 
+// Only bounded counters and recognised codes cross the connector boundary.
+// They describe the last failed group, never the text or a guessed reason.
+public sealed record QuizIssue(string Rule,int Level=0,int Invalid=0,int Subject=0)
+{
+    public bool IsValid() => Rule=="group"
+        ? Level is >=0 and <=8 && Invalid is >=0 and <=8 && Subject is >=0 and <=8 &&
+          Level+Invalid+Subject is >=1 and <=EditorialRequest.MaxCount
+        : Level==0 && Invalid==0 && Subject==0 && Rule is "plan" or "planRejected" or "ratings" or "review";
+
+    public string Describe() => Rule switch
+    {
+        "plan"=>"nessun nuovo soggetto utilizzabile nel piano",
+        "planRejected"=>"piano respinto dal revisore",
+        "ratings"=>"valutazioni di difficoltà mancanti o non allineate alle domande",
+        "group"=>string.Join(" · ", new[] {
+            Level>0 ? $"difficoltà diversa dal livello richiesto · {Level}" : null,
+            Invalid>0 ? $"domande non valide · {Invalid}" : null,
+            Subject>0 ? $"risposte fuori piano o ripetute · {Subject}" : null
+        }.Where(v=>v!=null)),
+        _=>"il revisore ha respinto la proposta senza indicare il motivo"
+    };
+}
+
 // Shared by the private worker and the optional PC connector. Never forward a
 // provider's raw error, prompt, output, account identifier or request headers.
 public sealed record PlanReport(string Model, string Stage, string Reason,
@@ -11,6 +34,7 @@ public sealed record PlanReport(string Model, string Stage, string Reason,
     public SketchIssue? DrawingIssue { get; init; }
     public WordIssue? WordIssue { get; init; }
     public CardIssue? CardIssue { get; init; }
+    public QuizIssue? QuizIssue { get; init; }
 
     // Only completed content checks are eligible. Never retry transport or provider failures.
     public bool CanReplace() => Stage == "validate" && Reason is ("invalid" or "json" or "format" or "rejected") &&
@@ -34,6 +58,7 @@ public sealed record PlanReport(string Model, string Stage, string Reason,
     // The local connector is outside the trust boundary. Ignore invalid diagnostics,
     // never use telemetry as proof of a successful generation.
     public bool Matches(string model, bool success) =>
+        (QuizIssue == null || !success && Stage=="validate" && Reason=="rejected" && QuizIssue.IsValid()) &&
         (Issue == null || !success && Stage == "validate" && Reason == "invalid" && Issue.IsValid()) &&
         (DrawingIssue == null || Issue==null && !success && Stage=="validate" && Reason=="invalid" && DrawingIssue.IsValid()) &&
         (WordIssue == null || Issue == null && DrawingIssue == null && !success && Stage == "validate" &&
@@ -79,7 +104,9 @@ public sealed record PlanReport(string Model, string Stage, string Reason,
             "stream_empty" => "il servizio non ha inviato dati",
             "stream_error" => "il servizio ha restituito un errore al posto degli eventi",
             "empty" => "risposta vuota",
-            "incomplete" => "risposta interrotta o incompleta", "rejected" => "carta respinta dal revisore",
+            "incomplete" => "risposta interrotta o incompleta",
+            "rejected" when QuizIssue?.IsValid()==true => QuizIssue.Describe(),
+            "rejected" => "carta respinta dal revisore",
             "format" => "la revisione non contiene una carta completa",
             "invalid" when Issue?.IsValid()==true => Issue.Describe(),
             "invalid" when DrawingIssue?.IsValid()==true => DrawingIssue.Describe(),

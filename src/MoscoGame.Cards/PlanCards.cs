@@ -15,6 +15,14 @@ public static partial class PlanCards
     public static int MaxOutputChars(PeopleRequest? people, EditorialRequest? editorial = null) =>
         people != null || editorial is { PlanCount: > 0 } or { Count: > 1 } ? 128 * 1024 : MaxCardChars;
 
+    // Existing batches snapshot the default text. Upgrade only an exact match,
+    // leaving the saved options and all custom guidance untouched.
+    private const string PreviousQuizDefault = "Proponi una domanda breve che si possa discutere in squadra. Alterna cultura generale e ragionamento. Preferisci fatti verificabili senza conoscere la data di oggi. Spiega perché la risposta è corretta.";
+
+    public static string EffectiveInstructions(string game, string? saved) =>
+        string.IsNullOrWhiteSpace(saved) || game == "quiz" && saved.Trim() == PreviousQuizDefault
+            ? DefaultInstructions(game) : saved;
+
     // Only this editorial layer is editable. Format, privacy and age constraints are constant.
     public static string DefaultInstructions(string game) => game switch
     {
@@ -22,7 +30,7 @@ public static partial class PlanCards
         "person" => "Scegli un personaggio storico o pubblico noto. Usa cinque fatti verificabili, dal meno rivelatore al più riconoscibile. Non inventare biografie o dati privati.",
         "mime" => "Scegli un’azione concreta, una professione o un animale riconoscibile con il corpo, senza parole, oggetti o azioni pericolose.",
         "order" => "Scegli quattro elementi con un ordine oggettivo, un solo criterio e nessuna parità. Verifica valori o date e spiegali.",
-        "quiz" => "Proponi una domanda breve che si possa discutere in squadra. Alterna cultura generale e ragionamento. Preferisci fatti verificabili senza conoscere la data di oggi. Spiega perché la risposta è corretta.",
+        "quiz" => "Proponi domande brevi su fatti verificabili di cultura generale. Varia gli argomenti. Spiega la risposta. Usa logica e calcoli solo se richiesti esplicitamente.",
         "words" => "Rispetta il tema, anche per nomi propri e personaggi. A tema libero varia oggetti, luoghi, animali e attività familiari al pubblico. Vieta i cinque suggerimenti più spontanei. Deve restare almeno una strada per descriverla.",
         "draw" => "Scegli una scena o un oggetto riconoscibile in pochi tratti sul telefono. Evita concetti astratti e soggetti che richiedono lettere o numeri. Indica al revisore quali dettagli distinguono il soggetto.",
         "lips" => "Scrivi una frase naturale che si possa articolare in silenzio. Combina vocali diverse con consonanti ben visibili, come p, b, m e f. Evita scioglilingua e ambiguità fonetiche.",

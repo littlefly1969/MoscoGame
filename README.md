@@ -214,7 +214,11 @@ Apri **Regia → Carte e archivi** (`/archivi`). Una nuova installazione ha gli 
 
 Con il [connettore aggiornato](tools/plus/README.md#pianificazione-dei-lotti) il server pianifica i soggetti per difficoltà, fino a 120 proposte per volta. Per limitare i doppioni può inviare al modello fino a 2.000 sintesi da escludere, comprese le risposte. Il revisore stima la difficoltà rispetto al pubblico senza conoscere il livello richiesto. Pianificazione, generazione, revisione e sostituzioni consumano la disponibilità del piano. Le richieste di partita hanno precedenza alla fine della chiamata in corso.
 
-Il server conserva le bozze valide di ogni gruppo. Dopo tre tentativi consecutivi senza nuove carte il lotto diventa **Parziale** e la coda prosegue. Puoi usare **Riprendi lotto** per le carte mancanti. Per un problema di rete o di quota controlla **Nuovo tentativo previsto**. Se manca l’accesso, verifica il collegamento in **Configurazione AI** e premi **Riprendi coda**.
+In **Domande**, il tema **Cultura generale** privilegia fatti verificabili di ambiti diversi. Per includere enigmi, calcoli o problemi di logica, chiedili nel tema o nelle istruzioni.
+
+Il server conserva le bozze valide di ogni gruppo. Di norma, dopo tre tentativi consecutivi senza nuove carte il lotto diventa **Parziale** e la coda prosegue. Se in **Domande** hai già salvato almeno una carta e ne mancano al massimo otto, il server prova fino a cinque volte. Può chiedere al revisore più proposte dei posti rimasti e salva solo le carte necessarie per ogni difficoltà. Dopo due tentativi a vuoto cambia piano. **Riprendi lotto** su un lotto parziale di domande riparte con nuovi soggetti per i posti mancanti e conserva le carte già salvate e le relative approvazioni.
+
+Per un problema di rete o di quota controlla **Nuovo tentativo previsto**. Se manca l’accesso, verifica il collegamento in **Configurazione AI** e premi **Riprendi coda**.
 
 ### Approvazione a fine coda
 

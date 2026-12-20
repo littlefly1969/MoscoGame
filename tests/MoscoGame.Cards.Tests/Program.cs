@@ -133,6 +133,16 @@ Assert(wordReport.Matches("prova",false) && wordReport.Describe().Contains("cinq
     !(wordReport with { WordIssue=new(2,"testo esterno") }).Matches("prova",false) &&
     !(wordReport with { WordIssue=new(9,"terms") }).Matches("prova",false), "Diagnostica parole limitata");
 
+var quizReport = new PlanReport("prova","validate","rejected",null,null,0) { QuizIssue=new("group",2,1,1) };
+Assert(quizReport.Matches("prova",false) && quizReport.Describe().Contains("difficoltà diversa") &&
+    !quizReport.Matches("prova",true) && !(quizReport with { QuizIssue=new("group",7,1,1) }).Matches("prova",false) &&
+    !(quizReport with { QuizIssue=new("group",-1,2) }).Matches("prova",false) &&
+    !(quizReport with { QuizIssue=new("testo esterno") }).Matches("prova",false), "Diagnostica domande limitata");
+Assert(PlanCards.DefaultInstructions("quiz").Contains("solo se richiesti") &&
+    PlanCards.EffectiveInstructions("quiz","Crea enigmi di logica.")=="Crea enigmi di logica." &&
+    PlanCards.EditorialPrompt("quiz",true,true).Contains("problemi di logica"),
+    "Cultura generale senza enigmi impliciti, istruzioni personali conservate");
+
 var fixtures = new Dictionary<string, string>
 {
     ["quiz"] = """{"game":"quiz","prompt":"Quanto fa due più tre?","answer":"cinque","explanation":"2 + 3 = 5."}""",

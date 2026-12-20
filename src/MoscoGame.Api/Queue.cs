@@ -201,6 +201,10 @@ public sealed partial class Rooms
                     """,id,state);
                 if(state=="cancelled") await StopPendingEdits(db,actor.Id,[id]);
                 if(action=="resume" && batch.kind=="people") await FinishPeople(db,actor.Id,id);
+                if(action=="resume" && batch.kind=="quiz" && batch.state=="partial")
+                    // Keep the spent subjects for deduplication, but replace a
+                    // stalled plan even when this batch predates recovery.
+                    await db.Exec("UPDATE editorial_plans SET remaining='{}' WHERE batch_id=$1",id);
                 // Only an explicit resume of the owner-blocking job lifts its automatic pause.
                 if(action=="resume") await db.Exec("""
                     DELETE FROM generation_controls WHERE owner_id=$1 AND blocked_id=$2 AND reason<>''

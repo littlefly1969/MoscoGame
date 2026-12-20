@@ -29,7 +29,7 @@ public sealed partial class Rooms
     private static readonly string[] Games = ["words","quiz","draw","lips","discover","music","guillotine","mime","person","order"];
     private sealed record Settings(PartyProfile Profile,Dictionary<string,string> Instructions)
     {
-        public string For(string game) => Instructions.GetValueOrDefault(game) ?? PlanCards.DefaultInstructions(game);
+        public string For(string game) => PlanCards.EffectiveInstructions(game,Instructions.GetValueOrDefault(game));
     }
     private sealed record Source(string SourceName,string Message,string Model,bool RequestedAI,PlanReport? Report=null)
     {

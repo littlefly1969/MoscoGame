@@ -13,19 +13,20 @@ type GameSettings = Partial<Record<Game, {choice:Choice; source:RoundSource}>>;
 type Quota = {min:number; max:number};
 const ids = Object.keys(games) as Game[];
 const labels:Record<Choice,string> = {
-  deck:'Carte in archivio', generate:'AI dinamica · ChatGPT', player:'Catalogo del lettore',
+  deck:'Mazzo', generate:'AI dinamica · ChatGPT', player:'Catalogo del lettore',
   songArchive:'Archivio canzoni approvate', songClues:'Canzoni dagli indizi · senza audio',
 };
 function choices(game:Game):Choice[] {
   switch(game) {
     case 'music': return ['player','songArchive','generate'];
-    case 'songClues': return ['songClues'];
+    case 'person': return ['deck','songClues','generate'];
     case 'morph': case 'sketch': case 'words': return ['deck'];
+    case 'songClues': return ['songClues'];
     default: return ['deck','generate'];
   }
 }
 function setting(choice:Choice):{choice:Choice;source:RoundSource} {
-  return {choice,source:choice==='generate' ? {mode:'ai'} : {mode:'deck',decks:[]}};
+  return {choice,source:choice==='generate' ? {mode:'ai'} : {mode:'deck',decks:[],difficulty:allLevels}};
 }
 
 export function guidanceIssue(profile:GenerationProfile,sources:RoundSources,preferences?:Partial<Record<Game,string>>) {
@@ -132,12 +133,18 @@ export function useRoundSources(room:RoomView, automatic:boolean, game:Game, boa
     inventory,error,refresh,hasDeck:rows.some(row=>row.usesDeck)};
 }
 
-const levels=['Tutte','Facile','Media','Difficile','Facile – Media','Media – Difficile','Mista'];
+const profileLevel=0, allLevels=6;
+const levels=['Come la partita','Facile','Media','Difficile','Facile – Media','Media – Difficile','Tutte'];
+const levelLabel=(source:RoundSource)=>source.mode==='ai' && source.difficulty===allLevels
+  ? 'Mista' : levels[source.difficulty??(source.mode==='ai'?profileLevel:allLevels)];
 function Difficulty({game,value,change}:{game:Game;value:RoundSource;change:(s:RoundSource)=>void}) {
+  const ai=value.mode==='ai';
   return <label>Difficoltà · {games[game].title}
-    <select value={value.difficulty??0} onChange={e=>change({...value,difficulty:Number(e.target.value) as RoundSource['difficulty']})}>
-      {value.mode==='ai' && <><option value="0">Come la partita</option><option value="6">Mista</option></>}
-      {[0,1,4,2,5,3].filter(n=>n || value.mode!=='ai').map(n=><option key={n} value={n}>{levels[n]}</option>)}
+    <select value={value.difficulty??(ai?profileLevel:allLevels)}
+      onChange={e=>change({...value,difficulty:Number(e.target.value) as RoundSource['difficulty']})}>
+      {ai && <option value={profileLevel}>{levels[profileLevel]}</option>}
+      <option value={allLevels}>{ai?'Mista':'Tutte'}</option>
+      {[1,4,2,5,3].map(n=><option key={n} value={n}>{levels[n]}</option>)}
     </select>
   </label>;
 }
@@ -207,7 +214,8 @@ function SourceRow({row,editor,automatic,onMusicChange,children}:{
   const {id,choice,source,decks,count,quota,usesDeck}=row;
   const [open,setOpen]=useState(false);
   const selected=source.decks??[];
-  const options=choices(id);
+  // Keep the legacy person source readable, but new games have a dedicated clues round.
+  const options=choices(id).filter(key=>id!=='person' || key!=='songClues');
   const {title,Icon}=games[id];
   const change=(value:RoundSource)=>editor.change(id,choice,value);
   const customized=!!(source.instructions || source.difficulty || source.topic);
@@ -238,7 +246,6 @@ function SourceRow({row,editor,automatic,onMusicChange,children}:{
           <Layers size={16}/>{selected.length?selected.length+(selected.length===1?' mazzo':' mazzi'):'Scegli mazzi'}</button>}
     </div>
     {choice==='generate' && <GuideFields game={id} value={source} change={change}/>}
-    {usesDeck && !editor.cardId && <Difficulty game={id} value={source} change={change}/>}
     {id==='person' && usesDeck && !editor.cardId && <label>Categoria
       <select value={source.category??''} onChange={e=>change({...source,category:e.target.value})}>
         <option value="">Tutte le categorie</option>
@@ -259,6 +266,7 @@ function SourceRow({row,editor,automatic,onMusicChange,children}:{
           onClick={()=>change({...source,decks:[]})}>Usa tutti i mazzi</button>}
         <a target="_blank" rel="noopener noreferrer" href={'/archivi/'+(choice==='songClues'?'music':id)+'?view=manage'}>Gestisci mazzi ↗</a>
       </fieldset>)}
+    {usesDeck && !editor.cardId && <Difficulty game={id} value={source} change={change}/>}
     {usesDeck && !editor.cardId && selected.length>0 && !open && <p className="hint">{selected.join(' · ')}</p>}
     {id!=='morph' && missing && <p className="source-warning">{quota.min===1?'Serve almeno una carta.':'Servono almeno '+quota.min+' carte.'} <a target="_blank" rel="noopener noreferrer"
       href={'/archivi/'+(choice==='songClues'?'music':id)}>Apri l’archivio ↗</a></p>}
@@ -270,9 +278,9 @@ function SourceRow({row,editor,automatic,onMusicChange,children}:{
   </section>;
 }
 
-export function RoundSourcesPanel({editor,automatic,onMusicChange,render,summary}:{
+export function RoundSourcesPanel({editor,automatic,onMusicChange,render,summary,children}:{
   editor:Sources;automatic:boolean;onMusicChange:()=>void;
-  render:(id:Game)=>ReactNode; summary:(id:Game)=>string;
+  children?:ReactNode; render:(id:Game)=>ReactNode; summary:(id:Game)=>string;
 }) {
   const [others,setOthers]=useState(false);
   const inactive=ids.filter(id=>!editor.sources[id]);
@@ -280,11 +288,12 @@ export function RoundSourcesPanel({editor,automatic,onMusicChange,render,summary
     const {id,choice,source}=row;
     const body=<SourceRow editor={editor} row={row} automatic={automatic} onMusicChange={onMusicChange}>
       {render(id)}
+      {id==='music' && children}
     </SourceRow>;
     if(!automatic) return <div key={id}>{body}</div>;
     return <details key={id} className="trial-panel" open={editor.rows.length===1 && !!editor.sources[id] || undefined}>
       <summary><strong>{games[id].title}</strong>
-        <span>{summary(id)} · {labels[choice]}{choice!=='player' && ' · '+(source.mode==='ai'&&!source.difficulty?'Come la partita':levels[source.difficulty??0])}</span>
+        <span>{summary(id)} · {labels[choice]}{(row.usesDeck || source.mode==='ai') && ' · '+levelLabel(source)}</span>
         <small>Configura prova</small>
       </summary>
       <p className="hint">{games[id].description}</p>

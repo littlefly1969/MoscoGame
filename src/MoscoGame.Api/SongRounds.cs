@@ -57,13 +57,15 @@ public sealed partial class Rooms
                         .Select(t=>new MusicChoice(t.Id,t.Title,t.Artist)).ToList();
             }
         }
+        var (low,high)=SourceDifficulty.Bounds(preference ??
+            (board==null || game=="" ? profile.Difficulty : Selection(board,game).Difficulty));
         var entries=await db.Rows("""
             SELECT id,card->>'title',card->>'artist',revision,coalesce(nullif(deck,''),'Canzoni')
               FROM prepared_cards
              WHERE kind='song' AND state='approved' AND (owner_id=$1 OR scope='global')
-             ORDER BY CASE $2 WHEN 0 THEN 0 WHEN 4 THEN greatest(0,difficulty-2) WHEN 5 THEN greatest(0,2-difficulty) ELSE abs(difficulty-$2) END, random()
+             ORDER BY greatest(0,$2-difficulty,difficulty-$3),random()
             """,r=>new SongCandidate(r.GetString(0),r.GetString(1),r.GetString(2),r.GetInt32(3),r.GetString(4)),
-            m.OwnerId,preference ?? (board==null || game=="" ? profile.Difficulty : Selection(board,game).Difficulty));
+            m.OwnerId,low,high);
         var audioDecks=names??Names(board,"music");
         var clueDecks=names??Names(board,board?.SongClues==true?"person":"songClues");
         var available=new Dictionary<string,SongCandidate>();
@@ -84,7 +86,7 @@ public sealed partial class Rooms
                 && t.Artist.Equals(entry.Artist,StringComparison.OrdinalIgnoreCase));
             if(local!=null) localSongs.TryAdd(key,(entry,local));
         }
-        if(!echo && localSongs.Count<audio && game is not ("person" or "songClues"))
+        if(!echo && localSongs.Count<audio && game!="person")
             throw Fault.Invalid($"Servono {audio} brani approvati con titolo e artista corrispondenti sul lettore.");
         var listening=echo ? available : localSongs.ToDictionary(x=>x.Key,x=>x.Value.Entry);
         if(listening.Count<audio || cluesPool.Count<clues || listening.Keys.Union(cluesPool.Keys).Count()<audio+clues)

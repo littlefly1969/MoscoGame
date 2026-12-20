@@ -98,6 +98,8 @@ foreach (var code in new[] {HttpStatusCode.Redirect,HttpStatusCode.Unauthorized,
     await Check("Atza|test","unavailable",code);
 Console.WriteLine("OK: ricerca Amazon Music V2 simulata, autorizzazione, confronto e limiti.");
 
+await SourceTests.Run();
+
 static void Assert(bool condition)
 {
     if (!condition) throw new Exception("Verifica catalogo Amazon Music non riuscita.");

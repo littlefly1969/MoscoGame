@@ -442,15 +442,21 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         {
             await RequireReleased(db,m.Id);
             var names=source.Decks??[];
-            var general=Resolve(info.Profile,info.Topic,info.Difficulty,(await ReadDeck(db,m)).Profile);
+            var priorDeck=await ReadDeck(db,m);
+            var general=Resolve(info.Profile,info.Topic,info.Difficulty,priorDeck.Profile);
             var deck=new RoundDeck(general,prepared?.Deck.Result ??
                 (string.IsNullOrEmpty(info.CardId) ? ArchiveSource()
                     : new("manual","Carta scelta dalla regia.","",false)),names);
             var profile=ApplyGuide(general,source);
-            var preference=info.Sources==null ? general.Difficulty : source.Difficulty;
+            var fallback=move.Game=="sketch" ? info.SketchFilter?.Difficulty ?? 0 : general.Difficulty;
+            var preference=SourceDifficulty.Archive(source.Difficulty,fallback);
+            if(source.Mode=="deck") source=source with {Difficulty=preference};
+            var preferences=priorDeck.Preferences ?? new();
+            preferences[move.Game]=source with { SongArchive=move.Game=="music" && info.SongArchive };
+            deck=deck with {WordDifficulty=move.Game=="words"?preference:null,Preferences=preferences};
             if (move.Game=="sketch")
             {
-                card=await PickSketch(db,m,info.SketchFilter,1,names,info.Sources==null ? info.SketchFilter?.Difficulty : preference);
+                card=await PickSketch(db,m,info.SketchFilter,1,names,preference);
                 deck=deck with {Result=SketchSource()};
             }
             else if (info.SongClues || info.SongArchive)
@@ -483,9 +489,6 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             if(card==null) throw Fault.Invalid($"{GameName(move.Game)} · Nessuna carta disponibile nei mazzi scelti. Prepara altre carte.");
             if(move.Game=="music" && !info.Generate && !info.SongArchive)
                 deck=deck with {Result=new("player","Brano del lettore selezionato.","",false)};
-            var preferences=(await ReadDeck(db,m)).Preferences ?? new();
-            preferences[move.Game]=source with { SongArchive=move.Game=="music" && info.SongArchive };
-            deck=deck with {WordDifficulty=move.Game=="words"?preference:null,Preferences=preferences};
             if(Engine.IsPublicGame(move.Game))
                 deck=deck with {Repeat=RepeatSettings(info,move.Game,source,general,names)};
             await SaveDeck(db,m.Id,deck);

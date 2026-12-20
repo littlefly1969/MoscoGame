@@ -112,6 +112,48 @@ ALTER TABLE rooms ADD COLUMN IF NOT EXISTS tv_seen timestamptz;
 -- Private configuration stays out of the public room state, commands and hub.
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS generation_settings jsonb;
 ALTER TABLE rooms ADD COLUMN IF NOT EXISTS generation jsonb;
+-- Materialize archive preferences in legacy boards, manual presets and repeat
+-- settings. Older sources without an audience used the general profile (or the
+-- separate sketch filter). The extended deck format used zero for all levels.
+-- The result has no legacy -1 or deck zero, so a restart never reinterprets it.
+DO $$
+DECLARE
+    r record;
+    entry record;
+    field text[];
+    doc jsonb;
+    level int;
+BEGIN
+    FOR r IN SELECT id,state,generation FROM rooms WHERE schema_version=1 AND
+        (state @? '$.board.sources.* ? (@.difficulty == -1 || (@.mode == "deck" && @.difficulty == 0))'
+         OR generation @? '$.preferences.* ? (@.difficulty == -1 || (@.mode == "deck" && @.difficulty == 0))'
+         OR generation @? '$.repeat.sources.* ? (@.difficulty == -1 || (@.mode == "deck" && @.difficulty == 0))')
+        FOR UPDATE
+    LOOP
+        doc := jsonb_build_object('state',r.state,'generation',r.generation);
+        FOR field IN VALUES (ARRAY['state','board','sources']),
+            (ARRAY['generation','repeat','sources']), (ARRAY['generation','preferences'])
+        LOOP
+            IF jsonb_typeof(doc #> field) IS DISTINCT FROM 'object' THEN CONTINUE; END IF;
+            FOR entry IN SELECT * FROM jsonb_each(doc #> field) LOOP
+                IF entry.value->>'difficulty'='-1' OR
+                   (entry.value->>'mode'='deck' AND entry.value->>'difficulty'='0') THEN
+                    level := 6;
+                    IF entry.value->>'difficulty'='0' AND NOT (entry.value ? 'audience') THEN
+                        level := CASE WHEN entry.key='sketch' THEN
+                            (doc #>> (field[1:2] || ARRAY['sketchFilter','difficulty']))::int
+                            WHEN field[2]='repeat' THEN (r.generation #>> '{repeat,profile,difficulty}')::int
+                            ELSE (r.generation #>> '{profile,difficulty}')::int END;
+                        IF level IS NULL OR level NOT BETWEEN 1 AND 3 THEN level := 6; END IF;
+                    END IF;
+                    doc := jsonb_set(doc,field || ARRAY[entry.key,'difficulty'],to_jsonb(level));
+                END IF;
+            END LOOP;
+        END LOOP;
+        UPDATE rooms SET state=doc->'state',generation=CASE WHEN r.generation IS NOT NULL THEN doc->'generation' END WHERE id=r.id;
+    END LOOP;
+END $$;
+
 -- Only factory cards were stored here. Existing user decks and live turns are independent.
 DROP TABLE IF EXISTS starter_cards;
 

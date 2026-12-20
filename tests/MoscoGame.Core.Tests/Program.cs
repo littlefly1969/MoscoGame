@@ -932,6 +932,27 @@ static void BoardTests()
     word.Illegal("p0","pass",1);
     word.Send("p0","propose",2,"correct");
     Equal(4,word.Score(0));
+    Equal("Punti assegnati senza conferma",word.Match.Moves.Last().Reason);
+    Equal("p0",word.Match.Moves.Last().ActorId);
+
+    var direct=new TestRoom();
+    direct.Apply("owner",new Move {Type="start",Game="lips",Trials=new() {
+        ["lips"]=new(30,10,6,Spoken:true,Confirm:false)
+    }},0);
+    direct.Send("p0","beginTeam",0);
+    direct.Send("p0","answered",2);
+    Equal(6,direct.Score(0));
+    Equal("Punti assegnati senza conferma",direct.Match.Moves.Last().Reason);
+    direct.Illegal("p1","accept",3);
+
+    var written=new TestRoom();
+    written.Apply("owner",new Move {Type="start",Game="lips",Trials=new() {
+        ["lips"]=new(30,10,3,Confirm:false)
+    }},0);
+    written.Send("p0","beginTeam",0);
+    written.Send("p0","submit",1,written.Match.Card!.Answer);
+    Equal("Risposta verificata dal gioco",written.Match.Moves.Last().Reason);
+    Equal(3,written.Score(0));
 
     var spoken=new TestRoom();
     spoken.Apply("owner",new Move {Type="start",Game="lips",Trials=new() {
@@ -942,6 +963,7 @@ static void BoardTests()
     spoken.Send("p0","answered",2);
     spoken.Send("p1","accept",3);
     Equal(6,spoken.Score(0));
+    Equal("Frase indovinata",spoken.Match.Moves.Last().Reason);
 
     var random=new Random(3041);
     string[] ids=["quiz","draw","words","morph","person","lips","guillotine","order","mime","music","discover","sketch"];

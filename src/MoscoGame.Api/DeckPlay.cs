@@ -65,18 +65,17 @@ public sealed partial class Rooms
     private static async IAsyncEnumerable<(string Origin,string Id,string Json,int Revision)> Candidates(
         NpgsqlConnection db,string owner,string game,string[] decks,bool peopleOnly,int difficulty,string category)
     {
+        var (low,high)=SourceDifficulty.Bounds(difficulty);
         var order=await db.Rows("""
             SELECT origin,id,revision FROM deck_entries
             WHERE (owner_id=$1 OR scope='global') AND game=$2 AND state='approved'
               AND (cardinality($3::text[])=0 OR deck=ANY($3))
               AND ($6='' OR category=$6) AND origin IN ('import','people','prepared') AND (NOT $4 OR origin='people')
             ORDER BY CASE WHEN $5=0 THEN 0 WHEN difficulty=0 THEN 4 ELSE
-                greatest(0,(CASE WHEN origin='people' THEN (difficulty+1)/2 ELSE difficulty END)
-                    -(CASE $5 WHEN 4 THEN 2 WHEN 5 THEN 3 ELSE $5 END),
-                    (CASE $5 WHEN 4 THEN 1 WHEN 5 THEN 2 ELSE $5 END)
-                    -(CASE WHEN origin='people' THEN (difficulty+1)/2 ELSE difficulty END)) END,random()
+                greatest(0,(CASE WHEN origin='people' THEN (difficulty+1)/2 ELSE difficulty END)-$7,
+                    $5-(CASE WHEN origin='people' THEN (difficulty+1)/2 ELSE difficulty END)) END,random()
             """,r=>(Origin:r.GetString(0),Id:r.GetString(1),Revision:r.GetInt32(2)),
-            owner,game,decks,peopleOnly,difficulty,category);
+            owner,game,decks,peopleOnly,low,category,high);
         foreach(var page in order.Chunk(32))
         {
             var entries=await db.Rows("""

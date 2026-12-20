@@ -288,7 +288,6 @@ export function Resources({rooms}: {rooms: RoomSummary[]}) {
         {selected === 'echo' && <EchoRemote rooms={rooms} />}
         {selected === 'audio' && <Players />}
         {selected === 'chat' && <PersonalChat />}
-
       </section>
     </div>}
   </details>;

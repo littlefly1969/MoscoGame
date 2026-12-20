@@ -137,10 +137,10 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const { players, status } = usePlayers(!!room.lab);
   const labMusicConsent = room.lab && music ? labConsent : undefined;
   const [freeChoice,setFreeChoice] = useState(true);
+  const [rounds, setRounds] = useState(3);
   const [trials,setTrials]=useState<Trials>(room.trialSettings??{});
   const rule=(id:Game)=>trials[id]??defaultsFor(id);
   const {seconds,responseSeconds,passes}=rule(game);
-  const [rounds, setRounds] = useState(3);
 
   const [policies, setPolicies] = useState(room.policies ?? initialPolicies);
   const editor=useRoundSources(room, automatic, game, board, rounds);
@@ -288,7 +288,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
               {id==='sketch' && <SketchSource value={sketchFilter} change={setSketchFilter} decks={editor.inspect(id).source.decks}/>}
               {id==='words' && <p className="hint">Prevedi più carte per turno, anche per i salti.</p>}
               {id==='person' && editor.choice(id)==='deck' && <p className="hint">Carte con cinque indizi e schede dei personaggi approvati.</p>}
-              {id==='songClues' && <p className="hint">Cinque indizi senza lettore. I brani già usati in ascolto sono esclusi.</p>}
+              {id==='songClues' && <p className="hint">Cinque indizi senza audio. I brani già usati in ascolto sono esclusi.</p>}
               <TrialEditor id={id} rule={rule(id)} change={value=>setTrials(old=>({...old,[id]:value}))}
                 policies={policies} update={setPolicies} reset={()=>{
                   setTrials(old=>({...old,[id]:defaultsFor(id)}));
@@ -300,11 +300,16 @@ export function StartPanel({ room, send, disabled }: Controls) {
                   if(id==='sketch') setSketchFilter(emptyFilter);
                   if(id==='music'){setPlayerId('');clearConsent();setFreeChoice(true);}
                 }}/>
-              {room.actions.includes('visibility') && <VisibilityEditor game={id} room={room} send={send} disabled={disabled||starting}/>}
               {id==='morph' && starting && <p role="status">Preparazione del Morphing in corso.</p>}
-              {id==='music' && <>
+              {room.actions.includes('visibility') && <VisibilityEditor game={id} room={room} send={send} disabled={disabled||starting}/>}
+            </>}>
+          {(songClues || songArchive) && <>
+            <p className="hint">Il gioco sceglie una scheda approvata vicina alla difficoltà indicata, senza ripetere i brani.
+              {songClues && ' Per gli indizi non serve il lettore audio.'}</p>
+          </>}
+          {music && <>
             <label>Lettore audio
-              <select value={playerReady || echo ? playerId : ''} onChange={event => { setPlayerId(event.target.value); clearConsent(); setFreeChoice(true); }} required={music}>
+              <select value={playerReady || echo ? playerId : ''} onChange={event => { setPlayerId(event.target.value); clearConsent(); setFreeChoice(true); }} required>
                 <option value="">Scegli un lettore</option>
                 {players.map(player => {
                   const unavailable = playerStatus(player, room.id, needsConsent);
@@ -331,29 +336,27 @@ export function StartPanel({ room, send, disabled }: Controls) {
             {room.lab ? <>
               <p className="hint">Il lettore locale riprodurrà audio reale. <a href="/audio" target="_blank" rel="noopener noreferrer">Apri il lettore ↗</a>, carica i file e tieni aperta la TV simulata.</p>
               <label className="check-label">
-                <input type="checkbox" required={music} disabled={!playerReady} checked={labConsent} onChange={event=>setLabConsent(event.target.checked)} />
+                <input type="checkbox" required disabled={!playerReady} checked={labConsent} onChange={event=>setLabConsent(event.target.checked)} />
                 Autorizzo la riproduzione sul lettore locale in simulazione
               </label>
             </> : <p className="hint">Tieni la TV collegata. Assegna l’Echo alla partita in Le mie risorse → Telecomando Echo. {songArchive
               ? 'Echo cerca i brani approvati anche con la lista vuota. La verifica preventiva è facoltativa. Per i file locali, titolo e artista devono corrispondere alla scheda.'
               : musicAI ? 'Per la scelta libera puoi lasciare vuota la lista.' : 'Salva i brani oppure scegli un’altra fonte musicale.'} Per i file locali apri /audio.</p>}
             {songArchive && <label className="check-label">
-              <input type="checkbox" required={music} disabled={!playerReady} checked={musicConsent} onChange={event => setMusicConsent(event.target.checked)} />
+              <input type="checkbox" required disabled={!playerReady} checked={musicConsent} onChange={event => setMusicConsent(event.target.checked)} />
               Autorizzo la riproduzione automatica dei brani dell’archivio {echo ? 'su Echo' : 'sul lettore scelto'} durante la partita.
             </label>}
+          </>}
+          </RoundSourcesPanel>
+          {generate && <>
+            <GenerationPanel game={editor.ai[0]} echoSong={echoSong && musicAI} profile={profile} change={setProfile}
+              byGame={editor.ai.length>1 ? Object.fromEntries(editor.ai.map(id=>[id,settings?.instructions[id]])) : undefined}
+              instructions={settings?.instructions[editor.ai[0]]} />
             {musicAI && <label className="check-label">
               <input type="checkbox" required checked={musicConsent} onChange={event => setMusicConsent(event.target.checked)} />
               {echoSong ? 'Autorizzo la riproduzione automatica su Echo e l’invio a ChatGPT dei titoli e degli artisti già giocati per evitare ripetizioni.'
                 : 'Autorizzo l’invio a ChatGPT dei titoli e degli artisti disponibili sul lettore.'}
             </label>}
-              </>}
-            </>}/>
-
-          {generate && <>
-            <GenerationPanel game={editor.ai[0]} echoSong={echoSong && musicAI} profile={profile} change={setProfile}
-              byGame={editor.ai.length>1 ? Object.fromEntries(editor.ai.map(id=>[id,settings?.instructions[id]])) : undefined}
-              instructions={settings?.instructions[editor.ai[0]]} />
-
           </>}
 
           {guideError && <p className="source-warning" role="alert">{guideError}</p>}

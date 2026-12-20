@@ -177,7 +177,7 @@ async function run() {
     await audio.getByText('Pronto a suonare',{exact:true}).waitFor();
     assert.deepEqual(await read('/api/me'),identity);
     assert.deepEqual(errors, []);
-    console.log('OK: regia, TV, sei telefoni, riconnessione, punteggio e 13 giochi anche in simulazione con lettore locale.');
+    console.log('OK: regia, TV, sei telefoni, riconnessione, punteggio e tutte le prove in simulazione.');
   } finally {
     await browser.close();
   }

@@ -132,9 +132,13 @@ public sealed partial class Rooms
         {
             bool dedicated=game=="music" && info.SongArchive || game=="person" && info.SongClues;
             var selection=info.Sources==null
-                // Legacy clients supplied just the general profile. An explicit per-game 0 now means all levels.
-                ? new GameSource(info.Generate && Dynamic(game) && !dedicated ? "ai":"deck",[],Difficulty:profile.Difficulty)
+                ? new GameSource(info.Generate && Dynamic(game) && !dedicated ? "ai":"deck",[])
                 : Selection(info,game);
+            if(selection.Mode=="deck")
+            {
+                var fallback=game=="sketch" ? info.SketchFilter?.Difficulty ?? 0 : profile.Difficulty;
+                selection=selection with {Difficulty=SourceDifficulty.Archive(selection.Difficulty,fallback)};
+            }
             if(selection.Mode=="ai")
             {
                 if(dedicated) throw Fault.Invalid("Seleziona una sola fonte per la prova.");
@@ -149,8 +153,8 @@ public sealed partial class Rooms
         b.SongClues=info.SongClues;
         b.SongArchive=info.SongArchive;
         if(!b.Options.Weights.ContainsKey("music")) b.Player="";
-        if(b.Player.Length>128) throw Fault.Invalid("Seleziona un lettore valido.");
-        if(b.SongClues || b.SongArchive || b.Options.Weights.ContainsKey("songClues"))
+        if(b.Player.Length>128) throw Fault.Invalid("Controlla l’uscita audio selezionata.");
+        if(b.SongClues || b.SongArchive || b.Options.Weights.Keys.Any(game=>UsesSongSheet(b,game)))
             await PickSong(db,m,profile,"",b.Player,b.EchoSong,0,b.MusicConsent);
         if(b.Options.Weights.ContainsKey("music") && !b.SongArchive)
         {

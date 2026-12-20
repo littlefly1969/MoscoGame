@@ -17,9 +17,9 @@ public sealed partial class Rooms
             source.Instructions is not {Length:<=600} || source.Instructions.Any(c=>char.IsControl(c) && c is not ('\n' or '\t' or '\r')) ||
             source.Category is not {Length:<=100} || source.Category.Any(char.IsControl) ||
             source.Category.Length>0 && (game!="person" || source.Mode!="deck") || source.Audience is not {Length:<=100} || source.Period is not {Length:<=80} || source.Exclusions is not {Length:<=200} ||
-            (source.Audience+source.Period+source.Exclusions).Any(char.IsControl) || source.Difficulty is <0 or >6 || source.Difficulty==6 && source.Mode!="ai")
+            (source.Audience+source.Period+source.Exclusions).Any(char.IsControl) || !SourceDifficulty.Valid(source.Difficulty))
             throw Fault.Invalid("Controlla la fonte, i mazzi e le istruzioni della prova.");
-        return source with {Decks=source.Decks?.Select(s=>s.Trim()).Distinct().ToArray()??[]};
+        return source with {Difficulty=SourceDifficulty.Normalize(source.Difficulty),Decks=source.Decks?.Select(s=>s.Trim()).Distinct().ToArray()??[]};
     }
 
     private static GameSource Selection(RequestInfo input,string game)
@@ -35,19 +35,11 @@ public sealed partial class Rooms
     private static string[] Names(BoardState? board,string game) =>
         board==null ? [] : Selection(board,game).Decks??[];
 
-    // 0 = all, 4 = easy/medium, 5 = medium/hard. For generation pick
-    // a target in the requested interval. Archive queries rank the entire interval equally.
-    private static int Target(int preference,int fallback) => preference switch {
-        0=>fallback,6=>0,4=>Random.Shared.Next(1,3),5=>Random.Shared.Next(2,4),_=>preference
-    };
-    private static int Distance(int value,int preference) => preference switch {
-        0=>0,4=>Math.Max(0,value-2),5=>Math.Max(0,2-value),_=>Math.Abs(value-preference)
-    };
     private static PartyProfile ApplyGuide(PartyProfile profile,GameSource source)
     {
         var topic=string.Join(" · ",new[]{profile.Topic,source.Topic}.Where(v=>!string.IsNullOrWhiteSpace(v)));
         if(topic.Length>300) throw Fault.Invalid("Riduci il tema generale o quello della prova a 300 caratteri complessivi.");
-        return (profile with {Topic=topic,Audience=string.IsNullOrWhiteSpace(source.Audience)?profile.Audience:source.Audience,Difficulty=Target(source.Difficulty,profile.Difficulty)}).Checked();
+        return (profile with {Topic=topic,Audience=string.IsNullOrWhiteSpace(source.Audience)?profile.Audience:source.Audience,Difficulty=source.Mode=="ai" ? SourceDifficulty.Target(source.Difficulty,profile.Difficulty) : profile.Difficulty}).Checked();
     }
 
     private static string Instructions(Settings settings,string game,GameSource source)

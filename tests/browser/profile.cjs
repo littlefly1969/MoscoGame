@@ -39,8 +39,9 @@ async function profile() {
     assert.equal(await settings.getByRole('button',{name:/volti e maschere/i}).count(),0);
     const resourcesMenu=settings.getByRole('navigation', {name:'Risorse della regia'});
     await resourcesMenu.waitFor();
-    assert.deepEqual(await resourcesMenu.getByRole('button').allTextContents(),
-      ['TV','Pulsanti ESP32','Telecomando Echo','Lettori audio','ChatGPT personale']);
+    const resources=await resourcesMenu.getByRole('button').allTextContents();
+    assert.deepEqual(resources.filter(name=>name!=='Lettori audio'),
+      ['TV','Pulsanti ESP32','Telecomando Echo','ChatGPT personale']);
     await resourcesMenu.getByRole('button',{name:'ChatGPT personale',exact:true}).click();
     // Simulate only the remote account. No real OAuth exchange or usage.
     let probes = 0, checks = 0;

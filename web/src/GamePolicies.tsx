@@ -44,7 +44,14 @@ export function TrialEditor({id,rule:r,change,policies,update,reset}:{
     </div>
     {id==='guillotine' && toggle('Mostra i cinque indizi uno alla volta','sequential')}
     {(id==='lips'||id==='mime') && toggle('Risposta a voce con pulsante «Risposto»','spoken')}
-    {!games[id].public && toggle('Richiedi conferma avversaria','confirm')}
+    {!games[id].public && <>
+      {toggle('Richiedi conferma avversaria','confirm')}
+      <p className="hint">{r.confirm
+        ? 'Basta la conferma di una sola squadra avversaria per assegnare i punti.'
+        : id==='words' || id==='draw' || r.spoken
+          ? 'La squadra di turno si assegna i punti da sola. Basta premere «'+(id==='words'?'Superata':'Risposto')+'» senza attendere gli avversari.'
+          : 'Il gioco verifica la risposta scritta e assegna i punti senza chiedere conferma agli avversari.'}</p>
+    </>}
     {id==='words' && toggle('Mostra la carta agli avversari. I compagni non vedono la soluzione.','opponents')}
     {buzz && id!=='music' && toggle('Mostra la prova anche sui telefoni dei giocatori','phones')}
     {hints && toggle('Riduci il punteggio di un punto per indizio, fino a 1','declining')}

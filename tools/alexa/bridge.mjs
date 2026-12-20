@@ -58,7 +58,17 @@ export async function run(post, echo, signal, report = console.log) {
       }
       let outcome;
       try {
-        outcome = repeated && previous.outcome ? previous.outcome : await echo.apply(cmd, track);
+        // Long provider starts must keep the player lease alive. A recovery
+        // always needs a fresh grant from this exact game window.
+        const confirm = async () => {
+          if (signal.aborted) return null;
+          const next = await post('poll');
+          lastPoll = performance.now();
+          return !signal.aborted && next.command === command && next.activity === activity &&
+            next.window === window && next.trackId === trackId &&
+            Number.isSafeInteger(next.positionMs) && next.positionMs >= 0 ? next.positionMs : null;
+        };
+        outcome = repeated && previous.outcome ? previous.outcome : await echo.apply(cmd, track, confirm);
         if (signal.aborted) break;
         observedAt = performance.now();
       } catch (issue) {

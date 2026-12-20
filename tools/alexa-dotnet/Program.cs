@@ -286,12 +286,22 @@ internal static class Program
                                     {
                                         previous=key;outcome=null;
                                         var target=player;
+                                        // Re-read the authoritative phase before a single recovery command.
+                                        async Task<int?> ConfirmPlayback(CancellationToken token)
+                                        {
+                                            var next=await regia.Post(true,"poll",token,output:device);
+                                            poll.Restart();
+                                            if(next.Str("command")!=command || next.Str("activity")!=activity ||
+                                                next.Str("window")!=window || next.Str("trackId")!=trackId)return null;
+                                            var at=next.Int("positionMs");
+                                            return at is >=0 and <=3600000 ? at : null;
+                                        }
                                         outcome=command=="play"
                                             ? await StartWithHeartbeat(
-                                                token=>target.Apply(command,activity,song,pos,token),
+                                                token=>target.Apply(command,activity,song,pos,token,ConfirmPlayback),
                                                 async token=>SameStart(await regia.Post(true,"poll",token,output:device),activity,window,trackId),
                                                 signal)
-                                            : await target.Apply(command,activity,song,pos,signal);
+                                            : await target.Apply(command,activity,song,pos,signal,ConfirmPlayback);
                                     }
                                 }
                                 catch(Exception e) when(e is not Revoked&&!signal.IsCancellationRequested)

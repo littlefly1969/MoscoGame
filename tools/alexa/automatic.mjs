@@ -11,11 +11,18 @@ const matches = (song,actual) => normalize(song.title)===normalize(actual.title)
 // The organizer supplies the title and artist. Only a music operation is possible.
 // No voice command interpreter, login prompt, streaming URL or microphone is used.
 export class PersonalEcho extends Echo {
-  async apply(cmd,song) {
+  async apply(cmd,song,confirm) {
     if (!label(song?.title) || !label(song.artist) || !Number.isSafeInteger(song.durationMs) ||
         (cmd.command!=='stop' && song.durationMs<1) || song.durationMs>3600000) throw new Notice('Titolo o durata non validi.');
     if (cmd.command==='play') {
       if (this.active || cmd.positionMs!==0) throw new Notice('Echo già in uso.');
+      let checkedAt=performance.now();
+      const heartbeat=async () => {
+        if (confirm && performance.now()-checkedAt>=1100) {
+          if (await confirm()!==0) throw new Notice('Avvio annullato dalla regia.');
+          checkedAt=performance.now();
+        }
+      };
       const options=await invoke(this.remote,'getMusicProviders',[],1300);
       const provider=(Array.isArray(options)?options:options?.entities)?.find(p=>
         /^amazon\s*music(\s+unlimited)?$/i.test(p.displayName) && p.availability==='AVAILABLE' &&
@@ -23,9 +30,12 @@ export class PersonalEcho extends Echo {
       if (!provider) throw new Notice('Amazon Music non disponibile per questo account Alexa.');
       this.active={activity:cmd.activity,track:song};
       this.inFlight=true;
-      const end=performance.now()+5250;
+      await heartbeat();
       await invoke(this.remote,'playMusicProvider',[this.serial,provider.id,song.title+' '+song.artist],3100);
+      const end=performance.now()+15000;
+      let paused, since;
       do {
+        await heartbeat();
         const remaining=end-performance.now();
         if (remaining<100) break;
         let actual;
@@ -37,7 +47,14 @@ export class PersonalEcho extends Echo {
           this.inFlight=false;
           return {state:'playing',positionMs:actual.positionMs};
         }
-        await sleep(175);
+        if (actual?.state==='PAUSED' && !actual.muted && matches(song,actual) && actual.positionMs<=1000 &&
+            actual.durationMs-actual.positionMs>=song.durationMs) {
+          if (!paused || paused.id!==actual.id || paused.queue!==actual.queue || paused.provider!==actual.provider ||
+              paused.positionMs!==actual.positionMs || paused.durationMs!==actual.durationMs) since=performance.now();
+          else if (performance.now()-since>=1000) await this.recover(actual,0,confirm);
+          paused=actual;
+        } else paused=undefined;
+        await sleep(end-performance.now()>13000?175:480);
       } while(performance.now()<end);
       throw new Notice('Alexa non ha confermato il brano richiesto.');
     }
@@ -61,6 +78,6 @@ export class PersonalEcho extends Echo {
       this.active={activity:cmd.activity,track:current};
     }
     if (!matches(song,this.active.track)) throw new Notice('Brano cambiato.');
-    return super.apply(cmd,this.active.track);
+    return super.apply(cmd,this.active.track,confirm);
   }
 }

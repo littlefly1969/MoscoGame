@@ -25,7 +25,7 @@ function choices(game:Game):Choice[] {
   }
 }
 function setting(choice:Choice):{choice:Choice;source:RoundSource} {
-  return {choice,source:choice==='generate' ? {mode:'ai'} : {mode:'deck',decks:[]}};
+  return {choice,source:choice==='generate' ? {mode:'ai'} : {mode:'deck',decks:[],difficulty:allLevels}};
 }
 
 export function guidanceIssue(profile:GenerationProfile,sources:RoundSources,preferences?:Partial<Record<Game,string>>) {
@@ -33,7 +33,7 @@ export function guidanceIssue(profile:GenerationProfile,sources:RoundSources,pre
     const source=sources[id];
     if (source?.mode!=='ai') continue;
     const topic=[profile.topic.trim(),source.topic].filter(s=>s?.trim()).join(' · ');
-    const instructions=[preferences?.[id],source.instructions].filter(s=>s?.trim()).join('\n');
+    const instructions=[preferences?.[id],source.instructions,source.period&&"Periodo: "+source.period,source.exclusions&&"Escludi: "+source.exclusions].filter(s=>s?.trim()).join('\n');
     if (topic.length>300)
       return games[id].title+' · Accorcia il tema della partita o del gioco ('+topic.length+'/300 caratteri).';
     if (instructions.length>1200)
@@ -118,6 +118,22 @@ export function useRoundSources(room:RoomView, automatic:boolean, game:Game, boa
     inventory,error,refresh,hasDeck:rows.some(row=>row.usesDeck)};
 }
 
+const profileLevel=0, allLevels=6;
+const levels=['Come la partita','Facile','Media','Difficile','Facile – Media','Media – Difficile','Tutte'];
+const levelLabel=(source:RoundSource)=>source.mode==='ai' && source.difficulty===allLevels
+  ? 'Mista' : levels[source.difficulty??(source.mode==='ai'?profileLevel:allLevels)];
+function Difficulty({game,value,change}:{game:Game;value:RoundSource;change:(s:RoundSource)=>void}) {
+  const ai=value.mode==='ai';
+  return <label>Difficoltà · {games[game].title}
+    <select value={value.difficulty??(ai?profileLevel:allLevels)}
+      onChange={e=>change({...value,difficulty:Number(e.target.value) as RoundSource['difficulty']})}>
+      {ai && <option value={profileLevel}>{levels[profileLevel]}</option>}
+      <option value={allLevels}>{ai?'Mista':'Tutte'}</option>
+      {[1,4,2,5,3].map(n=><option key={n} value={n}>{levels[n]}</option>)}
+    </select>
+  </label>;
+}
+
 function GuideFields({game,value,change}:{game:Game; value:RoundSource; change:(source:RoundSource)=>void}) {
   const title=games[game].title;
   return <div className="gen-fields">
@@ -126,12 +142,13 @@ function GuideFields({game,value,change}:{game:Game; value:RoundSource; change:(
         <input value={value.topic??''} maxLength={150} placeholder="Es. Cinema italiano"
           onChange={event=>change({...value,topic:event.target.value})}/>
       </label>
-      <label>Difficoltà · {title}
-        <select value={value.difficulty??0} onChange={event=>change({...value,difficulty:Number(event.target.value) as RoundSource['difficulty']})}>
-          <option value="0">Come la partita</option><option value="-1">Tutte</option>
-          <option value="1">Facile</option><option value="2">Media</option><option value="3">Difficile</option>
-        </select>
-      </label>
+      <Difficulty game={game} value={value} change={change}/>
+      {(['audience','period','exclusions'] as const).map((key,i)=><label key={key}>
+        {['Pubblico','Periodo storico','Esclusioni'][i]}
+        <input maxLength={[100,80,200][i]} value={value[key]??''}
+          placeholder={['Come la partita','Es. Anni Novanta','Es. Film di fantascienza'][i]}
+          onChange={e=>change({...value,[key]:e.target.value})}/>
+      </label>)}
     </div>
     <label>Istruzioni · {title}
       <textarea rows={3} maxLength={600} placeholder="Es. Concentrati sugli anni Novanta ed evita le date precise."
@@ -193,7 +210,7 @@ function SourceRow({row,editor,automatic,onMusicChange,children}:{
       <div>
         <strong><Icon aria-hidden="true" size={17}/>{title}</strong>
         <span className="source-caption">{automatic && quotaLabel(quota)+' · '}
-          {choice==='generate' ? (customized?'AI personalizzata':'Profilo della partita') :
+          {choice==='generate' ? (customized?'AI personalizzata · '+levelLabel(source):'Profilo della partita') :
           editor.cardId?'Carta specifica':
           id==='morph'?'Maschera neutra':
           !editor.inventory?'Conteggio in corso…':count+(count===1?' carta':' carte')+(selected.length?' nei mazzi scelti':' in archivio')}</span>
@@ -229,6 +246,7 @@ function SourceRow({row,editor,automatic,onMusicChange,children}:{
           onClick={()=>change({...source,decks:[]})}>Usa tutti i mazzi</button>}
         <a target="_blank" rel="noopener noreferrer" href={'/archivi/'+(choice==='songClues'?'music':id)+'?view=manage'}>Gestisci mazzi ↗</a>
       </fieldset>)}
+    {usesDeck && !editor.cardId && <Difficulty game={id} value={source} change={change}/>}
     {usesDeck && !editor.cardId && selected.length>0 && !open && <p className="hint">{selected.join(' · ')}</p>}
     {children}
     {id!=='morph' && missing && <p className="source-warning">{quota.min===1?'Serve almeno una carta.':'Servono almeno '+quota.min+' carte.'} <a target="_blank" rel="noopener noreferrer"
@@ -291,7 +309,8 @@ export function LiveGuidance({id,disabled}:{id:string; disabled:boolean}) {
         changed();setBusy(true);
         const source=game?data.sources[game]:undefined;
         try {
-          await api(path,game?{game,topic:source?.topic??'',instructions:source?.instructions??'',difficulty:source?.difficulty??0}
+          await api(path,game?{game,topic:source?.topic??'',instructions:source?.instructions??'',difficulty:source?.difficulty??0,
+            period:source?.period??'',audience:source?.audience??'',exclusions:source?.exclusions??''}
             :{profile:data.profile});
           setNotice('Modifiche salvate per '+(game?games[game].title:'le prove AI')+'. La carta in gioco resta invariata.');
         } catch(e) {setError(message(e));}

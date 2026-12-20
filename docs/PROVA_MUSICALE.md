@@ -12,7 +12,7 @@ La TV mostra la prova. Il telecomando Echo dell’organizzatore riproduce la mus
 ## Scegliere i brani
 
 - **Archivio canzoni approvate** pesca fra le schede approvate dei mazzi selezionati. In **Carte e archivi → Canzoni** puoi preparare e rivedere le schede. La [verifica sul catalogo Amazon](AMAZON_CATALOGO.md) è facoltativa. Con **Tutte** la pesca è casuale senza preferenze di livello. Con un livello specifico il gioco privilegia le schede più vicine.
-- **AI dinamica · ChatGPT** usa il piano personale per proporre e revisionare titolo e artista a ogni turno musicale. La richiesta include le indicazioni della regia e fino a 100 titoli e artisti già giocati da evitare. **Tutte** varia il livello tra facile, media e difficile. La ricerca effettiva del brano spetta ad Alexa.
+- **AI dinamica · ChatGPT** usa il piano personale per proporre e revisionare titolo e artista a ogni turno musicale. La richiesta include le indicazioni della regia e fino a 100 titoli e artisti già giocati da evitare. **Mista** varia il livello tra facile, media e difficile. La ricerca effettiva del brano spetta ad Alexa.
 
 Per giocare senza audio scegli **Indovina chi sono → Canzoni dagli indizi**. Le due modalità condividono le schede approvate. Prepara abbastanza titoli diversi per tutti i turni.
 

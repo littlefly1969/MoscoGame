@@ -344,7 +344,7 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError, onDeleted }: 
           {user.canInvite && <Invitations />}
         </aside>
       </div>
-      <Suspense fallback={<Loading />}><Resources rooms={(rooms ?? []).filter(r => !r.lab && r.ownerId === user.id && r.phase !== 'finished')} /></Suspense>
+      <Suspense fallback={<Loading />}><Resources key={user.id} rooms={(rooms ?? []).filter(r => !r.lab && r.ownerId === user.id && r.phase !== 'finished')} /></Suspense>
       <details className="sheet">
         <summary>Account e dati personali</summary>
         <p>Per eliminare il tuo account devi prima cancellare le partite che gestisci, chiedere la cancellazione di quelle altrui a cui hai partecipato e revocare ChatGPT ed Echo (anche presso i rispettivi fornitori). I backup seguono la politica di conservazione del server.</p>

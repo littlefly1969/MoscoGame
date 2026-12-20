@@ -177,7 +177,7 @@ async function run() {
     await echo.wait('stopped');
     assert.deepEqual(await read('/api/me'),identity);
     assert.deepEqual(errors, []);
-    console.log('OK: regia, TV, sei telefoni, riconnessione, punteggio e 12 giochi anche in simulazione con Echo.');
+    console.log('OK: regia, TV, sei telefoni, riconnessione, punteggio e tutte le prove in simulazione.');
   } finally {
     await browser.close();
   }

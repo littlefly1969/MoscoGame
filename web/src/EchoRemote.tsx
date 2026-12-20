@@ -59,7 +59,7 @@ export function EchoRemote({rooms,roomId}: {rooms?: RoomSummary[]; roomId?: stri
         <small>Scade dopo dieci minuti. Inseriscilo solo nel terminale del tuo server. Non condividerlo.</small>
         <button className="button button-plain button-small" onClick={()=>setCode(undefined)}>Nascondi codice</button>
       </div>}
-      <p className="hint">Il proprietario del telecomando può vedere e selezionare gli Echo e i gruppi online dell’account collegato. La credenziale Amazon è ampia e non limitata all’Echo: un amministratore dell’host può accedervi. Il protocollo non ufficiale può diventare incompatibile o essere bloccato. Revoca anche il dispositivo in Amazon. <a className="inline-link" href="https://github.com/littlefly1969/MoscoGame/blob/main/tools/alexa/SERVER.md" target="_blank" rel="noopener noreferrer">Configurazione e rischi</a></p>
+      <p className="hint">Il proprietario del telecomando può vedere e selezionare gli Echo e i gruppi online dell’account collegato. La credenziale Amazon è ampia e non limitata all’Echo: un amministratore dell’host può accedervi. Il connettore .NET usa un protocollo non ufficiale che si presenta come l’app Alexa per iPhone. Amazon può bloccare la registrazione o limitare l’account. Revoca anche il dispositivo in Amazon. <a className="inline-link" href="https://github.com/littlefly1969/MoscoGame/blob/main/tools/alexa/SERVER.md" target="_blank" rel="noopener noreferrer">Configurazione e rischi</a></p>
     </>}
     {devices.map(d=><div className="stack" key={d.id}>
       <strong>{d.name} · {d.expired ? 'Codice scaduto' : d.pending ? 'In attesa' : d.online ? 'Online' : 'Offline'}</strong>

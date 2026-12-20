@@ -48,7 +48,8 @@ export type RoundSource = {
   decks?: string[];
   topic?: string;
   instructions?: string;
-  difficulty?: -1 | 0 | 1 | 2 | 3;
+  difficulty?: 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  songArchive?:boolean; category?:string; audience?:string; period?:string; exclusions?:string;
 };
 export type RoundSources = Partial<Record<Game, RoundSource>>;
 

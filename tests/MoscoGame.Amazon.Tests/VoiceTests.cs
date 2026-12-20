@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
+using Microsoft.AspNetCore.Http;
 using MoscoGame.Api;
 using MoscoGame.Core;
 using Npgsql;
@@ -52,7 +53,23 @@ internal static class VoiceTests
         Check(!AlexaRequests.Signed(pem,raw,sig));
     }
 
-    internal static void Run()
+    private sealed class Clock(DateTimeOffset now):TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow()=>now;
+        internal void Advance(int seconds)=>now=now.AddSeconds(seconds);
+    }
+
+    private sealed class MissingCertificate:HttpMessageHandler
+    {
+        internal readonly List<string> Paths=[];
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct)
+        {
+            Paths.Add(req.RequestUri!.AbsolutePath);
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+        }
+    }
+
+    internal static async Task Run()
     {
         Certificates();
         const string app="amzn1.ask.skill.test";
@@ -70,6 +87,32 @@ internal static class VoiceTests
                 request=new {requestId,locale,type="IntentRequest",timestamp=now.AddSeconds(seconds),
                     intent=new {name="RispostaIntent",slots=new {risposta=new {value="  È Roma  "}}}}});
         }
+        var clock=new Clock(now);
+        var handler=new MissingCertificate();
+        using var client=new HttpClient(handler);
+        var ingress=new AlexaRequests(client,config,clock);
+        async Task Reject(JsonElement body,string file="bad")
+        {
+            var req=new DefaultHttpContext().Request;
+            req.Headers["SignatureCertChainUrl"]=$"https://s3.amazonaws.com/echo.api/{file}.pem";
+            req.Headers["Signature-256"]=Convert.ToBase64String(new byte[256]);
+            req.Body=new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(body));
+            Check(await ingress.Verify(req)==null);
+        }
+        await Reject(Envelope("id",skill:"amzn1.ask.skill.other"));
+        await Reject(Envelope("id",seconds:-151));
+        await Reject(Envelope("id",locale:"en-US"));
+        Check(handler.Paths.Count==0);
+        await Reject(Envelope("id"));
+        clock.Advance(2);
+        await Reject(Envelope("id"));
+        await Reject(Envelope("id"),"other");
+        Check(handler.Paths.SequenceEqual(["/echo.api/bad.pem","/echo.api/other.pem"]));
+        clock.Advance(16);
+        await Reject(Envelope("id"));
+        Check(handler.Paths.Count==3);
+        Check(ingress.Parse(Envelope("id"),clock.GetUtcNow())!=null);
+        Check(ingress.Parse(Envelope("id"),clock.GetUtcNow())==null);
         Check(verifier.Parse(Envelope("id",skill:"amzn1.ask.skill.other"),now)==null);
         Check(verifier.Parse(Envelope("id",seconds:151),now)==null);
         Check(verifier.Parse(Envelope("id",seconds:-151),now)==null);

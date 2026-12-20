@@ -22,7 +22,7 @@ internal sealed class SketchWorker(Rooms rooms,ILogger<SketchWorker> log):Backgr
 public sealed partial class Rooms
 {
     private sealed record SketchTask(string Batch,Actor Owner,SketchOptions Options,int Revision,
-        string Redraw,string Subject,int CardRevision);
+        string Redraw,string Subject,int CardRevision,int Produced);
 
     internal async Task PrepareSketch(CancellationToken ct)
     {
@@ -34,14 +34,14 @@ public sealed partial class Rooms
                 SELECT b.id,a.id,a.name,a.can_invite,
                     (CASE WHEN d.id IS NULL THEN b.options ELSE b.options || jsonb_build_object(
                         'topic',d.category,'difficulty',d.difficulty,'audience',d.audience) END)::text,b.revision,
-                    coalesce(d.id,''),coalesce(d.card->>'answer',''),coalesce(d.revision,0)
+                    coalesce(d.id,''),coalesce(d.card->>'answer',''),coalesce(d.revision,0),b.produced
                 FROM sketch_batches b JOIN accounts a ON a.id=b.owner_id
                 LEFT JOIN sketches d ON d.batch_id=b.id AND d.state='redraw'
                 WHERE (b.state='running' AND b.produced<b.target) OR (d.id IS NOT NULL AND b.state<>'paused')
                 ORDER BY b.turn_at,d.created LIMIT 1
                 """,r=>new SketchTask(r.GetString(0),new Actor(r.GetString(1),r.GetString(2),"user","",
                     config.GetValue("MOSCO_INVITE_ONLY",false) && r.GetBoolean(3)),Decode<SketchOptions>(r.GetString(4)),
-                    r.GetInt32(5),r.GetString(6),r.GetString(7),r.GetInt32(8)))).SingleOrDefault();
+                    r.GetInt32(5),r.GetString(6),r.GetString(7),r.GetInt32(8),r.GetInt32(9)))).SingleOrDefault();
             if(job==null) return;
             await db.Exec("UPDATE sketch_batches SET turn_at=now() WHERE id=$1",job.Batch);
             if(job.Redraw=="")
@@ -53,7 +53,8 @@ public sealed partial class Rooms
         {
             var o=job.Options;
             o.Validate(job.Owner);
-            if(o.Difficulty==0) o=o with {Difficulty=Random.Shared.Next(1,4)};
+            // Advance only after a saved sketch. A redraw already carries its own level.
+            if(o.Difficulty==0) o=o with { Difficulty=1+job.Produced%3 };
             var prompt=o.Instructions+"\nStile richiesto: "+o.Style+
                 (o.Color?". Usa il colore per evidenziare i dettagli.":". Usa solo inchiostro 0.")+
                 (job.Redraw!=""?" Ridisegna proprio questo soggetto, mantenendo identica la soluzione: "+job.Subject:"");
@@ -80,8 +81,8 @@ public sealed partial class Rooms
             // remote call. Manual edits, cancellation and bulk review share this lock.
             if(await db.Scalar("""
                 SELECT id FROM sketch_batches WHERE id=$1 AND revision=$2 AND owner_id=$3 AND options->>'scope'=$4
-                    AND state='running' AND produced<target FOR UPDATE
-                """,job.Batch,job.Revision,job.Owner.Id,o.Scope)==null) return;
+                    AND state='running' AND produced=$5 AND produced<target FOR UPDATE
+                """,job.Batch,job.Revision,job.Owner.Id,o.Scope,job.Produced)==null) return;
             var approve=await ApprovingBatch(job.Owner.Id,job.Batch);
             await CheckArchiveScope(db,job.Owner,o.Scope,approve);
             var json=Encode(card);

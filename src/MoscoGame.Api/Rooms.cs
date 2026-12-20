@@ -324,6 +324,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         }
         if (move.Type=="start" && move.Game=="sketch" && (info.Generate || !string.IsNullOrEmpty(info.CardId)))
             throw Fault.Invalid("Indovina cosa disegno usa solo l’archivio dei disegni approvati.");
+        if(source.Category.Length>0 && !string.IsNullOrEmpty(info.CardId)) throw Fault.Invalid("Seleziona una categoria oppure una carta specifica.");
         if (info.PersonArchive && (move.Type!="start" || move.Game!="person" || info.Generate || !string.IsNullOrEmpty(info.CardId)))
             throw Fault.Invalid("Seleziona l’archivio personaggi soltanto per Indovina chi sono.");
         info=ValidateSongSource(info,move);
@@ -430,19 +431,26 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         {
             await RequireReleased(db,m.Id);
             var names=source.Decks??[];
-            var general=Resolve(info.Profile,info.Topic,info.Difficulty,(await ReadDeck(db,m)).Profile);
+            var priorDeck=await ReadDeck(db,m);
+            var general=Resolve(info.Profile,info.Topic,info.Difficulty,priorDeck.Profile);
             var deck=new RoundDeck(general,prepared?.Deck.Result ??
                 (string.IsNullOrEmpty(info.CardId) ? ArchiveSource()
                     : new("manual","Carta scelta dalla regia.","",false)),names);
             var profile=ApplyGuide(general,source);
+            var fallback=move.Game=="sketch" ? info.SketchFilter?.Difficulty ?? 0 : general.Difficulty;
+            var preference=SourceDifficulty.Archive(source.Difficulty,fallback);
+            if(source.Mode=="deck") source=source with {Difficulty=preference};
+            var preferences=priorDeck.Preferences ?? new();
+            preferences[move.Game]=source with { SongArchive=move.Game=="music" && info.SongArchive };
+            deck=deck with {WordDifficulty=move.Game=="words"?preference:null,Preferences=preferences};
             if (move.Game=="sketch")
             {
-                card=await PickSketch(db,m,info.SketchFilter,1,names);
+                card=await PickSketch(db,m,info.SketchFilter,1,names,preference);
                 deck=deck with {Result=SketchSource()};
             }
             else if (info.SongClues || info.SongArchive)
             {
-                card=await PickSong(db,m,profile,move.Game,info.PlayerId ?? "",move.Seconds,info.MusicConsent,names)
+                card=await PickSong(db,m,profile,move.Game,info.PlayerId ?? "",info.EchoSong,move.Seconds,info.MusicConsent,names,preference)
                     ?? throw Fault.Invalid("Nessuna canzone disponibile.");
                 deck=deck with {Result=SongSource()};
             }
@@ -466,7 +474,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 }
             }
             else if(card==null && !info.Generate)
-                card=await DrawCard(db,m,move.Game,profile,names,1,info.PersonArchive);
+                card=await DrawCard(db,m,move.Game,profile,names,1,info.PersonArchive,preference,source.Category);
             if(card==null) throw Fault.Invalid($"{GameName(move.Game)} · Nessuna carta disponibile nei mazzi scelti. Prepara altre carte.");
             if(Engine.IsPublicGame(move.Game))
                 deck=deck with {Repeat=RepeatSettings(info,move.Game,source,general,names)};

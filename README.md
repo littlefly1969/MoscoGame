@@ -12,7 +12,9 @@ Una serata di giochi a squadre con regia, telefoni e schermo condiviso. Il tabel
 
 ## Note di aggiornamento
 
+- **Concludi le prove musicali prima di aggiornare**, comprese quelle sospese. L'aggiornamento libera le stanze occupate dai vecchi lettori locali, conserva i loro dati e lascia intatte le assegnazioni Echo. Aggiorna anche il connettore .NET per vedere il nome dell'uscita.
 - Prima di aggiornare salva un backup del database PostgreSQL e verifica di poterlo ripristinare.
+- Le preferenze di difficoltà delle partite salvate vengono convertite all'avvio, anche per il tabellone e per **Ripeti prova**. **Tutte** pesca senza preferenze, **Mista** varia il livello della generazione AI e **Come la partita** usa il profilo generale.
 - I mazzi iniziali sono stati rimossi. Le installazioni nuove partono con gli archivi vuoti. Le carte personali già salvate restano nel database. In **Carte e archivi** importa un mazzo o collega ChatGPT per i giochi compatibili.
 - Per il Morphing si usano solo le foto attive dei Personaggi approvati. Le sequenze importate in passato restano archiviate e sono escluse dalla pesca. Se una scheda aveva più foto, in **Personaggi → Schede approvate** controlla il contatore **Foto da scegliere**. Seleziona la scheda e usa **Aggiungi foto** per indicare il ritratto da usare.
 - Le carte importate hanno un limite per account di 5.000 carte e 128 MiB. Il limite complessivo predefinito è 1.024 MiB di contenuti JSONB memorizzati. Puoi regolarlo da 1 a 16.384 MiB con `MOSCO_CARDS_TOTAL_MIB` nell’ambiente di Compose. Se il limite viene superato, il server rifiuta l’intera importazione o modifica senza eliminare carte.
@@ -20,6 +22,10 @@ Una serata di giochi a squadre con regia, telefoni e schermo condiviso. Il tabel
 ## Installazione su Ubuntu con Docker
 
 Per il server AMD64 seguire la [guida al rilascio dietro Apache e Nginx](deploy/README.md). GitHub Actions prepara l'immagine della piattaforma e la prova con entrambi i proxy. Il profilo server richiede HTTPS pubblico e registrazione su invito. Si può terminare TLS sul proxy di ingresso e successivamente passare da Apache a Nginx diretto mantenendo i container. Il profilo con TLS interno rimane disponibile. Il primo gestore genera sul server il proprio codice di attivazione. Solo chi vuole un account ha bisogno di un invito. Per giocare come ospite basta il codice della partita.
+
+## Requisiti di Indovina la canzone
+
+Per ascoltare un brano servono una TV collegata, un telecomando Echo libero e online, una sessione Amazon valida e un'uscita disponibile. L'audio passa solo da Echo. Se la sessione scade, l'Echo va offline o Amazon cambia il servizio, ripristina il collegamento prima di riprovare. Gli indizi musicali senza audio restano disponibili.
 
 ## Prima partita sul computer
 
@@ -74,15 +80,15 @@ Prima di **Avvia** passa il telefono che riceve la carta a chi deve eseguire la 
 
 Ogni finestra aperta dal pannello conserva il proprio ruolo anche dopo un aggiornamento. Aprire due volte lo stesso riquadro mostra lo stesso giocatore. Per giocatori diversi scegli riquadri diversi. Tutte le finestre richiedono la sessione dell’organizzatore. Tieni il pannello sul tuo PC perché include anche le carte private.
 
-La simulazione comprende **tutte e dodici le prove**. Per [Indovina la canzone](docs/PROVA_MUSICALE.md#musica-in-simulazione) tieni aperta una TV simulata e autorizza espressamente la riproduzione reale su Echo.
+La simulazione comprende **tutte le prove**, anche **Indovina la canzone**. Tieni aperta una TV simulata e autorizza la [riproduzione reale della musica](docs/PROVA_MUSICALE.md#musica-in-simulazione) prima di avviare questa prova.
 
 Ogni organizzatore può tenere aperte due simulazioni oltre alle 20 partite reali. Puoi sospendere, terminare o eliminare il collaudo dalla regia. I telefoni e le TV del pannello funzionano senza codici d’ingresso o pulsanti fisici. Se scegli la generazione con IA, la richiesta è reale e può consumare credito.
 
 ## Tabellone automatico
 
-1. Crea la partita. In sala d’attesa scegli i giri, le prove e i pesi. La quota di ciascun gioco è il suo peso diviso per la somma dei pesi. Il numero di turni è dato dai giri moltiplicati per le squadre. I modelli salvati nel browser includono giri e impostazioni del tabellone. Scegli ogni volta telecomando Echo, fonte, consensi e profilo.
-2. In **Carte per ogni prova** scegli la fonte per ciascun gioco. Con **Scegli mazzi** limita la pesca ai mazzi desiderati. Dopo aver aggiunto carte in un'altra scheda, premi **Aggiorna mazzi**. Controlla **Salti per turno · Parole vietate** e, se hai attivato il Morphing, controlla la disponibilità dei personaggi con foto. Al via il server verifica il numero di soggetti distinti tenendo conto dei filtri.
-3. Premi **Avvia il tabellone**. Prima di ogni prova, inclusa la prima, ciascun telefono ufficiale preme **Sono pronto**. Con **Solo regia** l’organizzatore raccoglie le conferme e seleziona ogni squadra pronta. Lo schermo elenca le squadre mancanti. Il conto alla rovescia parte all’ultimo OK. Se un telefono è fuori uso, dopo almeno un OK solo la regia può scegliere **Telefono fuori uso? → Conferma avvio di emergenza**. La cronologia registra chi è intervenuto e le squadre mancanti. Il comando vale per una sola prova e non sostituisce il telefono per le risposte. Con **Telefoni ufficiali** la regia può chiudere la pagina se non è anche telefono ufficiale. Tieni accesi Echo e la TV per la musica e il connettore locale se lo usi. Se l’organizzatore è anche telefono ufficiale deve restare disponibile come giocatore.
+1. Crea la partita. In sala d’attesa scegli i giri, le prove e i pesi. La quota di ciascun gioco è il suo peso diviso per la somma dei pesi. Il numero di turni è dato dai giri moltiplicati per le squadre. I modelli salvati nel browser includono giri e impostazioni del tabellone. Seleziona a ogni partita l’uscita audio, la fonte, i consensi e il profilo.
+2. Scegli la fonte e la difficoltà di ciascuna prova. Con **Scegli mazzi** limita la pesca ai mazzi desiderati. Dopo aver aggiunto carte in un'altra scheda, premi **Aggiorna mazzi**. Controlla **Salti per turno · Parole vietate** e, se hai attivato il Morphing, controlla la disponibilità dei personaggi con foto. Al via il server verifica il numero di soggetti distinti tenendo conto dei filtri.
+3. Premi **Avvia il tabellone**. Con la conferma predefinita, prima di ogni prova, ciascun telefono ufficiale preme **Sono pronto**. Con **Solo regia** l’organizzatore raccoglie le conferme e seleziona ogni squadra pronta. Lo schermo elenca le squadre mancanti. Il conto alla rovescia parte all’ultimo OK. Se un telefono è fuori uso, dopo almeno un OK solo la regia può scegliere **Telefono fuori uso? → Conferma avvio di emergenza**. La cronologia registra chi è intervenuto e le squadre mancanti. Il comando vale per una sola prova e non sostituisce il telefono per le risposte. Con **Telefoni ufficiali** la regia può chiudere la pagina se non è anche telefono ufficiale. Tieni attivi la TV e l’uscita audio per la musica. Se l’organizzatore è anche telefono ufficiale deve restare disponibile come giocatore.
 4. I telefoni gestiscono le votazioni e gli esiti delle sole prove che richiedono un giudizio umano. A fine turno la classifica rimane visibile per l’intervallo scelto. La preparazione può richiedere più tempo per le carte generate. Apri **Tabellone** per vedere lo storico e i turni rimanenti.
 
 Il server salva un calendario privato. Arrotonda le quote complessive con il metodo dei maggiori resti e distribuisce i turni residui tra squadre, con scarto massimo di uno per tipo di prova. Cerca di distanziare le ripetizioni rispettando le quote. Ogni prova comune conta per la squadra di turno anche se i punti vanno ad altri. Un annullamento conserva il turno e compensa i punti. Se manca una risorsa o la generazione fallisce, il tabellone si ferma sulla prova prevista senza consumare il turno. Ripristina la risorsa e premi **Riprova** da un telefono ufficiale o dalla regia.

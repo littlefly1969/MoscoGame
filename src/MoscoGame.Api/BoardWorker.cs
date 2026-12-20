@@ -135,6 +135,11 @@ public sealed partial class Rooms
             var selection=info.Sources==null
                 ? new GameSource(info.Generate && Dynamic(game) && !dedicated ? "ai":"deck",[])
                 : Selection(info,game);
+            if(selection.Mode=="deck")
+            {
+                var fallback=game=="sketch" ? info.SketchFilter?.Difficulty ?? 0 : profile.Difficulty;
+                selection=selection with {Difficulty=SourceDifficulty.Archive(selection.Difficulty,fallback)};
+            }
             if(selection.Mode=="ai")
             {
                 if(dedicated) throw Fault.Invalid("Seleziona una sola fonte per la prova.");
@@ -149,9 +154,9 @@ public sealed partial class Rooms
         b.SongClues=info.SongClues;
         b.SongArchive=info.SongArchive;
         if(!b.Options.Weights.ContainsKey("music")) b.Player="";
-        if(b.Player.Length>128) throw Fault.Invalid("Seleziona un telecomando Echo valido.");
-        if(b.SongClues || b.SongArchive)
-            await PickSong(db,m,profile,"",b.Player,0,b.MusicConsent);
+        if(b.Player.Length>128) throw Fault.Invalid("Controlla l’uscita audio selezionata.");
+        if(b.SongClues || b.SongArchive || b.Options.Weights.Keys.Any(game=>UsesSongSheet(b,game)))
+            await PickSong(db,m,profile,"",b.Player,b.EchoSong,0,b.MusicConsent);
         if(b.Options.Weights.ContainsKey("music") && !b.SongArchive)
         {
             if(Selection(b,"music").Mode!="ai" || !b.MusicConsent) throw Fault.Invalid("Autorizza la scelta con ChatGPT e la riproduzione su Echo.");
@@ -226,7 +231,7 @@ public sealed partial class Rooms
             else if(game=="morph")
                 card=await ActivateMorph(db,m,prepared);
             else if(UsesSongSheet(b,game))
-                card=await PickSong(db,m,profile,game,b.Player,0,b.MusicConsent)
+                card=await PickSong(db,m,profile,game,b.Player,b.EchoSong,0,b.MusicConsent)
                     ?? throw Fault.Invalid("Nessuna canzone disponibile.");
             else if(game=="music")
                 card=await Acquire(db,m,b.Player,0,false,card);

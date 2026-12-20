@@ -31,7 +31,7 @@ public sealed partial class Rooms
     // Check capacity at setup, then draw under the room lock when the turn actually starts.
     // In a mixed board, reserve enough playable titles for the remaining listening rounds.
     private static async Task<Card?> PickSong(NpgsqlConnection db,Match m,PartyProfile profile,string game,
-        string player,int seconds,bool consent,string[]? names=null)
+        string player,bool echo,int seconds,bool consent,string[]? names=null,int? preference=null)
     {
         var board=m.Board;
         var listen=game=="music";
@@ -42,16 +42,18 @@ public sealed partial class Rooms
         if(audio+clues==0) return null;
         if(audio>0 && (game=="" || listen))
         {
-            if(!consent) throw Fault.Invalid("Autorizza la riproduzione su Echo.");
+            if(!echo || !consent) throw Fault.Invalid("Autorizza la riproduzione su Echo.");
             await EchoHistory(db,m,player);
         }
+        var (low,high)=SourceDifficulty.Bounds(preference ??
+            (board==null || game=="" ? profile.Difficulty : Selection(board,game).Difficulty));
         var entries=await db.Rows("""
             SELECT id,card->>'title',card->>'artist',revision,coalesce(nullif(deck,''),'Canzoni')
               FROM prepared_cards
              WHERE kind='song' AND state='approved' AND (owner_id=$1 OR scope='global')
-             ORDER BY CASE WHEN $2=0 THEN 0 ELSE abs(difficulty-$2) END, random()
+             ORDER BY greatest(0,$2-difficulty,difficulty-$3),random()
             """,r=>new SongCandidate(r.GetString(0),r.GetString(1),r.GetString(2),r.GetInt32(3),r.GetString(4)),
-            m.OwnerId,profile.Difficulty);
+            m.OwnerId,low,high);
         var audioDecks=names??Names(board,"music");
         var clueDecks=names??Names(board,"person");
         var available=new Dictionary<string,SongCandidate>();
@@ -71,8 +73,7 @@ public sealed partial class Rooms
         if(game=="") return null;
         var pool=listen ? listening : cluesPool;
         var other=listen ? cluesPool : listening;
-        var chosen=pool.FirstOrDefault(e=>!other.ContainsKey(e.Key));
-        if(chosen.Value==null) chosen=pool.First();
+        var chosen=other.Count>(listen?clues:audio) ? pool.First() : pool.First(e=>!other.ContainsKey(e.Key));
         var selected=chosen.Value;
         var raw=await db.Scalar("""
             SELECT card::text FROM prepared_cards WHERE id=$1 AND kind='song' AND state='approved'

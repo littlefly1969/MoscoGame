@@ -18,7 +18,7 @@ public sealed partial class Rooms
                 scope=r.GetString(3),count=r.GetInt32(4),deck=r.GetString(5)},actor.Id);
     }
 
-    private static async Task<Card> PickSketch(NpgsqlConnection db,Match m,SketchFilter? filter,int needed=1,string[]? names=null)
+    private static async Task<Card> PickSketch(NpgsqlConnection db,Match m,SketchFilter? filter,int needed=1,string[]? names=null,int? preference=null)
     {
         var f=filter ?? new();
         if(f.Scope is not ("all" or "private" or "global") || f.Difficulty is <0 or >3 ||
@@ -26,14 +26,15 @@ public sealed partial class Rooms
             throw Fault.Invalid("Controlla i filtri dell’archivio disegni.");
         // Inspect only identifiers and solutions when counting. Recheck the
         // selected record under a shared lock at launch, after readiness votes.
+        var (low,high)=SourceDifficulty.Bounds(preference ?? (m.Board==null ? f.Difficulty : Selection(m.Board,"sketch").Difficulty));
         var candidates=await db.Rows("""
             SELECT id,card->>'answer',revision FROM sketches WHERE state='approved'
             AND (owner_id=$1 OR scope='global') AND ($2='all' OR scope=$2)
-            AND ($3='' OR category=$3) AND ($4=0 OR difficulty=$4) AND ($5='' OR audience=$5)
+            AND ($3='' OR category=$3) AND ($5='' OR audience=$5)
             AND (cardinality($6::text[])=0 OR coalesce(nullif(deck,''),'Disegni')=ANY($6))
-            ORDER BY random()
+            ORDER BY greatest(0,$4-difficulty,difficulty-$7),random()
             """,r=>(Card:new Card {Game="sketch",Id=r.GetString(0),Answer=r.GetString(1)},Revision:r.GetInt32(2)),
-            m.OwnerId,f.Scope,f.Category,f.Difficulty,f.Audience,names??Names(m.Board,"sketch"));
+            m.OwnerId,f.Scope,f.Category,low,f.Audience,names??Names(m.Board,"sketch"),high);
         var available=candidates.Where(x=>Engine.CardAvailable(m,x.Card)).DistinctBy(x=>Engine.CardKey(x.Card)).ToList();
         if(available.Count<needed)
             throw Fault.Invalid($"Disegni approvati e non usati disponibili: {available.Count}. Richiesti: {needed}. Approva altre carte o amplia i filtri.");

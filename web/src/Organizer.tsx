@@ -128,17 +128,14 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const [starting, setStarting] = useState(false);
   const [game, setGame] = useState<Game>('quiz');
   const [executor, setExecutor] = useState('');
-  const [manualId, setManualId] = useState('');
+  const [manualId, setPlayerId] = useState('');
   const [automatic, setAutomatic] = useState(room.phase === 'lobby');
   const [board, setBoard] = useState(defaults);
   const music = automatic ? !!board.weights.music : game === 'music';
-  const { remotes, status } = useRemotes();
-  const free = remotes.filter(d => !remoteStatus(d));
-  const playerId = manualId || (free.length === 1 ? free[0].id : '');
-  const remote = remotes.find(d => d.id === playerId);
-  const playerReady = !!remote && !remoteStatus(remote);
-  useEffect(() => { setMusicConsent(false); }, [playerId, remote?.output, playerReady]);
+  const { remotes:players, status } = useRemotes();
+  const free = players.filter(d => !remoteStatus(d));
   const labMusicConsent = room.lab && music ? musicConsent : undefined;
+  const [freeChoice,setFreeChoice] = useState(true);
   const [seconds, setSeconds] = useState(games.quiz.seconds);
   const [responseSeconds, setResponseSeconds] = useState(games.quiz.response);
   const [rounds, setRounds] = useState(3);
@@ -156,6 +153,11 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const morphRow = editor.rows.find(row=>row.id==='morph');
   const generate = editor.ai.length>0;
   const musicAI = editor.ai.includes('music');
+  const playerId = manualId || (freeChoice && free.length === 1 ? free[0].id : '');
+  const remote = players.find(d => d.id === playerId);
+  const playerReady = !!remote && !remoteStatus(remote);
+  useEffect(() => { setMusicConsent(false); }, [playerId, remote?.output, playerReady]);
+  const needsConsent = music;
   const echoSong = music;
   const { settings } = useChatSettings(generate);
   const guideError = guidanceIssue(profile, editor.sources, settings?.instructions);
@@ -226,12 +228,12 @@ export function StartPanel({ room, send, disabled }: Controls) {
         const activeProfile = profile.audience.trim() ? profile : { ...profile, audience: (room.generationProfile ?? family).audience };
         void send(automatic ? {
           type:'board',board:{...board,rotate:room.turnMode !== 'team'},rounds,sketchFilter:usesSketch?sketchFilter:undefined,policies,profile:activeProfile,sources:editor.sources,
-          songClues, songArchive, labMusicConsent, musicConsent: music && musicConsent, echoSong, playerId: music ? playerId : undefined,
+          songClues, songArchive, labMusicConsent, musicConsent: needsConsent && musicConsent, echoSong, playerId: music ? playerId : undefined,
           ...(usesMorph ? archive.move : {})
         } : {
           playerId: music ? playerId : undefined,
           profile: activeProfile, provider: generate ? 'chatgpt' : undefined,
-          songClues, songArchive, labMusicConsent, echoSong, musicConsent: music ? musicConsent : undefined,
+          songClues, songArchive, labMusicConsent, echoSong, musicConsent: needsConsent ? musicConsent : undefined,
           type: 'start', game, sketchFilter:usesSketch?sketchFilter:undefined, memberId: publicGame ? undefined : selectedExecutor || undefined, seconds, passes: game === 'words' ? passes : undefined,
           responseSeconds: publicGame && !simultaneous ? responseSeconds : undefined, rounds: initial ? rounds : undefined,
           policies, generate, sources:editor.sources, cardId:editor.cardId||undefined,
@@ -285,24 +287,17 @@ export function StartPanel({ room, send, disabled }: Controls) {
           {uses('words') && <p className="hint">Parole vietate pesca solo dai mazzi selezionati. Prevedi più carte per turno, anche per i salti.</p>}
           {uses('person') && editor.choice('person')==='deck' && !editor.cardId &&
             <p className="hint">Indovina chi sono usa le carte con cinque indizi e le schede dei personaggi approvati. Usa Scegli mazzi per limitare la selezione.</p>}
-          {!generate && !editor.cardId && editor.rows.some(row=>row.id!=='sketch') &&
-            <label>{automatic ? 'Difficoltà della partita' : songClues || songArchive ? 'Difficoltà delle canzoni' : 'Difficoltà della prova'}
-              <select value={profile.difficulty} onChange={event => setProfile({...profile,
-                difficulty: Number(event.target.value) as GenerationProfile['difficulty']})}>
-                <option value={0}>Tutte</option><option value={1}>Facile</option><option value={2}>Media</option><option value={3}>Difficile</option>
-              </select>
-            </label>}
           {(songClues || songArchive) && <>
-            <p className="hint">Il gioco pesca tra le schede approvate senza ripetere i brani. {profile.difficulty ? 'Privilegia il livello scelto.' : 'Tutti i livelli sono inclusi.'}
-              {songClues && ' Per gli indizi non serve Echo.'}</p>
+            <p className="hint">Il gioco sceglie una scheda approvata vicina alla difficoltà indicata, senza ripetere i brani.
+              {songClues && ' Per gli indizi non serve il lettore audio.'}</p>
           </>}
           {usesMorph && starting && <p className="hint" role="status">Preparazione del Morphing in corso. Il tempo partirà a sequenza pronta.</p>}
           {music && <>
             <label>Telecomando Echo
               <select aria-label="Telecomando Echo" value={remote ? playerId : ''} required
-                onChange={event => { setManualId(event.target.value); clearConsent(); }}>
+                onChange={event => { setPlayerId(event.target.value); setFreeChoice(false); clearConsent(); }}>
                 <option value="">Scegli un telecomando</option>
-                {remotes.map(d => <option key={d.id} value={d.id} disabled={!!remoteStatus(d)}>
+                {players.map(d => <option key={d.id} value={d.id} disabled={!!remoteStatus(d)}>
                   {d.name}{d.output && d.output !== '-' ? ' · '+d.output : ''}{remoteStatus(d) ? ' · '+remoteStatus(d) : ''}
                 </option>)}
               </select>

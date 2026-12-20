@@ -86,8 +86,6 @@ public sealed partial class ChatLink(NpgsqlDataSource pool,ServerPlans server)
         songbook?.Validate();
         words?.Validate();
         if (words!=null && game!="words") throw Fault.Invalid("Lotto di parole non valido.");
-        // Resolve “Tutte” once per request. Generation and review use the same level.
-        if (profile.Difficulty==0) profile=profile with { Difficulty=Random.Shared.Next(1,4) };
         var request = new Job(game,profile,instructions,choices,people,sketch,songbook,model,words);
         if (IsServer(digest)) return await ServerGenerate(actor,digest,request,ct);
         Slot slot;

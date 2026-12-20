@@ -121,8 +121,8 @@ async function profile() {
       {id:'pending',name:'Echo C',pending:true}
     ];
     await host.route('**/api/echo',route=>route.fulfill({json:remotes}));
-    await start.getByLabel('Difficoltà della prova').selectOption({label:'Tutte'});
-    await start.getByLabel('Difficoltà della prova').selectOption('1');
+    await start.getByLabel('Difficoltà · Domande').selectOption({label:'Tutte'});
+    await start.getByLabel('Difficoltà · Domande').selectOption('1');
     await start.locator('input[value="music"]').check();
     await selectSource(start).selectOption('generate');
     await start.getByText('Uscita audio · Salotto').waitFor();

@@ -89,7 +89,7 @@ export function SketchSource({value,change,decks=[]}:{value:SketchFilter;change:
   },[version]);
   const rows=inventory.filter(r=>!decks.length || decks.includes(r.deck));
   const count=rows.filter(r=>(value.scope==='all'||r.scope===value.scope) && (!value.category||r.category===value.category)
-    && (!value.audience||r.audience===value.audience) && (!value.difficulty||r.difficulty===value.difficulty))
+    && (!value.audience||r.audience===value.audience))
     .reduce((n,r)=>n+r.count,0);
   return <fieldset className="stack sketch-source"><legend>Indovina cosa disegno</legend>
     <div className="sketch-grid">
@@ -100,8 +100,7 @@ export function SketchSource({value,change,decks=[]}:{value:SketchFilter;change:
         <select value={value[key]} onChange={e=>change({...value,[key]:e.target.value})}>
           <option value="">Tutti</option>{[...new Set(rows.map(r=>r[key]).concat(value[key]).filter(Boolean))].sort().map(v=><option key={v}>{v}</option>)}
         </select></label>)}
-      <label>Difficoltà<select value={value.difficulty} onChange={e=>change({...value,difficulty:Number(e.target.value)})}>
-        {difficulty.map((v,i)=><option key={v} value={i}>{v}</option>)}</select></label>
+
     </div>
     <p className="hint">{error||count+(count===1?' carta approvata':' carte approvate')+' prima di escludere quelle già usate. Nessuna generazione durante la prova.'}
       {' '}<button className="button button-small button-outline" type="button" onClick={()=>setVersion(v=>v+1)}>Aggiorna</button></p>

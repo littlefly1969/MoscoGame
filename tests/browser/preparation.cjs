@@ -19,6 +19,7 @@ async function run() {
     assert.ok(registration.ok());
     await page.goto('/regia');
     const connector = await localConnector(page);
+    await page.getByRole('link',{name:'Carte e archivi',exact:true}).click();
     const button = name=>page.getByRole('button',{name,exact:true});
     const panel = page.locator('.prep-archive');
     const field = name=>panel.getByLabel(name,{exact:true});
@@ -40,7 +41,6 @@ async function run() {
       await fits();
     }
 
-    await page.goto('/archivi?view=overview');
     await button('Prepara · Parole vietate').click();
     await field('Numero di carte').fill('6');
     await select('Difficoltà').selectOption('2');

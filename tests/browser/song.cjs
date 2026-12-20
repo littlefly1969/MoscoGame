@@ -54,7 +54,7 @@ async function song() {
     await host.getByRole('radio',{name:'Indovina la canzone',exact:true}).check();
     await host.getByText('Uscita audio · Salotto').waitFor();
     assert.equal(await host.getByLabel('Telecomando Echo').inputValue(),echo.id);
-    await host.getByLabel('Difficoltà delle canzoni').selectOption({label:'Tutte'});
+    await host.getByLabel('Difficoltà · Indovina la canzone').selectOption({label:'Tutte'});
     assert.ok(await button(host,'Avvia la partita').isDisabled());
     await host.getByLabel(/Autorizzo la riproduzione automatica/).check();
     await button(host,'Avvia la partita').click();

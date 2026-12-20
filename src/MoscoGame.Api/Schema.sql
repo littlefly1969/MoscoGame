@@ -112,6 +112,48 @@ ALTER TABLE rooms ADD COLUMN IF NOT EXISTS tv_seen timestamptz;
 -- Private configuration stays out of the public room state, commands and hub.
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS generation_settings jsonb;
 ALTER TABLE rooms ADD COLUMN IF NOT EXISTS generation jsonb;
+-- Materialize archive preferences in legacy boards, manual presets and repeat
+-- settings. Older sources without an audience used the general profile (or the
+-- separate sketch filter). The extended deck format used zero for all levels.
+-- The result has no legacy -1 or deck zero, so a restart never reinterprets it.
+DO $$
+DECLARE
+    r record;
+    entry record;
+    field text[];
+    doc jsonb;
+    level int;
+BEGIN
+    FOR r IN SELECT id,state,generation FROM rooms WHERE schema_version=1 AND
+        (state @? '$.board.sources.* ? (@.difficulty == -1 || (@.mode == "deck" && @.difficulty == 0))'
+         OR generation @? '$.preferences.* ? (@.difficulty == -1 || (@.mode == "deck" && @.difficulty == 0))'
+         OR generation @? '$.repeat.sources.* ? (@.difficulty == -1 || (@.mode == "deck" && @.difficulty == 0))')
+        FOR UPDATE
+    LOOP
+        doc := jsonb_build_object('state',r.state,'generation',r.generation);
+        FOR field IN VALUES (ARRAY['state','board','sources']),
+            (ARRAY['generation','repeat','sources']), (ARRAY['generation','preferences'])
+        LOOP
+            IF jsonb_typeof(doc #> field) IS DISTINCT FROM 'object' THEN CONTINUE; END IF;
+            FOR entry IN SELECT * FROM jsonb_each(doc #> field) LOOP
+                IF entry.value->>'difficulty'='-1' OR
+                   (entry.value->>'mode'='deck' AND entry.value->>'difficulty'='0') THEN
+                    level := 6;
+                    IF entry.value->>'difficulty'='0' AND NOT (entry.value ? 'audience') THEN
+                        level := CASE WHEN entry.key='sketch' THEN
+                            (doc #>> (field[1:2] || ARRAY['sketchFilter','difficulty']))::int
+                            WHEN field[2]='repeat' THEN (r.generation #>> '{repeat,profile,difficulty}')::int
+                            ELSE (r.generation #>> '{profile,difficulty}')::int END;
+                        IF level IS NULL OR level NOT BETWEEN 1 AND 3 THEN level := 6; END IF;
+                    END IF;
+                    doc := jsonb_set(doc,field || ARRAY[entry.key,'difficulty'],to_jsonb(level));
+                END IF;
+            END LOOP;
+        END LOOP;
+        UPDATE rooms SET state=doc->'state',generation=CASE WHEN r.generation IS NOT NULL THEN doc->'generation' END WHERE id=r.id;
+    END LOOP;
+END $$;
+
 -- Only factory cards were stored here. Existing user decks and live turns are independent.
 DROP TABLE IF EXISTS starter_cards;
 
@@ -153,6 +195,11 @@ CREATE TABLE IF NOT EXISTS echo_remotes (
     name text NOT NULL, digest text UNIQUE NOT NULL, expires timestamptz,
     room_id text REFERENCES rooms ON DELETE SET NULL, UNIQUE(owner_id,name)
 );
+
+-- Older versions leased local readers to rooms. Only Echo can release a lease now.
+-- The predicate is idempotent and preserves every Echo, catalog and credential.
+UPDATE music_players AS p SET room_id=NULL
+WHERE p.room_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM echo_remotes AS e WHERE e.id=p.id);
 
 -- Opaque binding between an ASK device and a specific native connector output.
 ALTER TABLE echo_remotes ADD COLUMN IF NOT EXISTS voice_key text;
@@ -273,6 +320,7 @@ ALTER TABLE prepared_cards ADD COLUMN IF NOT EXISTS needs_review boolean NOT NUL
 ALTER TABLE prepared_batches DROP CONSTRAINT IF EXISTS prepared_batches_kind_check;
 ALTER TABLE prepared_batches ADD CONSTRAINT prepared_batches_kind_check
     CHECK(kind IN ('song','words','draw','lips','quiz','discover','guillotine','mime','person','order'));
+ALTER TABLE cards ADD COLUMN IF NOT EXISTS difficulty int NOT NULL DEFAULT 0 CHECK(difficulty BETWEEN 0 AND 3);
 ALTER TABLE cards ADD COLUMN IF NOT EXISTS active boolean NOT NULL DEFAULT true;
 ALTER TABLE cards ADD COLUMN IF NOT EXISTS revision int NOT NULL DEFAULT 1;
 ALTER TABLE cards ADD COLUMN IF NOT EXISTS deck text NOT NULL DEFAULT '';
@@ -319,7 +367,7 @@ CREATE OR REPLACE VIEW deck_entries AS
 SELECT 'import'::text AS origin, id, owner_id, data->>'game' AS game,
     coalesce(nullif(deck,''),'Carte importate') AS deck, 'private'::text AS scope,
     CASE WHEN active THEN 'approved' ELSE 'withdrawn' END AS state, revision, plays,
-    0 AS difficulty, ''::text AS category, data AS body, NULL::text AS room_id
+    difficulty, ''::text AS category, data AS body, NULL::text AS room_id
 FROM cards WHERE data->>'game'<>'morph'
 UNION ALL
 SELECT CASE WHEN p.kind='song' THEN 'song' ELSE 'prepared' END, p.id, p.owner_id,

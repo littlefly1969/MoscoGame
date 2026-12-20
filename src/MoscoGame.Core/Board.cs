@@ -5,7 +5,8 @@ public sealed record BoardOptions(Dictionary<string,int> Weights, int Interval=8
 public sealed record PlayedTurn(int Turn,string TeamId,string Game,string ExecutorId,string? ForcedBy=null,string[]? MissingTeams=null);
 public sealed record SketchFilter(string Scope="all",string Category="",string Audience="",int Difficulty=0);
 // Source selection and AI guidance are private to the organiser, never part of BoardView.
-public sealed record GameSource(string Mode="deck",string[]? Decks=null,string Instructions="",string Topic="",int Difficulty=0);
+public sealed record GameSource(string Mode="deck",string[]? Decks=null,string Instructions="",string Topic="",int Difficulty=0,
+    string Audience="",string Period="",string Exclusions="",string Category="",bool SongArchive=false);
 public sealed class BoardState
 {
     public SketchFilter? SketchFilter { get; set; }

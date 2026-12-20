@@ -35,7 +35,7 @@ public sealed partial class Rooms
     {
         public object Public() => new { source=SourceName,Message,Model,RequestedAI,Report };
     }
-    private sealed record RoundDeck(PartyProfile Profile,Source? Result,string[]? Selected=null,RequestInfo? Repeat=null);
+    private sealed record RoundDeck(PartyProfile Profile,Source? Result,string[]? Selected=null,RequestInfo? Repeat=null,int? WordDifficulty=null,Dictionary<string,GameSource>? Preferences=null);
     private sealed record Preparation(RoundDeck Deck,Card? Card,string PhotoId="");
 
     private static async Task<Settings> ReadSettings(NpgsqlConnection db,string owner,bool locked=false)
@@ -115,6 +115,7 @@ public sealed partial class Rooms
             throw Fault.Invalid("Prepara le carte di Parole vietate in archivio prima della partita.");
         // Use request-local aliases for the history of excluded titles.
         var aliases = choices.Select((choice,i)=>choice with { Id=$"t{i+1}" }).ToList();
+        if(profile.Difficulty==0) profile=profile with {Difficulty=Random.Shared.Next(1,4)};
         var result = await ReplaceInvalid(() =>
             chat.Generate(actor,echoSong?"echoSong":game,profile,instructions,aliases,ct),ct);
         if (echoSong)
@@ -147,6 +148,6 @@ public sealed partial class Rooms
         // The current turn is already counted. Leave at least one distinct
         // word for each later team even after repeated passes or verdicts.
         int later=m.Board?.Schedule.Skip(m.Turn).Count(game=>game=="words") ?? 0;
-        return await DrawCard(db,m,"words",deck.Profile,deck.Selected??[],later+1);
+        return await DrawCard(db,m,"words",deck.Profile,deck.Selected??[],later+1,preference:deck.WordDifficulty);
     }
 }

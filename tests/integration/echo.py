@@ -86,10 +86,48 @@ def free_choice(case, board):
             case.assertEqual(audio()["command"],"play")
             case.assertEqual(case.room_view(tv,room["id"])["phase"],"musicStart")
     ack={field:work[field] for field in ("trackId","window","activity","positionMs")}
+    if not board:
+        # A failed search can leave Echo silent even for the stop request.
+        audio("ack",{**ack,"state":"failed"})
+        suspended=case.room_view(owner,room["id"])
+        case.assertEqual(suspended["phase"],"suspended")
+        case.assertNotIn("skipSong",case.room_view(opponent,room["id"])["actions"])
+        skipped=case.move(owner,suspended,"skipSong")
+        case.assertEqual(skipped["roundOutcome"],"songSkipped")
+        case.assertEqual(skipped["turn"],0)
+        case.assertIsNone(skipped["card"])
+        case.assertEqual(audio()["command"],"idle")
+        case.assertIn("repeat",skipped["actions"])
+        case.room_view(tv,room["id"])
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            future=pool.submit(case.move,owner,skipped,"repeat")
+            job=connector.claim(future,"echoSong")
+            connector.result(job,{"title":"Nuova canzone (Remastered2008)","artist":"I Velieri"})
+            ready=future.result()
+        case.assertEqual(ready["phase"],"manualReady")
+        case.assertEqual(ready["currentTeamId"],suspended["currentTeamId"])
+        case.move(owner,ready,"confirmReady")
+        for _ in range(30):
+            work=audio()
+            if work["command"]=="play":
+                break
+            time.sleep(.15)
+        case.assertEqual(work["command"],"play")
+        case.assertNotEqual(work["activity"],ack["activity"])
+        expect(device.request("POST","/api/player/ack",{**ack,"state":"playing","playbackTitle":"Alexa"},headers=headers),409)
+        ack={field:work[field] for field in ack}
     actual={"playbackTitle":"Oltre il cielo","playbackArtist":"Le nuvole"} if board else {}
     audio("ack",{**ack,"state":"playing",**actual})
     display=case.room_view(tv,room["id"])
     case.assertEqual(display["phase"],"playing")
+    case.assertNotIn("skipSong",case.room_view(owner,room["id"])["actions"])
+    if not board:
+        case.move(owner,display,"buzz")
+        pause=audio()
+        audio("ack",{**{field:pause[field] for field in ack},"state":"paused"})
+        closed=case.move(owner,case.room_view(owner,room["id"]),"submit",value="Nuova canzone")
+        case.assertEqual(closed["roundOutcome"],"correct")
+        case.assertEqual(closed["card"]["answer"],"Nuova canzone (Remastered2008)")
     if board:
         # A re-delivered command must never replace a title after start.
         expect(device.request("POST","/api/player/ack",{**ack,"state":"playing",**actual},headers=headers),409)

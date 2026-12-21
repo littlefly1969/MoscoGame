@@ -8,22 +8,40 @@ internal sealed class MusicModule() : ProgressiveModule("music", 45, 25)
 
     internal static bool MatchesTitle(Card card, string submission)
     {
+        submission = WithoutRemaster(submission);
+        var title = WithoutRemaster(card.Answer);
         var response = AnswerMatching.Normalize(submission);
         // A near-match or an erroneous alias must not make the artist a valid title.
         if (response == AnswerMatching.Normalize(card.Explanation) &&
-            response != AnswerMatching.Normalize(card.Answer)) return false;
-        if (AnswerMatching.Matches(submission, card.Variants.Prepend(card.Answer))) return true;
+            response != AnswerMatching.Normalize(title)) return false;
+        var titles = card.Variants.Select(WithoutRemaster).Prepend(title).ToArray();
+        if (AnswerMatching.Matches(submission, titles)) return true;
 
         // Only a player's title may gain or lose one leading Italian article.
         // Keep the original text so numeric signs and decimal separators stay significant.
         var shorter = WithoutArticle(submission);
-        foreach (var title in card.Variants.Prepend(card.Answer))
+        foreach (var candidate in titles)
         {
-            var target = WithoutArticle(title);
+            var target = WithoutArticle(candidate);
             if (shorter is null && target is not null && AnswerMatching.Matches(submission, [target])) return true;
-            if (shorter is not null && target is null && AnswerMatching.Matches(shorter, [title])) return true;
+            if (shorter is not null && target is null && AnswerMatching.Matches(shorter, [candidate])) return true;
         }
         return false;
+    }
+
+    // Keep the catalogue title intact for playback and display. Only remove
+    // a trailing edition label, never arbitrary parentheses or a song's year.
+    private const string RemasterLabel = @"(?:(?:19|20)\d{2}\s*)?(?:digitally\s+)?remaster(?:ed)?(?:\s+version)?(?:\s*(?:19|20)\d{2})?";
+    private static readonly Regex RemasterSuffix = new(
+        @"(?:\(\s*" + RemasterLabel + @"\s*\)|\[\s*" + RemasterLabel + @"\s*\]|\s+[-–—]\s*" + RemasterLabel + @")\s*$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
+    private static string WithoutRemaster(string value)
+    {
+        var suffix = RemasterSuffix.Match(value);
+        if (!suffix.Success) return value;
+        var title = value[..suffix.Index].TrimEnd();
+        return title.Length > 0 ? title : value;
     }
 
     private static string? WithoutArticle(string value)
@@ -90,6 +108,33 @@ public static partial class Engine
         !label.Any(c=>c is '<' or '>' || char.IsControl(c) ||
             char.GetUnicodeCategory(c)==System.Globalization.UnicodeCategory.Format) &&
         AnswerMatching.Normalize(label).Length>0;
+
+    private static void SkipSong(Match m, DateTimeOffset now)
+    {
+        // Only a pending start can be discarded. Keep the card in the used deck,
+        // but revoke the audio window and reclaim this team's unplayed turn.
+        m.MusicPlayer = m.MusicActivity = m.SuspendedPhase = "";
+        m.CancelVote = m.PauseVote = null;
+        m.Card = m.LastCard = null;
+        m.CardStartedTicks = null;
+        m.CardSamples.Clear();
+        m.TotalTicks = m.InitialTotalTicks = 0;
+        m.RoundOutcome = "songSkipped";
+        ResetAttempt(m);
+        if (m.Board is {} board)
+        {
+            if (board.History.LastOrDefault()?.Turn == m.Turn)
+                board.History.RemoveAt(board.History.Count - 1);
+            // Launch plans one extra turn in points mode.
+            if (m.ScoreTarget > 0 && board.Schedule.Count > m.Turn)
+                board.Schedule.RemoveAt(board.Schedule.Count - 1);
+            board.TechnicalStop = false;
+            board.Notice = "Brano saltato. Prepariamo un altro brano per la stessa squadra.";
+            board.Due = now;
+        }
+        SetPhase(m, m.Board == null ? "roundEnd" : "preparing", now);
+        m.Turn--;
+    }
 
     public static bool HoldMusic(Match match, string window, DateTimeOffset now)
     {

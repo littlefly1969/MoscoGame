@@ -5,8 +5,8 @@ public static partial class Engine
     public static bool IsPublicGame(string game) => Module(game).Public;
 
     internal static bool CanRepeat(Match m) =>
-        m.Phase=="roundEnd" && m.CancelVote==null && m.Turn>0 && m.Card!=null &&
-        IsPublicGame(m.Game);
+        m.Phase=="roundEnd" && m.CancelVote==null && IsPublicGame(m.Game) &&
+        (m.Turn>0 && m.Card!=null || m.RoundOutcome=="songSkipped" && m.Game=="music" && m.Board==null);
 
     private static void Repeat(Match m,DateTimeOffset now,Card? card)
     {

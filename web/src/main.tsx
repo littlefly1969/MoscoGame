@@ -12,3 +12,4 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && location.pathname !=
   void navigator.serviceWorker.register('/sw.js').catch(() => undefined);
 }
 import './board.css';
+import './tv-play.css';

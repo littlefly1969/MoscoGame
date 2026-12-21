@@ -30,7 +30,7 @@ async function song() {
     await host.getByLabel('Password').fill(randomUUID());
     await button(host, 'Registrati').click();
     const title = 'Noci di mare';
-    const echo = await registerEcho(host,audio,{playbackTitle:title,playbackArtist:'Giulia Stella'});
+    const echo = await registerEcho(host,audio,{playbackTitle:title,playbackArtist:'Giulia Stella'},true);
     await host.getByLabel('Nome della partita').fill('Note in sala');
     await button(host, 'Crea partita').click();
     const code = await host.locator('.invite-code').innerText();
@@ -63,9 +63,13 @@ async function song() {
     await playback.check();
     await button(host,'Avvia la partita').click();
     await button(host,'Avvia prova').click();
+    await button(host, 'Salta brano').waitFor();
+    for (const p of [phone,tv]) assert.equal(await button(p,'Salta brano').count(),0);
+    echo.releaseStart();
     await echo.wait('playing');
     await tv.locator('.music-stage.listening').waitFor();
     await button(phone, 'Prenota').waitFor();
+    await button(host, 'Salta brano').waitFor({state:'detached'});
 
     const publicPages = [host, phone, tv];
     const privateTrack = async phase => {

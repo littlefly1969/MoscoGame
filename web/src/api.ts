@@ -19,9 +19,9 @@ export type Phase = 'manualReady' | 'manualCountdown' | 'preparing' | 'boardRead
   | 'pauseVote' | 'finished' | 'suspended' | 'roundEnd' | 'musicStart' | 'musicResume' | 'musicPause';
 export type Point = number[];
 export type Stroke = Point[];
-export type Action = 'correctLast' | 'board' | 'changeExecutor' | 'confirmReady' | 'forceReady' | 'retryBoard' | 'team' | 'join' | 'official' | 'start' | 'buzz' | 'submit' | 'propose'
+export type Action = 'correctLast' | 'board' | 'changeExecutor' | 'confirmReady' | 'forceReady' | 'retryBoard' | 'continueManual' | 'team' | 'join' | 'official' | 'start' | 'buzz' | 'submit' | 'propose'
   | 'accept' | 'reject' | 'cancel' | 'yes' | 'no' | 'pause' | 'resume' | 'suspend' | 'restore'
-  | 'finish' | 'stroke' | 'clear' | 'undo' | 'pass' | 'withdraw' | 'visibility' | 'repeat' | 'beginTeam' | 'answered'
+  | 'finish' | 'stroke' | 'clear' | 'undo' | 'pass' | 'withdraw' | 'visibility' | 'repeat' | 'skipSong' | 'beginTeam' | 'answered'
   | 'turnMode' | 'controlMode' | 'addPlayer' | 'removePlayer' | 'availability';
 export type RoomSummary = { lab?: boolean; id: string; name: string; phase: Phase; revision: number; ownerId: string };
 export type Identity = { id: string; name: string; role: 'user' | 'tv' | 'guest'; canInvite?: boolean; persistent?: boolean; roomId?: string };
@@ -116,6 +116,7 @@ export type RoomView = RoomSummary & {
   drawingMemberId: string;
   songClues?: boolean; songArchive?: boolean;
   board?: Board | null;
+  previousBoardTurns?: Board['history'] | null;
   policies?: GamePolicies; skipRemaining?: Record<string, number>;
   finalPhase?: boolean; finalSeconds?: number; frameCount?: number;
   generationProfile?: GenerationProfile; generationResult?: GenerationResult;
@@ -125,7 +126,7 @@ export type RoomView = RoomSummary & {
   simultaneous?: boolean; hasSubmitted?: boolean; submittedCount?: number;
   simultaneousResults?: { teamId: string; submitted: boolean; correct: boolean }[]; remainingMs: number; responseRemainingMs: number;
   wordPasses: number; remainingPasses: number; turn: number; round: number; rounds: number; scoreTarget: number; moves: ScoreMove[];
-  roundOutcome?: 'correct' | 'wrong' | 'timeout' | 'timeLimit' | 'deckExhausted' | 'cancelled' | ''; winners: string[]; actions: Action[]; card: CardView | null; lastCard: CardView | null;
+  roundOutcome?: 'correct' | 'wrong' | 'timeout' | 'timeLimit' | 'deckExhausted' | 'songSkipped' | 'cancelled' | ''; winners: string[]; actions: Action[]; card: CardView | null; lastCard: CardView | null;
   strokes: Stroke[]; submission: string; timedOut: boolean; answerMatches: boolean | null;
   canProposeCorrect: boolean; proposal: Verdict | null; pauseVote: Vote | null; cancelVote: Vote | null; resumeTeamIds: string[];
   visibilityVersion?: number; visibilityProfiles?: { game: Game; version: number; rules: VisibilityRule[] }[];

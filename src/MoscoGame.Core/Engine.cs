@@ -75,7 +75,9 @@ public static partial class Engine
             case "forceReady": BeginCountdown(match,now,actorId); break;
             case "confirmReady": ConfirmReady(match,teamId,now); break;
             case "retryBoard": Retry(match,now); break;
+            case "continueManual": ContinueManual(match,now); break;
             case "start": Start(match, move, now, card); break;
+            case "skipSong": SkipSong(match,now); break;
             case "repeat": Repeat(match, now, card); break;
             case "finish": SetPhase(match, "finished", now); break;
             case "beginTeam": BeginTeam(match, move, now); break;
@@ -305,7 +307,8 @@ public static partial class Engine
     {
         Require(TeamsReady(match), "Verifica i partecipanti e i comandi delle squadre.");
         Require(move.Rounds is >= 0 and <= 20, "Scegli da 1 a 20 giri. Con 0 mantieni il valore attuale.");
-        Require(move.ScoreTarget >= 0 && (match.Turn == 0 || move.ScoreTarget == 0 || move.ScoreTarget == match.ScoreTarget),
+        var first = match.Turn == 0 && match.Board == null && match.RoundOutcome != "songSkipped";
+        Require(move.ScoreTarget >= 0 && (first || move.ScoreTarget == 0 || move.ScoreTarget == match.ScoreTarget),
             "Scegli il punteggio da raggiungere prima di iniziare la partita.");
         Require(move.Passes is null or (>= 0 and <= 10), "Sono consentiti da 0 a 10 salti per turno.");
         var module = Module(move.Game);
@@ -319,7 +322,7 @@ public static partial class Engine
         var card = SelectCard(match, module, suppliedCard);
         Require(card is not null, "Il mazzo di questo gioco è esaurito. Seleziona un altro gioco o carica una carta.");
 
-        if (match.Turn == 0 && match.Board == null)
+        if (first)
         {
             match.ScoreTarget = move.ScoreTarget;
             if (move.ScoreTarget > 0) match.Rounds = 0;

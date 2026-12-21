@@ -165,8 +165,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const publicGame = games[game].public;
   const simultaneous = game === 'order';
 
-  const currentIndex = room.teams.findIndex(team => team.id === room.currentTeamId);
-  const nextTeam = room.teams[(initial ? 0 : currentIndex + 1) % room.teams.length];
+  const nextTeam = room.teams[room.turn % room.teams.length];
   const executors = room.members.filter(member => member.teamId === nextTeam?.id && !member.absent);
   const central = room.controlMode === 'organizer';
   const selectedExecutor = room.turnMode !== 'team' && executors.some(member => member.id === executor) ? executor : '';

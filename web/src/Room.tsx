@@ -345,6 +345,12 @@ export function RoundStage(props: StageProps) {
   if (room.phase==='boardReady' && room.actions.includes('beginTeam')) return <TeamStart key={room.window} {...props}/>;
   if (isPreparing(room)) return <BoardStage room={room} syncedAt={syncedAt} live={live} send={send} disabled={disabled} />;
   if (!room.game) return null;
+  if (room.phase==='roundEnd' && room.roundOutcome==='songSkipped') return (
+    <section className="round-stage board-stage" role="status">
+      <h2>Brano saltato</h2>
+      <p>Nessun punto assegnato. Tocca ancora a <strong>{teamName(room,room.currentTeamId)}</strong>.</p>
+    </section>
+  );
   if (room.phase==='teamReady') return <TeamStart key={room.window} {...props}/>;
   const game = room.songClues ? { ...games[room.game], title: 'Indovina la canzone dagli indizi',
     direction: 'Cinque indizi, dal più difficile al più facile. Trova il titolo.' } : games[room.game];
@@ -856,7 +862,12 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
   }
   const lobby = room.phase === 'lobby';
   const ended = room.phase === 'finished';
-  const nextTeam = room.teams[(room.teams.findIndex(t=>t.id===room.currentTeamId)+1)%room.teams.length];
+  const skipSong = room.actions.includes('skipSong') && <div className="stack">
+    <p>Echo non trova la canzone? Puoi saltarla senza perdere il turno o modificare i punti.</p>
+    <button className="button button-outline" disabled={disabled}
+      onClick={()=>void send({type:'skipSong'})}>Salta brano</button>
+  </div>;
+  const nextTeam = room.teams[room.turn % room.teams.length];
   const team = room.teams.find(item => item.id === room.teamId);
   const compact = (small || simulated) && !lobby && !ended;
   const urgent = !!room.pauseVote || !!room.cancelVote || room.phase==='paused';
@@ -919,7 +930,8 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
                 {room.game === 'music'
                   ? <p>Se il brano continua, ferma Echo. Verifica TV ed Echo prima di riprendere. I timer sono fermi.</p>
                   : <p>Timer, punteggi e consensi sono conservati.</p>}
-                {room.songArchive && <p>Se il brano è diverso, puoi riprovare o chiedere alle squadre di annullare la prova senza punti.</p>}
+                {skipSong}
+                {!skipSong && room.songArchive && <p>Se il brano è diverso, puoi riprovare o chiedere alle squadre di annullare la prova senza punti.</p>}
                 {room.actions.includes('restore') && <button className="button button-primary" disabled={disabled}
                   onClick={() => void send({ type: 'restore' })}><Play size={18} aria-hidden="true" />Riprendi partita</button>}
               </section>
@@ -927,11 +939,13 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
             </>
           ) : <>
             {compact && urgent && <ConsultationPanel {...controls} />}
+            {skipSong && <section className="sheet">{skipSong}</section>}
             {room.isOwner && room.actions.includes('repeat') && <div className="repeat-round">
               <button className="button button-outline" disabled={disabled}
-                onClick={()=>void send({type:'repeat'})}><RotateCcw size={19} aria-hidden="true"/>Ripeti prova</button>
-              <p className="hint">Turno successivo di {nextTeam?.name}. Tutte le squadre partecipano alla stessa prova con una nuova carta.
-                {room.board && ' Sostituisce la prova prevista dal tabellone e richiede una nuova conferma delle squadre.'}</p>
+                onClick={()=>void send({type:'repeat'})}><RotateCcw size={19} aria-hidden="true"/>
+                {room.roundOutcome==='songSkipped' ? 'Prova un altro brano' : 'Ripeti prova'}</button>
+              {room.roundOutcome!=='songSkipped' && <p className="hint">Turno successivo di {nextTeam?.name}. Tutte le squadre partecipano alla stessa prova con una nuova carta.
+                {room.board && ' Sostituisce la prova prevista dal tabellone e richiede una nuova conferma delle squadre.'}</p>}
             </div>}
             <RoundStage {...controls} live={connected} syncedAt={syncedAt} />
             {!isPreparing(room) && room.phase!=='roundEnd' && room.phase!=='teamReady' && !oralClue(room) &&

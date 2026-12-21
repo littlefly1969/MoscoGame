@@ -51,7 +51,8 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         string kind, string requestId, DeviceStatus? result=null)
     {
         // Choosing the song validates Echo. Only hold the device once the captain starts.
-        if (m.Game=="music" && (m.Phase=="manualReady" || m.Phase=="suspended" && m.SuspendedPhase=="manualReady"))
+        // A discarded start has no playback to checkpoint. Invalidate even a silent player.
+        if (m.Game=="music" && (kind=="skipSong" || m.Phase=="manualReady" || m.Phase=="suspended" && m.SuspendedPhase=="manualReady"))
             await db.Exec("UPDATE music_players SET room_id=NULL WHERE room_id=$1",m.Id);
         m.Revision++;
         await RecordStatistics(db,m);

@@ -196,7 +196,8 @@ function TvRoom({ roomId, unlink, persistent, beep, celebrate }: {
   }
 
   return (
-    <main className="tv-game">
+    <main className="tv-game" data-live-game={room.game && !isPreparing(room) &&
+      !['lobby','teamReady','suspended','roundEnd','finished'].includes(room.phase) ? room.game : undefined}>
       <TvCountdown room={room} syncedAt={syncedAt} live={link === 'connected'} beep={beep} />
       <div className="tv-room-heading">
         <TvTitle title={(room.lab ? 'Collaudo · ' : '') + room.name} />

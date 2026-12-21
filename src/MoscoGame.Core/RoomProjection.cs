@@ -35,6 +35,7 @@ public static partial class Engine
         {
             CountdownMs = match.Phase=="manualCountdown" && match.ManualDue is {} anchor ? Milliseconds((anchor-now).Ticks) : null,
             RevealMs = match.Phase=="finished" && match.WinnersAt is {} reveal ? (int)Math.Clamp((reveal-now).TotalMilliseconds,-6000,6000) : null,
+            PreviousBoardTurns = match.PreviousBoardTurns is {} history ? [..history] : null,
             Board = match.Board is {} b ? new BoardView(b.Options,[..b.History],
                 b.Due is {} due && match.Phase!="suspended" && match.CancelVote==null && match.Phase!="finished"
                     ? (int)Math.Clamp((due-now).TotalMilliseconds,0,60000) : null,b.Notice,[..b.ReadyTeamIds]) : null,
@@ -120,6 +121,9 @@ public static partial class Engine
     private static List<string> Actions(Match match, string actorId, string teamId, bool owner, bool official, bool delegated=false)
     {
         if (match.Phase == "finished") return [];
+        var skipSong = !delegated && match.Game=="music" && UnderlyingPhase(match)=="musicStart" &&
+            (owner || official && teamId==match.CurrentTeamId);
+        List<string> actions = skipSong ? ["skipSong"] : [];
         if (match.Phase == "suspended")
         {
             if (!delegated && match.Board?.TechnicalStop==true && official && match.Game!="music") return ["restore"];
@@ -127,17 +131,20 @@ public static partial class Engine
             // working provider. Preserve any interrupted pause vote for restore.
             if (match.Game != "music" || BetweenTurns(match.SuspendedPhase) || IsClosed(match.SuspendedPhase)) return owner ? ["restore"] : [];
             if (match.CancelVote is { } cancellation)
-                return official && !cancellation.YesTeamIds.Contains(teamId) ? ["yes", "no"] : [];
-            List<string> suspended = owner ? ["restore"] : [];
-            if (official && teamId != SubjectTeamId(match)) suspended.Add("cancel");
-            return suspended;
+            {
+                if (official && !cancellation.YesTeamIds.Contains(teamId)) actions.AddRange(["yes", "no"]);
+                return actions;
+            }
+            if (owner) actions.Add("restore");
+            if (official && teamId != SubjectTeamId(match)) actions.Add("cancel");
+            return actions;
         }
 
-        List<string> actions = [];
         if (owner)
         {
             AddOwnerActions(match, actions);
         }
+        if (match.Phase=="roundEnd" && match.RoundOutcome=="songSkipped") return actions;
 
         if (!delegated && (owner || official) && match.TurnMode=="auto" && match.Phase is not ("countdown" or "manualCountdown"))
         {
@@ -170,6 +177,8 @@ public static partial class Engine
             var handoff=match.Phase=="boardReady" && match.StartCountdown>0 && !IsPublic(match);
             if (handoff && match.Board!.Handoff==null && !delegated && actorId==Controller(match)) actions.Add("beginTeam");
             if (!delegated && match.Phase=="boardBlocked" && (owner || official)) actions.Add("retryBoard");
+            if (owner && match.Phase=="boardBlocked" && match.Board!.Schedule.ElementAtOrDefault(match.Turn)=="music")
+                actions.Add("continueManual");
             if (match.Phase=="boardReady" && owner && match.ControlMode=="officials" && match.Board!.ReadyTeamIds.Count>0
                 && (match.StartCountdown==0 || match.Board.ReadyTeamIds.Contains(match.CurrentTeamId)))
                 actions.Add("forceReady");

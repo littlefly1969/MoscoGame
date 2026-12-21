@@ -91,7 +91,7 @@ export function VictorySelector({rounds,setRounds,scoreTarget,setScoreTarget,aut
 
 export function matchProgress(room:RoomView) {
   if(room.scoreTarget) return 'Traguardo '+room.scoreTarget+' pt';
-  const round=room.board && isPreparing(room) ? Math.floor(room.turn/room.teams.length)+1 : room.round||1;
+  const round=room.board && isPreparing(room) || room.roundOutcome==='songSkipped' ? Math.floor(room.turn/room.teams.length)+1 : room.round||1;
   return 'Giro '+round+'/'+room.rounds;
 }
 
@@ -223,8 +223,16 @@ export function BoardStage({ room, syncedAt, live, send, disabled }: {
     <p>{room.scoreTarget ? matchProgress(room) : 'Giro '+(Math.floor(room.turn/room.teams.length)+1)+' di '+room.rounds}</p>
     {board.notice && <Notice>{board.notice}</Notice>}
     {room.phase==='preparing' ? <h2>Preparazione della prova…</h2> : room.phase==='boardBlocked' ?
-      room.actions.includes('retryBoard') && <button className="button button-primary" disabled={disabled}
-        onClick={()=>void send?.({type:'retryBoard'})}>Riprova</button> : game && <>
+      <>
+        {room.actions.includes('retryBoard') && <button className="button button-primary" disabled={disabled}
+          onClick={()=>void send?.({type:'retryBoard'})}>Riprova</button>}
+        {room.actions.includes('continueManual') && <details>
+          <summary>Non ci sono altri brani?</summary>
+          <p>La regia sceglierà le prossime prove a mano fino a fine partita. Turno, punteggi e traguardo restano invariati.</p>
+          <button className="button button-outline" disabled={disabled}
+            onClick={()=>void send?.({type:'continueManual'})}>Passa alla scelta manuale</button>
+        </details>}
+      </> : game && <>
       <strong>Tocca a {team?.name}</strong>
       <game.Icon size={48} aria-hidden="true" /><h2>{game.title}</h2><p>{central && room.game === 'order' ? 'La regia inserisce un ordine per ogni squadra' : game.direction}</p>
       {room.turnMode !== 'team' && person && <p>Esecutore · {person.name}
@@ -254,15 +262,15 @@ export function BoardStage({ room, syncedAt, live, send, disabled }: {
 }
 
 export function History({room}: {room: RoomView}) {
-  const history=room.board?.history;
-  if (!history) return null;
+  const history=room.board?.history ?? room.previousBoardTurns;
+  if (!history || (!room.board && !history.length)) return null;
   const scores = new Map<number,Map<string,number>>();
   for (const move of room.moves) {
     const turn=scores.get(move.turn) ?? new Map<string,number>();
     turn.set(move.teamId,(turn.get(move.teamId) ?? 0)+move.amount);
     scores.set(move.turn,turn);
   }
-  return <details className="sheet"><summary>Tabellone · {room.scoreTarget ? matchProgress(room) : history.length+'/'+(room.rounds*room.teams.length)}</summary>
+  return <details className="sheet"><summary>{room.board ? 'Tabellone · '+(room.scoreTarget ? matchProgress(room) : history.length+'/'+(room.rounds*room.teams.length)) : 'Turni del tabellone'}</summary>
     {room.teams.map(t=><div key={t.id} className="board-track">
       <h3>{t.name}</h3>
       <ol>{history.filter(h=>h.teamId===t.id).map(h=><li key={h.turn}>
@@ -274,7 +282,7 @@ export function History({room}: {room: RoomView}) {
           const score=scores.get(h.turn)?.get(team.id);
           return score ? <div key={team.id}>{team.name} {score>0?'+':''}{score} pt</div> : null;
         })}
-      </li>)}{!room.scoreTarget && Array.from({length:room.rounds-history.filter(h=>h.teamId===t.id).length},(_,i)=>
+      </li>)}{room.board && !room.scoreTarget && Array.from({length:room.rounds-history.filter(h=>h.teamId===t.id).length},(_,i)=>
         <li key={'next'+i} aria-label="Prova da estrarre">?</li>)}</ol>
     </div>)}
   </details>;

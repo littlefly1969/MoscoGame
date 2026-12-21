@@ -54,6 +54,7 @@ var tests = new (string Name, Action Run)[]
     ("Musica, articolo iniziale e refusi nel titolo", MusicTitles),
     ("Musica, conferme audio e segretezza dei titoli", MusicPlayback),
     ("Musica, titolo effettivo confermato da Echo", MusicReplacement),
+    ("Musica, salto prima dell'avvio e dopo il blocco di Echo", MusicSkip),
     ("Musica, voti e sospensioni senza riavvio automatico", MusicHolds),
     ("Musica, scadenze e annullamento senza dispositivo", MusicDeadlines),
     ("Nessuna carta implicita e nessuna riserva", ExplicitSources),
@@ -1967,6 +1968,16 @@ static void MusicTitles()
     Check("La luna", "Lana", false);
     Check("Il 7", "-7", false);
     Check("La banda blu", "Banda Blu", false);
+    Check("La notte serena (Remastered2008)", "La notte serena", true);
+    Check("La notte serena (Remastered 2008)", "Notte serena", true);
+    Check("Notte serena [2008 Remaster]", "Notte serena", true);
+    Check("Notte serena - 2008 Remastered Version", "Notte serena", true);
+    Check("Notte serena", "Notte serena (Remastered 2008)", true);
+    Check("Notte serena (Remastered2008)", "Notte serena (Remastered2008)", true);
+    Check("La notte (che verrà)", "La notte", false);
+    Check("La notte (Live 2008)", "La notte", false);
+    Check("1999 (Remastered 2008)", "1998", false);
+    Check("La notte (Remastered 2008)", "Banda Blu", false);
 }
 
 static void MusicPlayback()
@@ -2081,6 +2092,79 @@ static void MusicReplacement()
     unknown.Start("music",0,card:Track());
     True(Engine.ConfirmMusic(unknown.Match,unknown.Match.Window,unknown.At(1),title));
     Equal("",unknown.Match.Card!.Explanation);
+}
+
+static void MusicSkip()
+{
+    var room=new TestRoom();
+    room.Apply("owner",new Move { Type="start",Game="music",ScoreTarget=20 },0,Track());
+    var stale=room.Match.Window;
+    room.Illegal("p1","skipSong",1);
+    room.Illegal("visitor","skipSong",1);
+    room.Send("p0","skipSong",1);
+    room.SaveAndLoad();
+    Equal("roundEnd",room.Match.Phase);
+    Equal("songSkipped",room.Match.RoundOutcome);
+    Equal(0,room.Match.Turn);
+    Equal(0,room.Score(0));
+    True(room.View("tv",1).Card==null && room.View("owner",1).Actions.Contains("repeat"));
+    True(!Engine.CardAvailable(room.Match,Track()));
+    True(!Engine.ConfirmMusic(room.Match,stale,room.At(1),"Altro brano","Alexa"));
+    room.Illegal("owner","skipSong",2);
+    var next=Track();
+    next.Id="track-next";
+    next.Answer="Brano successivo";
+    room.Apply("owner",new Move {Type="repeat"},2,next);
+    Equal(20,room.Match.ScoreTarget);
+    Equal(room.Team(0),room.Match.CurrentTeamId);
+    True(!Engine.ConfirmMusic(room.Match,stale,room.At(3)));
+    True(Engine.HoldMusic(room.Match,room.Match.Window,room.At(3)));
+    True(room.View("p0",3).Actions.Contains("skipSong"));
+    room.Send("owner","skipSong",4);
+    room.Start("quiz",5);
+    Equal(room.Team(0),room.Match.CurrentTeamId);
+    Equal(1,room.Match.Turn);
+    Equal(20,room.Match.ScoreTarget);
+
+    foreach(var target in new[]{0,20})
+    {
+        var board=new TestRoom();
+        board.Apply("owner",new Move {Type="board",Rounds=1,ScoreTarget=target,
+            Board=new(new() {["music"]=1},Countdown:1)},0);
+        var plan=board.Match.Board!.Schedule.ToArray();
+        Engine.PrepareTurn(board.Match,board.At(0));
+        board.Send("p0","confirmReady",1);
+        board.Send("p1","confirmReady",1);
+        Engine.Launch(board.Match,Track(),board.At(2));
+        board.Send("owner","skipSong",3);
+        Equal("preparing",board.Match.Phase);
+        Equal(0,board.Match.Board.History.Count);
+        True(plan.SequenceEqual(board.Match.Board.Schedule));
+        Engine.PrepareTurn(board.Match,board.At(4));
+        board.Send("p0","confirmReady",5);
+        board.Send("p1","confirmReady",5);
+        Engine.Launch(board.Match,next,board.At(6));
+        Equal(1,board.Match.Board.History.Count);
+        Equal(board.Team(0),board.Match.CurrentTeamId);
+        True(Engine.ConfirmMusic(board.Match,board.Match.Window,board.At(7)));
+        board.Illegal("owner","skipSong",8);
+        board.Illegal("p0","skipSong",8);
+        board.Send("p0","buzz",9);
+        True(Engine.ConfirmMusic(board.Match,board.Match.Window,board.At(10)));
+        board.Send("p0","submit",11,next.Answer);
+        var score=board.Score(0);
+        True(score>0);
+        Engine.DeferTurn(board.Match,board.At(12));
+        board.Illegal("p0","continueManual",12);
+        board.Send("owner","continueManual",12);
+        board.SaveAndLoad();
+        True(board.Match.Board==null && board.View("owner",12).PreviousBoardTurns?.Count==1);
+        True(board.View("tv",12).Card==null);
+        board.Start("quiz",13);
+        Equal(board.Team(1),board.Match.CurrentTeamId);
+        Equal(score,board.Score(0));
+        Equal(target,board.Match.ScoreTarget);
+    }
 }
 
 static void MusicHolds()

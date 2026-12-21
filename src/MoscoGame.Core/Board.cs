@@ -177,6 +177,22 @@ public static partial class Engine
         Require((m.Phase is "roundEnd" or "preparing" ||
             (m.Phase=="countdown" && !BoardReady(m)))
             && m.CancelVote==null,"Preparazione non disponibile.");
+        var team=ResetForPreparation(m);
+        var module=Module(m.Game);
+        if (!module.Public && WaitForPair(m,team,now)) return;
+        m.ExecutorId=ResolveExecutor(m,team,module,"");
+        board.Notice="";
+        board.Handoff=null;
+        board.ReadyTeamIds.Clear();
+        board.ForcedBy=null;
+        board.Due=null;
+        SetPhase(m,"boardReady",now);
+        if(m.Turn==0) RotateWindow(m);
+        if(board.Options.Confirmation=="auto") BeginCountdown(m,now);
+    }
+
+    private static Team ResetForPreparation(Match m)
+    {
         m.Card=m.LastCard=null;
         m.Strokes.Clear();
         m.DrawingMemberId="";
@@ -189,20 +205,25 @@ public static partial class Engine
         m.RoundOutcome="";
         ClearSkips(m);
         ResetAttempt(m);
-        m.Game=board.Schedule[m.Turn];
+        m.Game=m.Board!.Schedule[m.Turn];
         var team=m.Teams[m.Turn%m.Teams.Count];
         m.CurrentTeamId=team.Id;
-        var module=Module(m.Game);
-        if (!module.Public && WaitForPair(m,team,now)) return;
-        m.ExecutorId=ResolveExecutor(m,team,module,"");
-        board.Notice="";
-        board.Handoff=null;
-        board.ReadyTeamIds.Clear();
-        board.ForcedBy=null;
-        board.Due=null;
-        SetPhase(m,"boardReady",now);
-        if(m.Turn==0) RotateWindow(m);
-        if(board.Options.Confirmation=="auto") BeginCountdown(m,now);
+        return team;
+    }
+
+    // No alternative song (or Echo offline). Only the host can explicitly
+    // leave automatic scheduling. The blocked slot was never launched.
+    private static void ContinueManual(Match m, DateTimeOffset now)
+    {
+        ResetForPreparation(m);
+        m.PreviousBoardTurns=m.Board!.History;
+        m.PerformerHistory=m.PreviousBoardTurns.Select(t=>t.ExecutorId).ToList();
+        m.Board=null;
+        m.ExecutorId=m.MusicPlayer=m.MusicActivity="";
+        m.CardSamples.Clear();
+        m.RoundOutcome="songSkipped";
+        SetPhase(m,"roundEnd",now);
+        if (m.Turn==0) RotateWindow(m);
     }
 
     private static void ChangeExecutor(Match m,string memberId)

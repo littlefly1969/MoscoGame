@@ -6,7 +6,7 @@ const {randomUUID} = require('node:crypto');
 const {localConnector} = require('./deck-fixtures.cjs');
 
 // Synthetic Echo with real pairing and playback receipts. No Amazon traffic.
-async function registerEcho(host,device,actual={}) {
+async function registerEcho(host,device,actual={},waitForStart=false) {
   await host.getByLabel('Nome della partita').waitFor();
   const origin = new URL(host.url()).origin;
   const post = async (page,path,data,headers={}) => {
@@ -38,7 +38,7 @@ async function registerEcho(host,device,actual={}) {
     try {
       const {command,window,activity,trackId,positionMs,song} = await post(device,'player/poll',{},headers);
       const state = {play:'playing',resume:'playing',pause:'paused',stop:'stopped'}[command];
-      if(state) {
+      if(state && !(waitForStart && command==='play')) {
         assert.equal(song.title,command==="play" ? title : (actual.playbackTitle ?? title));
         await post(device,'player/ack',{window,activity,trackId,positionMs,state,...(command==="play" ? actual : {})},headers);
         states.push(state);
@@ -47,7 +47,7 @@ async function registerEcho(host,device,actual={}) {
     } catch (error) { failure=error; }
   }
   await poll();
-  return {id:echo.id,async wait(state){
+  return {id:echo.id,releaseStart(){waitForStart=false;},async wait(state){
     for(let i=0;i<45 && !states.includes(state) && !failure;i++) await host.waitForTimeout(100);
     if(failure) throw failure;
     assert.ok(states.includes(state),state);

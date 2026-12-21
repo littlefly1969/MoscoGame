@@ -26,6 +26,22 @@ export function useTvViewport() {
   return ref;
 }
 
+// A single clue can use the whole card. Refit the actual lines whenever a
+// clue appears, the available height changes, or the web font finishes loading.
+function fitQuestion(stage: HTMLElement) {
+  const cells = Array.from(stage.querySelectorAll<HTMLElement>('.party-options li, .party-clues li'));
+  let low = 12;
+  let high = Math.max(low, Math.floor(Math.min(stage.clientHeight * .24, stage.clientWidth * .1)));
+  while (low < high) {
+    const size = Math.ceil((low + high) / 2);
+    stage.style.setProperty('--tv-question', size + 'px');
+    if (stage.scrollHeight > stage.clientHeight || stage.scrollWidth > stage.clientWidth ||
+        cells.some(cell => cell.scrollWidth > cell.clientWidth)) high = size - 1;
+    else low = size;
+  }
+  stage.style.setProperty('--tv-question', low + 'px');
+}
+
 // Observe unscaled dimensions. A long result or many teams should only
 // shrink their own column. On portrait screens normal page flow is retained.
 export function TvPanel({ children }: { children: ReactNode }) {
@@ -34,6 +50,11 @@ export function TvPanel({ children }: { children: ReactNode }) {
     const panel = ref.current!;
     const content = panel.firstElementChild as HTMLElement;
     const fit = () => {
+      const stage = content.querySelector<HTMLElement>('.stage-content');
+      if (stage?.closest('[data-live-game]') && stage.querySelector('.quiz-question') &&
+          window.matchMedia('(min-width: 640px) and (orientation: landscape)').matches) {
+        fitQuestion(stage);
+      }
       const factor = Math.min(1, panel.clientHeight / Math.max(1, content.scrollHeight),
         panel.clientWidth / Math.max(1, content.scrollWidth));
       content.style.transform = factor < 1 ? 'scale(' + factor + ')' : '';
@@ -42,7 +63,17 @@ export function TvPanel({ children }: { children: ReactNode }) {
     const observer = new ResizeObserver(fit);
     observer.observe(panel);
     observer.observe(content);
-    return () => observer.disconnect();
+    // A fixed-size panel can change content without firing ResizeObserver.
+    const changes = new MutationObserver(records => {
+      if (records.some(r => !r.target.parentElement?.closest('.timer'))) fit();
+    });
+    changes.observe(content, {childList:true, characterData:true, subtree:true});
+    document.fonts.addEventListener('loadingdone', fit);
+    return () => {
+      changes.disconnect();
+      observer.disconnect();
+      document.fonts.removeEventListener('loadingdone', fit);
+    };
   }, []);
   return <div ref={ref} className="tv-panel"><div className="stack">{children}</div></div>;
 }

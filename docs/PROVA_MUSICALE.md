@@ -29,7 +29,14 @@ Per giocare senza audio scegli **Indovina la canzone dagli indizi**. Le due moda
 
 **Avvio.** Echo riceve una sola ricerca al termine del conto alla rovescia di avvio. Il tempo di ascolto parte quando il connettore conferma la riproduzione. La regia concede fino a 32 secondi per la ricerca e la conferma, purché il connettore e la TV restino online. Se la risposta alla ricerca si perde, il connettore verifica il lettore prima di dichiarare l’errore.
 
+Se Echo dice che il brano non è disponibile, premi **Salta brano** in regia o sul telefono del caposquadra di turno. Il pulsante è disponibile durante la ricerca e anche se l’avvio viene sospeso. Scompare quando parte l’ascolto. Il gioco scarta la carta per questa partita e ignora eventuali conferme tardive di Echo. Punti e turno restano invariati.
+
+- In modalità manuale la regia può scegliere **Prova un altro brano** o avviare un gioco diverso.
+- Il tabellone prepara un altro brano per la stessa squadra. Se il mazzo è esaurito o Echo è scollegato, la regia può riprovare oppure aprire **Non ci sono altri brani?** e scegliere **Passa alla scelta manuale** per il resto della partita.
+
 **Se Amazon Music sceglie un altro brano**, la musica continua e vale il titolo effettivamente riprodotto. Il connettore verifica che sia iniziata una nuova traccia e che la posizione avanzi su quella traccia. Durante l’ascolto la regia vede un avviso senza titolo né artista. Nell’esito tutti vedono la soluzione effettiva, con l’artista quando disponibile. Le varianti e le curiosità della carta originale vengono escluse da questa prova. La carta in archivio rimane invariata.
+
+Per rispondere basta il titolo senza l’indicazione finale di rimasterizzazione. Ad esempio, per «La notte serena (Remastered2008)» vale anche «La notte serena». Anni e parentesi che fanno parte del titolo restano significativi. La soluzione mostra sempre il titolo completo.
 
 **Prenotazione e ripresa.** Alla prima prenotazione si ferma il tempo di ascolto. Echo riceve la pausa e il tempo di risposta parte solo dopo due letture ferme sulla stessa posizione a distanza di almeno un secondo. Dopo un errore il connettore verifica la ripresa del brano dalla posizione salvata. La regia attende fino a otto secondi per ciascuna transizione con entrambi i timer fermi. La tolleranza sulla posizione alla conferma è di due secondi. Lo stop confermato libera il telecomando.
 

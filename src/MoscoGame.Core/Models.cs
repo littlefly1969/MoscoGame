@@ -59,6 +59,7 @@ public sealed class Match
     public List<string> PerformerHistory { get; set; } = [];
     public BoardSettings? BoardSettings { get; set; }
     public BoardState? Board { get; set; }
+    public List<PlayedTurn>? PreviousBoardTurns { get; set; }
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string OwnerId { get; set; } = "";
@@ -227,6 +228,7 @@ public sealed class RoomView
     public TrialRule? Trial { get; set; }
     public int WordPasses { get; set; }
     public BoardView? Board { get; set; }
+    public List<PlayedTurn>? PreviousBoardTurns { get; set; }
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string OwnerId { get; set; } = "";

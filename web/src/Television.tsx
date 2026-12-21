@@ -1,7 +1,7 @@
 import { TvCountdown, TvPanel, TvTitle, useTvSound, useTvViewport } from './TvDisplay';
 import { useWakeLock } from './WakeLock';
 import { simulated } from './labClient';
-import { ArrowRight, Link2Off, Maximize, Monitor, Radio, RotateCw, Trophy, Volume2, VolumeX, Zap } from 'lucide-react';
+import { ArrowRight, Link2Off, Maximize, Monitor, Radio, RotateCw, Trophy, Zap } from 'lucide-react';
 import { isPreparing } from './Board';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, message, useRoom, type Identity } from './api';

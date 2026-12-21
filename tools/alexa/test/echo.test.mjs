@@ -141,6 +141,28 @@ test('a late read or a stale pause does not stop or restart a healthy song', asy
   assert.deepEqual(calls,[['start',null]]);
 });
 
+test('cached PAUSED readings and a moving playhead do not trigger recovery or silence', async () => {
+  const { calls, echo, remote, track, info } = device();
+  await echo.apply(cmd('play',1),track);
+  const samples = [];
+  remote.getPlayerInfo = (_serial,cb) => {
+    const [state,mediaProgress] = samples.shift();
+    cb(null,{playerInfo:{...info,state,progress:{...info.progress,mediaProgress}}});
+  };
+  const noRecovery = async()=>assert.fail('stale status must not trigger recovery');
+  samples.push(['PAUSED',3],['PAUSED',3],['PLAYING',4]);
+  await echo.apply(cmd('listen',2,3000),track,noRecovery);
+  samples.push(['PAUSED',5],['PAUSED',6]);
+  await echo.apply(cmd('listen',2,5000),track,noRecovery);
+  assert.deepEqual(calls,[['start',null]]);
+  samples.push(['PAUSED',6],['PAUSED',7],['PAUSED',7]);
+  assert.deepEqual(await echo.apply(cmd('pause',3,6000),track),{state:'paused',positionMs:7000});
+  samples.push(['PLAYING',7],['PAUSED',7]);
+  await echo.apply(cmd('paused',4,7000),track);
+  assert.deepEqual(samples,[]);
+  assert.deepEqual(calls,[['start',null],['pause',null]]);
+});
+
 test('one confirmed resume for an unexpected pause, none after a buzz or a position change', async () => {
   const { calls, echo, track, info } = device();
   await echo.apply(cmd('play',1),track);

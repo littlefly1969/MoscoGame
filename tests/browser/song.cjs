@@ -55,8 +55,11 @@ async function song() {
     await host.getByText('Uscita audio · Salotto').waitFor();
     assert.equal(await host.getByLabel('Telecomando Echo').inputValue(),echo.id);
     await host.getByLabel('Difficoltà · Indovina la canzone').selectOption({label:'Tutte'});
+    const playback=host.getByLabel(/Autorizzo la riproduzione automatica/);
+    assert.ok(await playback.isChecked());
+    await playback.uncheck();
     assert.ok(await button(host,'Avvia la partita').isDisabled());
-    await host.getByLabel(/Autorizzo la riproduzione automatica/).check();
+    await playback.check();
     await button(host,'Avvia la partita').click();
     await echo.wait('playing');
     await tv.locator('.music-stage.listening').waitFor();

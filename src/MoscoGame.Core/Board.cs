@@ -1,7 +1,7 @@
 namespace MoscoGame.Core;
 
 public sealed record BoardOptions(Dictionary<string,int> Weights, int Interval=8, int Countdown=3,
-    string Confirmation="all", bool Rotate=true, bool Variety=true, int WordPasses=WordsModule.DefaultPasses, int SketchSeconds=30);
+    string Confirmation="all", bool Rotate=true, bool Variety=true, int WordPasses=WordsModule.DefaultPasses, int SketchSeconds=SketchModule.DefaultSeconds);
 public sealed record PlayedTurn(int Turn,string TeamId,string Game,string ExecutorId,string? ForcedBy=null,string[]? MissingTeams=null);
 public sealed record SketchFilter(string Scope="all",string Category="",string Audience="",int Difficulty=0);
 // Source selection and AI guidance are private to the organiser, never part of BoardView.

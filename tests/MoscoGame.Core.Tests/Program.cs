@@ -1364,11 +1364,11 @@ static void Drawing()
     room.SaveAndLoad();
     room.Send("owner", "restore", 203);
     Equal("verdict", room.Match.Phase);
-    Equal(86_000, room.View("tv", 300).RemainingMs);
+    Equal(56_000, room.View("tv", 300).RemainingMs);
     room.Send("p2", "reject", 300);
     Equal("playing", room.Match.Phase);
     True(room.Match.Proposal is null);
-    Equal(85_000, room.View("tv", 301).RemainingMs);
+    Equal(55_000, room.View("tv", 301).RemainingMs);
     Equal(1, room.View("tv", 301).Strokes.Count);
     room.Send("tablet", "clear", 301);
     room.Send("p0", "answered", 302);
@@ -1483,7 +1483,7 @@ static void Discovery()
     room.SaveAndLoad();
     Equal(partial, Board(90));
     Equal(30_000, room.View("tv", 90).RemainingMs);
-    Equal(18_000, room.View("tv", 90).ResponseRemainingMs);
+    Equal(23_000, room.View("tv", 90).ResponseRemainingMs);
     room.Send("owner", "restore", 91);
     room.Send("p0", "submit", 92, "Dov'e la mia bici?");
     Equal("feedback", room.Match.Phase);
@@ -1716,7 +1716,7 @@ static void MusicPlayback()
     Equal("musicStart", match.Phase);
     Equal(room.At(0), match.MusicPendingSince);
     True(match.ClockStartedAt is null);
-    Equal(30_000, room.View("tv", 2).RemainingMs);
+    Equal(45_000, room.View("tv", 2).RemainingMs);
     room.Illegal("p0", "buzz", 1);
     True(!Engine.ConfirmMusic(match, "obsolete", room.At(1)));
     True(Engine.ConfirmMusic(match, start, room.At(2)));
@@ -1738,11 +1738,11 @@ static void MusicPlayback()
     Equal(room.Team(1), match.AnswerTeamId);
     room.Illegal("p0", "buzz", 4.25);
     room.Illegal("p1", "submit", 5, "Prova");
-    Equal(27_750, room.View("tv", 6).RemainingMs);
-    Equal(12_000, room.View("tv", 6).ResponseRemainingMs);
+    Equal(42_750, room.View("tv", 6).RemainingMs);
+    Equal(25_000, room.View("tv", 6).ResponseRemainingMs);
     True(!Engine.ConfirmMusic(match, start, room.At(5)));
     True(Engine.ConfirmMusic(match, match.Window, room.At(6)));
-    Equal(11_000, room.View("tv", 7).ResponseRemainingMs);
+    Equal(24_000, room.View("tv", 7).ResponseRemainingMs);
     room.Send("p1", "submit", 7, "Arcobaleno");
     Equal("feedback", match.Phase);
     True(room.View("p0", 7).AnswerMatches is null);
@@ -1755,7 +1755,7 @@ static void MusicPlayback()
     True(Engine.Tick(match, room.At(8.5)));
     Equal("musicResume", match.Phase);
     room.Illegal("p0", "buzz", 11);
-    Equal(27_750, room.View("tv", 12).RemainingMs);
+    Equal(42_750, room.View("tv", 12).RemainingMs);
     True(Engine.ConfirmMusic(match, match.Window, room.At(12)));
     room.Illegal("p1", "buzz", 13);
     room.Send("p0", "buzz", 13);
@@ -1776,7 +1776,7 @@ static void MusicPlayback()
 static void MusicHolds()
 {
     var room = new TestRoom();
-    room.Start("music", at: 0, card: Track());
+    room.Start("music", at: 0, seconds: 30, responseSeconds: 12, card: Track());
     var stale = room.Match.Window;
     True(Engine.HoldMusic(room.Match, stale, room.At(1)));
     room.SaveAndLoad();

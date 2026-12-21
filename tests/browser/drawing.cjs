@@ -80,6 +80,11 @@ async function run() {
 
     async function prepare(title,executor,seconds,initial=false) {
       await host.getByRole('radio',{name:title,exact:true}).check();
+      if(initial) {
+        const medium=host.getByRole('combobox',{name:'Supporto',exact:true});
+        assert.equal(await medium.inputValue(),'paper');
+        await medium.selectOption('choose');
+      }
       await host.getByLabel('Durata (s)').fill(String(seconds));
       const ready=await move(host,initial?'Avvia la partita':'Avvia la prova','start');
       assert.equal(ready.phase,'teamReady');

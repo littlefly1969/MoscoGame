@@ -70,7 +70,7 @@ def free_choice(case, board):
             break
         time.sleep(.15)
     case.assertEqual(work["command"],"play")
-    case.assertEqual(work["song"],{**title,"durationMs":30000})
+    case.assertEqual(work["song"],{**title,"durationMs":45000})
     case.assertTrue(expect(owner.request("GET","/api/echo"))[0]["playing"])
     expect(owner.request("POST",url+"/command",{"action":"pause"}),403)
     if not board:

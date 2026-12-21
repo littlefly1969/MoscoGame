@@ -80,8 +80,11 @@ Only status reads are retried after transient transport failures. Search submiss
 the worker keeps polling the regia and cancels a stale start if the command, round, window
 or track changes. The five-second liveness check stays active. The server allows 25 seconds
 overall for an Echo game start, including network transit. Listening time starts only after
-confirmation and the two-second position tolerance still applies. Local audio players, pause
-and resume keep their previous deadlines. Update the server and native worker together.
+confirmation and the two-second position tolerance still applies. The game allows four seconds for a pause after
+a buzz. It waits for two consistent, stationary PAUSED readings before the answer clock runs.
+During confirmed listening, an advancing playhead on the same unmuted track can outlast a
+stale PAUSED flag. This observation alone can never acknowledge a new play or resume.
+Update the server and native worker together.
 
 If a requested track stays paused at the start or during listening, the worker can send
 one PlayCommand for that activity. It requires two consistent snapshots, the same unmuted

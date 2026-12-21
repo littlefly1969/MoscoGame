@@ -131,13 +131,13 @@ async function run() {
     await start.getByLabel('Punti persi').selectOption('0');
     await start.getByLabel('Finestre di prenotazione da saltare').selectOption('2');
     await start.getByLabel('Finale (s)').selectOption('8');
-    assert.equal(await start.getByLabel('Fotogrammi (s)').inputValue(),'30');
+    assert.equal(await start.getByLabel('Fotogrammi (s)').inputValue(),'45');
     assert.ok(await host.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     const {points,rgb}=photo(people[0].value);
     const preview=await post('/api/people/preview',{points,rgb});
     const round=await launch('start','Avvia la partita');
     assert.equal(round.generationResult.source,'archive');
-    assert.equal(round.frameCount,30);
+    assert.equal(round.frameCount,45);
     assert.equal(round.finalSeconds,8);
     assert.equal(round.policies.overrides.morph.skipWindows,2);
     assert.equal(round.policies.overrides.morph.penaltyPoints,0);

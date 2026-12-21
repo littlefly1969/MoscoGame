@@ -184,8 +184,15 @@ def exercise(case):
         used_titles.add(song["title"])
         booked = case.move(owner, view, "buzz")
         if music:
-            ack(poll(), "paused")
+            pending = poll()
+            case.assertEqual(pending["command"], "pause")
+            time.sleep(2.2)
+            waiting = case.room_view(tv, room["id"])
+            case.assertEqual(waiting["phase"], "musicPause")
+            case.assertEqual(waiting["remainingMs"], booked["remainingMs"])
+            ack(pending, "paused")
             booked = case.room_view(owner, room["id"])
+            case.assertEqual(booked["phase"], "answering")
         answer(booked, song)
         if music:
             ack(poll(), "stopped")

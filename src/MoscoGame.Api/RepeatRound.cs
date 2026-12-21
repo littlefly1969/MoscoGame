@@ -38,7 +38,7 @@ public sealed partial class Rooms
             var enough=game switch
             {
                 "morph" => (await Shortlist(db,new Actor(m.OwnerId,"","user",""),m,
-                    new Move {Game="morph",Seconds=30},PortraitRequest(b),profile,remaining)).Options.Count>=remaining,
+                    new Move {Game="morph",Seconds=Engine.TrialSeconds(m,"morph")},PortraitRequest(b),profile,remaining)).Options.Count>=remaining,
                 "sketch" => await PickSketch(db,m,b.SketchFilter,remaining)!=null,
                 _ => await DrawCard(db,m,game,profile,Names(b,game),remaining)!=null
             };

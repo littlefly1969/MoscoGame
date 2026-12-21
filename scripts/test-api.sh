@@ -95,7 +95,7 @@ suite --verify-checkpoint "$tmp/checkpoint.json"
 python3 -B tests/integration/sketches.py --ca-file "$tmp/localhost.pem" --verify-restart "$tmp/sketch-test.json"
 python3 -B tests/integration/concurrency.py --ca-file "$tmp/localhost.pem"
 if [[ "${MOSCO_BROWSER_TEST:-0}" == 1 ]]; then
-  for check in smoke board words drawing organizer song profile morph-archive people sketches labs wake; do
+  for check in tv smoke board words drawing organizer song profile morph-archive people sketches labs wake; do
     scenario "browser/$check" node "tests/browser/$check.cjs"
   done
 fi

@@ -86,9 +86,9 @@ public static class PartyGameRules
     private static InvalidOperationException Invalid() => new("Gli elementi della carta non rispettano le regole della prova.");
 }
 
-internal sealed class GuillotineModule() : ProgressiveModule("guillotine", 60, 15) { }
+internal sealed class GuillotineModule() : ProgressiveModule("guillotine", 60, 25) { }
 internal sealed class MimeModule() : TeamClueModule("mime", 60, "Mimo indovinato") { }
-internal sealed class PersonModule(string key="person") : ProgressiveModule(key, 50, 12)
+internal sealed class PersonModule(string key="person") : ProgressiveModule(key, 60, 25)
 {
     public override bool Matches(Card card, string submission) => card.SongFacts==null
         ? base.Matches(card, submission) : MusicModule.MatchesTitle(card, submission);
@@ -110,7 +110,7 @@ internal abstract class SimultaneousModule(string key, int seconds) : GameModule
     public override void Accept(Match match, Proposal proposal, string actorId, DateTimeOffset now, Card? nextCard) =>
         throw new InvalidOperationException("La prova simultanea è valutata automaticamente.");
 }
-internal sealed class OrderModule() : SimultaneousModule("order", 45)
+internal sealed class OrderModule() : SimultaneousModule("order", 30)
 {
     public override void Prepare(Match match)
     {

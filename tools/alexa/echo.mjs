@@ -65,14 +65,21 @@ export class Echo {
     await invoke(this.remote, 'sendMessage', [this.serial, operation, null], 1000);
   }
 
-  async verify(track, expected, target, waitMs = 0) {
+  async verify(track, expected, target, waitMs = 0, stablePause = false) {
     const end = performance.now() + waitMs;
+    let pausedAt;
     for (;;) {
-      const current = await this.read(waitMs ? Math.max(100, end - performance.now()) : 950);
-      if (same(current, track) && current.state === expected && !current.muted &&
-          Math.abs(current.positionMs - target) <= 2000) return current.positionMs;
-      if (performance.now() + 120 >= end) throw new Notice('Traccia, volume, posizione o stato inattesi.');
-      await sleep(110);
+      let current;
+      try { current = await this.read(Math.min(850, Math.max(100, end - performance.now()))); }
+      catch (issue) { if (!(issue instanceof TransportError)) throw issue; }
+      if (current && (!same(current,track) || current.muted)) throw new Notice('Traccia o volume inattesi.');
+      if (current?.state === expected && Math.abs(current.positionMs - target) <= 2000) {
+        if (!stablePause || pausedAt === current.positionMs) return current.positionMs;
+        pausedAt = current.positionMs;
+      } else pausedAt = undefined;
+      const delay = pausedAt === undefined ? 150 : 250;
+      if (performance.now() + delay >= end) throw new Notice('Posizione o stato inattesi.');
+      await sleep(delay);
     }
   }
 
@@ -89,25 +96,32 @@ export class Echo {
 
   async listen(track, position, confirm) {
     const start = performance.now();
-    const read = async () => {
-      const current = await this.read(850);
+    let first, stationary = true;
+    for (const delay of [0,220,430]) {
+      if (delay) await sleep(delay);
+      let current;
+      try { current = await this.read(850); }
+      catch (issue) {
+        if (!(issue instanceof TransportError)) throw issue;
+        stationary = false;
+        continue;
+      }
       if (!same(current, track) || current.muted) throw new Notice('Traccia o volume inattesi.');
-      return current;
-    };
-    const playing = value => value.state === 'PLAYING' &&
-      Math.abs(value.positionMs - position - (performance.now() - start)) <= 2000;
-    let first;
-    try { first = await read(); }
-    catch (issue) { if (!(issue instanceof TransportError)) throw issue; }
-    if (first && playing(first)) return;
-    await sleep(220);
-    const second = await read();
-    if (playing(second)) return;
-    if (first?.state === 'PAUSED' && first.positionMs === second.positionMs) {
-      const resumed = await this.recover(second, position, confirm);
+      first ??= current;
+      const elapsed = performance.now() - start;
+      const aligned = Math.abs(current.positionMs - position - elapsed) <= 2000;
+      if (current.state === 'PLAYING' && aligned) return;
+      const change = current.positionMs - first.positionMs;
+      // Only an already confirmed track may ride out a stale state flag.
+      if (aligned && first.state === 'PAUSED' && Math.abs(first.positionMs - position) <= 2000 &&
+          change >= 200 && change <= elapsed + 1000) return;
+      stationary &&= current.state === 'PAUSED' && change === 0;
+    }
+    if (first && stationary) {
+      const resumed = await this.recover(first, position, confirm);
       if (resumed === null) return; // A newer command superseded this observation.
       if (resumed) {
-        await this.verify(track, 'PLAYING', second.positionMs, 1450);
+        await this.verify(track, 'PLAYING', first.positionMs, 1450);
         return;
       }
     }
@@ -133,14 +147,14 @@ export class Echo {
     if (command === 'pause') {
       // A restored answer can arrive on a freshly started connector with the Echo already paused.
       if (this.active) await this.send('pause');
-      const position = await this.verify(track, 'PAUSED', positionMs, 810);
+      const position = await this.verify(track, 'PAUSED', positionMs, 1450, true);
       this.active ??= { activity, track };
       return { state: 'paused', positionMs: position };
     }
     if (command !== 'paused' && command !== 'listen') throw new Notice('Comando sconosciuto.');
     if (!this.active && command === 'listen') throw new Notice('Avvio non confermato.');
     if (command === 'listen') await this.listen(track, positionMs, confirm);
-    else await this.verify(track, 'PAUSED', positionMs);
+    else await this.verify(track, 'PAUSED', positionMs, 650);
     this.active ??= { activity, track };
     return null;
   }

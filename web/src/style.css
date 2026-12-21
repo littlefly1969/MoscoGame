@@ -615,6 +615,7 @@ details > summary::marker { color: var(--lilac); }
 .winner-stage p { font: 830 clamp(1.5rem, 4vw, 2.95rem)/1.05 var(--display); }
 
 .tv-shell {
+  --tv-unit: 1vh;
   min-height: 100vh;
   min-height: 100dvh;
   padding: clamp(1.05rem, 3vw, 2.85rem) clamp(1.4rem, 4vw, 4.7rem);
@@ -623,7 +624,10 @@ details > summary::marker { color: var(--lilac); }
 .tv-shell .button:focus { outline: 3px solid var(--cream); outline-offset: 4px; }
 .tv-header { display: flex; justify-content: space-between; align-items: center; gap: .75rem; border-bottom: 1px solid #554467; padding-bottom: 1.15rem; }
 .tv-header .wordmark { font-size: clamp(1.5rem, 2.35vw, 2.1rem); }
-.tv-header > span:last-child { display: inline-flex; gap: .5rem; align-items: center; color: var(--lilac); font-weight: 720; }
+.tv-actions { justify-content: flex-end; color: var(--lilac); font-weight: 720; }
+.tv-actions .button { white-space: nowrap; padding: .5rem .85rem; }
+.tv-actions .button[aria-pressed=true] { border-color: var(--mint); color: var(--mint); }
+.tv-power { color: var(--lemon); font-size: .85rem; }
 .tv-pair {
   min-height: min(74vh, 60rem);
   display: grid;
@@ -653,19 +657,21 @@ details > summary::marker { color: var(--lilac); }
 .tv-empty { display: grid; align-content: center; justify-items: center; gap: 1rem; min-height: 50vh; }
 .tv-game { padding-top: clamp(.8rem, 2vw, 2rem); }
 .tv-room-heading { display: flex; justify-content: space-between; align-items: center; gap: .9rem; margin-bottom: 1rem; }
-.tv-room-heading > div:first-child { min-width: 0; }
-.tv-room-heading h1 { font-size: clamp(2.25rem, 4.25vw, 5rem); line-height: .98; }
-.tv-room-heading span { display: inline-flex; gap: .45rem; align-items: center; color: var(--lilac); font-size: clamp(.95rem, 1.4vw, 1.2rem); margin-top: .5rem; }
-.tv-room-heading .button-row { justify-content: flex-end; }
+.tv-room-heading h1 { min-width: 0; flex: 1; font-size: clamp(2rem, 3.25vw, 4rem); line-height: 1.08; white-space: nowrap; }
+.tv-room-heading h1 span { display: inline-block; vertical-align: top; }
+.tv-room-heading > span { display: inline-flex; gap: .45rem; align-items: center; color: var(--lilac); font-size: clamp(.95rem, 1.4vw, 1.2rem); }
 .tv-game > .notice { margin-bottom: .85rem; }
-.tv-grid { display: grid; grid-template-columns: minmax(0, 2.22fr) minmax(17rem, 1fr); align-items: start; gap: clamp(.8rem, 2vw, 1.65rem); }
-.tv-scoreboard { background: #2a213d; border: 1px solid #5b486c; border-radius: 1rem; padding: 1rem; }
-.tv-scoreboard h2 { font-size: clamp(1.35rem, 2.3vw, 2.15rem); }
-.tv-scoreboard > ol > li { padding: .65rem; }
-.tv-scoreboard .score-num { font-size: clamp(1.6rem, 3vw, 2.8rem); }
-.tv-scoreboard .team-mark { width: clamp(1.9rem, 3.1vw, 3.1rem); height: clamp(1.9rem, 3.1vw, 3.1rem); }
-.tv-scoreboard strong { font-size: clamp(1rem, 1.4vw, 1.45rem); }
-.tv-scoreboard small { font-size: clamp(.76rem, 1.05vw, 1rem); }
+.tv-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); gap: clamp(.7rem, 1.45vw, 1.65rem); }
+.tv-panel { min-width: 0; }
+.tv-panel > .stack { transform-origin: center top; }
+.tv-scoreboard { background: #2a213d; border: 1px solid #5b486c; border-radius: 1rem; padding: clamp(.55rem, 1vw, 1rem); }
+.tv-scoreboard h2 { font-size: clamp(1.15rem, 1.85vw, 2rem); margin-bottom: .55rem; }
+.tv-scoreboard > ol { gap: calc(var(--tv-unit) * .75); }
+.tv-scoreboard > ol > li { padding: calc(var(--tv-unit) * .7) .48rem; gap: clamp(.32rem, .55vw, .65rem); }
+.tv-scoreboard .score-num { font-size: clamp(1.35rem, 2.45vw, 2.6rem); }
+.tv-scoreboard .team-mark { width: clamp(1.6rem, 2.55vw, 2.85rem); height: auto; }
+.tv-scoreboard strong { font-size: clamp(.92rem, 1.28vw, 1.35rem); }
+.tv-scoreboard small { font-size: clamp(.72rem, .95vw, 1rem); }
 .tv-lobby {
   display: grid;
   justify-items: start;
@@ -698,7 +704,6 @@ details > summary::marker { color: var(--lilac); }
   .room-layout { grid-template-columns: minmax(0, 1.6fr) minmax(15rem, 1fr); }
   .invite-panel { flex-wrap: wrap; }
   .game-tile { padding: 1rem .85rem; }
-  .tv-grid { grid-template-columns: minmax(0, 1.7fr) minmax(13rem, 1fr); }
 }
 @media (max-width: 750px) {
   .container, .site-header { width: calc(100% - 2rem); }
@@ -722,7 +727,10 @@ details > summary::marker { color: var(--lilac); }
   .tv-grid, .tv-pair { grid-template-columns: minmax(0, 1fr); }
   .tv-pair .hero-art { max-width: 360px; }
   .tv-pair { padding-top: 2rem; }
-  .tv-room-heading { align-items: flex-start; }
+  .tv-header { flex-wrap: wrap; }
+  .tv-actions { gap: .4rem; }
+  .tv-actions .button { padding: .45rem; }
+  .tv-room-heading { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; }
 }
 @media (max-width: 390px) {
   .site-header { gap: .35rem; }
@@ -740,19 +748,42 @@ details > summary::marker { color: var(--lilac); }
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }
 
-@media (min-width: 981px) and (min-aspect-ratio: 3/2) {
-  .tv-shell { padding-block: 3vh; }
-  .tv-header { padding-bottom: 1.4vh; }
-  .tv-room-heading { margin-bottom: 1.8vh; }
-  .tv-room-heading h1 { font-size: clamp(2rem, 3.25vw, 4rem); }
-  .tv-game { padding-top: 2vh; }
-  .tv-game .stage-head { padding-block: 1.8vh 1vh; }
-  .tv-game .quiz-question { padding: 2.5vh 2.5vw; min-height: 32vh; }
+/* Reserve space for TV overscan within the actual visible browser area.
+   The two columns fit independently even when the browser toolbar returns. */
+@media (min-width: 640px) and (orientation: landscape) {
+  .tv-shell {
+    height: calc(var(--tv-unit) * 100);
+    min-height: 0;
+    padding: calc(var(--tv-unit) * 2.5) 3.5vw calc(var(--tv-unit) * 3.5);
+    display: flex;
+    flex-direction: column;
+  }
+  .tv-header { flex: none; flex-wrap: nowrap; padding-bottom: var(--tv-unit); }
+  .tv-header .wordmark img { width: clamp(1.7rem, 3vw, 2.65rem); height: auto; }
+  .tv-actions .button { min-height: clamp(2rem, 5.5vh, 3rem); padding-block: .35rem; }
+  .tv-game { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-top: calc(var(--tv-unit) * 1.25); }
+  .tv-room-heading { display: flex; flex: none; margin-bottom: calc(var(--tv-unit) * 1.5); }
+  .tv-room-heading > span { flex: none; white-space: nowrap; }
+  .tv-grid { flex: 1; min-height: 0; grid-template-columns: minmax(0, 3fr) minmax(11rem, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .tv-panel { min-height: 0; overflow: hidden; }
+  .tv-game .stage-head { padding-block: calc(var(--tv-unit) * 1.5) var(--tv-unit); }
+  .tv-game .turn-byline:empty { display: none; }
+  .tv-game .timer > strong { font-size: clamp(2.5rem, calc(var(--tv-unit) * 9), 6.2rem); }
+  .tv-game .quiz-question { padding: 2.5vh 2.5vw; min-height: calc(var(--tv-unit) * 40); }
   .tv-game .quiz-question.long { font-size: clamp(1.4rem, 2.65vw, 3.4rem); }
   .tv-game .quiz-question.extended { font-size: clamp(1.1rem, 1.85vw, 2.3rem); }
-  .tv-scoreboard > ol > li { padding-block: .8vh; }
-  .tv-scoreboard > ol { gap: .75vh; }
-  .tv-game .stage-content img, .tv-game .drawing-board { max-height: 41vh; }
+  .tv-game .stage-content img, .tv-game .drawing-board { max-height: calc(var(--tv-unit) * 46); }
+  .tv-game .content-sketch[data-phase=playing] .sketch-canvas { width: min(100%, calc(var(--tv-unit) * 90)); }
+  .tv-game .music-stage { min-height: calc(var(--tv-unit) * 40); }
+  .tv-pair { min-height: 0; flex: 1; padding-block: 1vh; }
+  .tv-pair-content { gap: 1.6vh; }
+  .tv-pair h1 { font-size: min(6.4vw, 10vh); }
+  .tv-pair .hero-art { max-height: calc(var(--tv-unit) * 68); }
+}
+@media (max-width: 850px) and (orientation: landscape) {
+  .tv-actions .button[aria-label="Suoni TV"] span { display: none; }
+  .tv-actions .tv-power { max-width: 9rem; line-height: 1.1; }
+  .tv-room-heading > span { font-size: .82rem; }
 }
 
 .resources { margin-bottom: 1.2rem; }

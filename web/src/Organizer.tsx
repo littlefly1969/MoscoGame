@@ -123,8 +123,9 @@ function playHint(game: Game, central: boolean) {
 
 export function StartPanel({ room, send, disabled }: Controls) {
   const [profile, setProfile] = useState<GenerationProfile>(() => room.generationProfile ?? family);
-  const [musicConsent, setMusicConsent] = useState(false);
-  const clearConsent = () => setMusicConsent(false);
+  const [playbackAllowed, setPlaybackAllowed] = useState(true);
+  const [shareHistory, setShareHistory] = useState(false);
+  const clearHistoryConsent = () => setShareHistory(false);
   const [starting, setStarting] = useState(false);
   const [game, setGame] = useState<Game>('quiz');
   const [executor, setExecutor] = useState('');
@@ -134,7 +135,6 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const music = automatic ? !!board.weights.music : game === 'music';
   const { remotes:players, status } = useRemotes();
   const free = players.filter(d => !remoteStatus(d));
-  const labMusicConsent = room.lab && music ? musicConsent : undefined;
   const [freeChoice,setFreeChoice] = useState(true);
   const [rounds, setRounds] = useState(3);
   const [trials,setTrials]=useState<Trials>(room.trialSettings??{});
@@ -157,8 +157,9 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const playerId = manualId || (freeChoice && free.length === 1 ? free[0].id : '');
   const remote = players.find(d => d.id === playerId);
   const playerReady = !!remote && !remoteStatus(remote);
-  useEffect(() => { setMusicConsent(false); }, [playerId, remote?.output, playerReady]);
-  const needsConsent = music;
+  useEffect(() => { setShareHistory(false); }, [playerId, remote?.output, playerReady]);
+  const musicConsent = music && playerReady && playbackAllowed && (!musicAI || shareHistory);
+  const labMusicConsent = room.lab && music ? musicConsent : undefined;
   const echoSong = music;
   const { settings } = useChatSettings(generate);
   const guideError = guidanceIssue(profile, editor.sources, settings?.instructions);
@@ -201,7 +202,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
   };
   const blocked = disabled || starting || !ready || !!guideError || editor.missing.length>0
     || (automatic && !Object.keys(board.weights).length) || ((uses('mime')||uses('draw')) && !pairAvailable) || (generate && !profile.audience.trim())
-    || (music && (!playerReady || !musicConsent)) || (usesMorph && !archive.items);
+    || (music && !musicConsent) || (usesMorph && !archive.items);
 
 
   return (
@@ -212,7 +213,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
       </div>
       {initial && <label className="mode-selector">Modalità di gioco
         <select value={automatic ? 'board' : 'manual'} onChange={event=>{
-          setAutomatic(event.target.value==='board'); editor.setCardId(''); setGame('quiz'); clearConsent();
+          setAutomatic(event.target.value==='board'); editor.setCardId(''); setGame('quiz'); clearHistoryConsent();
 
         }}>
           <option value="board">Tabellone automatico</option>
@@ -231,12 +232,12 @@ export function StartPanel({ room, send, disabled }: Controls) {
         void send(automatic ? {
           type:'board',trials:Object.fromEntries(editor.rows.map(({id})=>[id,rule(id)])),
           board:{...board,wordPasses:rule('words').passes,sketchSeconds:rule('sketch').seconds,rotate:room.turnMode !== 'team'},rounds,sketchFilter:usesSketch?sketchFilter:undefined,policies,profile:activeProfile,sources:editor.sources,
-          songClues, songArchive, labMusicConsent, musicConsent: needsConsent && musicConsent, echoSong, playerId: music ? playerId : undefined,
+          songClues, songArchive, labMusicConsent, musicConsent, echoSong, playerId: music ? playerId : undefined,
           ...(usesMorph ? archive.move : {})
         } : {
           playerId: music ? playerId : undefined,
           profile: activeProfile, provider: generate ? 'chatgpt' : undefined,
-          songClues, songArchive, labMusicConsent, echoSong, musicConsent: needsConsent ? musicConsent : undefined,
+          songClues, songArchive, labMusicConsent, echoSong, musicConsent: music ? musicConsent : undefined,
           type: 'start', game, trials:{[game]:rule(game)}, sketchFilter:usesSketch?sketchFilter:undefined, memberId: publicGame ? undefined : selectedExecutor || undefined, seconds, passes: game === 'words' ? passes : undefined,
           responseSeconds: publicGame && !simultaneous ? responseSeconds : undefined, rounds: initial ? rounds : undefined,
           policies, generate, sources:editor.sources, cardId:editor.cardId||undefined,
@@ -245,7 +246,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
       }}>
         <fieldset className="stack" disabled={starting}>
           {automatic ? <BoardEditor board={board} musicAvailable={musicAvailable} availability={availability} change={next=>{
-            if(next.weights.music!==board.weights.music) clearConsent();
+            if(next.weights.music!==board.weights.music) clearHistoryConsent();
             setBoard(next);
           }} room={room} rounds={rounds} setRounds={setRounds} /> : <>
           <fieldset className="game-select">
@@ -254,7 +255,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
               choose={()=>{
                 setGame(id);
 
-                clearConsent();
+                clearHistoryConsent();
                 editor.setCardId('');
               }}/>)}
           </fieldset>
@@ -277,7 +278,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
             </select></label>}
           </div>
           </>}
-          <RoundSourcesPanel editor={editor} automatic={automatic} onMusicChange={clearConsent}
+          <RoundSourcesPanel editor={editor} automatic={automatic} onMusicChange={clearHistoryConsent}
             summary={id=>{
               const r=rule(id);
               return [r.seconds+' s',games[id].public&&id!=='order'?r.responseSeconds+' s per rispondere':'',
@@ -298,7 +299,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
                   editor.reset(id);
                   if(id==='morph') archive.setScope('all');
                   if(id==='sketch') setSketchFilter(emptyFilter);
-                  if(id==='music'){setPlayerId('');clearConsent();setFreeChoice(true);}
+                  if(id==='music'){setPlayerId('');setPlaybackAllowed(true);clearHistoryConsent();setFreeChoice(true);}
                 }}/>
               {id==='morph' && starting && <p role="status">Preparazione del Morphing in corso.</p>}
               {room.actions.includes('visibility') && <VisibilityEditor game={id} room={room} send={send} disabled={disabled||starting}/>}
@@ -310,7 +311,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
           {music && <>
             <label>Telecomando Echo
               <select aria-label="Telecomando Echo" value={remote ? playerId : ''} required
-                onChange={event => { setPlayerId(event.target.value); setFreeChoice(false); clearConsent(); }}>
+                onChange={event => { setPlayerId(event.target.value); setFreeChoice(false); clearHistoryConsent(); }}>
                 <option value="">Scegli un telecomando</option>
                 {players.map(d => <option key={d.id} value={d.id} disabled={!!remoteStatus(d)}>
                   {d.name}{d.output && d.output !== '-' ? ' · '+d.output : ''}{remoteStatus(d) ? ' · '+remoteStatus(d) : ''}
@@ -322,11 +323,15 @@ export function StartPanel({ room, send, disabled }: Controls) {
             <p className="hint">Per cambiare altoparlante o gruppo usa Le mie risorse → Telecomando Echo → Cambia uscita.
               Tieni aperta una TV{room.lab ? ' reale o simulata' : ''}. Il tempo parte quando Echo conferma il brano.</p>
             <label className="check-label">
-              <input type="checkbox" required disabled={!playerReady} checked={musicConsent}
-                onChange={event => setMusicConsent(event.target.checked)} />
-              {room.lab ? 'Autorizzo la riproduzione reale su Echo in simulazione' : 'Autorizzo la riproduzione automatica su Echo'}
-              {musicAI && ' e l’invio a ChatGPT dei titoli e degli artisti già giocati per evitare ripetizioni'}.
+              <input type="checkbox" required disabled={!playerReady} checked={playbackAllowed}
+                onChange={event => setPlaybackAllowed(event.target.checked)} />
+              {room.lab ? 'Autorizzo la riproduzione reale su Echo in simulazione' : 'Autorizzo la riproduzione automatica su Echo'}.
             </label>
+            {musicAI && <label className="check-label">
+              <input type="checkbox" required disabled={!playerReady} checked={shareHistory}
+                onChange={event => setShareHistory(event.target.checked)} />
+              Autorizzo l’invio a ChatGPT dei titoli e degli artisti già giocati per evitare ripetizioni.
+            </label>}
           </>}
           </RoundSourcesPanel>
           {generate && <>

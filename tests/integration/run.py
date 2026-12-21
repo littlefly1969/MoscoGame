@@ -542,7 +542,7 @@ class MoscoGameIntegration(unittest.TestCase):
             view = wait("playing")
             self.assertEqual(view["generationResult"]["source"], "archive")
             self.assertFalse(view["generationResult"]["requestedAI"])
-            self.assertEqual(view["frameCount"], 30)
+            self.assertEqual(view["frameCount"], 45)
             self.move(self.alba, view, "buzz", status=403)
             view = self.move(owner, view, "buzz")
             for actor in (self.alba, self.bruno, tv):

@@ -376,7 +376,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 instructions=info.Generate ? Instructions(settings,move.Game,source) : "";
                 if (morph)
                 {
-                    if(move.Seconds==0) move.Seconds=before.Timings.Find(t=>t.Game=="morph")?.Seconds ?? 30;
+                    if(move.Seconds==0) move.Seconds=move.Trials?.GetValueOrDefault("morph")?.Seconds ?? Engine.TrialSeconds(before,"morph");
                     cast=await Shortlist(read,actor,before,move,info,profile);
                 }
                 else if (move.Game=="music")

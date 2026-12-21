@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace MoscoGame.Core;
 
-internal sealed class MusicModule() : ProgressiveModule("music", 30, 12)
+internal sealed class MusicModule() : ProgressiveModule("music", 45, 25)
 {
     public override bool Matches(Card card, string submission) => MatchesTitle(card, submission);
 

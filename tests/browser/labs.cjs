@@ -176,8 +176,11 @@ async function run() {
     await host.getByRole('radio',{name:'Indovina la canzone',exact:true}).check();
     await host.getByText('Uscita audio · Salotto').waitFor();
     const start = button(host,'Avvia la partita');
+    const playback=host.getByLabel(/Autorizzo la riproduzione reale su Echo in simulazione/);
+    assert.ok(await playback.isChecked());
+    await playback.uncheck();
     assert.ok(await start.isDisabled());
-    await host.getByLabel(/Autorizzo la riproduzione reale su Echo in simulazione/).check();
+    await playback.check();
     await start.click();
     await echo.wait('playing');
     await display.locator('.music-stage.listening').waitFor();

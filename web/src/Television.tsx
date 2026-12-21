@@ -1,5 +1,7 @@
+import { TvCountdown, TvPanel, TvTitle, useTvSound, useTvViewport } from './TvDisplay';
+import { useWakeLock } from './WakeLock';
 import { simulated } from './labClient';
-import { ArrowRight, Link2Off, Maximize, Monitor, Radio, RotateCw, Trophy, Volume2, VolumeX, Zap } from 'lucide-react';
+import { ArrowRight, Link2Off, Maximize, Monitor, Radio, RotateCw, Trophy, Zap } from 'lucide-react';
 import { isPreparing } from './Board';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, message, useRoom, type Identity } from './api';
@@ -137,68 +139,50 @@ function PairScreen({ onPair, user, sessionError, onRetry }: {
   );
 }
 
-function FinalSound({ turn, active }: { turn: number; active: boolean }) {
-  const audio = useRef<AudioContext | null>(null);
-  const lastFinal = useRef<number | null>(null);
-  const [enabled, setEnabled] = useState(false);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => () => {
-    void audio.current?.close().catch(() => undefined);
-    audio.current = null;
-  }, []);
-
+function TvHeader({ user, unlink, sound }: {
+  user: Identity | null; unlink: () => void; sound: React.ReactNode;
+}) {
+  const [confirm, setConfirm] = useState(false);
+  const paired = user?.role === 'tv';
+  const wake = useWakeLock(paired && !simulated, true);
+  const [full, setFull] = useState(!!document.fullscreenElement);
   useEffect(() => {
-    if (!active || lastFinal.current === turn) return;
-    // Mark even muted rounds to avoid late or repeated sounds on resume.
-    lastFinal.current = turn;
-    const context = audio.current;
-    if (!enabled || !context || document.hidden) return;
-    if (context.state !== 'running') {
-      setEnabled(false);
-      setFailed(true);
-      return;
-    }
-    const tone = context.createOscillator();
-    const volume = context.createGain();
-    const now = context.currentTime;
-    tone.frequency.setValueAtTime(740, now);
-    volume.gain.setValueAtTime(0, now);
-    volume.gain.linearRampToValueAtTime(0.13, now + 0.015);
-    volume.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
-    tone.connect(volume).connect(context.destination);
-    tone.start(now);
-    tone.stop(now + 0.33);
-  }, [active, turn, enabled]);
-
-  const toggle = async () => {
-    if (enabled) {
-      setEnabled(false);
-      void audio.current?.close().catch(() => undefined);
-      audio.current = null;
-      return;
-    }
+    const changed = () => setFull(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', changed);
+    return () => document.removeEventListener('fullscreenchange', changed);
+  }, []);
+  const fullscreen = async () => {
     try {
-      const context = audio.current ??= new AudioContext();
-      await context.resume();
-      if (audio.current !== context) return;
-      setEnabled(context.state === 'running');
-      setFailed(context.state !== 'running');
-    } catch { setFailed(true); }
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch { /* The browser can decline fullscreen. */ }
   };
-
-  return <button className="button button-outline button-small" aria-pressed={enabled} onClick={toggle}>
-    {enabled ? <Volume2 size={20} aria-hidden="true" /> : <VolumeX size={20} aria-hidden="true" />}
-    {failed ? 'Riprova audio finale' : 'Suono finale'}
-  </button>;
+  return <header className="tv-header">
+    <Wordmark />
+    <div className="button-row tv-actions">
+      {!paired && <span><Monitor aria-hidden="true" size={22} /> Modalità TV</span>}
+      {paired && !simulated && (!wake.supported
+        ? <span className="tv-power" role="status">Standby gestito dal dispositivo</span>
+        : wake.status === 'blocked' && <button className="button button-outline button-small tv-power"
+          onClick={wake.retry}>Evita standby</button>)}
+      {typeof document.documentElement.requestFullscreen === 'function' &&
+        <button className="button button-outline button-small" aria-label="Schermo intero"
+          aria-pressed={full} onClick={fullscreen}><Maximize size={21} aria-hidden="true" /></button>}
+      {paired && sound}
+      {paired && !simulated && <button className="button button-outline button-small" aria-expanded={confirm}
+        onClick={() => setConfirm(!confirm)}>
+        <Link2Off size={20} aria-hidden="true" />{user.persistent ? 'Revoca TV' : 'Scollega TV'}
+      </button>}
+      {confirm && paired && !simulated &&
+        <button className="button button-danger button-small" onClick={unlink}>{user.persistent && !user.roomId ? 'Conferma revoca' : 'Conferma'}</button>}
+    </div>
+  </header>;
 }
 
-function TvRoom({ roomId, unlink, persistent }: { roomId: string; unlink: () => void; persistent?: boolean }) {
+function TvRoom({ roomId, unlink, persistent, beep }: {
+  roomId: string; unlink: () => void; persistent?: boolean; beep: (long: boolean) => void;
+}) {
   const { room, syncedAt, link, error, refresh } = useRoom(roomId, true);
-  const [confirm, setConfirm] = useState(false);
-  const firstFocus = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (!simulated) firstFocus.current?.focus(); }, []);
-
   if (!room) {
     return <main className="tv-empty">
       {link === 'loading' ? <Loading label="Si accende il tabellone…" /> : <>
@@ -213,26 +197,14 @@ function TvRoom({ roomId, unlink, persistent }: { roomId: string; unlink: () => 
 
   return (
     <main className="tv-game">
+      <TvCountdown room={room} syncedAt={syncedAt} live={link === 'connected'} beep={beep} />
       <div className="tv-room-heading">
-        <div><h1>{room.lab && 'Collaudo · '}{room.name}</h1>
-          <span><Radio size={20} aria-hidden="true" />{phaseLabel[room.phase]}{!isPreparing(room) && room.turn > 0 && ` · Giro ${room.round}/${room.rounds}`}</span>
-        </div>
-        <div className="button-row">
-          <FinalSound turn={room.turn} active={!!room.finalPhase && room.phase === 'playing' && link === 'connected'} />
-          {typeof document.documentElement.requestFullscreen === 'function' && <button className="button button-outline button-small"
-            aria-label="Schermo intero" onClick={() => {
-              const action = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
-              void action.catch(() => undefined);
-            }}><Maximize size={21} aria-hidden="true" /></button>}
-          {!simulated && <button ref={firstFocus} className="button button-outline button-small" aria-expanded={confirm} onClick={() => setConfirm(!confirm)}>
-            <Link2Off size={20} aria-hidden="true" />{persistent ? 'Revoca TV' : 'Scollega TV'}
-          </button>}
-          {confirm && <button className="button button-danger button-small" onClick={unlink}>Conferma</button>}
-        </div>
+        <TvTitle title={(room.lab ? 'Collaudo · ' : '') + room.name} />
+        <span><Radio size={20} aria-hidden="true" />{phaseLabel[room.phase]}{!isPreparing(room) && room.turn > 0 && ` · Giro ${room.round}/${room.rounds}`}</span>
       </div>
       {link === 'offline' && <Notice error>Connessione interrotta. Riconnessione in corso…</Notice>}
       <div className="tv-grid">
-        <div className="stack">
+        <TvPanel>
           {room.phase === 'lobby' ? room.code ? <InvitePanel code={room.code} tv /> : <section className="tv-lobby">
             <Trophy aria-hidden="true" size={52} /><h2>{room.lab ? 'Squadre al completo' : <>In attesa<br />delle squadre.</>}</h2><p>La regia darà il via alla prima prova.</p>
           </section> : room.phase === 'finished' ? <Winners room={room} />
@@ -245,25 +217,22 @@ function TvRoom({ roomId, unlink, persistent }: { roomId: string; unlink: () => 
                 {room.game && !games[room.game].public && room.game!=='draw' && room.proposal && <div className="tv-status"><Zap aria-hidden="true" size={22} />
                   {room.proposal.contested ? 'Esito contestato' : room.proposal.value === 'correct' ? 'Successo proposto' : 'Errore proposto'}</div>}
               </>}
-        </div>
-        <aside className="stack">
+        </TvPanel>
+        <TvPanel>
           <Scoreboard room={room} tv />
           {(room.phase !== 'suspended' || room.game === 'music') && <ConsultationPanel room={room} disabled />}
-        </aside>
+        </TvPanel>
       </div>
     </main>
   );
 }
 
-function ReadyScreen({ name, unlink }: { name: string; unlink: () => void }) {
-  const [confirm, setConfirm] = useState(false);
+function ReadyScreen({ name }: { name: string }) {
   return <main className="tv-empty">
     <Monitor size={48} aria-hidden="true" />
     <h1>{name}</h1>
     <h2>TV registrata</h2>
     <p>In partita apri Dispositivi, in collaudo apri TV reale. Scegli Le mie TV → Assegna TV.</p>
-    <button className="button button-outline" aria-expanded={confirm} onClick={() => setConfirm(!confirm)}>Revoca TV</button>
-    {confirm && <button className="button button-danger" onClick={unlink}>Conferma revoca</button>}
   </main>;
 }
 
@@ -272,6 +241,8 @@ export function Television({ user, checking, sessionError, onPair, onLogout, onR
   onPair: (identity: Identity | null) => void; onLogout: () => void; onRetry: () => void;
 }) {
   useRemote();
+  const viewport = useTvViewport();
+  const sound = useTvSound();
   // An owner can assign, release or revoke an idle screen without a session on the TV.
   useEffect(() => {
     if (user?.role !== 'tv' || !user.persistent) return;
@@ -298,11 +269,11 @@ export function Television({ user, checking, sessionError, onPair, onLogout, onR
     return () => { scope.abort(); window.clearTimeout(timer); };
   }, [user, onPair]);
   return (
-    <div className="tv-shell">
-      <header className="tv-header"><Wordmark /><span><Monitor aria-hidden="true" size={22} />Modalità TV</span></header>
+    <div className="tv-shell" ref={viewport}>
+      <TvHeader key={user?.roomId ?? user?.role} user={user} unlink={onLogout} sound={sound.button} />
       {checking ? <main className="tv-empty"><Loading /></main>
-        : user?.role === 'tv' && user.roomId ? <TvRoom key={user.roomId} roomId={user.roomId} unlink={onLogout} persistent={user.persistent} />
-          : user?.role === 'tv' && user.persistent ? <ReadyScreen name={user.name} unlink={onLogout} />
+        : user?.role === 'tv' && user.roomId ? <TvRoom key={user.roomId} roomId={user.roomId} unlink={onLogout} persistent={user.persistent} beep={sound.beep} />
+          : user?.role === 'tv' && user.persistent ? <ReadyScreen name={user.name} />
           : <PairScreen user={user} onPair={onPair} sessionError={sessionError} onRetry={onRetry} />}
       {user?.role === 'tv' && sessionError && <Notice error>{sessionError}</Notice>}
     </div>

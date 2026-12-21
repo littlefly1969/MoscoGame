@@ -110,7 +110,7 @@ public sealed partial class Rooms
         m.MusicPlayer=id;
         m.MusicActivity=Identity.Id();
         m.MusicPosition=0;
-        m.MusicAnchorTicks=(seconds==0 ? m.Timings.Find(t=>t.Game=="music")?.Seconds ?? 30 : seconds)*TimeSpan.TicksPerSecond;
+        m.MusicAnchorTicks=(seconds==0 ? Engine.TrialSeconds(m,"music") : seconds)*TimeSpan.TicksPerSecond;
         return generated;
     }
 
@@ -127,7 +127,9 @@ public sealed partial class Rooms
     // The usual liveness checks continue to apply during musicStart.
     private static int MusicDeadlineSeconds(string phase) => phase switch
     {
-        "musicPause" => 2,
+        // Allow a pending observation and two consistent pause readings.
+        // The listening clock is already frozen. Keep the 2s position guard.
+        "musicPause" => 4,
         "musicStart" => 25,
         _ => 8
     };

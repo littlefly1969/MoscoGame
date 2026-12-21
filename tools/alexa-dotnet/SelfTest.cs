@@ -106,6 +106,7 @@ internal static class SelfTest
         await TestDiscovery(credentials);
         long staleUntil=0;var startPosition=1;
         var startPaused=false;var resumeCalls=0;var failures=0;var stalePause=false;
+        var readings=new Queue<(string state,int position)>();
         var launches=0;var sequenceCalls=0;var commands=0;var exchanges=0;var discovery=0;var paused=false;var seconds=1;
         using var amazon=new Amazon(credentials,jar=>new HttpClient(new Fake(async request=>{
             var uri=request.RequestUri!;
@@ -137,8 +138,9 @@ internal static class SelfTest
                 if(failures>0){failures--;return Reply("{}",HttpStatusCode.ServiceUnavailable);}
                 var wasPaused=paused||stalePause;
                 stalePause=false;
-                return Reply(JsonSerializer.Serialize(new {playerInfo=new {state=wasPaused?"PAUSED":"PLAYING",
-                    provider=new {providerName="Amazon Music"},progress=new {mediaLength=180,mediaProgress=seconds},
+                var (state,position)=readings.TryDequeue(out var next)?next:(wasPaused?"PAUSED":"PLAYING",seconds);
+                return Reply(JsonSerializer.Serialize(new {playerInfo=new {state,
+                    provider=new {providerName="Amazon Music"},progress=new {mediaLength=180,mediaProgress=position},
                     infoText=new {title=Environment.TickCount64<staleUntil?"Last song":"Title",subText1="Artist"},mediaId="song",queueId="queue",volume=new {volume=20}}}));
             }
             var body=J.Parse(await request.Content!.ReadAsStringAsync());
@@ -208,6 +210,13 @@ internal static class SelfTest
         await player.Apply("listen","recovery",song,1000,ct,Confirm);
         stalePause=true;
         await player.Apply("listen","recovery",song,1000,ct,Confirm);
+        readings.Enqueue(("PAUSED",1));
+        readings.Enqueue(("PAUSED",1));
+        await player.Apply("listen","recovery",song,1000,ct,Confirm);
+        readings.Enqueue(("PAUSED",2));
+        readings.Enqueue(("PAUSED",3));
+        await player.Apply("listen","recovery",song,2000,ct,Confirm);
+        Assert(readings.Count==0 && !paused);
         Assert(reads==0 && resumeCalls==1);
         paused=true;seconds=4;
         // A buzz changes the requested phase before the second poll.
@@ -215,6 +224,17 @@ internal static class SelfTest
         Assert(stale==null && resumeCalls==1 && paused);
         await player.Apply("listen","recovery",song,4000,ct,Confirm);
         Assert(resumeCalls==2 && !paused && reads==1 && sequenceCalls==searches+2);
+        // A stale pause before a buzz cannot suppress the explicit command.
+        // A moving playhead must settle before the response clock starts.
+        int sent=commands;
+        readings.Enqueue(("PAUSED",4));
+        readings.Enqueue(("PAUSED",5));
+        seconds=5;
+        Assert((await player.Apply("pause","recovery",song,4000,ct))?.positionMs==5000);
+        Assert(paused && commands==sent+1 && readings.Count==0);
+        readings.Enqueue(("PLAYING",5));
+        await player.Apply("paused","recovery",song,5000,ct);
+        Assert(commands==sent+1);
         await player.ReleaseIdle(ct);
         Console.WriteLine("OK: Echo delayed status, loaded pause, one recovery, stale window and single search.");
         var before=sequenceCalls;

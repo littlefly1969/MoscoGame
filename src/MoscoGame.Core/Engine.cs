@@ -190,6 +190,9 @@ public static partial class Engine
     public static bool CardAvailable(Match match, Card card) =>
         !match.UsedCardIds.Contains(card.Id) && !match.UsedCardKeys.Contains(CardKey(card));
 
+    public static int TrialSeconds(Match match, string game) =>
+        match.Timings.Find(t => t.Game == game)?.Seconds ?? Module(game).Seconds;
+
     private static GameModule Module(string key) => Games.FirstOrDefault(module => module.Key == key)
         ?? throw new InvalidOperationException("Seleziona un gioco valido.");
 

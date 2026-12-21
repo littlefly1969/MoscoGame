@@ -12,7 +12,7 @@ export function defaultsFor(id:Game):TrialRule {
   return {seconds:games[id].seconds,responseSeconds:games[id].response,
     points:id==='words'?1:id==='person'||id==='songClues'?5:3,
     otherPoints:2,passes:3,violation:1,confirm:true,opponents:true,declining:true,
-    partialCredit:false,spoken:false,paper:'choose',pace:100,sequential:false,phones:true};
+    partialCredit:false,spoken:false,paper:id==='draw'?'paper':'choose',pace:id==='sketch'?125:100,sequential:false,phones:true};
 }
 
 export function TrialEditor({id,rule:r,change,policies,update,reset}:{

@@ -110,7 +110,7 @@ public sealed partial class Rooms
         m.MusicPlayer=id;
         m.MusicActivity=Identity.Id();
         m.MusicPosition=0;
-        m.MusicAnchorTicks=(seconds==0 ? m.Timings.Find(t=>t.Game=="music")?.Seconds ?? 30 : seconds)*TimeSpan.TicksPerSecond;
+        m.MusicAnchorTicks=(seconds==0 ? Engine.TrialSeconds(m,"music") : seconds)*TimeSpan.TicksPerSecond;
         return generated;
     }
 

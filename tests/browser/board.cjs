@@ -47,13 +47,32 @@ async function run(dynamic) {
     await button(host,'Deseleziona tutte').click();
     await host.getByRole('checkbox',{name:'Domande',exact:true}).check();
     assert.equal(await host.getByLabel('Fonte · Domande').inputValue(),'deck');
+    assert.equal(await host.getByLabel('Durata (s)').inputValue(),'30');
+    assert.equal(await host.getByLabel('Risposta (s)').inputValue(),'25');
+    assert.equal(await host.getByLabel('Finale (s)').inputValue(),'10');
     await host.getByLabel('Difficoltà · Domande').selectOption('5');
     await host.getByLabel('Durata (s)').fill('35');
     await host.getByLabel('Modalità di gioco').selectOption('manual');
     assert.equal(await host.getByLabel('Durata (s)').inputValue(),'35');
-    await host.getByRole('radio',{name:'Indovina la canzone dagli indizi',exact:true}).check();
-    assert.equal(await host.getByLabel('Lettore audio').count(),0);
-    assert.equal(await host.getByLabel('Durata (s)').inputValue(),'50');
+    if (!dynamic) {
+      for (const [game,seconds,buzz] of [
+        ['words',60,false],['draw',60,false],['sketch',45,true],['morph',45,true],
+        ['lips',45,false],['discover',60,true],['guillotine',60,true],['mime',60,false],
+        ['person',60,true],['order',30,false],['songClues',60,true],['music',45,true],
+      ]) {
+        await host.locator('input[name="game"][value="'+game+'"]').check();
+        const duration=host.getByLabel(game==='morph'?'Fotogrammi (s)':'Durata (s)');
+        assert.equal(await duration.inputValue(),String(seconds),game);
+        if (buzz) {
+          assert.equal(await host.getByLabel('Risposta (s)').inputValue(),'25',game);
+          assert.equal(await host.getByLabel('Finale (s)').inputValue(),'10',game);
+        }
+        if (game==='words') assert.equal(await host.getByLabel('Salti per turno · Parole vietate').inputValue(),'3');
+        if (game==='draw') assert.equal(await host.getByRole('combobox',{name:'Supporto',exact:true}).inputValue(),'paper');
+        if (game==='sketch') assert.equal(await host.getByLabel('Velocità di rivelazione').inputValue(),'125');
+        if (game==='songClues') assert.equal(await host.getByLabel('Telecomando Echo').count(),0);
+      }
+    }
     await host.getByRole('radio',{name:'Domande',exact:true}).check();
     assert.equal(await host.getByLabel('Difficoltà · Domande').inputValue(),'5');
     await host.getByLabel('Modalità di gioco').selectOption('board');

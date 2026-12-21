@@ -1,7 +1,8 @@
 namespace MoscoGame.Core;
 
-internal sealed class SketchModule() : ProgressiveModule("sketch",30,10)
+internal sealed class SketchModule() : ProgressiveModule("sketch",SketchModule.DefaultSeconds,25)
 {
+    public const int DefaultSeconds = 45;
     public override IReadOnlyList<VisibilityRule> Visibility => [..base.Visibility,Rule("drawing","all")];
 }
 

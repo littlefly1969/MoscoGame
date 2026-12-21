@@ -69,13 +69,13 @@ internal abstract class TeamClueModule(string key, int seconds, string reason) :
     }
 }
 
-internal sealed class DrawModule() : TeamClueModule("draw", 90, "Disegno indovinato")
+internal sealed class DrawModule() : TeamClueModule("draw", 60, "Disegno indovinato")
 {
     public override bool CanCredit(Match match) => !match.TimedOut;
     public override IReadOnlyList<VisibilityRule> Visibility => [.. base.Visibility, Rule("drawing", "all")];
 }
 
-internal sealed class LipsModule() : TeamClueModule("lips", 60, "Frase indovinata") { }
+internal sealed class LipsModule() : TeamClueModule("lips", 45, "Frase indovinata") { }
 
 internal abstract class ProgressiveModule(string key, int seconds, int responseSeconds) : GameModule(key, seconds, responseSeconds)
 {
@@ -115,14 +115,14 @@ internal abstract class ProgressiveModule(string key, int seconds, int responseS
     }
 }
 
-internal sealed class QuizModule() : ProgressiveModule("quiz", 30, 12) { }
+internal sealed class QuizModule() : ProgressiveModule("quiz", 30, 25) { }
 
-internal sealed class MorphModule() : ProgressiveModule("morph", 30, 8)
+internal sealed class MorphModule() : ProgressiveModule("morph", 45, 25)
 {
     public override IReadOnlyList<VisibilityRule> Visibility => [.. base.Visibility, Rule("frame", "all")];
 }
 
-internal sealed class DiscoverModule() : ProgressiveModule("discover", 60, 20)
+internal sealed class DiscoverModule() : ProgressiveModule("discover", 60, 25)
 {
     public override bool Matches(Card card, string submission) => AnswerMatching.Exact(submission, card.Answer);
 

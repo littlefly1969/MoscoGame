@@ -7,7 +7,7 @@ La TV mostra la prova. Il telecomando Echo dell’organizzatore riproduce la mus
 1. Apri **Regia → Le mie risorse → Telecomando Echo**. Se il telecomando è già associato, mantieni il collegamento. Per una nuova installazione segui la [configurazione sul server](../tools/alexa/SERVER.md).
 2. Controlla l’uscita. Con **Cambia uscita** puoi scegliere e confermare un Echo o un gruppo online. Nel caso di un gruppo il suono raggiunge tutti i suoi altoparlanti. L’assegnazione della partita serve solo alle risposte vocali con la Skill Alexa.
 3. Associa la TV e tienila aperta. In regia manuale o nel tabellone scegli **Indovina la canzone**. Se hai un solo telecomando disponibile la regia lo seleziona. Se ne hai più di uno, scegli quello da usare.
-4. Scegli la fonte e la difficoltà. Controlla volume e uscita, poi autorizza la riproduzione e avvia la partita.
+4. Scegli la fonte e la difficoltà. La riproduzione è preselezionata e puoi togliere la spunta per bloccare l’avvio. Con **AI dinamica** devi autorizzare separatamente l’invio a ChatGPT dei titoli e degli artisti già giocati. Controlla volume e uscita prima di avviare la partita. La prova prevede 45 secondi di ascolto e 25 secondi per rispondere.
 
 ## Preparare le schede
 
@@ -37,4 +37,4 @@ In caso di errore o disconnessione controlla l’audio direttamente su Echo, fer
 
 ## Musica in simulazione
 
-Tieni aperta una TV simulata oppure collega il televisore con **TV reale** nel pannello del collaudo. Seleziona un telecomando libero e spunta **Autorizzo la riproduzione reale su Echo in simulazione**. Solo la regia può autorizzare l’avvio. Anche in simulazione la musica si sente davvero sull’uscita selezionata e la generazione può usare il piano ChatGPT.
+Tieni aperta una TV simulata oppure collega il televisore con **TV reale** nel pannello del collaudo. Seleziona un telecomando libero. La casella **Autorizzo la riproduzione reale su Echo in simulazione** è già selezionata. Solo la regia può avviare la prova. Anche in simulazione la musica si sente davvero sull’uscita selezionata e la generazione può usare il piano ChatGPT.

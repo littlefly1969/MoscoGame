@@ -91,6 +91,12 @@ async function run() {
       assert.deepEqual(await p.locator('.forbidden li').allInnerTexts(),forbidden);
     }
     await guesser.locator('.word-clock [role=timer]').waitFor();
+    await button(guesser,'Menu partita').click();
+    const menu=guesser.getByRole('dialog',{name:'Opzioni partita'});
+    await menu.getByText('Regole · Parole vietate',{exact:true}).click();
+    await menu.getByText(/compagni rispondono a voce.*Indovinato/).waitFor();
+    await menu.getByText(/solo i capisquadra vedono la carta/).waitFor();
+    await button(guesser,'Chiudi menu').click();
     assert.equal(await guesser.locator('.word-card, .word-console').count(),0);
     assert.equal(await button(spectator,'Sbagliato').count(),0);
     for(const p of [guesser,speaker,judge,spectator]) assert.equal(await p.getByLabel('Soluzione',{exact:true}).count(),0);

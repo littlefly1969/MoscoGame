@@ -124,16 +124,22 @@ export function PhoneBar({room,children,logout,back,connected,wakeWarning}: {
           : team?.officialId===room.viewerId ? 'Telefono ufficiale' : room.isOwner ? 'Organizzatore' : 'Giocatore'}</p>
         {room.game && <details className="sheet"><summary>Regole · {games[room.game].title}</summary>
           <p>{games[room.game].direction}. {games[room.game].description}</p>
-          {!games[room.game].public && <p>{room.turnMode==='team' ? 'La squadra sceglie chi gioca.' : 'Gioca la persona indicata.'}{' '}
-            {organizer ? 'Chi gioca usa il telefono della regia.' : room.turnMode==='team' ? 'Chi gioca usa il telefono ufficiale.'
-              : 'Chi non ha un telefono usa quello ufficiale della squadra.'} La carta e il tempo partono con «Avvia».</p>}
           {organizer && <p>La regia registra le decisioni per conto di ogni squadra.</p>}
-          <p>{room.game === 'draw' ? 'Rispondete a voce. Premete «Risposto» entro il tempo. Basta la conferma di una squadra avversaria. Se rifiuta, la prova riprende con il tempo rimasto.' :
-            room.game === 'words' ? 'Rispondete a voce. Chi descrive preme «Superata» o «Salta». Gli avversari vedono la carta, confermano o segnalano un errore.' :
-            room.simultaneous ? 'Ogni squadra conferma un solo ordine.' :
-            games[room.game].public ? (organizer ? 'La regia prenota e scrive la risposta.' : 'Prenota e invia la risposta dal telefono ufficiale.')+
-              ' Il gioco verifica la risposta. Se sbagli o finisce il tempo per scrivere, la prova riprende automaticamente.' :
-              'Tieni nascosto lo schermo. Prima di restituire il telefono, premi «Nascondi». '+(organizer?'La regia invia la soluzione.':'La squadra invia la soluzione dal telefono ufficiale.')}</p>
+          {!games[room.game].public ? <>
+            <p>{room.turnMode==='team'
+              ? 'Scegliete chi gioca e passategli il telefono '+(organizer?'della regia.':'ufficiale della squadra.')
+              : 'Chi è di turno dà il via dal proprio telefono. Se non ne ha uno, usa quello '+(organizer?'della regia.':'ufficiale della squadra.')}
+              {' '}Tenete la carta nascosta. I compagni rispondono a voce. Chi esegue la prova preme «Indovinato» quando sente la risposta giusta.</p>
+            {room.game==='words' && <p>
+              {room.trial?.opponents===false ? 'Nessun avversario vede la carta.' : room.trial?.allOpponents
+                ? 'Tutti gli avversari vedono la carta.' : 'Tra gli avversari solo i capisquadra vedono la carta.'}
+              {' '}I capisquadra avversari possono segnalare un errore.</p>}
+            {room.trial?.confirm!==false && <p>{room.game==='words'
+              ? 'Per assegnare il punto basta una conferma avversaria.'
+              : 'I capisquadra avversari vedono la soluzione al momento del verdetto. Basta una conferma. Se rifiutano, la prova riprende con il tempo rimasto.'}</p>}
+          </> : <p>{room.simultaneous ? 'Ogni squadra conferma un solo ordine.' :
+            (organizer ? 'La regia prenota e invia la risposta.' : 'Prenota e invia la risposta dal telefono ufficiale.')+
+              ' Il gioco verifica la risposta. Dopo un errore o alla scadenza del tempo di risposta la prova riprende automaticamente.'}</p>}
         </details>}
         <label className="check-label"><input type="checkbox" checked={large} onChange={e=>setLarge(e.target.checked)} />Testo più grande</label>
         {children}

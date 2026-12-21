@@ -10,7 +10,9 @@ public static partial class Engine
         var controller = Controller(match);
         var phase = VisiblePhase(match);
         var remainingTotal = CurrentTotal(match, now);
-        var concealed = BetweenTurns(phase) || phase == "teamReady";
+        // A host can end the match before confirming a manually selected card.
+        var concealed = BetweenTurns(phase) || phase == "teamReady" ||
+            match.Phase=="finished" && match.RoundOutcome.Length==0;
         var liveOwner = actorId == match.OwnerId && phase != "closed";
         var guessing = match.Game == "words" && phase != "closed" && teamId == match.CurrentTeamId
             && teamId.Length > 0 && actorId != controller && !(liveOwner && match.ControlMode=="organizer");

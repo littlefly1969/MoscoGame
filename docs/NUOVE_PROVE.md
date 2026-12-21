@@ -7,7 +7,7 @@ Il browser TV (/tv, inclusi Fire TV / Silk) usa esclusivamente la proiezione aut
 | Prova | Durata iniziale | Fonte in partita | Regola |
 |---|---:|---|---|
 | Ghigliottina | 60 s | Mazzo o AI dinamica | 5 indizi, prenotazione, punteggi e penalità pubbliche |
-| Mimo | 60 s | Mazzo o AI dinamica | 2 persone minime nella squadra di turno, soggetto privato, +3 |
+| Mimo | 60 s | Mazzo o AI dinamica | Soggetto privato, risposta a voce, +3. Due presenti per squadra con formazione definita |
 | Indovina chi sono | 50 s | Mazzo, AI dinamica o schede canzoni | 5 indizi. Il punteggio è 6 meno il numero di indizi visibili alla prenotazione |
 | Metti in ordine | 45 s | Mazzo o AI dinamica | Una permutazione per ufficiale. +3 per ogni ordine esatto, nessun vantaggio di velocità |
 

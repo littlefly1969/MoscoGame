@@ -2268,6 +2268,12 @@ static void PartyRounds()
 
 static void ManualStart()
 {
+    var abandoned=new TestRoom();
+    abandoned.Apply("owner",new Move { Type="start",Game="quiz",StartCountdown=3 },0);
+    abandoned.Send("owner","finish",1);
+    True(abandoned.View("tv",1).Card==null);
+    True(abandoned.View("p0",1).Card==null);
+
     var room=new TestRoom();
     room.Apply("owner",new Move { Type="start",Game="quiz",StartCountdown=3,ScoreTarget=3 },0);
     Equal("manualReady",room.Match.Phase);

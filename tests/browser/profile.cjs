@@ -135,6 +135,7 @@ async function profile() {
     const picker = start.getByLabel('Telecomando Echo');
     assert.equal(await picker.locator('option[value="pending"]').count(),0);
     assert.ok(await picker.locator('option[value="second"]').isDisabled());
+    await start.getByText('Profilo AI della partita',{exact:true}).click();
     await difficulty(start).selectOption({label:'Tutte'});
     await difficulty(start).selectOption('1');
     assert.ok(await button(host,'Avvia la partita').isDisabled());
@@ -157,6 +158,7 @@ async function profile() {
     await start.locator('input[value="quiz"]').check();
     await host.unroute('**/api/echo');
     await selectSource(start).selectOption('generate');
+    await start.getByText('Profilo AI della partita',{exact:true}).click();
     assert.equal(await audience(start).inputValue(), family);
     assert.equal(await difficulty(start).inputValue(), '1');
     assert.equal(await start.getByLabel('Usa il catalogo se ChatGPT non risponde').count(), 0);
@@ -164,6 +166,7 @@ async function profile() {
     await start.getByText(guidance, { exact: true }).waitFor();
     await difficulty(start).selectOption('3');
     await topic(start).fill(customTopic);
+    await start.getByText('Personalizza le indicazioni AI',{exact:true}).click();
     await start.getByLabel('Istruzioni · Domande').fill(turnGuidance);
     async function attempt(card) {
       await connector.poll();
@@ -196,14 +199,16 @@ async function profile() {
     assert.equal(owner.generationProfile.difficulty, 3);
     assert.equal(owner.generationProfile.adultsOnly, false);
     assert.equal(owner.generationProfile.explicitContent, false);
-    assert.equal(owner.card.prompt,generated.prompt);
+    assert.equal(owner.phase,'manualReady');
+    assert.equal(owner.card,null);
+    await button(host, 'Avvia prova').click();
     await host.locator('.gen-result').getByText(/ChatGPT/).first().waitFor();
     await button(phone, 'Prenota').waitFor();
     await tv.getByText(/In gioco/).first().waitFor();
     for (const actor of [phone, tv]) {
       const room = await actor.evaluate(async id => (await fetch('/api/rooms/' + id)).json(), owner.id);
       assert.equal(room.phase, 'playing');
-      assert.equal(room.card.prompt, owner.card.prompt);
+      assert.equal(room.card.prompt, generated.prompt);
       assert.ok(!('generationProfile' in room) && !('generationResult' in room));
       assert.ok(!JSON.stringify(room).includes(marker));
       assert.ok(!(await actor.locator('body').innerText()).includes(marker));
@@ -217,6 +222,7 @@ async function profile() {
     await host.reload();
     await button(host, 'Avvia la prova').waitFor();
     assert.equal(await selectSource(start).inputValue(), 'generate');
+    await start.getByText('Profilo AI della partita',{exact:true}).click();
     assert.equal(await topic(start).inputValue(), customTopic);
     assert.equal(await difficulty(start).inputValue(), '3');
     assert.equal(await audience(start).inputValue(), family);

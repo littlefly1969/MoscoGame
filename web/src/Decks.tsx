@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ListOrdered, ArrowLeft, ArrowRight, BookOpenCheck, CirclePlus, FolderOpen, LayoutGrid,
+import { ListOrdered, ArrowLeft, ArrowRight, CirclePlus, FolderOpen, LayoutGrid,
   RefreshCw, Settings2, ArrowLeftRight, UsersRound, Search } from 'lucide-react';
 import { api, message, type Game } from './api';
 import { Loading, Notice } from './ui';
@@ -11,6 +11,7 @@ import { PreparationArchive } from './PreparationArchive';
 import { CardLibrary } from './CardLibrary';
 import { GameOptions, gameIds, isCharacter } from './GameOptions';
 import { DeckManager, origins } from './DeckManager';
+import { ApproveReady } from './ApproveReady';
 import { GenerationQueue } from './GenerationQueue';
 import './decks.css';
 
@@ -22,13 +23,12 @@ const sections=[
   ['overview','Panoramica',LayoutGrid],
   ['generate','Generazione',CirclePlus],
   ['queue','Coda di generazione',ListOrdered],
-  ['review','Revisione',BookOpenCheck],
   ['manage','Gestione mazzi',FolderOpen],
   ['import','Importa ed esporta',ArrowLeftRight],
   ['people','Personaggi',UsersRound],
   ['ai','Configurazione AI',Settings2]
 ] as const;
-type Page=typeof sections[number][0];
+type Page=typeof sections[number][0]|'review';
 type Go=(page:Page,game?:Game,card?:string)=>void;
 const chip='button button-outline button-small';
 const gamePage=(page:Page)=>page==='manage'||page==='generate'||page==='review';
@@ -46,7 +46,7 @@ const subheading:Partial<Record<Game,string>>={
   music:'L’archivio contiene le schede dei brani. Per ascoltarli serve un telecomando Echo.'
 };
 
-function Overview({data,go}:{data:Summary[];go:Go}) {
+function Overview({data,go,refresh}:{data:Summary[];go:Go;refresh:()=>void}) {
   const [query,setQuery]=useState('');
   const [filter,setFilter]=useState('all');
   const term=query.toLocaleLowerCase('it').trim();
@@ -62,6 +62,7 @@ function Overview({data,go}:{data:Summary[];go:Go}) {
       <div><strong>{totals('draft')}</strong><span>Da approvare</span></div>
       <div><strong>{totals('pending')}</strong><span>Da preparare</span></div>
     </div>
+    <ApproveReady version={totals('draft')} refresh={refresh}/>
     <div className="deck-search">
       <label><span><Search size={16}/> Cerca gioco o mazzo</span>
         <input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Es. Domande, cinema…"/></label>
@@ -79,6 +80,7 @@ function Overview({data,go}:{data:Summary[];go:Go}) {
         const title=game==='person'?'Personaggi · Indovina chi sono e Morphing':games[game].title;
         const shared=row.decks.reduce((n,d)=>n+(d.shared?d.count:0),0);
         const first=game==='person' && (!draft || row.peopleDraft)?'people':draft?'review':'generate';
+        const action=first==='people'?'Personaggi':draft?'Rivedi carte':'Prepara';
         return <li key={game}>
           <div className="deck-game-title">
             <span className={'deck-icon tile-'+color}><Icon aria-hidden="true" size={23}/></span>
@@ -96,8 +98,8 @@ function Overview({data,go}:{data:Summary[];go:Go}) {
             {paused && <strong>In pausa</strong>}
           </div>
           <div className="deck-buttons">
-            <button type="button" className={chip} aria-label={(first==='people'?'Personaggi':draft?'Revisione':'Prepara')+' · '+title}
-              onClick={()=>go(first,game)}>{first==='people'?'Personaggi':draft?'Revisione':'Prepara'}</button>
+            <button type="button" className={chip} aria-label={action+' · '+title}
+              onClick={()=>go(first,game)}>{action}</button>
             <button type="button" className="button button-plain button-small" aria-label={'Mazzi · '+title}
               onClick={()=>go('manage',game)}>Mazzi <ArrowRight size={16}/></button>
           </div>
@@ -132,7 +134,7 @@ export function Decks({navigate,url}:{navigate:(to:string)=>void;url:URL}) {
   const initialPage=gameIds.includes(path)?'manage':'overview';
   const page:Page=view==='activity'?'queue':view==='songs'?
     (url.searchParams.has('card')||url.searchParams.has('batch')?'review':'generate'):
-    view==='generate' && isCharacter(game)?'people':sections.find(([key])=>key===view)?.[0]??initialPage;
+    view==='review'?'review':view==='generate' && isCharacter(game)?'people':sections.find(([key])=>key===view)?.[0]??initialPage;
   const initialBatch=url.searchParams.get('batch')??'';
   const initialCard=url.searchParams.get('card')??'';
   const [data,setData]=useState<Summary[]>();
@@ -150,7 +152,7 @@ export function Decks({navigate,url}:{navigate:(to:string)=>void;url:URL}) {
   // Sidebar navigation always opens the general generator, even from an
   // old character URL. A specific "Prepara carte" action opens photo review.
   const section=(key:Page)=>go(key,key==='generate' && isCharacter(game)?'quiz':undefined);
-  const tracks=page==='overview'||gamePage(page);
+  const tracks=page==='overview'||page==='manage';
   useEffect(()=>{
     if(!tracks) return;
     const c=new AbortController();
@@ -167,7 +169,8 @@ export function Decks({navigate,url}:{navigate:(to:string)=>void;url:URL}) {
     return ()=>{c.abort();window.clearTimeout(timer);};
   },[page,game,tracks,revision]);
   const current=data?.find(d=>d.game===game);
-  const heading=sections.find(([value])=>value===page)![1];
+  const navigation=page==='review'?'generate':page;
+  const heading=sections.find(([value])=>value===navigation)![1];
   return <main className="container deck-page">
     <div className="deck-heading">
       <div><button className="button button-plain button-small" onClick={()=>navigate('/regia')}>
@@ -178,31 +181,29 @@ export function Decks({navigate,url}:{navigate:(to:string)=>void;url:URL}) {
     <div className="deck-layout">
       <nav className="deck-nav" aria-label="Carte e archivi">
         <label className="deck-mobile-menu">Sezione
-          <select value={page} onChange={e=>section(e.target.value as Page)}>
+          <select value={navigation} onChange={e=>section(e.target.value as Page)}>
             {sections.map(([key,title])=><option key={key} value={key}>{title}</option>)}
           </select>
         </label>
         <div className="deck-links">
           {sections.map(([key,title,Icon])=><button type="button" key={key}
-            aria-current={page===key?'page':undefined} onClick={()=>section(key)}>
+            aria-current={navigation===key?'page':undefined} onClick={()=>section(key)}>
             <Icon size={18} aria-hidden="true"/>{title}
           </button>)}
         </div>
       </nav>
       <div className="sheet stack deck-content">
         <div className="section-heading">
-          <h2>{heading}</h2>
+          <h2 className={navigation==='generate'?'generation-title':undefined}>{heading}</h2>
           {gamePage(page) && <label className="deck-game-picker"><span className="visually-hidden">Gioco</span>
             <select value={game} onChange={e=>go(page,e.target.value as Game)}><GameOptions generation={page==='generate'} review={page==='review'}/></select>
           </label>}
         </div>
         {tracks && error && <Notice error>{error}</Notice>}
-        {page==='overview' && (data?<Overview data={data} go={go}/>:!error && <Loading/>)}
+        {page==='overview' && (data?<Overview data={data} go={go} refresh={refresh}/>:!error && <Loading/>)}
         {page==='queue' && <GenerationQueue key={initialBatch} initialBatch={initialBatch} generate={id=>go('generate',id)}/>}
         {gamePage(page) && <>
-          {page==='generate' && <p className="hint">Per Indovina chi sono e Morphing usa <button type="button" className={chip}
-            onClick={()=>go('generate','morph')}>Personaggi con foto</button></p>}
-          <div className="deck-context">
+          {page==='manage'?<div className="deck-context">
             <p>{subheading[game]??games[game].description}</p>
             {current && <small>{current.approved} {available(current.approved)} · {current.draft} da approvare · {current.pending} da preparare</small>}
             {current && current.decks.length>0 && <details className="deck-inventory">
@@ -215,11 +216,14 @@ export function Decks({navigate,url}:{navigate:(to:string)=>void;url:URL}) {
               Bozze dei lotti dei personaggi con foto · {current.peopleDraft}
             </small>}
             <div className="button-row">
-              {page!=='generate' && <button className={chip} onClick={()=>go('generate')}>Prepara carte</button>}
-              {page!=='review' && <button className={chip} onClick={()=>go(isCharacter(game)?'people':'review')}>Rivedi carte</button>}
-              {page!=='manage' && <button className={chip} onClick={()=>go('manage')}>Gestisci mazzi</button>}
+              <button className={chip} onClick={()=>go('generate')}>Prepara carte</button>
+              <button className={chip} onClick={()=>go(isCharacter(game)?'people':'review')}>Rivedi carte</button>
             </div>
-          </div>
+          </div>:<div className="button-row deck-shortcuts">
+            {page==='generate' && <button type="button" className={chip}
+              onClick={()=>go('generate','morph')}>Personaggi con foto</button>}
+            <button className={chip} onClick={()=>go('manage')}>Gestisci mazzi</button>
+          </div>}
           {page==='manage'?<DeckManager game={game} key={game} changed={refresh} review={(origin,id)=>
             go(origin==='people'?'people':'review',game,id)}/>:
             <Prepare verifySongs={game==='music' && url.searchParams.get('amazon')==='pending'} key={game+page+initialCard+initialBatch} initialBatch={initialBatch} game={game} review={page==='review'} changed={refresh} go={go}

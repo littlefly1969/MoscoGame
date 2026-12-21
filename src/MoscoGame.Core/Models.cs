@@ -2,6 +2,8 @@ namespace MoscoGame.Core;
 
 public sealed class Card
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool MusicSubstituted { get; set; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ArchiveSongId { get; set; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -30,6 +32,8 @@ public sealed class Team
 public sealed class Member
 {
     public bool Offline { get; set; }
+    // Independent of whether the player has a phone. Skips future rotations only.
+    public bool Absent { get; set; }
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string TeamId { get; set; } = "";
@@ -40,6 +44,10 @@ public sealed record RejectedAnswer(string TeamId,int WindowNumber,int Points,st
 
 public sealed class Match
 {
+    // Zero retains the old protocol for saved matches and clients predating single-action starts.
+    public int StartCountdown { get; set; }
+    public DateTimeOffset? ManualDue { get; set; }
+    public DateTimeOffset? WinnersAt { get; set; }
     public long? CardStartedTicks { get; set; }
     public List<CardSample> CardSamples { get; set; } = [];
     public bool SamplesRecorded { get; set; }
@@ -49,6 +57,7 @@ public sealed class Match
     public TrialRule? ActiveTrial => Trials.GetValueOrDefault(Game);
     public RejectedAnswer? LastError { get; set; }
     public List<string> PerformerHistory { get; set; } = [];
+    public BoardSettings? BoardSettings { get; set; }
     public BoardState? Board { get; set; }
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
@@ -59,9 +68,12 @@ public sealed class Match
     public List<Team> Teams { get; set; } = [];
     public List<Member> Members { get; set; } = [];
     public int Rounds { get; set; } = 3;
+    // Missing in existing saves. Zero keeps the fixed number of rounds.
+    public int ScoreTarget { get; set; }
     public int Turn { get; set; }
     public string CurrentTeamId { get; set; } = "";
     public string ControlMode { get; set; } = "officials";
+    // Legacy rooms without a setting used fixed rosters. Create sets the new default.
     public string TurnMode { get; set; } = "auto";
     public string ExecutorId { get; set; } = "";
     public string AnswerTeamId { get; set; } = "";
@@ -120,10 +132,11 @@ public sealed class Match
 public sealed record TrialRule(int Seconds, int ResponseSeconds, int Points, int OtherPoints=2,
     int Passes=3, int Violation=1, bool Confirm=true, bool Opponents=true, bool Declining=true,
     bool PartialCredit=false, bool Spoken=false, string Paper="choose", int Pace=100,
-    bool Sequential=false, bool Phones=true);
+    bool Sequential=false, bool Phones=true, bool AllOpponents=false);
 
 public sealed class Move
 {
+    public int StartCountdown { get; set; }
     public Guid? PerformerKey { get; set; }
     public Dictionary<string,TrialRule>? Trials { get; set; }
     public BoardOptions? Board { get; set; }
@@ -139,6 +152,7 @@ public sealed class Move
     public int ResponseSeconds { get; set; }
     public bool Skip { get; set; }
     public int Rounds { get; set; }
+    public int ScoreTarget { get; set; }
     public int? Passes { get; set; }
     public List<VisibilityRule> Rules { get; set; } = [];
 }
@@ -201,6 +215,10 @@ public sealed class ScoreMove
 
 public sealed class RoomView
 {
+    public int? CountdownMs { get; set; }
+    public int? RevealMs { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool MusicSubstituted { get; set; }
     public string CorrectionTeamId { get; set; } = "";
     public Dictionary<string,List<string>> TeamActions { get; set; } = [];
     public string ControllerId { get; set; } = "";
@@ -242,6 +260,7 @@ public sealed class RoomView
     public int Turn { get; set; }
     public int Round { get; set; }
     public int Rounds { get; set; }
+    public int ScoreTarget { get; set; }
     public List<ScoreMove> Moves { get; set; } = [];
     public List<string> Winners { get; set; } = [];
     public string RoundOutcome { get; set; } = "";

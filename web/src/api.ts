@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 export type Game = 'quiz' | 'words' | 'draw' | 'sketch' | 'morph' | 'lips' | 'discover' | 'music' | 'guillotine' | 'mime' | 'person' | 'songClues' | 'order';
 export type TrialRule = {
   seconds:number; responseSeconds:number; points:number; otherPoints:number; passes:number;
-  violation:number; confirm:boolean; opponents:boolean; declining:boolean; partialCredit:boolean;
+  violation:number; confirm:boolean; opponents:boolean; allOpponents?:boolean; declining:boolean; partialCredit:boolean;
   spoken:boolean; paper:string; pace:number; sequential:boolean; phones:boolean;
 };
 export type Trials = Partial<Record<Game,TrialRule>>;
@@ -15,18 +15,18 @@ export type BoardOptions = {
 };
 export type Board = { readyTeamIds: string[]; options: BoardOptions; history: { turn: number; teamId: string; game: Game; executorId: string; forcedBy?: string|null; missingTeams?: string[]|null }[];
   delayMs: number | null; notice: string };
-export type Phase = 'preparing' | 'boardReady' | 'countdown' | 'boardBlocked' | 'teamReady' | 'lobby' | 'playing' | 'answering' | 'feedback' | 'verdict' | 'ready' | 'paused'
+export type Phase = 'manualReady' | 'manualCountdown' | 'preparing' | 'boardReady' | 'countdown' | 'boardBlocked' | 'teamReady' | 'lobby' | 'playing' | 'answering' | 'feedback' | 'verdict' | 'ready' | 'paused'
   | 'pauseVote' | 'finished' | 'suspended' | 'roundEnd' | 'musicStart' | 'musicResume' | 'musicPause';
 export type Point = number[];
 export type Stroke = Point[];
 export type Action = 'correctLast' | 'board' | 'changeExecutor' | 'confirmReady' | 'forceReady' | 'retryBoard' | 'team' | 'join' | 'official' | 'start' | 'buzz' | 'submit' | 'propose'
   | 'accept' | 'reject' | 'cancel' | 'yes' | 'no' | 'pause' | 'resume' | 'suspend' | 'restore'
   | 'finish' | 'stroke' | 'clear' | 'undo' | 'pass' | 'withdraw' | 'visibility' | 'repeat' | 'beginTeam' | 'answered'
-  | 'turnMode' | 'controlMode' | 'addPlayer' | 'removePlayer';
+  | 'turnMode' | 'controlMode' | 'addPlayer' | 'removePlayer' | 'availability';
 export type RoomSummary = { lab?: boolean; id: string; name: string; phase: Phase; revision: number; ownerId: string };
 export type Identity = { id: string; name: string; role: 'user' | 'tv' | 'guest'; canInvite?: boolean; persistent?: boolean; roomId?: string };
 export type Team = { id: string; name: string; officialId: string; score: number };
-export type Member = { id: string; name: string; teamId: string; offline: boolean };
+export type Member = { id: string; name: string; teamId: string; offline: boolean; absent: boolean };
 export type Card = { id: string; game: Game; prompt: string; answer: string; forbidden: string[]; items?: string[]; variants?: string[]; explanation?: string };
 export type Sketch = { durationMs:number; elapsedMs:number; steps:number; lines:number[][] };
 export type SketchFilter = {scope:string; category:string; difficulty:number; audience:string};
@@ -88,6 +88,7 @@ export type Move = {
   seconds?: number;
   responseSeconds?: number;
   rounds?: number;
+  scoreTarget?: number;
   skip?: boolean;
   policies?: GamePolicies;
   sketchFilter?: SketchFilter;
@@ -102,7 +103,11 @@ export type Move = {
 
 export type RoomView = RoomSummary & {
   trial?:TrialRule; trialSettings?:Trials; sourceSettings?:RoundSources;
+  boardSettings?: Pick<BoardOptions,'interval'|'countdown'|'confirmation'|'variety'>;
   voiceAvailable?: boolean;
+  countdownMs?: number | null;
+  revealMs?: number | null;
+  musicSubstituted?: boolean;
   turnMode: 'auto' | 'team';
   controlMode: 'officials' | 'organizer';
   correctionTeamId: string;
@@ -119,8 +124,8 @@ export type RoomView = RoomSummary & {
   windowNumber: number; eligibleTeamIds: string[];
   simultaneous?: boolean; hasSubmitted?: boolean; submittedCount?: number;
   simultaneousResults?: { teamId: string; submitted: boolean; correct: boolean }[]; remainingMs: number; responseRemainingMs: number;
-  wordPasses: number; remainingPasses: number; turn: number; round: number; rounds: number; moves: ScoreMove[];
-  roundOutcome?: 'correct' | 'wrong' | 'timeout' | 'cancelled' | ''; winners: string[]; actions: Action[]; card: CardView | null; lastCard: CardView | null;
+  wordPasses: number; remainingPasses: number; turn: number; round: number; rounds: number; scoreTarget: number; moves: ScoreMove[];
+  roundOutcome?: 'correct' | 'wrong' | 'timeout' | 'timeLimit' | 'deckExhausted' | 'cancelled' | ''; winners: string[]; actions: Action[]; card: CardView | null; lastCard: CardView | null;
   strokes: Stroke[]; submission: string; timedOut: boolean; answerMatches: boolean | null;
   canProposeCorrect: boolean; proposal: Verdict | null; pauseVote: Vote | null; cancelVote: Vote | null; resumeTeamIds: string[];
   visibilityVersion?: number; visibilityProfiles?: { game: Game; version: number; rules: VisibilityRule[] }[];
@@ -243,6 +248,7 @@ export function useRoom(id: string, television = false) {
       const progressive = !!view && ['morph', 'discover', 'person', 'songClues', 'guillotine', 'sketch'].includes(view.game) && view.phase === 'playing';
       const interval = view?.phase==='feedback' ? 350
         : view?.game==='draw' && view.drawingMemberId && view.phase==='playing' ? 1000
+        : view?.countdownMs != null ? Math.min(1000,Math.max(200,view.countdownMs+40))
         : view?.board?.delayMs != null ? Math.min(1000, Math.max(300, view.board.delayMs + 40))
         : progressive && view.game === 'sketch' ? 300 : progressive ? Math.max(100, (view.remainingMs % 1000 || 1000) + 35)
         : view?.phase.startsWith('music') || (television && view?.game==='music' && view.phase==='playing') ? 1000
@@ -289,7 +295,11 @@ export function useRoom(id: string, television = false) {
     setError('');
     try {
       update(await api<RoomView>(roomEndpoint(id) + '/moves', {
-        ...move, revision: view.revision, window: view.window, requestId: requestId(),
+        ...move,
+        // A single start by the person playing, also when the host picked the game manually.
+        startCountdown: move.type==='board' || move.type==='start'
+          ? (move.board?.countdown ?? view.boardSettings?.countdown ?? 3) : undefined,
+        revision: view.revision, window: view.window, requestId: requestId(),
       }, signal));
       return true;
     } catch (issue) {
@@ -311,7 +321,7 @@ export function useRoom(id: string, television = false) {
 
 export function useCountdown(room: RoomView, syncedAt: number, live: boolean) {
   const [now, setNow] = useState(() => performance.now());
-  const active = live && (room.board?.delayMs != null || room.phase === 'playing' || room.phase === 'answering');
+  const active = live && (room.board?.delayMs != null || room.countdownMs != null || room.phase === 'playing' || room.phase === 'answering');
   useEffect(() => {
     setNow(performance.now());
     if (!active) return;
@@ -320,7 +330,7 @@ export function useCountdown(room: RoomView, syncedAt: number, live: boolean) {
   }, [active, syncedAt]);
   const elapsed = active ? Math.max(0, now - syncedAt) : 0;
   return {
-    board: Math.ceil(Math.max(0, (room.board?.delayMs ?? 0) - elapsed) / 1000),
+    board: Math.ceil(Math.max(0, (room.board?.delayMs ?? room.countdownMs ?? 0) - elapsed) / 1000),
     main: Math.max(0, room.remainingMs - (room.phase === 'playing' ? elapsed : 0)),
     response: Math.max(0, room.responseRemainingMs - (room.phase === 'answering' ? elapsed : 0)),
   };

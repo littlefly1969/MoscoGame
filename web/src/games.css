@@ -179,3 +179,44 @@
   .phone-game .drawing-tools {margin:0;gap:.35rem;}
   .phone-game .drawing-tools .button {font-size:.76rem;padding:.3rem .5rem;min-height:2.2rem;}
 }
+
+/* The result of the last turn stays separate from the match podium. */
+.content-morph[data-phase="closed"] .solution { order: -1; text-align:center; }
+.content-morph[data-phase="closed"] .solution strong { font-size:clamp(1.7rem,4vw,3.8rem); line-height:1.04; }
+.content-morph[data-phase="closed"] .morph-frame img { max-height:min(34vh,23rem); }
+.final-drum, .winner-stage {
+  min-height:clamp(19rem,50vh,34rem);
+  position:relative; isolation:isolate; overflow:hidden;
+  border-radius:1.15rem; display:grid; place-content:center; justify-items:center;
+  text-align:center; padding:1.25rem; gap:.7rem;
+}
+.final-drum {
+  color:var(--lemon);
+  background:radial-gradient(ellipse at top,#453666, #14101f 78%);
+  animation:final-dim .55s both;
+}
+.final-drum h2 { font:830 clamp(1.9rem,4vw,3.35rem)/1.04 var(--display); }
+.winner-stage {
+  color:var(--cream);
+  background:radial-gradient(ellipse at 50% 20%,#593680,transparent 58%),linear-gradient(130deg,#281c44,#171325);
+  border:1px solid #7350a2;
+}
+.winner-stage.my-victory { border:2px solid var(--lemon); }
+.winner-stage .cup { color:#ffe67e; filter: drop-shadow(0 5px 16px #fbc84d60); }
+.winner-stage h2 { color:var(--lilac); font-size:clamp(1.35rem,2.4vw,2.4rem); }
+.winner-stage p { font:850 clamp(2rem,4.7vw,5rem)/1.03 var(--display); overflow-wrap:anywhere; max-width:100%; min-width:0; }
+.winner-stage .team-mark { display:inline-block; width:.9em; height:.9em; margin-right:.25em; vertical-align:-.05em; }
+.winner-stage > strong { color:var(--lemon); font:800 clamp(1.45rem,2.6vw,2.4rem)/1.15 var(--display); }
+.confetti { position:absolute; inset:0; pointer-events:none; z-index:-1; }
+.confetti i { position:absolute; top:-1.5rem; width:.48rem; height:.9rem; background:var(--coral); animation:falling-paper 2.4s ease-in both; }
+.confetti i:nth-child(3n) { background:var(--mint); }
+.confetti i:nth-child(3n+1) { background:#ffdf72; width:.35rem; height:.7rem; }
+.winner-stage.celebrate .cup { animation:raise-cup .72s cubic-bezier(.16,.76,.35,1.32) both; }
+.winner-stage.celebrate p { animation:raise-cup .54s .15s ease-out both; }
+@keyframes final-dim { from {opacity:.25} to {opacity:1} }
+@keyframes raise-cup { from {transform:translateY(45%) scale(.6);opacity:0} to {transform:none;opacity:1} }
+@keyframes falling-paper { to {transform:translate(1.7rem,110vh) rotate(600deg) rotateY(330deg)} }
+@media (prefers-reduced-motion:reduce) {
+  .confetti { display:none; }
+  .winner-stage.celebrate .cup, .winner-stage.celebrate p, .final-drum { animation:none; }
+}

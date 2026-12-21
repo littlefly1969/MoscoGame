@@ -38,7 +38,7 @@ internal sealed class MusicModule() : ProgressiveModule("music", 45, 25)
     // clock, including restore and the end of a voted pause, go through here.
     internal static string Barrier(string previous, string target) => (previous, target) switch
     {
-        ("lobby" or "roundEnd" or "countdown", "playing") => "musicStart",
+        ("lobby" or "roundEnd" or "countdown" or "manualCountdown", "playing") => "musicStart",
         ("musicStart" or "musicResume", "playing") => "playing",
         (_, "playing") => "musicResume",
         ("playing", "pauseVote") => "musicPause",
@@ -51,7 +51,8 @@ public static partial class Engine
 {
     // The transport verifies the track and expected playback state first.
     // Window changes on every transition, fencing stale or duplicate replies.
-    public static bool ConfirmMusic(Match match, string window, DateTimeOffset now)
+    public static bool ConfirmMusic(Match match, string window, DateTimeOffset now,
+        string? playbackTitle=null, string? playbackArtist=null)
     {
         if (match.Game != "music" || window != match.Window ||
             match.MusicPendingSince is not { } since || now < since) return false;
@@ -63,9 +64,32 @@ public static partial class Engine
             _ => null,
         };
         if (target is null) return false;
+        if (playbackTitle!=null || playbackArtist!=null)
+        {
+            // Only the first verified PLAYING can replace a song. The opaque card
+            // ID remains the transport key through buzz, restore and stop.
+            if (match.Phase!="musicStart" || match.Card is not {Game:"music",MusicSubstituted:false} card ||
+                playbackTitle is null || !MusicLabel(playbackTitle) ||
+                !string.IsNullOrEmpty(playbackArtist) && !MusicLabel(playbackArtist)) return false;
+            card.Answer=playbackTitle.Trim();
+            card.Explanation=playbackArtist?.Trim() ?? "";
+            card.MusicSubstituted=true;
+            card.Variants.Clear();
+            card.SongFacts=null;
+            card.ArchiveSongId=null;
+            card.Items.Clear();
+            var key=CardKey(card);
+            if(!match.UsedCardKeys.Contains(key)) match.UsedCardKeys.Add(key);
+        }
         SetPhase(match, target, now);
         return true;
     }
+
+    private static bool MusicLabel(string label) => label.Length is >0 and <=200 &&
+        !label.Contains("://") && !label.Contains("data:",StringComparison.OrdinalIgnoreCase) &&
+        !label.Any(c=>c is '<' or '>' || char.IsControl(c) ||
+            char.GetUnicodeCategory(c)==System.Globalization.UnicodeCategory.Format) &&
+        AnswerMatching.Normalize(label).Length>0;
 
     public static bool HoldMusic(Match match, string window, DateTimeOffset now)
     {

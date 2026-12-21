@@ -40,6 +40,8 @@ async function run(){
       await level.selectOption(count===1?'3':'0');
       await host.getByLabel('Numero di disegni').fill(String(count));
       await button(host,'Aggiungi alla coda').click();
+      await host.getByText('Lotto aggiunto alla coda.',{exact:true}).waitFor();
+      await host.locator('.individual-review > summary').click();
     };
     const claim=async ()=>{
       let job;
@@ -101,6 +103,7 @@ async function run(){
     await host.getByText('1 carta in archivio',{exact:true}).waitFor();
     assert.equal(await host.getByLabel('Fonte della prova').count(),0);
     await button(host,'Avvia la partita').click();
+    await button(a,'Avvia prova').click();
     await tv.locator('.sketch-canvas').waitFor();
     await a.locator('.sketch-canvas').waitFor();
     const first=await image(tv);
@@ -138,6 +141,7 @@ async function run(){
     await archive.getByText(/2 da approvare · 2 in gioco/).waitFor();
     assert.notEqual(await archive.getByLabel('Soluzione',{exact:true}).inputValue(),sample);
     await archive.getByRole('link',{name:'Coda di generazione'}).click();
+    await host.locator('.queue-options > summary').click();
     const approval=host.locator('.queue-approval');
     const auto=approval.getByRole('radio',{name:/Automatica/});
     await auto.check();

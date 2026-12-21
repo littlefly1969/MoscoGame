@@ -10,12 +10,16 @@ public static partial class Engine
         var controller = Controller(match);
         var phase = VisiblePhase(match);
         var remainingTotal = CurrentTotal(match, now);
-        var concealed = BetweenTurns(phase) || phase == "teamReady";
+        // A host can end the match before confirming a manually selected card.
+        var concealed = BetweenTurns(phase) || phase == "teamReady" ||
+            match.Phase=="finished" && match.RoundOutcome.Length==0;
         var liveOwner = actorId == match.OwnerId && phase != "closed";
         var guessing = match.Game == "words" && phase != "closed" && teamId == match.CurrentTeamId
             && teamId.Length > 0 && actorId != controller && !(liveOwner && match.ControlMode=="organizer");
-        var showSubmission = !concealed && !liveOwner && match.RoundOutcome!="cancelled" && match.Game is not ("words" or "draw") && Allows(match, "submission", phase, actorId, teamId)
-            && (!IsPublic(match) || (phase == "closed" && match.RoundOutcome == "correct"));
+        var showSubmission = phase == "closed" && match.RoundOutcome == "correct" && IsPublic(match)
+            && Allows(match, "submission", phase, actorId, teamId);
+        var previousSolved = match.Game=="words" && match.LastCard is {} last
+            && match.CardSamples.LastOrDefault() is { Outcome:"correct" } sample && sample.CardId==last.Id;
         var actions = Actions(match, actorId);
         var delegated = DelegatedActions(match, actorId);
         var resumeVotes = new List<string>();
@@ -29,6 +33,8 @@ public static partial class Engine
         var visibleCard = recap ? match.LastCard : match.Card;
         return new RoomView
         {
+            CountdownMs = match.Phase=="manualCountdown" && match.ManualDue is {} anchor ? Milliseconds((anchor-now).Ticks) : null,
+            RevealMs = match.Phase=="finished" && match.WinnersAt is {} reveal ? (int)Math.Clamp((reveal-now).TotalMilliseconds,-6000,6000) : null,
             Board = match.Board is {} b ? new BoardView(b.Options,[..b.History],
                 b.Due is {} due && match.Phase!="suspended" && match.CancelVote==null && match.Phase!="finished"
                     ? (int)Math.Clamp((due-now).TotalMilliseconds,0,60000) : null,b.Notice,[..b.ReadyTeamIds]) : null,
@@ -36,6 +42,8 @@ public static partial class Engine
             Trial = match.ActiveTrial,
             SongClues = match.Game=="songClues" || match.Game=="person" && (match.Board?.SongClues==true || match.Card?.SongFacts!=null),
             SongArchive = match.Game=="music" && (match.Board?.SongArchive==true || match.Card?.SongFacts!=null),
+            MusicSubstituted = match.Game=="music" && match.Card?.MusicSubstituted==true &&
+                match.RoundOutcome!="cancelled" && (liveOwner || phase=="closed"),
             Phase = match.Phase, Game = match.Game, Revision = match.Revision, TeamId = teamId,
             Teams = match.Teams.Select(CopyTeam).ToList(),
             ControlMode = match.ControlMode, TurnMode = match.TurnMode, ControllerId = controller, TeamActions = delegated,
@@ -55,14 +63,16 @@ public static partial class Engine
             CorrectionTeamId = actions.Contains("correctLast") ? match.LastError!.TeamId : "",
             WordPasses = match.Trials.GetValueOrDefault("words")?.Passes ?? match.Board?.Options.WordPasses ?? match.Timings.Find(t => t.Game == "words")?.Passes
                 ?? WordsModule.DefaultPasses,
-            RemainingPasses = match.RemainingPasses, Turn = match.Turn, Rounds = match.Rounds,
+            RemainingPasses = match.RemainingPasses, Turn = match.Turn, Rounds = match.Rounds, ScoreTarget = match.ScoreTarget,
             Round = match.Turn > 0 ? (match.Turn - 1) / match.Teams.Count + 1 : 0,
             Moves = match.Moves.Select(CopyScoreMove).ToList(),
             Winners = Winners(match), RoundOutcome = match.RoundOutcome, Actions = actions,
-            CanProposeCorrect = (actions.Contains("propose") || delegated.Values.Any(a=>a.Contains("propose")))
-                && Module(match.Game).CanCredit(match) && (match.Game != "words" || actorId == controller),
+            CanProposeCorrect = match.Game=="words" && Module(match.Game).CanCredit(match)
+                && (actorId==controller && actions.Contains("propose")
+                    || delegated.GetValueOrDefault(match.CurrentTeamId)?.Contains("propose")==true),
             Card = concealed ? null : match.RoundOutcome=="cancelled" ? new CardView() : ProjectCard(match, visibleCard, phase, actorId, teamId, remainingTotal),
-            LastCard = concealed || liveOwner || guessing || phase=="closed" ? null : ProjectCard(match, match.LastCard, "closed", actorId, teamId, remainingTotal),
+            LastCard = concealed || phase=="closed" || (!previousSolved && (liveOwner || guessing))
+                ? null : ProjectCard(match, match.LastCard, "closed", actorId, teamId, remainingTotal),
             DrawingMemberId = concealed ? "" : match.DrawingMemberId,
             Strokes = !concealed && Allows(match, "drawing", phase, actorId, teamId)
                 ? match.Strokes.Select(stroke => stroke.Select(point => point.ToList()).ToList()).ToList() : [],
@@ -129,20 +139,41 @@ public static partial class Engine
             AddOwnerActions(match, actions);
         }
 
+        if (!delegated && (owner || official) && match.TurnMode=="auto" && match.Phase is not ("countdown" or "manualCountdown"))
+        {
+            if (match.Teams.Count>0 && match.Members.Count<MaxMembers) actions.Add("addPlayer");
+            if (match.Members.Count>0) actions.Add("availability");
+        }
+
+        if (match.ControlMode=="officials" && (owner || official) && match.Members.Count>0
+            && (!BetweenTurns(match.Phase) || AwaitingStart(match.Phase)))
+            actions.Add("official");
+        if (!delegated && match.Phase is "teamReady" or "boardReady" && match.ExecutorId.Length>0
+            && (owner || official && teamId==match.CurrentTeamId)
+            && match.Members.Any(p=>p.TeamId==match.CurrentTeamId && p.Id!=match.ExecutorId && !p.Absent))
+            actions.Add("changeExecutor");
+        if (match.Phase=="manualReady")
+        {
+            if (official && teamId==match.CurrentTeamId) actions.Add("confirmReady");
+            if (owner) actions.Add("finish");
+            return actions;
+        }
+        if (match.Phase=="manualCountdown") return actions;
         if (match.Phase == "teamReady")
         {
-            if (!delegated && Controller(match) == actorId) actions.Add("beginTeam");
+            if (!delegated && Controller(match) == actorId && HasPair(match,match.CurrentTeamId)) actions.Add("beginTeam");
             return actions;
         }
         if (BetweenTurns(match.Phase))
         {
             if (owner) actions.Add("finish");
-            if(!delegated && match.Phase=="boardReady" && match.ExecutorId.Length>0 && (owner || official && teamId==match.CurrentTeamId)
-                && match.Members.Count(p=>p.TeamId==match.CurrentTeamId)>(match.ControlMode=="organizer" ? 1 : 2)) actions.Add("changeExecutor");
+            var handoff=match.Phase=="boardReady" && match.StartCountdown>0 && !IsPublic(match);
+            if (handoff && match.Board!.Handoff==null && !delegated && actorId==Controller(match)) actions.Add("beginTeam");
             if (!delegated && match.Phase=="boardBlocked" && (owner || official)) actions.Add("retryBoard");
-            if (match.Phase=="boardReady" && owner && match.ControlMode=="officials" && match.Board!.ReadyTeamIds.Count>0)
+            if (match.Phase=="boardReady" && owner && match.ControlMode=="officials" && match.Board!.ReadyTeamIds.Count>0
+                && (match.StartCountdown==0 || match.Board.ReadyTeamIds.Contains(match.CurrentTeamId)))
                 actions.Add("forceReady");
-            if (match.Phase=="boardReady" && official && !match.Board!.ReadyTeamIds.Contains(teamId)
+            if (match.Phase=="boardReady" && official && (!handoff || teamId!=match.CurrentTeamId) && !match.Board!.ReadyTeamIds.Contains(teamId)
                 && (match.Board.Options.Confirmation!="executor" || teamId==match.CurrentTeamId))
                 actions.Add("confirmReady");
             return actions;
@@ -152,22 +183,20 @@ public static partial class Engine
             actions.Add("join");
         }
 
-        if (match.ControlMode=="officials" && (owner || official) && match.Members.Count > 0)
-        {
-            actions.Add("official");
-        }
-
         if (match.Game == "draw" && match.Phase == "playing" && match.DrawingMemberId == actorId && !official)
         {
             if (match.Strokes.Count < MaxStrokes) actions.Add("stroke");
             if (match.Strokes.Count > 0) actions.AddRange(["undo", "clear"]);
         }
 
-        if (match.Game == "words" && match.Phase is "playing" or "verdict")
+        if (match.Phase is "playing" or "verdict" && !IsPublic(match))
         {
             var performer = delegated ? teamId == match.CurrentTeamId :
                 match.ControlMode=="officials" && actorId==Controller(match);
-            AddWordActions(match, performer, official, teamId, actions);
+            if (match.Game == "words") AddWordActions(match, performer, official, teamId, actions);
+            else if (performer && match.Phase=="playing") actions.Add("answered");
+            else if (official && teamId!=match.CurrentTeamId && match.Phase=="verdict" && match.Proposal!=null)
+                actions.AddRange(["accept", "reject"]);
         }
 
         if (official)
@@ -216,7 +245,7 @@ public static partial class Engine
         if (match.Phase == "lobby")
         {
             actions.AddRange(["finish","turnMode","controlMode"]);
-            if (match.Teams.Count > 0 && match.Members.Count < MaxMembers) actions.Add("addPlayer");
+            if (match.TurnMode=="team" && match.Teams.Count > 0 && match.Members.Count < MaxMembers) actions.Add("addPlayer");
             if (match.Members.Any(m=>m.Offline)) actions.Add("removePlayer");
             if (match.Teams.Count < MaxTeams)
             {
@@ -240,13 +269,7 @@ public static partial class Engine
         // A pause cannot be rejected or scored while silence is unconfirmed.
         if (match.Phase == "musicPause" && match.PauseVote is not null) return;
         var subject = teamId == SubjectTeamId(match);
-        if (match.Game == "draw" || Spoken(match))
-        {
-            if (subject && match.Phase == "playing") actions.Add("answered");
-            if (!subject && match.Phase == "verdict" && match.Proposal is not null)
-                actions.AddRange(["accept", "reject"]);
-        }
-        else if (match.Phase == "playing" && IsSimultaneousGame(match.Game))
+        if (match.Phase == "playing" && IsSimultaneousGame(match.Game))
         {
             if (!match.SimultaneousAnswers.ContainsKey(teamId)) actions.Add("submit");
         }
@@ -254,12 +277,7 @@ public static partial class Engine
         {
             actions.Add("buzz");
         }
-        else if (match.Game is "mime" or "lips" && match.Phase is "verdict" or "playing")
-        {
-            if (subject && match.Phase == "playing") actions.Add("submit");
-            if(match.ActiveTrial?.Confirm!=false) AddVerdictActions(match.Proposal, subject, teamId, actions);
-        }
-        else if (subject && match.Phase == "answering")
+        else if (subject && match.Phase == "answering" && IsPublic(match))
         {
             actions.Add("submit");
         }
@@ -285,18 +303,6 @@ public static partial class Engine
         if (match.Phase == "paused" && !match.PauseResumeTeamIds.Contains(teamId))
         {
             actions.Add("resume");
-        }
-    }
-
-    private static void AddVerdictActions(Proposal? proposal, bool subject, string teamId, List<string> actions)
-    {
-        if ((proposal is null && !subject) || (proposal is { Contested: true } && proposal.TeamId == teamId))
-        {
-            actions.Add("propose");
-        }
-        else if (proposal is { Contested: false } && subject)
-        {
-            actions.AddRange(["accept", "reject"]);
         }
     }
 
@@ -375,22 +381,30 @@ public static partial class Engine
 
     private static bool Allows(Match match, string content, string phase, string actorId, string teamId)
     {
-        // An organizer may also be an opponent, a captain or the owner of the
-        // borrowed phone. None of those grants a live secret in the room view.
+        // Check the actual handset, not the teams delegated to Solo regia.
+        // A captain who is also the organizer can judge as a captain. An
+        // organizer lending a phone still uses the separate performer view.
+        if (phase != "closed" && (content is "answer" or "forbidden" or "prompt") &&
+            (match.Game == "words" || IsOralClue(match)))
+        {
+            if (actorId.Length > 0 && actorId != match.OwnerId && actorId == Controller(match)) return true;
+            if (teamId.Length == 0 || teamId == match.CurrentTeamId) return false;
+            var captain = match.ControlMode=="officials" &&
+                match.Teams.Any(team => team.Id==teamId && team.OfficialId==actorId);
+            if (match.Game=="words")
+                return match.ActiveTrial?.Opponents!=false && (captain ||
+                    actorId!=match.OwnerId && match.ActiveTrial?.AllOpponents==true);
+            return content=="answer" && captain && match.Phase=="verdict"
+                && match.Proposal is { Value:"correct" } claim && claim.TeamId==match.CurrentTeamId;
+        }
         if (actorId == match.OwnerId && phase != "closed" &&
             (content is "answer" or "forbidden" or "submission" || content == "prompt" && !IsPublic(match)))
             return false;
-        // Enforce the live card boundary even for saved rooms with older custom profiles.
-        if (match.Game == "words" && phase != "closed" && content is "answer" or "forbidden" or "prompt")
-            return actorId.Length > 0 && actorId == Controller(match)
-                || match.ActiveTrial?.Opponents!=false && teamId.Length > 0 && teamId != match.CurrentTeamId;
         if (match.Game == "draw" && content == "drawing" && (actorId == "tv" || actorId == match.DrawingMemberId)) return true;
         if(phase!="closed" && actorId!="tv" && actorId!=match.OwnerId && match.ActiveTrial?.Phones==false
             && IsPublic(match) && match.Game!="order" && content is "frame" or "prompt" or "drawing") return false;
         if (match.Game == "morph" && content == "frame" && phase != "closed") return true;
         if (match.Game == "order" && content == "prompt") return true;
-        if (match.Game is "mime" or "draw" or "lips" && phase != "closed" && (content is "answer" or "prompt"))
-            return actorId.Length > 0 && actorId == Controller(match);
         if (content == "answer" && phase != "closed" && IsPublic(match))
         {
             return false;
@@ -427,7 +441,7 @@ public static partial class Engine
         Require(!module.Public || move.Rules.All(rule => rule.Content != "answer" || rule.Phase == "closed"),
             "Nelle prove pubbliche la soluzione è disponibile solo dopo la chiusura.");
         Require(module.Key is not ("mime" or "draw" or "lips") || move.Rules.All(rule => (rule.Content is not ("answer" or "prompt")) || rule.Phase == "closed" || rule.Audience == "executor"),
-            "Nel Mimo, nella Lettura delle labbra e nel Disegno il soggetto è visibile soltanto all’esecutore prima della chiusura.");
+            "Il soggetto è riservato all’esecutore e, in fase di verifica, ai capisquadra avversari.");
         var current = match.VisibilityProfiles.Find(profile => profile.Game == module.Key);
         var updated = new GameVisibility { Game = module.Key, Version = (current?.Version ?? 1) + 1, Rules = move.Rules };
         match.VisibilityProfiles.RemoveAll(profile => profile.Game == module.Key);
@@ -453,7 +467,7 @@ public static partial class Engine
 
     private static Team CopyTeam(Team team) => new() { Id = team.Id, Name = team.Name, OfficialId = team.OfficialId, Score = team.Score };
 
-    private static Member CopyMember(Member member) => new() { Id = member.Id, Name = member.Name, TeamId = member.TeamId, Offline = member.Offline };
+    private static Member CopyMember(Member member) => new() { Id = member.Id, Name = member.Name, TeamId = member.TeamId, Offline = member.Offline, Absent = member.Absent };
 
     private static ScoreMove CopyScoreMove(ScoreMove move) => new()
     {

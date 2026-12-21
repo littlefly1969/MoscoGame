@@ -1,9 +1,9 @@
 {
   "id": "/",
-  "name": "MoscoGame",
+  "name": "Mosco Game - Si gioca",
   "short_name": "MoscoGame",
   "lang": "it",
-  "description": "La serata di giochi a squadre sul telefono e in TV.",
+  "description": "Giochi a squadre sul telefono e in TV.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

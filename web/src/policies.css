@@ -48,3 +48,36 @@
   margin-top: .15rem;
   accent-color: var(--lemon);
 }
+
+.game-configuration .page-heading, .dashboard-actions, .settings-game-title, .settings-save {
+  display:flex;
+  align-items:center;
+  gap:.7rem;
+  flex-wrap:wrap;
+}
+.game-configuration .page-heading > div {flex:1 1 36rem;}
+.game-configuration h1 {font-size:clamp(2rem,4vw,3rem);}
+.settings-layout {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.9fr);gap:1rem;align-items:start;}
+.settings-layout .sheet {margin:0;}
+.settings-layout .start-settings {grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));align-items:end;}
+.settings-layout :is(input, select, summary, button) {scroll-margin-bottom:8rem;}
+.settings-layout .game-policies[open] > summary {margin-bottom:1rem;}
+.settings-game-title {padding-top:1rem;border-top:1px solid var(--line);}
+.settings-save.pending {position:sticky;}
+.settings-save {
+  bottom:.5rem;
+  justify-content:space-between;
+  padding:.8rem 1rem;
+  background:var(--surface-raised);
+  border:1px solid var(--line);
+  border-radius:1rem;
+  box-shadow:0 .4rem 1.4rem #0005;
+}
+.settings-save [role=status] {color:var(--mint);font-weight:700;}
+@media (max-width: 800px) {
+  .settings-layout {grid-template-columns:minmax(0,1fr);}
+  .settings-save {bottom:0;gap:.45rem;}
+  .settings-layout :is(input, select, summary, button) {scroll-margin-bottom:10rem;}
+  .settings-save .button {flex:1 1 auto;}
+  .dashboard > .page-heading {flex-wrap:wrap;}
+}

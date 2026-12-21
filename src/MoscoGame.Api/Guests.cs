@@ -79,14 +79,14 @@ public sealed partial class Rooms
                 OR (state->>'phase'='suspended' AND state->>'suspendedPhase'='lobby')) FOR UPDATE
             """,session.Room) != null)
         {
-            // In the lobby free the nickname and the official position. During play the
-            // roster is immutable and only the owner can reassign a disconnected official.
+            // In the lobby free the nickname and the official position. During play
+            // retain the seat and any turn history when the participant signs out.
             var match = await Load(db,session.Room,false);
             if (match.Members.RemoveAll(m=>m.Id == session.Guest)>0)
             {
                 var team = match.Teams.Find(t=>t.OfficialId == session.Guest);
                 if (team != null)
-                    team.OfficialId = match.Members.Find(m=>m.TeamId == team.Id && !m.Offline)?.Id ?? "";
+                    team.OfficialId = match.Members.Find(m=>m.TeamId == team.Id && !m.Offline && !m.Absent)?.Id ?? "";
                 await db.Exec("DELETE FROM seat_codes WHERE guest_id=$1",session.Guest);
                 await db.Exec("DELETE FROM sessions WHERE digest=$1",digest);
                 await Commit(db,tx,match,session.Guest,"leave",Identity.Id());

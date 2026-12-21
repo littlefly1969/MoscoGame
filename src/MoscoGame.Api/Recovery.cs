@@ -16,7 +16,7 @@ public sealed class Recovery(NpgsqlDataSource pool, Rooms rooms, ILogger<Recover
         await rooms.ReconcileCatalog(lease);
         var ids = await lease.Rows("""
             SELECT id FROM rooms WHERE state->>'phase'
-            IN ('musicStart','musicPause','musicResume','playing','answering','feedback','verdict','ready','paused','pauseVote','countdown')
+            IN ('musicStart','musicPause','musicResume','playing','answering','feedback','verdict','ready','paused','pauseVote','countdown','manualCountdown')
             """, r=>r.GetString(0));
         foreach (var id in ids) await rooms.Recover(id);
         await Heartbeat();
@@ -85,7 +85,7 @@ public sealed partial class Rooms
                 if(retired || Engine.BetweenTurns(m.Phase) || m.Phase=="suspended" && Engine.BetweenTurns(m.SuspendedPhase))
                 {
                     m.Game=m.Window=m.AnswerTeamId=m.Submission=m.SuspendedPhase=m.PausedPhase="";
-                    m.Phase=m.Phase=="finished" || m.Turn>=m.Teams.Count*m.Rounds ? "finished"
+                    m.Phase=m.Phase=="finished" || Engine.GoalReached(m) ? "finished"
                         : m.Turn==0 ? "lobby" : "roundEnd";
                     m.Card=m.LastCard=null;
                     m.ClockStartedAt=m.FeedbackUntil=null;
@@ -109,7 +109,8 @@ public sealed partial class Rooms
             SELECT greatest(updated,(SELECT last_seen FROM service_clock WHERE id=1))
             FROM rooms WHERE id=$1
             """,r=>r.GetFieldValue<DateTimeOffset>(0),id)).Single();
-        if(m.Phase=="countdown" && m.Board!=null)
+        if (m.Phase=="manualCountdown") m.ManualDue=DateTimeOffset.UtcNow.AddSeconds(m.StartCountdown);
+        else if(m.Phase=="countdown" && m.Board!=null)
         {
             // Give reconnected players a full countdown, never reveal a card
             // merely because the service was offline at the scheduled start.

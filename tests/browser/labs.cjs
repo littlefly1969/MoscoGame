@@ -1,3 +1,4 @@
+const {configureGame} = require('./game-settings.cjs');
 // All frames and detached phones share a single, incognito Chromium cookie jar.
 const { chromium } = require('playwright');
 const { randomUUID } = require('node:crypto');
@@ -27,6 +28,7 @@ async function run() {
     await page.getByLabel('Nome utente').fill('Test-' + randomUUID().slice(0, 8));
     await page.getByLabel('Password').fill(randomUUID());
     await button(page, 'Registrati').click();
+    await configureGame(page,{confirmation:'all'});
     await button(page, 'Simula una partita').click();
     await importDeck(page,'Collaudo',words);
     const identity = await read('/api/me');
@@ -96,6 +98,8 @@ async function run() {
     await checkLobby(popup, seat('Mario'));
 
     // Without Echo, music stays visible but isn't selected automatically.
+    await host.getByRole('radio',{name:'Formazione definita',exact:true}).click();
+    await host.locator('input[name=turnMode][value=auto]:checked').waitFor();
     await button(host,'Seleziona tutte').click();
     assert.equal(await host.locator('.weight-row input:checked').count(),12);
     assert.ok(!(await host.getByRole('checkbox',{name:'Indovina la canzone',exact:true}).isChecked()));
@@ -103,21 +107,20 @@ async function run() {
     await button(host, 'Deseleziona tutte').click();
     await host.getByRole('checkbox', { name: 'Parole vietate', exact: true }).check();
     await host.getByLabel('Giri per squadra').fill('1');
-    await host.getByLabel('Conto alla rovescia (s)').fill('1');
     await button(host, 'Avvia il tabellone').click();
-    await button(popup, 'Sono pronto').click();
-    await phone('Anna').getByText('Squadre pronte · 1/3').waitFor();
+    await phone('Anna').getByText('Squadre pronte · 0/3').waitFor();
+    assert.equal(await button(popup,'Sono pronto').count(),0);
     await button(phone('Anna'), 'Sono pronto').click();
-    await phone('Marco').getByText('Squadre pronte · 2/3').waitFor();
+    await phone('Marco').getByText('Squadre pronte · 1/3').waitFor();
     await button(phone('Marco'), 'Sono pronto').click();
     const speaker = phone('Luca');
     const judge = phone('Anna');
-    await button(speaker,'Avvia').waitFor();
+    await button(speaker,'Sono io, sono pronto!').waitFor();
     for(const viewer of [host,tv,speaker,judge,popup]){
       assert.equal(await viewer.locator('.word-card').count(),0);
-      assert.equal(await button(viewer,'Avvia').count(),Number(viewer===speaker));
+      assert.equal(await button(viewer,'Sono io, sono pronto!').count(),Number(viewer===speaker));
     }
-    await button(speaker,'Avvia').click();
+    await button(speaker,'Sono io, sono pronto!').click();
     const word = await speaker.locator('.word-card > strong').innerText();
     assert.ok(words.some(c=>c.answer===word));
     assert.equal(await judge.locator('.word-card > strong').innerText(), word);
@@ -127,8 +130,8 @@ async function run() {
     }
     await tv.locator('.round-stage [role=timer]').waitFor();
     assert.equal(await tv.locator('.word-card, .word-console').count(), 0);
-    await button(speaker, 'Superata').click();
-    await button(judge, 'OK, superata').click();
+    await button(speaker, 'Indovinato').click();
+    await button(judge, 'Conferma').click();
     for (const viewer of [speaker, popup, phone('Mario')]) {
       await viewer.locator('.phone-bar > b').filter({ hasText: '1 pt' }).waitFor();
     }
@@ -182,6 +185,7 @@ async function run() {
     assert.ok(await start.isDisabled());
     await playback.check();
     await start.click();
+    await button(official,'Avvia prova').click();
     await echo.wait('playing');
     await display.locator('.music-stage.listening').waitFor();
     assert.ok(!(await display.locator('body').innerText()).includes(title));

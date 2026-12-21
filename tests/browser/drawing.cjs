@@ -1,3 +1,4 @@
+const {configureGame} = require('./game-settings.cjs');
 // Separate real sessions for the organizer, TV and six phones.
 const {chromium} = require('playwright');
 const {randomUUID} = require('node:crypto');
@@ -47,10 +48,24 @@ async function run() {
     await host.getByLabel('Nome utente').fill('Disegno-'+randomUUID().slice(0,8));
     await host.getByLabel('Password').fill(randomUUID());
     await button(host,'Registrati').click();
+    const drawSeconds=12;
+    await configureGame(host,{edit:async choose=>{
+      await choose('draw');
+      const medium=host.getByRole('combobox',{name:'Supporto',exact:true});
+      assert.equal(await medium.inputValue(),'paper');
+      await medium.selectOption('choose');
+      await host.getByLabel('Durata (s)').fill(String(drawSeconds));
+      for(const game of ['mime','lips']){
+        await choose(game);
+        await host.getByLabel('Durata (s)').fill('2');
+      }
+    }});
     await host.getByLabel('Nome della partita').fill('Prove in squadra');
     await importDeck(host,'Collaudo',cards);
     await button(host,'Crea partita').click();
     const code=await host.locator('.invite-code').innerText();
+    await host.getByRole('radio',{name:'Formazione definita',exact:true}).click();
+    await host.getByRole('radio',{name:'Formazione definita',checked:true}).waitFor();
     const path='/api/rooms/'+new URL(host.url()).pathname.split('/').pop();
     const state=p=>p.evaluate(async url=>(await fetch(url)).json(),path);
     const captains=[],players=[];
@@ -77,29 +92,33 @@ async function run() {
     const viewers=[host,tv,...players,...captains];
     const [artist,sheet]=players;
     const [captain,judge,other]=captains;
+    const start='Sono io, sono pronto!';
 
     async function prepare(title,executor,seconds,initial=false) {
       await host.getByRole('radio',{name:title,exact:true}).check();
-      if(initial) {
-        const medium=host.getByRole('combobox',{name:'Supporto',exact:true});
-        assert.equal(await medium.inputValue(),'paper');
-        await medium.selectOption('choose');
-      }
-      await host.getByLabel('Durata (s)').fill(String(seconds));
       const ready=await move(host,initial?'Avvia la partita':'Avvia la prova','start');
       assert.equal(ready.phase,'teamReady');
       assert.equal(ready.remainingMs,seconds*1000);
-      await button(executor,'Avvia').waitFor();
+      await button(executor,start).waitFor();
       for(const p of viewers){
         const room=await state(p);
         assert.equal(room.phase,'teamReady');
         assert.equal(room.card,null);
         assert.equal(room.actions.includes('beginTeam'),p===executor);
-        assert.equal(await button(p,'Avvia').count(),Number(p===executor));
-        assert.equal(await button(p,'Risposto').count(),0);
+        assert.equal(await button(p,start).count(),Number(p===executor));
+        assert.equal(await button(p,'Indovinato').count(),0);
       }
     }
-    await prepare('Disegno',artist,60,true);
+    async function begin(executor){
+      const countdown=await move(executor,start,'beginTeam');
+      assert.equal(countdown.phase,'manualCountdown');
+      assert.equal(countdown.card,null);
+      await button(executor,'Indovinato').waitFor();
+      const playing=await state(executor);
+      assert.equal(playing.phase,'playing');
+      return playing;
+    }
+    await prepare('Disegno',artist,drawSeconds,true);
     const support=p=>p.getByRole('combobox',{name:'Supporto per disegnare',exact:true});
     const sheetId=(await state(sheet)).viewerId;
     assert.equal(await support(artist).inputValue(),'paper');
@@ -107,20 +126,18 @@ async function run() {
     const eligible=await Promise.all(players.map(async p=>(await state(p)).viewerId));
     assert.deepEqual(choices.sort(),['paper',...eligible].sort());
     await support(artist).selectOption(sheetId);
-    assert.equal((await state(artist)).remainingMs,60000);
-    const live=await move(artist,'Avvia','beginTeam');
-    assert.equal(live.phase,'playing');
+    assert.equal((await state(artist)).remainingMs,drawSeconds*1000);
+    const live=await begin(artist);
     assert.equal(live.drawingMemberId,sheetId);
     const secret=live.card.answer;
     assert.ok(cards.some(c=>c.game==='draw' && c.answer===secret));
     await artist.getByText(secret,{exact:true}).waitFor();
-    await button(captain,'Risposto').waitFor();
     for(const p of viewers){
       const room=await state(p);
-      assert.equal(room.actions.includes('answered'),p===captain);
+      assert.equal(room.actions.includes('answered'),p===artist);
       assert.equal(room.actions.includes('stroke'),p===sheet);
       assert.ok(!room.actions.some(a=>['submit','propose'].includes(a)));
-      assert.equal(await button(p,'Risposto').count(),Number(p===captain));
+      assert.equal(await button(p,'Indovinato').count(),Number(p===artist));
       assert.equal(await p.locator('.drawing-editable').count(),Number(p===sheet));
       if(p!==artist)assert.ok(!JSON.stringify(room).includes(secret));
     }
@@ -130,7 +147,7 @@ async function run() {
     await drawLine(sheet);
     for(const p of [tv,captain,judge])await p.locator('.drawing-board polyline').waitFor();
 
-    const proposal=await move(captain,'Risposto','answered');
+    const proposal=await move(artist,'Indovinato','answered');
     assert.equal(proposal.phase,'verdict');
     assert.equal(proposal.proposal.value,'correct');
     await button(judge,'Conferma').waitFor();
@@ -139,7 +156,9 @@ async function run() {
       const eligible=p===judge || p===other;
       assert.equal(await button(p,'Conferma').count(),Number(eligible));
       assert.equal(await button(p,'Rifiuta').count(),Number(eligible));
-      if(p!==artist)assert.ok(!JSON.stringify(await state(p)).includes(secret));
+      const room=await state(p);
+      if(eligible)await p.locator('.solution').filter({hasText:secret}).waitFor();
+      assert.equal(JSON.stringify(room).includes(secret),eligible || p===artist);
     }
     await other.waitForTimeout(650);
     assert.equal((await state(other)).remainingMs,proposal.remainingMs);
@@ -149,7 +168,7 @@ async function run() {
     assert.ok(Math.abs(resumed.remainingMs-proposal.remainingMs)<500);
     await tv.locator('.drawing-board polyline').waitFor();
     await board.waitFor();
-    await move(captain,'Risposto','answered');
+    await move(artist,'Indovinato','answered');
     const result=await move(judge,'Conferma','accept');
     assert.equal(result.roundOutcome,'correct');
     assert.equal(result.teams.find(t=>t.id===result.currentTeamId).score,3);
@@ -161,15 +180,14 @@ async function run() {
     // starts on the performer's phone, never when the host picks a game.
     for(const [game,title,executor,self=false] of [
       ['draw','Disegno',players[1]],['draw','Disegno',players[2],true],
-      ['mime','Mimo',artist],['lips','Lettura delle labbra',players[1]]
+      ['mime','Mimo',captains[0]],['lips','Lettura delle labbra',captains[1]]
     ]){
-      const seconds=self?5:2;
+      const seconds=game==='draw'?drawSeconds:2;
       await prepare(title,executor,seconds);
       if(self)await support(executor).selectOption((await state(executor)).viewerId);
       await executor.waitForTimeout(seconds*1000+100);
       assert.equal((await state(executor)).remainingMs,seconds*1000);
-      const turn=await move(executor,'Avvia','beginTeam');
-      assert.equal(turn.phase,'playing');
+      const turn=await begin(executor);
       assert.ok(cards.some(c=>c.game===game && c.answer===turn.card.answer));
       if(self){
         assert.equal(turn.drawingMemberId,turn.viewerId);
@@ -192,10 +210,10 @@ async function run() {
           assert.equal(await tv.locator('.drawing-board').count(),0);
         }
       }
-      await button(host,'Avvia la prova').waitFor();
+      await button(host,'Avvia la prova').waitFor({timeout:20000});
       const expired=await state(host);
       assert.equal(expired.roundOutcome,'timeout');
-      assert.equal(await button(captains[1],'Risposto').count(),0);
+      assert.equal(await button(executor,'Indovinato').count(),0);
     }
     assert.deepEqual(errors,[]);
     console.log('OK: avvio riservato, foglio avversario o personale, disegno su carta, conferma singola, rifiuto, scadenze, mimo e labbra.');

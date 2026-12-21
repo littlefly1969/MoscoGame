@@ -51,40 +51,32 @@ Confirm the intended output. The connector checks availability again and saves t
 in the encrypted local profile. Music already playing on another device stays there.
 The terminal command above remains available. No Amazon login is required for a switch.
 
-Save one `Title - Artist` pair per line. **Ascolta** requests this exact entry on Amazon Music.
-**Riproduci tutti** follows the saved order. **Mescola e riproduci** uses each entry once in a
-shuffled order. List navigation and Alexa queue controls are separate. A successful search
-alone does not confirm playback. The connector reads the player's status and compares both
-title and artist, with case, punctuation and accent normalization. Wrong versions, missing
-metadata and non-Amazon sources can prevent confirmation. Verify the sound on the speaker.
+## Game playback
 
-For automatic transitions, keep the page open and active. The browser asks for the next track
-near the end of the current one. The connector checks the previous session and live playback
-before advancing. A game, output change, pause or a different recording interrupts the sequence.
-Closing the page or ending a sequence does not stop Alexa's own queue. Use **Pausa audio**.
-The game timer and the game playlist remain independent of auditions.
+Update the server and worker together. Once the ready countdown ends the worker takes
+a speaker snapshot, submits one title and artist search (up to 10 seconds) and allows up
+to 15 seconds for the player to report playback. The server allows 32 seconds in total.
+Polling stays active during every operation. A changed command, activity, window or
+track cancels pending work. The server still checks for a heartbeat within five seconds.
+An uncertain search, pause or resume response leads to a speaker state check. If a
+server acknowledgement is lost, the worker polls again and reuses the result only for
+that command in the same window.
 
-## Manual playback comparison
+With `acceptPlaybackTitle` enabled, a new Amazon Music recording can replace the requested
+one on initial play. The worker excludes the previous media and queue pair and requires
+consistent metadata and an advancing playhead. The first reading must be within two
+seconds of the beginning, and confirmation within four. Only this first `playing`
+acknowledgement can include `playbackTitle` and an optional `playbackArtist`. The game
+keeps the original opaque ID for synchronization. The updated title becomes the answer
+for this round. The organizer sees a warning without the answer until the result.
+A later track change, including on resume, causes a technical hold.
 
-If playback still differs at the end of verification, the private control panel shows the
-requested and observed title and artist side by side. Only manual track commands with
-`compare` enabled can receive this response. The queue stops advancing. The saved songs
-are unchanged and playback may continue. The comparison is never sent to the game,
-printed to logs or written to the database.
-
-## Slow Echo starts
-
-Each game start submits a single title and artist search. After Alexa accepts it,
-the connector checks playback immediately and allows up to 15 seconds for matching metadata.
-Only status reads are retried after transient transport failures. Search submission has its own six-second limit. During a game
-the worker keeps polling the regia and cancels a stale start if the command, round, window
-or track changes. The five-second liveness check stays active. The server allows 25 seconds
-overall for an Echo game start, including network transit. Listening time starts only after
-confirmation and the two-second position tolerance still applies. The game allows four seconds for a pause after
-a buzz. It waits for two consistent, stationary PAUSED readings before the answer clock runs.
-During confirmed listening, an advancing playhead on the same unmuted track can outlast a
-stale PAUSED flag. This observation alone can never acknowledge a new play or resume.
-Update the server and native worker together.
+The game allows eight seconds each for pause and resume, with a two-second position
+tolerance. The answer clock starts after two stationary PAUSED readings at least one
+second apart. During confirmed listening, an advancing playhead on the same unmuted
+track can outlast a stale PAUSED flag. This observation alone can never acknowledge a
+new play or resume. A correct answer on an already paused speaker only needs a final
+state check.
 
 If a requested track stays paused at the start or during listening, the worker can send
 one PlayCommand for that activity. It requires two consistent snapshots, the same unmuted
@@ -115,7 +107,7 @@ The self-test is offline: redirect validation, origin validation, player parsing
 normalization, authenticated profile encryption and mock HTTP enrollment, cookie exchange,
 CSRF, device discovery, Italian music validation and pause serialization. Amazon enrollment and actual
 device playback must be tested separately with the owner's account and Echo.
-No external packages are required. The old local-PC catalog connector is unchanged.
+No external packages are required.
 The optional [Italian development Skill](../alexa-skill/README.md) adds one fixed launch command on a paired, single Echo.
 The phone chooses voice or text per answer. The worker accepts no arbitrary speech, microphone input or transcriptions.
 Amazon sends signed requests to the game server. Keep the invocation name in sync with the fixed Italian launch command.

@@ -10,6 +10,7 @@
 .generation-queue .section-heading { margin:0; }
 .generation-queue progress, .prep-progress progress { display:block; width:100%; min-width:0; height:.65rem; accent-color:var(--mint); }
 .queue-job { gap:.7rem; }
+.queue-options > summary { color:var(--lemon); cursor:pointer; font-weight:750; padding:.7rem 0; }
 .queue-selected { border-color:var(--lilac); }
 .queue-job .button { padding-inline:.8rem; }
 .queue-job .batch-form, .queue-flags { border-top:1px solid var(--line); padding-top:1rem; }

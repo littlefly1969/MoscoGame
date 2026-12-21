@@ -25,7 +25,7 @@ def delegate(case, owner, room, team, action, **fields):
 
 def check_mixed(case, owner, red, blue, teammate):
     room, (a, b) = case.teams(owner, [[red, teammate], [blue]])
-    case.assertEqual((room["turnMode"], room["controlMode"]), ("auto", "officials"))
+    case.assertEqual((room["turnMode"], room["controlMode"]), ("team", "officials"))
     case.assertFalse(any(player["offline"] for player in room["members"]))
     visitor = case.browser()
     case.expect(visitor.request("POST", "/api/guest", {"code": room["code"], "name": "Flavio"}))
@@ -34,13 +34,17 @@ def check_mixed(case, owner, red, blue, teammate):
         case.move(red, room, action, value=value, status=403)
         case.move(owner, room, action, value="invalid", status=400)
     case.move(red, room, "addPlayer", teamId=a, value="Paolo", status=403)
+    room = case.move(owner, room, "turnMode", value="auto")
+    case.move(red, room, "addPlayer", teamId=b, value="Paolo", status=403)
+    case.move(teammate, room, "addPlayer", teamId=a, value="Paolo", status=403)
     case.move(owner, room, "addPlayer", teamId="missing", value="Paolo", status=400)
     for name in (" ", "A" * 33):
         case.move(owner, room, "addPlayer", teamId=a, value=name, status=400)
     for name in ("FlAVio", red.identity["name"]):
         case.move(owner, room, "addPlayer", teamId=a, value=name, status=409)
 
-    room, player = add_player(case, owner, room, a, "Eva")
+    room, player = add_player(case, red, room, a, "Eva")
+    room = case.room_view(owner, room["id"])
     case.move(owner, room, "addPlayer", teamId=b, value="eVA", status=409)
     case.expect(case.browser().request("POST", "/api/guest", {"code": room["code"], "name": "Eva"}), 409)
     case.move(owner, room, "removePlayer", memberId=red.identity["id"], status=400)
@@ -50,6 +54,12 @@ def check_mixed(case, owner, red, blue, teammate):
     case.assertNotIn(player, [p["id"] for p in room["members"]])
     room, offline = add_player(case, owner, room, a, "Eva")
     case.assertNotEqual(offline, player)
+    case.move(blue, room, "availability", teamId=b, memberId=offline, value="absent", status=403)
+    case.move(red, room, "availability", memberId=red.identity["id"], value="absent", status=400)
+    room = case.move(red, room, "availability", memberId=offline, value="absent")
+    case.assertTrue(next(p["absent"] for p in room["members"] if p["id"] == offline))
+    case.move(owner, room, "start", game="draw", memberId=offline, status=400)
+    room = case.move(red, room, "availability", memberId=offline, value="present")
     room = case.move(owner, room, "controlMode", value="organizer")
     case.assertTrue(all(not t["officialId"] for t in room["teams"]))
     room = case.move(owner, room, "controlMode", value="officials")
@@ -59,7 +69,7 @@ def check_mixed(case, owner, red, blue, teammate):
     case.assertEqual(ready["executorId"], offline)
     case.assertEqual(ready["controllerId"], red.identity["id"])
     for action, fields in (("turnMode", dict(value="team")), ("controlMode", dict(value="organizer")),
-                           ("removePlayer", dict(memberId=offline)), ("addPlayer", dict(teamId=b, value="Sofia"))):
+                           ("removePlayer", dict(memberId=offline))):
         case.move(owner, ready, action, status=403, **fields)
     for user in (owner, teammate, blue, visitor):
         case.move(user, ready, "beginTeam", status=403, memberId=offline)
@@ -67,6 +77,9 @@ def check_mixed(case, owner, red, blue, teammate):
     playing = case.move(red, ready, "beginTeam")
     secret = playing["card"]["answer"]
     case.assertTrue(secret)
+    playing, newcomer = add_player(case, blue, playing, b, "Sofia")
+    case.assertNotEqual(playing["executorId"], newcomer)
+    case.assertEqual(playing["controllerId"], red.identity["id"])
     for user in (owner, teammate, blue, visitor):
         case.assertNotIn(secret, json.dumps(case.room_view(user, room["id"])))
     case.move(blue, playing, "answered", teamId=a, status=403)
@@ -76,6 +89,7 @@ def check_mixed(case, owner, red, blue, teammate):
     case.assertEqual(case.room_view(teammate, room["id"])["card"]["answer"], secret)
     case.move(red, transferred, "answered", status=403)
     pending = case.move(teammate, transferred, "answered", window=transferred["window"])
+    case.assertEqual(case.room_view(blue, room["id"])["card"]["answer"], secret)
     closed = case.move(blue, pending, "accept", window=pending["window"])
     case.assertEqual(team_by_id(closed, a)["score"], 3)
 
@@ -134,6 +148,7 @@ def check_organizer(case, owner, red, blue, teammate):
 
     # An online performer starts and sees the card. Only the organizer enters team decisions.
     room, (a, b) = case.teams(owner, [[red, teammate], [blue]])
+    room = case.move(owner, room, "turnMode", value="auto")
     room = case.move(owner, room, "controlMode", value="organizer")
     ready = case.start(owner, room, "words", memberId=teammate.identity["id"])
     case.assertEqual(ready["executorId"], teammate.identity["id"])
@@ -159,6 +174,7 @@ def check_organizer(case, owner, red, blue, teammate):
 
 def check_offline_board(case, owner):
     room, teams = case.teams(owner, [[], []])
+    room = case.move(owner, room, "turnMode", value="auto")
     available = {team: set() for team in teams}
     for team, names in zip(teams, (("Nora", "Giulia"), ("Gino", "Fabio"))):
         for name in names:

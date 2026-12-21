@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
 export class Notice extends Error {}
-class TransportError extends Notice {}
+export class TransportError extends Notice {}
 
 export function invoke(remote, method, args, ms = 1300) {
   return new Promise((resolve, reject) => {
@@ -40,14 +40,14 @@ export function snapshot(response) {
   if (durationMs < 30000 || durationMs > 3600000 || positionMs > durationMs)
     throw new Notice('Durata o posizione fuori dai limiti.');
   return {
-    title: text(p.infoText?.title), artist: text(p.infoText?.subText1), durationMs, positionMs,
+    title: text(p.infoText?.title,200), artist: p.infoText?.subText1 ? text(p.infoText.subText1,200) : '', durationMs, positionMs,
     id: text(p.mediaId, 2048), queue: p.queueId ? text(p.queueId, 2048) : '',
     provider, state: p.state, muted: p.volume?.muted === true || Number(p.volume?.volume ?? 1) === 0,
   };
 }
 
-const same = (a, b) => a.id === b.id && a.provider === b.provider && a.queue === b.queue &&
-  a.title === b.title && a.artist === b.artist && a.durationMs === b.durationMs;
+export const same = (a, b) => a.id === b.id && a.provider === b.provider && a.queue === b.queue &&
+  a.title === b.title && (!a.artist || !b.artist || a.artist === b.artist) && a.durationMs === b.durationMs;
 
 export class Echo {
   constructor(remote, serial) {
@@ -62,7 +62,11 @@ export class Echo {
   }
 
   async send(operation) {
-    await invoke(this.remote, 'sendMessage', [this.serial, operation, null], 1000);
+    this.pauseConfirmed = false;
+    // Delivery can succeed even if Alexa loses the reply. Automated callers
+    // always check the real state next, so never retry the command here.
+    try { await invoke(this.remote, 'sendMessage', [this.serial, operation, null], 1000); }
+    catch (issue) { if (!(issue instanceof TransportError)) throw issue; }
   }
 
   async verify(track, expected, target, waitMs = 0, stablePause = false) {
@@ -77,7 +81,7 @@ export class Echo {
         if (!stablePause || pausedAt === current.positionMs) return current.positionMs;
         pausedAt = current.positionMs;
       } else pausedAt = undefined;
-      const delay = pausedAt === undefined ? 150 : 250;
+      const delay = pausedAt === undefined ? 150 : 1050;
       if (performance.now() + delay >= end) throw new Notice('Posizione o stato inattesi.');
       await sleep(delay);
     }
@@ -88,7 +92,7 @@ export class Echo {
         Math.abs(paused.positionMs - target) > 1000) return false;
     const position = await confirm();
     if (position === null) return null;
-    if (!Number.isSafeInteger(position) || position < 0 || Math.abs(paused.positionMs - position) > 1000) return false;
+    if (!Number.isSafeInteger(position) || position < 0 || Math.abs(paused.positionMs - position) >= 2000) return false;
     this.active.recovered = true;
     await this.send('play');
     return true;
@@ -97,8 +101,9 @@ export class Echo {
   async listen(track, position, confirm) {
     const start = performance.now();
     let first, stationary = true;
-    for (const delay of [0,220,430]) {
+    for (const delay of [0,300,750]) {
       if (delay) await sleep(delay);
+      if (confirm?.superseded) return;
       let current;
       try { current = await this.read(850); }
       catch (issue) {
@@ -140,27 +145,29 @@ export class Echo {
       this.active ??= { activity, track };
       this.inFlight = true;
       await this.send('play');
-      const position = await this.verify(track, 'PLAYING', positionMs, 1750);
+      const position = await this.verify(track, 'PLAYING', positionMs, 2600);
       this.inFlight = false;
       return { state: 'playing', positionMs: position };
     }
     if (command === 'pause') {
       // A restored answer can arrive on a freshly started connector with the Echo already paused.
       if (this.active) await this.send('pause');
-      const position = await this.verify(track, 'PAUSED', positionMs, 1450, true);
+      const position = await this.verify(track, 'PAUSED', positionMs, 3000, true);
+      this.pauseConfirmed = true;
       this.active ??= { activity, track };
       return { state: 'paused', positionMs: position };
     }
     if (command !== 'paused' && command !== 'listen') throw new Notice('Comando sconosciuto.');
     if (!this.active && command === 'listen') throw new Notice('Avvio non confermato.');
     if (command === 'listen') await this.listen(track, positionMs, confirm);
-    else await this.verify(track, 'PAUSED', positionMs, 650);
+    else await this.verify(track, 'PAUSED', positionMs, 1200);
     this.active ??= { activity, track };
     return null;
   }
 
   async silence() {
     if (!this.active) return;
+    if (this.pauseConfirmed && (await this.read()).state === 'PAUSED') return;
     // Dedicated speaker only. A timeout is not proof that playback failed to start.
     await this.send('pause');
     if (this.inFlight) await sleep(500);
@@ -169,5 +176,6 @@ export class Echo {
       if ((await this.read()).state !== 'PAUSED') throw new Notice('Ferma subito l’Echo manualmente.');
     }
     this.inFlight = false;
+    this.pauseConfirmed = true;
   }
 }

@@ -111,6 +111,7 @@ ALTER TABLE rooms ADD COLUMN IF NOT EXISTS tv_seen timestamptz;
 
 -- Private configuration stays out of the public room state, commands and hub.
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS generation_settings jsonb;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS game_settings jsonb;
 ALTER TABLE rooms ADD COLUMN IF NOT EXISTS generation jsonb;
 -- Materialize archive preferences in legacy boards, manual presets and repeat
 -- settings. Older sources without an audience used the general profile (or the

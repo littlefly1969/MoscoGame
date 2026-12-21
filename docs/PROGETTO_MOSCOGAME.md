@@ -22,7 +22,7 @@ La prima versione usa una classifica semplice. Il motore dovrà poter ospitare i
 
 - Un organizzatore autenticato può creare e gestire più partite indipendenti, scegliendo giochi, temi, difficoltà e regole.
 - Una partita può essere sospesa, conservata sul server e ripresa dopo la chiusura dell'app o un riavvio controllato.
-- L’organizzatore aggiunge per nome i giocatori senza telefono. Chi usa il proprio telefono entra con QR o codice e sceglie una squadra.
+- Le squadre aperte possono giocare senza un elenco completo. Per la rotazione si inserisce la formazione, includendo i giocatori senza telefono. Chi usa il proprio telefono entra con QR o codice e sceglie una squadra.
 - Un'app TV installabile come APK sui dispositivi Android TV e Fire OS supportati mostra attività pubblica, timer, prenotazione e classifica.
 - La regia può controllare tutte le squadre da un solo telefono. In alternativa ogni squadra designa un telefono ufficiale per le prenotazioni. Gli altri telefoni mostrano i contenuti consentiti al partecipante; il gioco definisce le eventuali azioni specifiche dell'esecutore, come il disegno.
 - Ogni gioco ha il proprio archivio, inizialmente vuoto. Dove consentito la regia può scegliere la generazione AI guidata per la prova imminente. La fonte resta quella selezionata.
@@ -68,7 +68,7 @@ La prima versione usa una classifica semplice. Il motore dovrà poter ospitare i
 
 **Confermato.** Ogni gioco distingue la squadra che svolge la prova, i suoi componenti e una o più squadre avversarie con i rispettivi componenti. Nelle prove pubbliche tutte competono; restano distinguibili la squadra di turno e quella che ha prenotato o vinto.
 
-L'**esecutore** è il partecipante incaricato della prova, per esempio descrittore, disegnatore o mimo. È previsto salvo le prove collettive che non richiedono un esecutore individuale. Il contratto ammette un destinatario specifico per prove uno contro uno; queste modalità sono preferibilmente escluse dalla prima selezione per privilegiare il gioco di società.
+L’**esecutore** descrive, disegna, mima o articola una frase per l’intera squadra. I compagni provano a indovinare a voce. Nelle prove pubbliche il caposquadra di turno dà il via e poi può giocare come gli altri.
 
 Identità permanente, squadra, ruolo nella prova e dispositivo sono distinti. Un telefono ufficiale non riceve automaticamente tutti i segreti: vede ciò che il ruolo del suo utilizzatore può conoscere.
 
@@ -79,11 +79,10 @@ Identità permanente, squadra, ruolo nella prova e dispositivo sono distinti. Un
 | Squadra di turno / che svolge la prova | Partecipa come unità, tramite i propri componenti |
 | Componenti della squadra | Vedono i contenuti previsti dal ruolo e dal gioco |
 | Esecutore della prova | Svolge l'azione assegnata e riceve l'eventuale contenuto riservato |
-| Destinatario individuale, se previsto | Riceve la prova uno contro uno; estensione non prioritaria |
 | Squadre avversarie e componenti | Vedono i contenuti autorizzati. Nelle prove di squadra possono partecipare alla verifica dell'esito |
 | Squadra interessata dall'esito | Accetta o contesta la proposta nelle prove che richiedono un accordo |
-| Telefono ufficiale di squadra | Unico telefono autorizzato a prenotare per quella squadra |
-| Altri telefoni | Consultazione secondo matrice; prenotazione disabilitata |
+| Telefono ufficiale di squadra | Prenotazione, avvio delle prove pubbliche, gestione della formazione e conferme avversarie |
+| Altri telefoni | Consultazione secondo matrice e comandi di esecuzione quando tocca al proprietario del telefono |
 | Display TV | Riceve la vista pubblica della partita |
 | Pulsante ESP32, futuro | Dispositivo associato alla squadra con capacità di prenotazione da collaudare |
 
@@ -93,13 +92,22 @@ Il server valuta le risposte delle prove pubbliche. L'accordo fra le squadre rig
 
 ### 3.2 Partecipanti, turni e autorizzazioni
 
-La regia configura la partita in sala d’attesa. Un partecipante aggiunto con `addPlayer` ha nome e squadra. Il server lo include nel conteggio e nella rotazione senza creare una sessione. Solo la regia può rimuoverlo con `removePlayer`. Il posto non può diventare telefono ufficiale o foglio digitale. Il laboratorio conserva i suoi posti simulati.
+In sala d’attesa la regia sceglie la composizione delle squadre e la gestione dei comandi. Le due scelte sono indipendenti.
+
+- **Squadre aperte** (`turnMode=team`, predefinito per le nuove partite). Basta registrare la squadra e, con i telefoni ufficiali, il caposquadra. Gli altri giocatori possono arrivare o andare via liberamente. A ogni turno si sceglie a voce chi esegue la prova. Il server lascia vuoto `executorId`, anche nella cronologia.
+- **Formazione definita** (`turnMode=auto`). Partecipano alla rotazione tutte le persone presenti, caposquadra compreso. Il server dà precedenza a chi ha eseguito meno prove, poi a chi aspetta da più tempo. Per Disegno, Mimo, Lettura delle labbra e Parole vietate servono almeno due presenti nella squadra di turno. Prima di avviare un tabellone che include queste prove il server controlla tutte le squadre.
+
+Con la formazione definita la regia gestisce tutte le squadre e ogni caposquadra gestisce la propria. Si può aggiungere per nome una persona senza telefono (`addPlayer`), segnarla assente o riammetterla (`availability`), anche durante la partita. Il giocatore senza telefono non ha una sessione e non può fare da telefono ufficiale o foglio digitale. Solo la regia può rimuoverlo in sala d’attesa con `removePlayer`. Il laboratorio conserva i posti simulati.
+
+Prima del via la regia e il caposquadra di turno possono cambiare esecutore (`changeExecutor`). Se l’esecutore viene segnato assente, il server sceglie un sostituto. Se manca un compagno, il tabellone attende la correzione della formazione e il comando **Riprova**. In manuale basta ripristinare il numero di presenti. A prova avviata le modifiche alla formazione valgono per i turni successivi.
+
+Per segnare assente un caposquadra bisogna prima trasferire il ruolo. La regia o il caposquadra possono farlo anche in attesa del via. Il trasferimento cancella la conferma della squadra interessata. Se il nuovo telefono ufficiale era stato scelto come foglio per Disegno, il disegnatore deve scegliere di nuovo il supporto e dare il via.
 
 Con `controlMode=officials` ogni squadra usa un telefono ufficiale. Con `controlMode=organizer` il server invia esclusivamente al proprietario i comandi consentiti per ciascuna squadra in `teamActions`. Il proprietario dichiara `teamId` per ogni azione delegata. Il server verifica fase e autorizzazioni per quella squadra e registra come autore il proprietario. Anche le conferme avversarie e i voti descritti nel seguito passano dalla regia. I telefoni facoltativi possono seguire la partita e uno può fungere da foglio per Disegno.
 
-Con `turnMode=auto` il server assegna l’esecutore per le prove di squadra, compresi i partecipanti senza telefono. Con `turnMode=team` indica la squadra e lascia vuoto `executorId`, anche nella cronologia. In entrambi i casi `controllerId` indica chi riceve **Avvia**. Ha precedenza il telefono dell’esecutore. Se manca un telefono personale o un esecutore nominato, si usa il telefono ufficiale. Con **Solo regia** e un esecutore senza telefono o senza un esecutore nominato si presta quello dell’organizzatore. Gli altri partecipanti collegati non ricevono il comando per ordine di ingresso.
+Per le prove di squadra `controllerId` indica il telefono da usare. Con formazione definita chi esegue la prova preme **Sono io, sono pronto!** sul proprio telefono, quando disponibile. In mancanza di un telefono personale usa quello del caposquadra o, con **Solo regia**, quello dell’organizzatore. Con squadre aperte si usa lo stesso telefono condiviso e basta premere **Avvia prova**.
 
-La vista di regia in partita esclude la soluzione corrente anche quando l’organizzatore è caposquadra o avversario. Sul [telefono della regia in prestito](../README.md#passare-il-telefono-per-una-prova-di-squadra) si apre una vista riservata all’esecutore. **Nascondi** chiude l’accesso e ricaricare la pagina fa perdere la chiave. Gli archivi dell’account restano accessibili e mostrano le soluzioni.
+La sola regia non vede la soluzione in corso. Se l’organizzatore è anche caposquadra avversario, il suo telefono riceve le informazioni di verifica previste per quel ruolo. Sul [telefono della regia in prestito](../README.md#passare-il-telefono-per-una-prova-di-squadra) si apre una vista riservata all’esecutore. **Nascondi** chiude l’accesso e ricaricare la pagina fa perdere la chiave. Gli archivi dell’account restano accessibili e mostrano le soluzioni.
 
 ### 3.3 Una matrice configurabile per ciascun gioco
 
@@ -109,7 +117,7 @@ Le righe identificano contenuti; le colonne identificano relazioni e ruoli: esec
 
 **Proposta tecnica:** un profilo di visibilità dichiarativo e versionato, modificabile dalla configurazione del gioco senza riscrivere le regole del motore. Ogni partita usa una versione precisa; le modifiche sperimentali entrano in vigore all'avvio di un'attività successiva, con anteprima dei destinatari. Un cambiamento non può ritirare informazioni già viste.
 
-Le matrici della sezione 6 sono i profili iniziali da provare. In Parole vietate i componenti delle squadre avversarie vedono sia la soluzione sia le parole vietate, con l’eccezione della regia descritta nella sezione 3.2.
+Le matrici della sezione 6 descrivono i profili iniziali. In Parole vietate vedono la carta completa chi descrive e i capisquadra avversari. In **Configurazione del gioco** la regia può modificare la visibilità per gli avversari prima di creare la partita.
 
 Il backend costruisce la vista autorizzata per destinatario e fase. URL, nomi file, miniature, log e cache seguono le stesse regole. Il profilo di visibilità non può concedere accesso a credenziali AI o dati amministrativi. Anche un accesso autenticato resta limitato alle sole partite e operazioni autorizzate.
 
@@ -154,8 +162,8 @@ Il [connettore ChatGPT personale](../tools/plus/README.md) è facoltativo e revo
 
 ### 4.2 Flusso della partita
 
-1. Il server prepara gioco, carta, ruoli, visibilità e tempi. Sul tabellone automatico ogni telefono ufficiale conferma **Sono pronto** prima del conto alla rovescia, anche alla prima prova e in caso di ripetizione. In manuale la regia chiede la preparazione della prova.
-2. Nelle prove di squadra il server attende con la carta coperta e l’orologio fermo (`teamReady`). Solo l’esecutore può premere **Avvia** per svelare la carta e avviare il tempo. La conferma dell’esito segue le regole del gioco.
+1. Il server prepara gioco, ruoli, visibilità e tempi. Nelle prove pubbliche il via spetta al caposquadra di turno o alla regia con **Solo regia**. Sul tabellone si può richiedere anche la conferma di tutte le altre squadre.
+2. Nelle prove di squadra la carta rimane coperta fino alla fine del conto alla rovescia. L’esecutore dà il via dal telefono indicato nella sezione 3.2, sia sul tabellone (`boardReady`) sia in manuale (`teamReady`). Il tempo di gioco inizia quando si scopre la carta.
 3. Nelle prove pubbliche a prenotazione il telefono ufficiale della squadra che ha prenotato scrive la risposta. Il server la valuta subito. Se è corretta assegna i punti e chiude la prova. Dopo un errore o lo scadere del tempo di risposta applica la penalità e riapre le prenotazioni dopo 1,5 secondi.
 4. In **Metti in ordine** ogni telefono ufficiale può consegnare una sequenza. Il server assegna i punti alla chiusura, quando tutte le squadre hanno risposto o il tempo è scaduto.
 5. A fine prova la rotazione prosegue indipendentemente da chi ha segnato. La regia può ripetere una prova pubblica alle condizioni della sezione 4.4.
@@ -219,7 +227,7 @@ Orologi e media ripartono dai valori salvati. Una proposta in attesa resta in at
 | --- | --- | --- |
 | Risposta a una prova pubblica con prenotazione | Telefono ufficiale della squadra prenotata | Il server al momento dell'invio o allo scadere del tempo di risposta |
 | Metti in ordine | Ogni telefono ufficiale consegna la propria sequenza | Il server alla chiusura |
-| Esito di una prova di squadra | Esecutore o avversaria, secondo il gioco | Le due squadre coinvolte |
+| Esito di una prova di squadra | Esecutore, oppure un caposquadra avversario per le violazioni in Parole vietate | Conferma della controparte secondo le regole del gioco |
 | Annullamento | Un'avversaria della squadra interessata | Tutte le squadre, inclusa quella interessata |
 | Pausa | Qualsiasi squadra | Maggioranza stretta delle squadre |
 | Ripresa dopo una pausa approvata | Telefoni ufficiali | Tutti confermano **Riprendi** |
@@ -230,9 +238,9 @@ Le soglie non sono intercambiabili. Una squadra temporaneamente non ammessa a pr
 
 Il server valuta automaticamente **Domande**, **Indovina cosa disegno**, **Scova la parola**, **Indovina la canzone**, **Ghigliottina**, **Morphing** e **Indovina chi sono**. Le regole di confronto sono nella sezione 6.7. Una risposta corretta chiude subito la prova e assegna i punti. Un errore o la scadenza del tempo di risposta producono un avviso di 1,5 secondi (`feedback`). TV e telefoni mostrano la squadra interessata e il tipo di errore. Restano nascosti sia il testo inviato sia la soluzione. Il server riapre da solo le prenotazioni e riprende la prova dal punto interrotto.
 
-In **Parole vietate** il successo è proposto dall'esecutore e confermato da un'avversaria. La violazione segue la procedura della sezione 6.1. In **Disegno** il caposquadra di turno segnala la risposta e basta una conferma avversaria. In **Lettura delle labbra** e **Mimo** una squadra avversaria propone l'esito e la squadra di turno accetta o contesta.
+In **Parole vietate**, **Disegno**, **Lettura delle labbra** e **Mimo** la squadra risponde a voce. Chi esegue la prova preme **Indovinato**. Per impostazione predefinita il server ferma il tempo e attende la conferma di un caposquadra avversario. Con **Solo regia** è l’organizzatore a registrare le decisioni. La configurazione permette di disattivare la conferma.
 
-In caso di contestazione non si assegnano definitivamente i punti proposti. Le due squadre discutono e viene presentata una nuova versione della proposta fino all'accordo. Una modifica invalida l'accettazione della versione precedente. Il server verifica che una squadra non proponga e accetti da sola il proprio esito.
+Per Disegno, Lettura delle labbra e Mimo il telefono dei capisquadra avversari mostra la soluzione durante la verifica. **Conferma** chiude la prova e assegna i punti. **Rifiuta** riapre la stessa carta con il tempo residuo e nasconde la soluzione agli avversari. In Parole vietate si applica la procedura per le violazioni descritta nella sezione 6.1.
 
 Ogni proposta conserva proponente, squadra interessata, versione, risultato, motivazione ed eventuale accettazione. La regia può gestire la partita senza attribuire arbitrariamente il risultato di una prova.
 
@@ -342,26 +350,26 @@ Chi descrive vede subito la soluzione e le parole vietate. Evita anche le parole
 
 | Telefono o schermo | Durante il turno | Comandi della carta |
 | --- | --- | --- |
-| Esecutore | Carta completa e tempo | Superata, Salta, Accetta errore, Rifiuta |
+| Esecutore | Carta completa e tempo | Indovinato, Salta, Accetta errore, Rifiuta |
 | Compagni, incluso il telefono ufficiale se distinto dall’esecutore | Solo tempo | Nessuno |
-| Telefono ufficiale di ogni avversaria | Carta completa e tempo | OK, superata o Sbagliato |
-| Altri componenti delle avversarie | Carta completa e tempo | Nessuno |
+| Telefono ufficiale di ogni avversaria | Carta completa e tempo | Conferma, Sbagliato, Riproponi errore, Ritira e riprendi |
+| Altri componenti delle avversarie | Solo tempo | Nessuno |
 | Regia in partita | Tempo e stato della prova | Con **Solo regia** registra le decisioni comunicate a voce |
 | TV | Tempo e stato della prova, eventuale soluzione precedente | Nessuno |
 
 Quando la regia presta il telefono a chi descrive, l’esecutore lo tiene fino alla fine del turno e raccoglie le conferme degli avversari. La vista riservata mostra la carta corrente mentre il tempo scorre.
 
-**Superata** ferma il tempo e attende la conferma di un telefono ufficiale avversario. La conferma vale +1. **Salta** cambia subito carta a tempo in corso, senza consenso né variazioni di punteggio. Il limite per turno è configurabile da 0 a 10, con 3 come valore iniziale.
+**Indovinato** ferma il tempo e, con le regole iniziali, attende la conferma di un caposquadra avversario. La conferma vale +1 e rende pubblica la parola indovinata. **Salta** cambia subito carta a tempo in corso, senza consenso né variazioni di punteggio. Il limite per turno è configurabile da 0 a 10, con 3 come valore iniziale.
 
 **Sbagliato** ferma il tempo anche quando è appena stato proposto un successo. Se chi descrive accetta, la squadra perde un punto. Se rifiuta, la squadra che ha segnalato può riproporre l’errore o ritirarlo per riprendere la stessa carta senza penalità. Il tempo resta fermo fino alla decisione. Dopo l'accordo si pesca un'altra carta dai mazzi selezionati e riparte il tempo residuo. Se le carte utilizzabili finiscono, il turno termina. Il tabellone conserva almeno una carta per ciascun turno di Parole vietate ancora da giocare. Alla scadenza la carta rimasta irrisolta resta segreta.
 
 ### 6.2 Disegno
 
-In **Disegno** servono almeno due persone nella squadra di turno. Con i telefoni ufficiali l’esecutore è distinto dal caposquadra. Il disegnatore sceglie per ciascun turno la carta oppure il telefono di un partecipante di qualsiasi squadra. Sono esclusi i capisquadra e, con **Solo regia**, il telefono dell’organizzatore. Il server impedisce di promuovere a caposquadra chi presta il telefono durante la prova.
+In **Disegno** può disegnare anche il caposquadra. Il supporto predefinito è carta e penna. Se la configurazione consente il foglio digitale, il disegnatore può scegliere il telefono di un partecipante di qualsiasi squadra. Sono esclusi dal ruolo di foglio i telefoni dei capisquadra e, con **Solo regia**, il telefono dell’organizzatore. Il server impedisce di promuovere a caposquadra chi presta il telefono durante la prova.
 
-Il comando **Avvia** rivela il soggetto al solo esecutore e avvia il tempo. Il foglio digitale permette di disegnare, annullare un tratto o cancellare tutto. La TV mostra il disegno. Se il telefono scelto è quello dell’esecutore, il primo tratto nasconde il soggetto.
+Alla fine del conto alla rovescia il soggetto appare solo sul telefono dell’esecutore. Il foglio digitale permette di disegnare, annullare un tratto o cancellare tutto. La TV mostra il disegno. Se il telefono scelto è quello dell’esecutore, il primo tratto nasconde il soggetto.
 
-La squadra risponde a voce. Prima della scadenza il caposquadra di turno può premere **Risposto**. Il server ferma il tempo e il disegno. La prima conferma di un caposquadra avversario chiude la prova e assegna 3 punti. Un rifiuto riapre la stessa prova con il tempo residuo e i tratti esistenti. Se nessuno segnala una risposta in tempo la prova si chiude senza punti.
+La squadra risponde a voce. Prima della scadenza il disegnatore può premere **Indovinato**. Il server ferma il tempo e il disegno. La prima conferma di un caposquadra avversario chiude la prova e assegna 3 punti. Un rifiuto riapre la stessa prova con il tempo residuo e i tratti esistenti. Se nessuno segnala una risposta in tempo la prova si chiude senza punti.
 
 ### 6.3 Domande
 
@@ -403,7 +411,7 @@ Il server prepara la sequenza prima di avviare il timer. La regia può filtrare 
 
 ### 6.5 Lettura delle labbra
 
-L’esecutore legge una frase sul telefono indicato, la memorizza e la articola senza voce. Il gruppo osserva il compagno dal vivo e la squadra invia la risposta scritta. Un’avversaria propone l’esito e la squadra di turno accetta o contesta. In **Solo regia** l’organizzatore registra le decisioni dopo la restituzione del telefono. Il successo concordato vale tre punti.
+L’esecutore legge una frase sul telefono indicato, la memorizza e la articola senza voce. I compagni provano a indovinarla a voce. Chi esegue la prova segnala **Indovinato** e un caposquadra avversario verifica la frase. In **Solo regia** l’organizzatore registra le decisioni dopo la restituzione del telefono. Il successo concordato vale tre punti.
 
 ### 6.6 Scova la parola
 
@@ -423,7 +431,7 @@ Il telefono ufficiale scrive la soluzione. In **Scova la parola** la risposta de
 
 Nelle altre prove a prenotazione il server confronta la risposta con la soluzione e le varianti ammesse. Si tollera una sola modifica in una parola della soluzione di almeno cinque lettere. In presenza di cifre il controllo è esatto. Per i titoli delle canzoni è ammessa l'aggiunta o l'omissione di un articolo italiano iniziale. Il nome dell'artista da solo non basta.
 
-In **Lettura delle labbra** e **Mimo** il confronto è indicativo e resta necessario l'accordo fra le squadre. Per proporre il successo serve una risposta scritta. In **Parole vietate** e **Disegno** la verifica avviene a voce.
+In **Lettura delle labbra**, **Mimo**, **Parole vietate** e **Disegno** la verifica avviene a voce secondo le regole della sezione 5.2.
 
 ### 6.8 Altri moduli
 
@@ -658,7 +666,7 @@ Il server verifica che i soggetti siano inediti nella partita. Se le carte non b
 
 Ogni organizzatore dispone di una [coda persistente](../README.md#coda-di-generazione) per tutti i giochi. Ogni lotto richiede da 1 a 1.000 carte, con 100 come valore iniziale. Il pubblico di riferimento è in Italia. Si sceglie un livello fisso oppure una ripartizione modificabile tra facile, media e difficile, inizialmente 40%, 45% e 15%. Il [connettore aggiornato](../tools/plus/README.md#pianificazione-dei-lotti) pianifica i soggetti per livello. Il revisore valuta la difficoltà rispetto al pubblico senza conoscere il livello richiesto.
 
-Ogni carta parte in bozza ed è subito esaminabile. A coda conclusa la regia sceglie [approvazione manuale, automatica o selettiva](../README.md#approvazione-a-fine-coda) sull’intera coda o su un lotto. I vincoli di validità e i diritti sulle foto restano obbligatori. La scelta riguarda solo i risultati presentati.
+Ogni carta parte in bozza ed è subito esaminabile. La regia può usare [Approva tutte](../README.md#approvazione-rapida) per le carte idonee già generate, anche nei lotti attivi. A coda conclusa la regia sceglie [approvazione manuale, automatica o selettiva](../README.md#approvazione-a-fine-coda) sull’intera coda o su un lotto. I vincoli di validità e i diritti sulle foto restano obbligatori. La scelta riguarda solo i risultati presentati.
 
 Le [statistiche aggregate](ESERCIZIO.md#statistiche-delle-carte) descrivono gli esiti nelle partite reali. La [pulizia globale dei contenuti](RESET-CONTENUTI.md) è facoltativa e separata dall’aggiornamento.
 
@@ -704,7 +712,7 @@ Il connettore personale locale è distinto dall'offline multiplayer, che resta s
 
 La regia imposta il profilo della partita e può precisare tema, difficoltà e istruzioni per gioco. Con **Guida le prossime prove AI** aggiorna le richieste future della sola partita interessata. Una carta già in gioco rimane invariata.
 
-Nelle prove di squadra il timer parte al comando **Avvia** dell’esecutore. Nelle altre prove parte quando la prova è disponibile. In caso di timeout, quota esaurita o carta respinta, il turno manuale non parte. Il tabellone conserva prova e squadra e consente di riprovare. Nessun errore avvia la pesca da un altro mazzo o anticipa una prova successiva.
+Nelle prove di squadra il timer parte al termine del conto alla rovescia avviato dall’esecutore. Nelle altre prove parte quando la prova è disponibile. In caso di timeout, quota esaurita o carta respinta, il turno manuale non parte. Il tabellone conserva prova e squadra e consente di riprovare. Nessun errore avvia la pesca da un altro mazzo o anticipa una prova successiva.
 
 **Adattamento equo:** difficoltà inizialmente scelta dall'organizzatore. Successivamente si possono usare frequenza di successo, tempo di risposta e giudizi sulle carte; un suggerimento AI resta entro limiti fissati, viene registrato e si applica preferibilmente fra giri completi. Non si altera in segreto il vantaggio di una squadra.
 
@@ -1018,7 +1026,7 @@ La [nota di sviluppo](SVILUPPO.md) raccoglie le indicazioni su delega, coordinam
 | C23 | Preferenza per .NET 10 LTS e React, con APK TV per Android TV e Fire OS supportati |
 | C24 | Accesso ospiti con soprannome, senza account per le squadre |
 | C25 | Risorse personali riutilizzabili e revocabili, con telefono e browser TV disponibili |
-| C26 | Soluzioni scritte dal telefono ufficiale nelle prove che lo prevedono, frase unica esatta in Scova la parola, conferma orale per Parole vietate |
+| C26 | Soluzioni scritte dal telefono ufficiale nelle prove pubbliche che lo prevedono, frase unica esatta in Scova la parola, risposte a voce in tutte e quattro le prove di squadra |
 | C27 | Archivi separati per gioco, nessuna carta iniziale, scelta esplicita della fonte e guida della generazione durante la partita |
 | C28 | Verdetto automatico nelle sette prove con prenotazione, avviso di errore di 1,5 secondi e riapertura automatica |
 | C29 | Ripetizione di una prova pubblica dalla regia con nuova carta, rotazione al turno successivo e punti conservati |

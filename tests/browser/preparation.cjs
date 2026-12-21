@@ -40,6 +40,10 @@ async function run() {
       await button('Aggiungi alla coda').click();
       await deliver(expected,card);
       await button('Aggiorna elenco').click();
+      await button('Approva tutte (1)').waitFor();
+      assert.equal(await panel.locator('.batch-form').count(),0);
+      assert.equal(await panel.locator('.prep-editor').count(),0);
+      await panel.locator('.individual-review > summary').click();
       await button('Approva carta').waitFor();
       await fits();
     }
@@ -50,6 +54,7 @@ async function run() {
     assert.equal(await field('Paese di riferimento').inputValue(),'Italia');
     const mix=panel.locator('.batch-mix input');
     assert.deepEqual(await mix.evaluateAll(fields=>fields.map(el=>el.value)),['40','45','15']);
+    await panel.locator('.batch-mix summary').click();
     await mix.first().fill('45');
     assert.ok(await button('Aggiungi alla coda').isDisabled());
     await mix.last().fill('10');
@@ -127,6 +132,10 @@ async function run() {
     assert.equal(queued[1].state,'running');
     await page.goto('/archivi/words?view=review');
     await field('Parola vietata 5').waitFor();
+    await button('Approva tutte (6)').waitFor();
+    assert.ok(await button('Approva tutte (6)').isEnabled());
+    await panel.getByLabel('Ambito dell’approvazione').selectOption('all');
+    await button('Approva tutte (7)').waitFor();
     for(const card of cards)assert.ok((await panel.innerHTML()).includes(card.answer));
     const answer=await field('Parola da indovinare').inputValue();
     assert.ok(cards.some(c=>c.answer===answer));
@@ -147,7 +156,10 @@ async function run() {
     await verify.click();
     await panel.getByText(/Titolo e artista confermati da te/).waitFor();
     await field('Titolo').fill('Stella del sud');
+    assert.ok(await button('Approva tutte (1)').isDisabled());
     await button('Salva in bozza').click();
+    // Wait for the saved revision before reopening the verification panel.
+    await panel.locator('.prep-editor .section-heading').filter({hasText:'Stella del sud'}).waitFor();
     await optional.click();
     await verify.waitFor();
     assert.ok(await verify.isDisabled());
@@ -160,6 +172,7 @@ async function run() {
     for(const title of remaining)assert.ok((await panel.innerHTML()).includes(title));
     assert.equal(requests.filter(([,url])=>url.includes('/command')).length,0);
     await page.goto('/archivi?view=queue');
+    await queue.locator('.queue-options > summary').click();
     const approval=queue.locator('.queue-approval');
     const mode=name=>approval.getByRole('radio',{name:new RegExp(name)});
     await mode('Manuale').waitFor();
@@ -260,6 +273,23 @@ async function run() {
     assert.deepEqual(exported.map(c=>c.prompt),[quiz[0].prompt]);
     assert.equal(exported[0].answer,quiz[0].answer);
     await fits();
+    // Approve without opening a single card, then approve a later result from the overview.
+    await page.goto('/archivi/draw?view=generate');
+    await field('Numero di carte').fill('2');
+    await select('Difficoltà').selectOption('2');
+    await connector.poll();
+    await button('Aggiungi alla coda').click();
+    await deliver('draw',{game:'draw',answer:'Mongolfiera',explanation:'Disegna pallone e cesto.'});
+    await button('Aggiorna elenco').click();
+    await button('Approva tutte (1)').click();
+    await panel.getByText('Una carta approvata.').waitFor();
+    assert.equal(await panel.locator('.prep-editor').count(),0);
+    await deliver('draw',{game:'draw',answer:'Mulino',explanation:'Disegna pale e torre.'});
+    await page.goto('/archivi');
+    await button('Approva tutte (1)').click();
+    await page.getByText('Una carta approvata.').waitFor();
+    await button('Approva tutte (0)').waitFor();
+    await fits();
     // Desktop with a large archive. Supply labels only, no extra card bodies or database writes.
     const entries=Array.from({length:1000},(_,i)=>({id:'prepared:'+i,answer:'Risposta '+i,prompt:'Domanda '+i,
       state:'draft',deck:'Scuola',origin:'prepared',scope:'private',difficulty:1+i%3,revision:1,uses:i}));
@@ -309,6 +339,7 @@ async function run() {
     await page.route('**/api/chat/models?details=true',route=>route.fulfill({json:[
       {slug:'simulato',label:'Modello di prova',efforts:['high','xhigh']},{slug:'altro',label:'Altro',efforts:[]}]}));
     await page.goto('/archivi/guillotine?view=generate');
+    await panel.locator('.batch-extra > summary').click();
     await page.getByText('Livelli di ragionamento disponibili · high, xhigh').waitFor();
     await page.locator('select[name=model]').selectOption('altro');
     await page.getByText('Il catalogo non indica i livelli di ragionamento.').waitFor();

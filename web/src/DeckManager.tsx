@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Download, FolderInput, RefreshCw } from 'lucide-react';
 import { api, ApiError, message, type Card, type Game } from './api';
 import { Loading, Notice } from './ui';
+import { ApproveReady } from './ApproveReady';
 import { CardGrid } from './CardGrid';
 
 export const origins = {
@@ -153,6 +154,8 @@ export function DeckManager({game,review,changed}:{
     });
   }
   return <section className="stack deck-manager" aria-label="Gestione mazzi">
+    {game!=='morph' && game!=='person' && <ApproveReady kind={game==='music'?'song':game}
+      version={refresh} busy={busy} editing={!!edit} setBusy={setBusy} refresh={reload}/>}
     <div className="button-row">
       <button className={small} disabled={busy} onClick={reload}><RefreshCw size={16}/>Aggiorna elenco</button>
     </div>

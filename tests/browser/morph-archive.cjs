@@ -1,3 +1,4 @@
+const {configureGame} = require('./game-settings.cjs');
 // Disposable PostgreSQL and locally generated test pixels. No remote photo calls.
 const { chromium } = require('playwright');
 const { randomUUID } = require('node:crypto');
@@ -63,6 +64,14 @@ async function run() {
       };
     };
     await post('/api/register',{name:'Prova-'+randomUUID().slice(0,8),password:randomUUID()});
+    await host.goto('/regia');
+    await configureGame(host,{confirmation:'all',edit:async choose=>{
+      await choose('morph');
+      await host.getByLabel('Punti persi').selectOption('0');
+      await host.getByLabel('Finestre di prenotazione da saltare').selectOption('2');
+      await host.getByLabel('Finale (s)').selectOption('8');
+      assert.equal(await host.getByLabel('Fotogrammi (s)').inputValue(),'45');
+    }});
     const makeRoom = async title=>{
       await host.goto('/regia');
       await host.getByLabel('Nome della partita').fill(title);
@@ -128,10 +137,7 @@ async function run() {
     await panel.getByLabel('Categoria').selectOption('Cinema');
     await panel.getByText('1 personaggio disponibile',{exact:true}).waitFor();
     assert.equal(await start.getByText('Regole delle prove pubbliche',{exact:true}).count(),0);
-    await start.getByLabel('Punti persi').selectOption('0');
-    await start.getByLabel('Finestre di prenotazione da saltare').selectOption('2');
-    await start.getByLabel('Finale (s)').selectOption('8');
-    assert.equal(await start.getByLabel('Fotogrammi (s)').inputValue(),'45');
+    assert.equal(await start.getByLabel('Fotogrammi (s)').count(),0);
     assert.ok(await host.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     const {points,rgb}=photo(people[0].value);
     const preview=await post('/api/people/preview',{points,rgb});
@@ -141,7 +147,11 @@ async function run() {
     assert.equal(round.finalSeconds,8);
     assert.equal(round.policies.overrides.morph.skipWindows,2);
     assert.equal(round.policies.overrides.morph.penaltyPoints,0);
-    assert.ok(round.card.frame==='data:image/png;base64,'+preview.frames[0],'Same neutral opening as the preview');
+    assert.equal(round.phase,'manualReady');
+    assert.equal(round.card,null);
+    await button(manual[0],'Avvia prova').click();
+    await tv.locator('.morph-frame img').waitFor();
+    assert.equal(await tv.locator('.morph-frame img').getAttribute('src'),'data:image/png;base64,'+preview.frames[0]);
     const used=await catalog(round.id);
     assert.equal(used.length,1);
     assert.ok(!used[0].available && !used[0].name);
@@ -171,12 +181,10 @@ async function run() {
     assert.ok(await button(host,'Avvia il tabellone').isDisabled());
     await start.locator('.source-decks').getByRole('checkbox',{name:/Attori/}).check();
     assert.ok(await host.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-    await host.getByLabel('Conto alla rovescia (s)').fill('1');
-    await host.getByLabel('Intervallo (s)').fill('2');
     const board=await launch('board','Avvia il tabellone');
     const seen=new Set();
     for(const acting of phones) {
-      await Promise.all(phones.map(p=>button(p,'Sono pronto').click()));
+      await Promise.all(phones.map(p=>button(p,p===acting?'Avvia prova':'Sono pronto').click()));
       await Promise.all(phones.map(p=>button(p,'Prenota').waitFor()));
       for (const phone of phones) {
         await phone.locator('.morph-frame img').waitFor();
@@ -189,6 +197,9 @@ async function run() {
       await button(acting,'Prenota').click();
       await submitCorrect(acting,people.find(p=>p.deck===current.deck).name);
     }
+    await phones[1].locator('.solution').waitFor();
+    assert.equal(await phones[1].locator('.solution p').count(),0);
+    assert.equal(await phones[1].locator('.winner-stage').count(),0);
     await phones[1].locator('.winner-stage').waitFor();
     assert.deepEqual(errors,[]);
     console.log('OK: Morphing manuale e automatico, filtri, mazzi, volti distinti, immagini coperte, maschera neutra.');

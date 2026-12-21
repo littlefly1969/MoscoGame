@@ -1,7 +1,8 @@
+import { ApproveReady, IndividualReview } from './ApproveReady';
 import { CardGrid } from './CardGrid';
 import {RemoveBatch} from './RemoveBatch';
 import {useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
-import {Paintbrush,Play,Pause,RotateCcw} from 'lucide-react';
+import {Paintbrush,Play,Pause,RotateCcw,RefreshCw} from 'lucide-react';
 import {api,message,type Sketch} from './api';
 import {BatchForm,BatchProgress,pending,states as batchStates,type BatchState} from './BatchForm';
 import {SketchCanvas,difficulty} from './Sketch';
@@ -49,7 +50,7 @@ function Preview({data}:{data:Sketch}) {
   </div>;
 }
 
-function Review({item,submit,busy}:{item:Item;submit:Submit;busy:boolean}) {
+function Review({item,submit,busy,onEdit}:{item:Item;submit:Submit;busy:boolean;onEdit:()=>void}) {
   const [detail,setDetail]=useState<Detail>();
   const [error,setError]=useState('');
   const [confirm,setConfirm]=useState('');
@@ -79,7 +80,7 @@ function Review({item,submit,busy}:{item:Item;submit:Submit;busy:boolean}) {
     <p><strong>Valutazione AI</strong> · {detail.review}</p>
     {detail.note && <p role="alert">{detail.note}</p>}
     {item.state==='redraw'?<button className={btn} disabled={busy} onClick={()=>action('stop')}>Annulla rigenerazione</button>:
-    <form className="stack" onSubmit={save}>
+    <form className="stack" onSubmit={save} onChange={onEdit}>
       <label>Soluzione<input name="answer" defaultValue={detail.answer} maxLength={80} required/></label>
       <label>Sinonimi separati da punto e virgola<input name="variants" defaultValue={detail.variants.join('; ')} maxLength={660}/></label>
       <div className="sketch-grid">
@@ -116,6 +117,7 @@ export function SketchArchive({view='all',initialCard='',initialBatch,changed}:{
   const [search,setSearch]=useState('');
   const [batch,setBatch]=useState<string|undefined>(initialBatch||(view==='review'?'':undefined));
   const [selected,setSelected]=useState(initialCard);
+  const [editing,setEditing]=useState(false);
   const [showForm,setShowForm]=useState(view==='generate');
   const version=useRef(0);
   const review=useRef<HTMLDivElement>(null);
@@ -152,6 +154,7 @@ export function SketchArchive({view='all',initialCard='',initialBatch,changed}:{
   if(batch) cards.sort((a,b)=>a.ordinal-b.ordinal);
   const item=cards.find(c=>c.id===selected)??cards.find(c=>c.state==='draft')??cards[0];
   const key=item?item.id+':'+item.revision:'';
+  useEffect(()=>setEditing(false),[key]);
   const submit:Submit=async(path,body,action)=>{
     if(busy) return;
     ++version.current;
@@ -181,17 +184,22 @@ export function SketchArchive({view='all',initialCard='',initialBatch,changed}:{
   }
   return <div className="stack sketch-archive">
     <div className="section-heading"><h3><Paintbrush size={20}/> Archivio disegni AI</h3>
-      <button className={btn} disabled={busy} onClick={()=>{setError('');void load();}}>Aggiorna elenco</button></div>
+      <button className={btn} disabled={busy} aria-label="Aggiorna elenco" onClick={()=>{setError('');void load();}}>
+        <RefreshCw size={15} aria-hidden="true"/><span className="refresh-label">Aggiorna elenco</span></button></div>
     {error && <p role="alert">{error}</p>}
     {!data? <p>Caricamento…</p>:<>
-      <p>Intero archivio · {draftCount} da approvare · {approved} in gioco</p>
-      <BatchProgress batch={lot??active} unit="disegni"/>
       <details open={showForm} onToggle={event=>setShowForm(event.currentTarget.open)}>
         <summary>Nuovo lotto di disegni</summary>
         {showForm && <BatchForm kind="sketch" canPublish={data.canPublish} busy={busy} defaults={data.defaults}
           save={options=>void submit('',options)}/>}
       </details>
       {notice && <p role="status">{notice}</p>}
+      <BatchProgress batch={lot??active} unit="disegni"/>
+      <ApproveReady kind="sketch" version={data.batches.map(b=>b.id+'.'+b.revision+'.'+b.produced+'.'+b.approved).join('/')}
+        busy={busy} setBusy={setBusy} editing={editing}
+        refresh={()=>{setNotice('');changed?.();void load();}}/>
+      <p className="hint">{draftCount} da approvare · {approved} in gioco</p>
+      {data.batches.length>0 && <IndividualReview expanded={view!=='generate'||!!initialCard}>
       <div className="sketch-grid">
         <label>Stato<select value={filter} disabled={busy} onChange={e=>{setSelected('');setFilter(e.target.value);}}>
           <option value="all">Tutte le carte</option>{Object.entries(states).map(([v,t])=><option value={v} key={v}>{t}</option>)}</select></label>
@@ -216,10 +224,11 @@ export function SketchArchive({view='all',initialCard='',initialBatch,changed}:{
             columns={[{label:'Soggetto',value:c=>c.answer,render:c=><>{c.answer}<small>{c.category} · N. {c.ordinal}</small></>},
               {label:'Livello',value:c=>c.difficulty,render:c=>difficulty[c.difficulty]},
               {label:'Stato',value:c=>states[c.state]}]}/>
-          <Review key={key} item={item} submit={submit} busy={busy}/>
+          <Review key={key} item={item} submit={submit} busy={busy} onEdit={()=>setEditing(true)}/>
         </>:!hiddenDrafts && <p className="hint">{watching?'Le nuove bozze compariranno qui.':
           data.cards.length?'Nessuna carta con questi filtri.':'Prepara un lotto e verifica i primi disegni prima di usarli in partita.'}</p>}
       </div>
+      </IndividualReview>}
     </>}
   </div>;
 }

@@ -1,5 +1,7 @@
 # Comandare un Echo dal server Ubuntu
 
+Questa guida riguarda il servizio Node delle installazioni precedenti. Per una nuova installazione e per cambiare uscita dalla regia, usa il [connettore .NET](../alexa-dotnet/README.md).
+
 Il servizio facoltativo resta sul server di casa. Dopo il primo collegamento puoi spegnere il PC. L’Echo deve avere Internet ed essere disponibile nello stesso account Alexa, anche quando lo sposti su un’altra rete. Ogni Echo usa un processo e un profilo separati.
 
 **Sperimentale, solo per un impianto personale fidato.** Il servizio usa la libreria non ufficiale `alexa-remote2`. Per autorizzare il dispositivo usa il proxy di accesso locale di `alexa-cookie2`, che tratta anche i dati di accesso. Chi controlla il server o Docker può accedere alla sessione Amazon, che può avere permessi più ampi del controllo musicale. Valuta questi rischi prima di procedere. Non inoltrare questa porta su Internet, non inserire credenziali Amazon nella regia e non condividere codice, inviti o file. Non usare il servizio per ospitare le credenziali di terzi.
@@ -36,10 +38,10 @@ Aggiorna prima la versione di MoscoGame su Ubuntu. Verifica che il dominio pubbl
 
 ## 2. Prova di Indovina la canzone
 
-- In **Telecomando Echo** controlla l’uscita configurata. Per cambiarla seleziona **Cambia uscita** e conferma l’Echo o il gruppo desiderato.
+- Controlla l’uscita selezionata durante l’associazione. Questo connettore supporta un solo Echo fuori dai gruppi.
 - Apri la TV associata e lasciala in primo piano. Nella partita seleziona **Indovina la canzone**, scegli **Archivio canzoni approvate** o **AI dinamica · ChatGPT** e autorizza la riproduzione sul telecomando. Vedi la [guida alla prova](../../docs/PROVA_MUSICALE.md).
-- Il servizio chiede al dispositivo di cercare il titolo e l’artista. Verifica il brano e lo stato prima di dare conferma. La prima prenotazione fa partire la pausa. Il tempo di risposta decorre dopo il riscontro del dispositivo. In caso di errore, dopo le conferme di ripresa si continua dalla posizione salvata. Alla chiusura Echo conferma la pausa finale. I comandi manuali e lo spostamento sono disattivati durante la prova.
-- Se Alexa sceglie una versione diversa, non espone i metadati, cambia coda o risponde in ritardo, può intervenire un fermo tecnico. Il controllo non garantisce il silenzio istantaneo, né può impedire ad Alexa di pronunciare il titolo. Prima di giocare con le squadre collauda un brano, prenotazione, ripresa e chiusura. Se necessario ferma l’Echo dall’app o a voce.
+- Il servizio chiede al dispositivo di cercare il titolo e l’artista. Verifica il brano e lo stato prima di dare conferma. La prima prenotazione fa partire la pausa. Il tempo di risposta decorre dopo il riscontro del dispositivo. Dopo un errore si continua dalla posizione salvata appena Echo conferma la ripresa. Alla chiusura Echo conferma la pausa finale. I comandi manuali e lo spostamento sono disattivati durante la prova.
+- Aggiorna insieme gioco e connettore. Se Amazon Music avvia un altro brano verificabile, la prova continua con il titolo effettivo e la regia riceve un avviso. Se mancano i metadati, la traccia cambia durante la prova o la conferma tarda troppo, può intervenire un fermo tecnico. Il controllo non garantisce il silenzio istantaneo, né può impedire ad Alexa di pronunciare il titolo. Prima di giocare con le squadre collauda un brano, prenotazione, ripresa e chiusura. Se necessario ferma l’Echo dall’app o a voce.
 
 ## 3. Aggiornamento e rimozione
 

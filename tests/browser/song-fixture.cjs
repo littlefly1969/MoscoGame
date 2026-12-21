@@ -6,7 +6,7 @@ const {randomUUID} = require('node:crypto');
 const {localConnector} = require('./deck-fixtures.cjs');
 
 // Synthetic Echo with real pairing and playback receipts. No Amazon traffic.
-async function registerEcho(host,device) {
+async function registerEcho(host,device,actual={}) {
   await host.getByLabel('Nome della partita').waitFor();
   const origin = new URL(host.url()).origin;
   const post = async (page,path,data,headers={}) => {
@@ -39,8 +39,8 @@ async function registerEcho(host,device) {
       const {command,window,activity,trackId,positionMs,song} = await post(device,'player/poll',{},headers);
       const state = {play:'playing',resume:'playing',pause:'paused',stop:'stopped'}[command];
       if(state) {
-        assert.equal(song.title,title);
-        await post(device,'player/ack',{window,activity,trackId,positionMs,state},headers);
+        assert.equal(song.title,command==="play" ? title : (actual.playbackTitle ?? title));
+        await post(device,'player/ack',{window,activity,trackId,positionMs,state,...(command==="play" ? actual : {})},headers);
         states.push(state);
       }
       setTimeout(poll,260).unref();

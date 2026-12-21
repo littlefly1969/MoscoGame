@@ -30,6 +30,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
     // Share the indexed due queue between game clocks and player liveness.
     private static DateTimeOffset? NextCheck(Match m)
     {
+        if (m.Phase=="manualCountdown") return m.ManualDue;
         if (m.Board!=null && m.CancelVote==null && m.Phase is "countdown" or "preparing" or "roundEnd")
             return m.Board.Due;
         var ticks = m.Phase == "answering" ? m.ResponseTicks : m.TotalTicks;
@@ -49,6 +50,9 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
     private async Task Commit(NpgsqlConnection db, NpgsqlTransaction tx, Match m, string actor,
         string kind, string requestId, DeviceStatus? result=null)
     {
+        // Choosing the song validates Echo. Only hold the device once the captain starts.
+        if (m.Game=="music" && (m.Phase=="manualReady" || m.Phase=="suspended" && m.SuspendedPhase=="manualReady"))
+            await db.Exec("UPDATE music_players SET room_id=NULL WHERE room_id=$1",m.Id);
         m.Revision++;
         await RecordStatistics(db,m);
         var due = NextCheck(m);
@@ -152,6 +156,8 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             if(m.Board==null && deck.Repeat==null && v.Actions.Contains("repeat"))
                 json["actions"]=JsonSerializer.SerializeToNode(v.Actions.Where(a=>a!="repeat"),Db.Json);
             json["trialSettings"]=JsonSerializer.SerializeToNode(m.Trials,Db.Json);
+            if (m.BoardSettings is {} boardSettings)
+                json["boardSettings"]=JsonSerializer.SerializeToNode(boardSettings,Db.Json);
             json["sourceSettings"]=JsonSerializer.SerializeToNode(deck.Preferences,Db.Json);
             json["generationProfile"]=JsonSerializer.SerializeToNode(deck.Profile,Db.Json);
             if (deck.Result!=null)
@@ -184,7 +190,9 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
     // The owner lock serializes concurrent creations. Simulations have their own quota.
     private async Task InsertRoom(NpgsqlConnection db, Match m, bool lab)
     {
-        await db.Exec("SELECT id FROM accounts WHERE id=$1 FOR UPDATE",m.OwnerId);
+        var settings = await db.Scalar("SELECT game_settings::text FROM accounts WHERE id=$1 FOR UPDATE",m.OwnerId);
+        if (settings != null)
+            Engine.ApplyGameSettings(m, JsonSerializer.Deserialize<GameSettings>(settings, Db.Json)!);
         var quota = lab ? config.GetValue("MaxActiveLabsPerOwner",2) : config.GetValue("MaxActiveRoomsPerOwner",20);
         // The legacy column is NOT NULL and unique. A lowercase lab marker can
         // never match a normalized (uppercase) admission code.
@@ -409,7 +417,7 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
         // votes also commute within the same window, never across proposals.
         var sameWindow = move.Window == m.Window && m.Window.Length>0 && info.Revision>=0 && info.Revision<=m.Revision;
         var simultaneous = sameWindow && ((move.Type=="submit" && m.Phase=="playing" && Engine.IsSimultaneousGame(m.Game))
-            || (move.Type=="confirmReady" && m.Phase=="boardReady")
+            || (move.Type is "confirmReady" or "beginTeam" && m.Phase=="boardReady")
             || m.Game=="draw" && (move.Type=="answered" && m.Phase=="playing"
                 || move.Type is "accept" or "reject" && m.Phase=="verdict"));
         if (m.Revision != info.Revision && !simultaneous) throw Fault.Stale();
@@ -420,9 +428,12 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
             throw Fault.Denied();
         if (command=="addPlayer")
         {
+            if (actor.Id!=m.OwnerId && move.TeamId!=view.TeamId) throw Fault.Denied();
             move.Value=Identity.GuestName(move.Value);
             await Identity.CheckRoster(db,id,move.Value);
         }
+        else if (command=="availability" && actor.Id!=m.OwnerId &&
+            !m.Members.Any(p=>p.Id==move.MemberId && p.TeamId==view.TeamId)) throw Fault.Denied();
         else if (command=="join" && !m.Members.Any(p=>p.Id==actor.Id))
             await Identity.CheckRoster(db,id,actor.Name,actor.Id);
         if (move.Type=="buzz" && m.ControlMode!="organizer" && await db.Scalar("""
@@ -489,6 +500,11 @@ public sealed partial class Rooms(NpgsqlDataSource pool, IHubContext<GameHub> hu
                 await StoreSequence(db,id,sequence,card,names,ct);
                 now=DateTimeOffset.UtcNow;
             }
+        }
+        else if (move.Type=="confirmReady" && m.Phase=="manualReady" && m.Game=="music")
+        {
+            await Acquire(db,m,m.MusicPlayer,0,true);
+            now=DateTimeOffset.UtcNow;
         }
         else if (move.Type=="restore" && !Engine.BetweenTurns(m.SuspendedPhase) && m.Game=="music" && m.SuspendedPhase!="roundEnd")
         {

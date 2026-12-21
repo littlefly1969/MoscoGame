@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { Notice } from './echo.mjs';
+import { Notice, TransportError } from './echo.mjs';
 
 export function originOf(input) {
   const url = new URL(input);
@@ -24,6 +24,7 @@ export function client(url, token, request = fetch, output = '') {
     if (res.status === 409 && path === 'ack') return false;
     if (res.status === 401 || res.status === 403) throw new Notice('Codice rifiutato, revocato o in uso.');
     if (res.status === 409) throw new Notice('Telecomando occupato. Verifica la regia.');
+    if (res.status === 408 || res.status >= 500) throw new TransportError('Regia temporaneamente non disponibile.');
     if (!res.ok) throw new Notice('La regia ha respinto la richiesta.');
     return res.json();
   };
@@ -31,18 +32,31 @@ export function client(url, token, request = fetch, output = '') {
 
 export async function run(post, echo, signal, report = console.log) {
   report('Echo disponibile. Avvia la prova dalla regia. Ctrl+C per scollegare.');
-  let previous, observedAt = -Infinity;
+  let previous, pending, observedAt = -Infinity;
   let lastPoll = performance.now();
+  const transient = error => error instanceof TypeError || error instanceof TransportError || error?.name==='TimeoutError';
+  const poll = async () => {
+    try { return await post('poll'); }
+    catch (error) {
+      if (!transient(error) || signal.aborted) throw error;
+      await sleep(100);
+      return post('poll');
+    }
+  };
   try {
     while (!signal.aborted) {
-      const cmd = await post('poll');
+      const cmd = pending ?? await poll();
+      pending = undefined;
       if (signal.aborted) break;
       const now = performance.now();
-      if (now - lastPoll > 4500 && echo.active && previous?.command !== 'play') throw new Notice('Collegamento interrotto.');
+      if (now - lastPoll > 4500 && echo.active && !['stop','idle'].includes(cmd.command)) throw new Notice('Collegamento interrotto.');
       lastPoll = now;
       const { command, window, activity, trackId, positionMs } = cmd;
       if (command === 'idle') {
-        if (echo.active) throw new Notice('La regia ha perso il controllo del telecomando.');
+        if (echo.active) {
+          await echo.silence();
+          echo.active=undefined;
+        }
         previous = undefined;
         await sleep(600);
         continue;
@@ -52,37 +66,61 @@ export async function run(post, echo, signal, report = console.log) {
       const key = JSON.stringify([command, activity, window, trackId]);
       const watching = command === 'listen' || command === 'paused';
       const repeated = previous?.key === key;
-      if (watching && repeated && now - observedAt < (command === 'listen' ? 1700 : 3000)) {
+      if (watching && repeated && !previous.outcome && now - observedAt < (command === 'listen' ? 1700 : 3000)) {
         await sleep(155);
         continue;
       }
       let outcome;
       try {
-        // Long provider starts must keep the player lease alive. A recovery
-        // always needs a fresh grant from this exact game window.
+        // Keep the game lease alive even when a provider call is delayed.
+        // Never start two device operations at the same time.
         const confirm = async () => {
-          if (signal.aborted) return null;
-          const next = await post('poll');
+          if (signal.aborted || pending) return null;
+          const next = await poll();
           lastPoll = performance.now();
-          return !signal.aborted && next.command === command && next.activity === activity &&
+          if (!signal.aborted && !pending && next.command === command && next.activity === activity &&
             next.window === window && next.trackId === trackId &&
-            Number.isSafeInteger(next.positionMs) && next.positionMs >= 0 ? next.positionMs : null;
+            Number.isSafeInteger(next.positionMs) && next.positionMs >= 0) return next.positionMs;
+          pending ??= next;
+          confirm.superseded=true;
+          return null;
         };
-        outcome = repeated && previous.outcome ? previous.outcome : await echo.apply(cmd, track, confirm);
+        const lifetime=new AbortController();
+        const heartbeat=(async()=>{
+          while (!signal.aborted && !lifetime.signal.aborted) {
+            await sleep(watching?180:800,undefined,{signal:lifetime.signal});
+            if (await confirm()===null) return;
+          }
+        })().catch(error=>{
+          if (error?.name!=='AbortError') { confirm.superseded=true; return error; }
+        });
+        try { outcome = repeated && previous.outcome ? previous.outcome : await echo.apply(cmd, track, confirm); }
+        finally {
+          lifetime.abort();
+          const error=await heartbeat;
+          if (error) throw error;
+        }
         if (signal.aborted) break;
+        if (pending) continue;
         observedAt = performance.now();
       } catch (issue) {
+        if (pending) continue;
         report(issue instanceof Notice ? issue.message : 'Errore sul dispositivo.');
         if (command === 'stop') throw new Notice('Stop non verificato. Ferma il dispositivo e controlla la regia.');
-        await echo.silence().catch(() => report('Verifica e ferma l’Echo manualmente.'));
         outcome = { state: 'failed', positionMs: 0 };
       }
       previous = { key, command, outcome };
       if (outcome) {
-        const accepted = await post('ack', { activity, window, trackId, ...outcome });
+        let accepted;
+        try { accepted = await post('ack', { activity, window, trackId, ...outcome }); }
+        catch (error) {
+          if (!transient(error)) throw error;
+          continue; // Poll again before reusing this ACK for the same window.
+        }
         if (!accepted) {
-          await echo.silence();
-          report('Conferma scaduta. Verifica la regia.');
+          if (command!=='stop') previous.outcome={state:'failed',positionMs:0};
+          report('Conferma scaduta. Aggiorno lo stato dalla regia.');
+          continue;
         } else if (!repeated) {
           report(({ playing: 'Avvio verificato.', paused: 'Pausa verificata.',
             stopped: 'Telecomando libero.', failed: 'Prova sospesa.' })[outcome.state]);

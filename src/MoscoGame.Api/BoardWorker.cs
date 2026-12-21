@@ -123,6 +123,11 @@ public sealed partial class Rooms
         "songClues"=>"Indovina la canzone dagli indizi", "mime"=>"Mimo", "person"=>"Indovina chi sono", "order"=>"Metti in ordine", _=>game
     };
 
+    // With no fixed number of rounds, validate one card per selected game
+    // up front. Subsequent draws still check availability under the room lock.
+    private static IEnumerable<string> RequiredSlots(Match m) =>
+        m.ScoreTarget>0 && m.Turn==0 ? m.Board!.Options.Weights.Keys : m.Board!.Schedule.Skip(m.Turn);
+
     private static async Task BeginBoard(NpgsqlConnection db,Match m,RequestInfo info)
     {
         var b=m.Board!;
@@ -163,20 +168,22 @@ public sealed partial class Rooms
             if(Selection(b,"music").Mode!="ai" || !b.MusicConsent) throw Fault.Invalid("Autorizza la scelta con ChatGPT e la riproduzione su Echo.");
             await EchoHistory(db,m,b.Player);
         }
-        var sketches=b.Schedule.Count(g=>g=="sketch");
+        var opening=RequiredSlots(m).ToArray();
+        var sketches=opening.Count(g=>g=="sketch");
         if(sketches>0)
         {
             b.SketchFilter=info.SketchFilter;
             await PickSketch(db,m,b.SketchFilter,sketches);
         }
 
-        var morphTurns=b.Schedule.Count(g=>g=="morph");
+        var morphTurns=opening.Count(g=>g=="morph");
         if(morphTurns>0) await ConfigureMorph(db,m,info,profile,morphTurns);
-        foreach(var group in b.Schedule.Where(g=>g is not ("music" or "morph" or "sketch")).GroupBy(g=>g))
+        foreach(var group in opening.Where(g=>g is not ("music" or "morph" or "sketch")).GroupBy(g=>g))
         {
             if(UsesSongSheet(b,group.Key) || Selection(b,group.Key).Mode=="ai") continue;
             if(await DrawCard(db,m,group.Key,profile,Names(b,group.Key),group.Count())==null)
-                throw Fault.Invalid($"{GameName(group.Key)} · servono {group.Count()} carte diverse. Aggiungi carte ai mazzi selezionati o riduci i turni.");
+                throw Fault.Invalid(m.ScoreTarget>0 ? $"{GameName(group.Key)} · aggiungi almeno una carta ai mazzi selezionati."
+                    : $"{GameName(group.Key)} · servono {group.Count()} carte diverse. Aggiungi carte ai mazzi selezionati o riduci i turni.");
         }
         await SaveDeck(db,m.Id,new(profile,null,[]));
     }

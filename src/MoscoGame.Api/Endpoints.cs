@@ -10,6 +10,7 @@ public sealed partial class Rooms
 {
     public static void Map(WebApplication app)
     {
+        MapGameSettings(app);
         MapDecks(app);
         MapPortraits(app);
         MapLabs(app);

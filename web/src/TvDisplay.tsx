@@ -120,7 +120,28 @@ export function useTvSound() {
     {enabled ? <Volume2 size={20} aria-hidden="true" /> : <VolumeX size={20} aria-hidden="true" />}
     <span>{failed ? 'Riprova audio' : enabled ? 'Suoni attivi' : 'Suoni spenti'}</span>
   </button>;
-  return { button, beep };
+  const celebrate = useCallback(()=>{
+    const ctx=audio.current;
+    if (!enabled || !ctx || ctx.state!=='running' || document.hidden) return;
+    const start=ctx.currentTime;
+    function note(at:number,hz:number,duration:number,drum=false) {
+      if (!ctx) return;
+      const tone=ctx.createOscillator(), envelope=ctx.createGain();
+      tone.type=drum?'sine':'triangle';
+      tone.frequency.setValueAtTime(hz,at);
+      if (drum) tone.frequency.exponentialRampToValueAtTime(63,at+duration);
+      envelope.gain.setValueAtTime(0,at);
+      envelope.gain.linearRampToValueAtTime(drum ? .15 : .09,at+.008);
+      envelope.gain.exponentialRampToValueAtTime(.001,at+duration);
+      tone.connect(envelope).connect(ctx.destination);
+      tone.start(at);
+      tone.stop(at+duration);
+    }
+    for (let i=0;i<17;i++) note(start+i*.104-i*i*.0015,i%2?175:205,.115,true);
+    [392,523.25,659.25,784,1046.5].forEach((hz,i)=>note(start+1.36+i*.135,hz,i===4?1.1:.35));
+    [261.63,392,659.25].forEach(hz=>note(start+1.9,hz,1.15));
+  },[enabled]);
+  return { button, beep, celebrate };
 }
 
 export function TvCountdown({ room, syncedAt, live, beep }: {

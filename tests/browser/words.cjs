@@ -1,3 +1,4 @@
+const {configureGame} = require('./game-settings.cjs');
 // Four phones, one private card and two decision makers.
 const { chromium } = require('playwright');
 const { randomUUID } = require('node:crypto');
@@ -22,10 +23,30 @@ async function run() {
     await host.getByLabel('Nome utente').fill('Test-'+randomUUID().slice(0,8));
     await host.getByLabel('Password').fill(randomUUID());
     await button(host,'Registrati').click();
+    await configureGame(host,{edit:async choose=>{
+      await choose('words');
+      const limit=host.getByLabel('Salti per turno · Parole vietate');
+      const confirm=host.getByLabel('Richiedi conferma avversaria');
+      const opponents=host.getByLabel(/Chi vede la carta durante la prova/);
+      assert.equal(await opponents.inputValue(),'captains');
+      assert.equal(await limit.inputValue(),'3');
+      await limit.selectOption('0');
+      await opponents.selectOption('none');
+      await confirm.uncheck();
+      await host.getByText(/La squadra di turno si assegna i punti da sola.*Indovinato/).waitFor();
+      await button(host,'Ripristina valori predefiniti').click();
+      assert.equal(await limit.inputValue(),'3');
+      assert.equal(await opponents.inputValue(),'captains');
+      assert.ok(await confirm.isChecked());
+      await host.getByText(/Basta la conferma di una sola squadra avversaria/).waitFor();
+      await limit.selectOption('1');
+    }});
     await host.getByLabel('Nome della partita').fill('Serata autonoma');
     await importDeck(host,'Parole del test',words);
     await button(host,'Crea partita').click();
     const code=await host.locator('.invite-code').innerText();
+    await host.getByRole('radio',{name:'Formazione definita',exact:true}).click();
+    await host.locator('input[name=turnMode][value=auto]:checked').waitFor();
 
     for(const [team,players] of [
       ['Gialli', [[guesser,'Ada'], [speaker,'Elio']]],
@@ -42,55 +63,44 @@ async function run() {
         await p.getByText('Codice personale di recupero',{exact:true}).waitFor();
       }
     }
-    const limit=host.getByLabel('Salti per turno · Parole vietate');
-    await host.getByLabel('Modalità di gioco').selectOption('manual');
-    await host.getByRole('radio',{name:'Parole vietate',exact:true}).check();
-    assert.equal(await limit.inputValue(),'3');
-    await limit.selectOption('0');
-    await host.getByLabel('Modalità di gioco').selectOption('board');
     await button(host,'Deseleziona tutte').click();
     await host.getByRole('checkbox',{name:'Parole vietate',exact:true}).check();
     await host.getByLabel('Giri per squadra').fill('1');
-    assert.equal(await limit.inputValue(),'0');
-    const confirm=host.getByLabel('Richiedi conferma avversaria');
-    await confirm.uncheck();
-    await host.getByText(/La squadra di turno si assegna i punti da sola.*Superata/).waitFor();
-    await button(host,'Ripristina valori predefiniti').click();
-    assert.equal(await limit.inputValue(),'3');
-    assert.ok(await confirm.isChecked());
-    await host.getByText(/Basta la conferma di una sola squadra avversaria/).waitFor();
-    await limit.selectOption('1');
-    await host.getByLabel('Conto alla rovescia (s)').fill('1');
+    assert.equal(await host.getByLabel('Salti per turno · Parole vietate').count(),0);
     await button(host,'Avvia il tabellone').click();
-    await button(guesser,'Sono pronto').click();
-    await speaker.getByText('Squadre pronte · 1/2').waitFor();
-    assert.equal(await button(speaker,'Sono pronto').count(),0);
-    await button(judge,'Sono pronto').click();
+    for(const p of [guesser,judge,spectator]) assert.equal(await button(p,'Sono pronto').count(),0);
     const card=p=>p.locator('.word-card > strong');
-    await button(speaker,'Avvia').waitFor();
+    await button(speaker,'Sono io, sono pronto!').waitFor();
     const roomPath='/api/rooms/'+new URL(host.url()).pathname.split('/').pop();
     for (const p of [host,guesser,speaker,judge,spectator]) {
       const state=await p.evaluate(async url=>(await fetch(url)).json(),roomPath);
-      assert.equal(state.phase,'teamReady');
+      assert.equal(state.phase,'boardReady');
       assert.equal(state.card,null);
       assert.equal(state.actions.includes('beginTeam'),p===speaker);
-      assert.equal(await button(p,'Avvia').count(),Number(p===speaker));
+      assert.equal(await button(p,'Sono io, sono pronto!').count(),Number(p===speaker));
       assert.equal(await card(p).count(),0);
     }
-    await button(speaker,'Avvia').click();
+    await button(speaker,'Sono io, sono pronto!').click();
     const word=await card(speaker).innerText();
     assert.ok(words.some(c=>c.answer===word));
     const forbidden=await speaker.locator('.forbidden li').allInnerTexts();
     assert.deepEqual(forbidden,words.find(c=>c.answer===word).forbidden);
-    for(const p of [judge,spectator]) {
+    assert.equal(await card(spectator).count(),0);
+    for(const p of [judge]) {
       assert.equal(await card(p).innerText(),word);
       assert.deepEqual(await p.locator('.forbidden li').allInnerTexts(),forbidden);
     }
     await guesser.locator('.word-clock [role=timer]').waitFor();
+    await button(guesser,'Menu partita').click();
+    const menu=guesser.getByRole('dialog',{name:'Opzioni partita'});
+    await menu.getByText('Regole · Parole vietate',{exact:true}).click();
+    await menu.getByText(/compagni rispondono a voce.*Indovinato/).waitFor();
+    await menu.getByText(/solo i capisquadra vedono la carta/).waitFor();
+    await button(guesser,'Chiudi menu').click();
     assert.equal(await guesser.locator('.word-card, .word-console').count(),0);
     assert.equal(await button(spectator,'Sbagliato').count(),0);
     for(const p of [guesser,speaker,judge,spectator]) assert.equal(await p.getByLabel('Soluzione',{exact:true}).count(),0);
-    for(const [p,label] of [[speaker,'Superata'],[judge,'Sbagliato']]) {
+    for(const [p,label] of [[speaker,'Indovinato'],[judge,'Sbagliato']]) {
       const box=await button(p,label).boundingBox();
       assert.ok(box && box.y+box.height<=p.viewportSize().height,label+' fuori schermo');
     }
@@ -99,16 +109,16 @@ async function run() {
     assert.ok(await button(speaker,'Salta (0)').isDisabled());
     const next=await card(speaker).innerText();
     assert.notEqual(next,word);
-    await button(speaker,'Superata').click();
-    await button(judge,'OK, superata').waitFor();
-    assert.equal(await button(spectator,'OK, superata').count(),0);
-    await button(judge,'OK, superata').click();
+    await button(speaker,'Indovinato').click();
+    await button(judge,'Conferma').waitFor();
+    assert.equal(await button(spectator,'Conferma').count(),0);
+    await button(judge,'Conferma').click();
     await speaker.locator('.phone-bar > b').filter({hasText:'1 pt'}).waitFor();
     assert.notEqual(await card(speaker).innerText(),next);
     await button(judge,'Sbagliato').click();
     await button(speaker,'Rifiuta').click();
     await button(judge,'Ritira e riprendi').click();
-    await button(speaker,'Superata').waitFor();
+    await button(speaker,'Indovinato').waitFor();
     await button(judge,'Sbagliato').click();
     await button(speaker,'Accetta errore').click();
     await judge.locator('.word-console').getByText('Sbagliato',{exact:true}).waitFor();

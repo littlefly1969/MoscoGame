@@ -92,7 +92,47 @@ def exercise(case):
     case.assertEqual({c["answer"]: c["state"] for c in case.expect(owner.request("GET", draws))["cards"]},
                      {"Mongolfiera": "approved", "Tenda": "draft"})
     case.assertIsNone(link.poll())
-    print("OK: explicit manual, selective and automatic reviews, stale previews and queue isolation.")
+    # The direct action is independent of the legacy end-of-queue workflow.
+    # It includes earlier waves, but never changes a manually edited card.
+    ready = "/api/queue/ready"
+    preview = case.expect(owner.request("GET", ready))
+    case.assertEqual((preview["eligible"], preview["manual"], preview["shared"]), (1, 1, 0))
+    case.assertNotIn("Tenda", str(preview))
+    case.assertEqual(case.expect(owner.request("GET", ready + "?kind=quiz"))["eligible"], 0)
+    case.assertEqual(case.expect(other.request("GET", ready))["eligible"], 0)
+    case.expect(other.request("POST", ready, preview), 409)
+    case.expect(owner.request("POST", ready, preview, mosco=False), 403)
+    case.expect(owner.request("GET", ready + "?kind=people"), 400)
+    case.expect(owner.request("GET", ready + "?kind=morph"), 400)
+    case.expect(owner.request("POST", ready, {"through": {}, "revision": ""}), 400)
+    case.expect(owner.request("POST", ready, dict(preview, revision="0" * 64)), 409)
+
+    drawing = start("draw", 3)
+    link.result(wait(link.poll), dict(game="draw", answer="Faro", explanation="Disegna una torre sulla costa."))
+    scoped = ready + "?kind=draw"
+    pending = wait(link.poll)
+    before = case.expect(owner.request("GET", scoped))
+    case.assertEqual((before["eligible"], before["manual"]), (2, 0))
+    case.assertEqual(set(before["through"]), {drawing["id"], later["id"]})
+    # Another card arrives after the counter rendered. The third is in flight.
+    link.result(pending, dict(game="draw", answer="Telescopio", explanation="Disegna una lente e un treppiede."))
+    pending = wait(link.poll)
+    case.assertEqual(case.expect(owner.request("GET", scoped))["eligible"], 3)
+    case.assertEqual(case.expect(owner.request("POST", scoped, before))["approved"], 2)
+    case.expect(owner.request("POST", scoped, before), 409)
+    link.result(pending, dict(game="draw", answer="Bicicletta", explanation="Disegna due ruote e un telaio."))
+    wait(lambda: len(case.expect(owner.request("GET", draws))["cards"]) == 5)
+    case.assertEqual({c["answer"]: c["state"] for c in case.expect(owner.request("GET", draws))["cards"]},
+                     {"Mongolfiera":"approved", "Tenda":"approved", "Faro":"approved",
+                      "Telescopio":"draft", "Bicicletta":"draft"})
+    current = case.expect(owner.request("GET", ready))
+    case.assertEqual((current["eligible"], current["manual"]), (2, 1))
+    replies = case.parallel(*(lambda: owner.request("POST", ready, current) for _ in range(2)))
+    case.assertCountEqual([r.status for r in replies], [200, 409])
+    done = case.expect(owner.request("GET", ready))
+    case.assertEqual((done["eligible"], done["manual"]), (0, 1))
+    case.assertEqual(summary()["drafts"], 1)
+    print("OK: one-click approval, live appends, mixed waves, protected drafts and stale previews.")
 
 
 if __name__ == "__main__":

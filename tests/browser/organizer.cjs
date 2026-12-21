@@ -1,3 +1,4 @@
+const {configureGame} = require('./game-settings.cjs');
 // One phone controls both teams. The TV can only observe public information.
 const {chromium} = require('playwright');
 const {randomUUID} = require('node:crypto');
@@ -36,18 +37,23 @@ async function run(){
       await button('Crea partita').click();
       await radio('Telefoni ufficiali').waitFor();
       assert.ok(await radio('Telefoni ufficiali').isChecked());
-      assert.ok(await radio('Esecutore a rotazione').isChecked());
+      assert.ok(await radio('Squadre aperte').isChecked());
       const central=await move('','controlMode',null,radio('Solo regia'));
       assert.equal(central.controlMode,'organizer');
-      const teamOnly=await move('','turnMode',null,radio('Solo squadra'));
-      assert.equal(teamOnly.turnMode,'team');
+      const fixed=await move('','turnMode',null,radio('Formazione definita'));
+      assert.equal(fixed.turnMode,'auto');
       for(const [team,names] of [['Blu',['Ada','Mila']],['Verdi',['Gino','Luca']]]){
         await host.getByLabel('Nome della squadra').fill(team);
         await move('Aggiungi','team');
         for(const member of names)await add(team,member);
       }
       await add('Blu','Extra');
-      const room=await move('Rimuovi Extra','removePlayer');
+      await move('Rimuovi Extra','removePlayer');
+      const absent=await move('Segna assente Mila','availability');
+      assert.ok(absent.members.find(m=>m.name==='Mila').absent);
+      await move('Riammetti Mila','availability');
+      const room=await move('','turnMode',null,radio('Squadre aperte'));
+      assert.equal(room.turnMode,'team');
       assert.equal(room.members.length,4);
       assert.ok(room.members.every(m=>m.offline));
       assert.ok(room.teams.every(t=>!t.officialId));
@@ -55,11 +61,12 @@ async function run(){
       await host.reload();
       await radio('Solo regia').waitFor();
       assert.ok(await radio('Solo regia').isChecked());
-      assert.ok(await radio('Solo squadra').isChecked());
+      assert.ok(await radio('Squadre aperte').isChecked());
       await fits();
       return room;
     }
     async function answer(team){
+      await button('Prenota · '+team.name).waitFor();
       const prompt=await host.locator('.quiz-question').innerText();
       const card=quiz.find(c=>c.prompt===prompt);
       assert.ok(card);
@@ -76,6 +83,7 @@ async function run(){
     await host.getByLabel('Password').fill(randomUUID());
     await button('Registrati').click();
     await host.getByLabel('Nome della partita').waitFor();
+    await configureGame(host,{confirmation:'all'});
     const drawing={game:'draw',answer:'Mongolfiera'};
     const order={game:'order',prompt:'Ordina per distanza crescente dal Sole.',items:['Mercurio','Venere','Terra','Marte'],
       answer:'Mercurio → Venere → Terra → Marte',explanation:'I quattro pianeti più vicini al Sole.'};
@@ -89,7 +97,9 @@ async function run(){
     assert.ok(paired.ok());
     await tv.locator('.tv-game').waitFor();
     await host.getByLabel('Modalità di gioco').selectOption('manual');
-    await move('Avvia la partita','start');
+    const quizReady=await move('Avvia la partita','start');
+    assert.equal(quizReady.phase,'manualReady');
+    assert.equal((await move('Avvia prova','confirmReady',blue)).phase,'manualCountdown');
     await button('Prenota · '+blue.name).waitFor();
     await button('Prenota · '+green.name).waitFor();
     await fits();
@@ -112,25 +122,24 @@ async function run(){
     assert.ok(!ready.executorId);
     assert.equal(ready.controllerId,manual.ownerId);
     assert.equal(ready.card,null);
-    await button('Avvia').waitFor();
+    await button('Avvia prova').waitFor();
     await host.getByText('Verdi · Scegliete chi gioca',{exact:true}).waitFor();
-    const support=host.getByRole('combobox',{name:'Supporto per disegnare'});
-    assert.deepEqual(await support.locator('option').allTextContents(),['Carta e penna']);
-    assert.ok(await button('Avvia').isDisabled());
-    await host.getByRole('checkbox',{name:/Ho ricevuto il telefono/}).check();
-    const live=await move('Avvia','beginTeam');
+    await host.getByText('Carta e penna',{exact:true}).waitFor();
+    assert.equal(await host.getByRole('checkbox',{name:/Ho ricevuto il telefono/}).count(),0);
+    const live=await move('Avvia prova','beginTeam');
+    assert.equal(live.phase,'manualCountdown');
     assert.ok(!JSON.stringify(live).includes(drawing.answer));
     assert.ok(!live.performerKey);
     await host.getByText(drawing.answer,{exact:true}).waitFor();
     await button('Nascondi').click();
     assert.equal(await host.getByText(drawing.answer,{exact:true}).count(),0);
     await host.reload();
-    await button('Risposto').waitFor();
+    await button('Indovinato').waitFor();
     assert.ok(!(await host.locator('body').innerText()).includes(drawing.answer));
     assert.equal(await button('Mostra il soggetto').count(),0);
     await tv.locator('.round-stage [role=timer]').waitFor();
     assert.ok(!(await tv.locator('body').innerText()).includes(drawing.answer));
-    await move('Risposto','answered',green);
+    await move('Indovinato','answered',green);
     const drawResult=await move('Conferma','accept',blue);
     assert.equal(drawResult.roundOutcome,'correct');
     assert.equal(drawResult.teams.find(t=>t.id===green.id).score,5);
@@ -138,6 +147,7 @@ async function run(){
 
     await radio('Metti in ordine').check();
     await move('Avvia la prova','start');
+    await move('Avvia prova','confirmReady',blue);
     const orders=new Map();
     const capture=req=>{
       if(!req.url().endsWith('/moves'))return;
@@ -160,8 +170,6 @@ async function run(){
     await button('Deseleziona tutte').click();
     await host.getByRole('checkbox',{name:'Domande',exact:true}).check();
     await host.getByLabel('Giri per squadra').fill('1');
-    await host.getByLabel('Conto alla rovescia (s)').fill('1');
-    await host.getByLabel('Intervallo (s)').fill('2');
     await move('Avvia il tabellone','board');
     for(const active of board.teams){
       for(const team of board.teams)await move('Sono pronto · '+team.name,'confirmReady',team);

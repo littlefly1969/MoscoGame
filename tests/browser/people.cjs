@@ -47,6 +47,10 @@ async function run() {
     await post('/api/chat/result',{id:job.id,reviewed:true,model,card:{people:[person]}},token);
     await open();
     await page.getByLabel('Carica una foto').waitFor();
+    assert.equal(await page.locator('.ready-drafts').count(),0);
+    const ready=await (await page.request.get('/api/queue/ready')).json();
+    assert.equal(ready.eligible,0);
+    assert.deepEqual(ready.through,{});
     await button('Riprova dalla prima pagina').waitFor();
     await page.getByText('Stella Verde',{exact:true}).first().waitFor();
     const recover=button('Riprova le foto mancanti (1) e riprendi');

@@ -48,6 +48,31 @@ test('incorrect artist, changed queue, short track and inactive provider cannot 
   await assert.rejects(c.step('play'));assert.equal(c.log.length,0);
 });
 
+test('only a new, moving recording can supply the answer after a search',async()=>{
+  const {actual,log,remote,echo,song}=fixture();
+  actual.infoText={title:'Brano precedente',subText1:'Vecchio gruppo'};
+  let reads=0;
+  remote.getPlayerInfo=(_serial,done)=>{
+    reads++;
+    // The old activity still reports PLAYING with a moving playhead for a while.
+    if (reads<=6) actual.progress.mediaProgress=reads<=4 ? 0 : 1;
+    else {
+      actual.mediaId='new';
+      actual.infoText={title:'Altro brano'};
+      actual.progress.mediaProgress=reads<10 ? 0 : 1;
+    }
+    done(null,{playerInfo:actual});
+  };
+  const result=await echo.apply({command:'play',activity:'test',positionMs:0,acceptPlaybackTitle:true},song);
+  assert.deepEqual(result,{state:'playing',positionMs:1000,playbackTitle:'Altro brano',playbackArtist:''});
+  const confirmed={...song,title:result.playbackTitle,artist:''};
+  await echo.apply({activity:'test',command:'listen',positionMs:1000},confirmed);
+  assert.deepEqual(log,['start']);
+  actual.infoText.subText1='Gruppo appena caricato';
+  await echo.apply({activity:'test',command:'stop',positionMs:1000},confirmed);
+  assert.deepEqual(log,['start','pause']);
+});
+
 import { ItalianRemote } from '../italy.mjs';
 test('installed library validates the Italian musical search before sending the selected device operation',async()=>{
   const remote=new ItalianRemote();

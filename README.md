@@ -45,9 +45,9 @@ Per rinnovare il certificato di **localhost** eseguire `bash scripts/prepare-loc
 
 1. Aprire [MoscoGame](https://localhost:8443), scegliere **Organizza una partita** e registrarsi con nome e password di almeno 12 caratteri.
 2. Prima di creare la partita aprire **Carte e archivi → Importa ed esporta → Importa JSON**. Dare un nome al mazzo, incollare la [carta di esempio](#importare-una-carta) e premere **Approva e importa**. Una nuova installazione parte senza carte. Per questo primo turno basta una domanda. Per più turni servono domande diverse.
-3. Tornare in regia, creare una partita e aggiungere due squadre. Per provare con un solo telefono scegliere **Solo regia**, inserire almeno un nome in ciascuna squadra con **Aggiungi giocatore** e passare al punto 5. Per provare con due telefoni lasciare **Telefoni ufficiali** e unirsi alla prima squadra.
+3. Tornare in regia, creare una partita e aggiungere due squadre. Per provare con un solo telefono scegliere **Solo regia**, lasciare **Squadre aperte** e passare al punto 5. Per provare con due telefoni lasciare **Telefoni ufficiali** e unirsi alla prima squadra.
 4. In un altro profilo browser, entrare con il codice, scegliere un soprannome come ospite e unirsi alla seconda squadra. Il primo componente diventa il telefono ufficiale. Un nuovo accesso allo stesso account sostituisce la sessione precedente. Per collegare la TV aprire [Modalità TV](https://localhost:8443/tv) in una terza sessione. Scegliere **Mostra codice TV**, poi nella regia aprire **Dispositivi** e confermare quel codice.
-5. Scegliere **Regia manuale** in **Modalità di gioco**. Selezionare **Domande**, fonte **Carte in archivio**, impostare i secondi di risposta e premere **Avvia la partita**. Prenotarsi e inviare la risposta dalla regia per conto della squadra oppure dal suo telefono ufficiale. Il server assegna i punti o riapre la prova dopo l’errore.
+5. Scegliere **Regia manuale** in **Modalità di gioco**. Selezionare **Domande**, fonte **Carte in archivio**, e premere **Avvia la partita**. Premere **Avvia prova** sul telefono della squadra di turno o in regia con **Solo regia**. Prenotarsi e inviare la risposta dalla regia per conto della squadra oppure dal suo telefono ufficiale. Il server assegna i punti o riapre la prova dopo l’errore.
 6. In **Gestisci partita** scegliere **Salva e sospendi**. Dalla regia si può rientrare nella stanza e riprendere la stessa prova.
 
 Per fermare e riavviare i contenitori usare `docker compose stop` e `docker compose start`. I dati risiedono nel volume PostgreSQL. Evitare di cancellare il volume se si vogliono conservare partite e account.
@@ -56,7 +56,7 @@ Per [installare MoscoGame TV sul Fire TV Stick e aggiornarlo con il telecomando]
 
 **Per TV e pulsanti ESP32** usare un nome DNS con certificato pubblico riconosciuto da entrambi. L'APK standard usa le CA di sistema e l'ESP32 il bundle ESP-IDF. Installare una CA sul telefono non estende la fiducia agli altri dispositivi. Per reti private sono disponibili le procedure di compilazione [TV](tv/README.md) e [ESP32](firmware/README.md) con una CA dedicata.
 
-**Regia → Le mie risorse** raccoglie TV, pulsanti ESP32, telecomando Echo, lettori audio e ChatGPT personale. Per creare, rivedere e gestire le carte apri **Carte e archivi**. Apri **Le mie TV** per registrare lo schermo col primo codice, poi assegnalo alle tue partite in **Dispositivi**. Puoi scollegare e riutilizzare i dispositivi oppure revocarli. Per una TV di passaggio usa l’associazione temporanea da browser.
+**Regia → Le mie risorse** raccoglie TV, pulsanti ESP32, telecomando Echo, lettori audio e ChatGPT personale. Per creare, rivedere e gestire le carte apri **Carte e archivi**. Apri **Le mie TV** per registrare lo schermo col primo codice, poi assegnalo alle tue partite in **Dispositivi**. Puoi scollegare e riutilizzare i dispositivi oppure revocarli. La registrazione della TV resta valida fino alla revoca. Silk riceve un cookie di 365 giorni che si rinnova con l’uso. Se cancelli i dati del sito, dovrai ripetere l’abbinamento. Per una TV di passaggio usa l’associazione temporanea da browser.
 
 In **Dispositivi**, registra ogni pulsante una volta e scrivi la credenziale sulla scheda. Selezionalo per assegnarlo alla squadra. Con un pulsante registrato online la prenotazione dal telefono ufficiale è disabilitata. Dopo 25 secondi senza segnale torna disponibile automaticamente. Per le associazioni temporanee precedenti scollega manualmente il pulsante se è scarico o per spostarlo. La chiusura della partita libera automaticamente le schede. La sospensione mantiene le assegnazioni.
 
@@ -68,17 +68,17 @@ In sala d’attesa scegli chi comanda le prove e chi decide i turni. Le due scel
 
 - **Solo regia**. Basta il telefono dell’organizzatore. La regia raccoglie a voce le decisioni e preme il comando della squadra interessata, dalle prenotazioni alle conferme avversarie. Per **Metti in ordine** inserisce separatamente la sequenza di ogni squadra. I pulsanti ESP32 restano associati e inattivi.
 - **Telefoni ufficiali**. Serve un telefono per squadra. L’esecutore con telefono riceve la carta sul proprio dispositivo. Se gioca senza telefono, o se si indica solo la squadra, usa quello ufficiale della squadra.
-- **Esecutore a rotazione**. Il gioco indica un nome nelle prove di squadra. Alterna i giocatori dando precedenza a chi ha eseguito meno prove, poi a chi aspetta da più tempo. In modalità con telefoni ufficiali il caposquadra resta libero per le risposte se ci sono altri componenti.
-- **Solo squadra**. Compare la squadra di turno. Decidete a voce chi esegue la prova. Il gioco non registra il nome di chi viene scelto.
+- Con **Squadre aperte**, la scelta iniziale, decidete a voce chi esegue la prova. Basta registrare i capisquadra se usate i telefoni ufficiali. In **Solo regia** bastano i nomi delle squadre.
+- Con **Formazione definita**, inserisci tutti i giocatori. Il gioco alterna i presenti, capisquadra compresi, dando precedenza a chi ha eseguito meno prove, poi a chi aspetta da più tempo. Per le quattro prove di squadra occorrono due persone presenti per squadra.
 
-Sotto la squadra inserisci **Nome senza telefono** e premi **Aggiungi giocatore**. Chi ha un telefono può invece entrare via QR o codice e scegliere la squadra. Per collegare una persona già inserita a mano, rimuovi il suo nome prima che entri, sempre in sala d’attesa. Per Disegno e Mimo servono due persone nella squadra di turno, anche senza dispositivi personali.
+Chi ha un telefono entra con QR o codice. Aggiungi gli altri con **Nome senza telefono**. La regia e ciascun caposquadra per la propria squadra possono aggiornare le presenze e cambiare esecutore prima del via.
 
 ### Passare il telefono per una prova di squadra
 
 La regia in partita vede gli indizi pubblici, i tempi e i comandi. La soluzione della prova in corso rimane fuori dalla sua schermata anche se l’organizzatore fa parte di una squadra avversaria. Gli archivi dell’account mostrano invece le soluzioni. Chiudi le pagine di gestione prima di prestare il telefono.
 
-1. Se l’esecutore ha un telefono collegato, usa quello. Altrimenti, con **Telefoni ufficiali** usa il telefono della squadra. Con **Solo regia** e un esecutore senza telefono o con **Solo squadra**, si presta il telefono della regia. Collegare un altro partecipante non trasferisce il comando.
-2. Passa il telefono indicato a chi gioca. Sul dispositivo condiviso l’esecutore spunta **Ho ricevuto il telefono e sono io a eseguire la prova** e preme **Avvia**. Solo allora parte il tempo.
+1. Se l’esecutore ha un telefono collegato, usa quello. Altrimenti, con **Telefoni ufficiali** usa il telefono della squadra. Con **Solo regia** e un esecutore senza telefono o con **Squadre aperte**, si presta il telefono della regia. Collegare un altro partecipante non trasferisce il comando.
+2. Passa il telefono indicato a chi gioca. Con la rotazione, chi è di turno preme **Sono io, sono pronto!**. Con le squadre aperte basta **Avvia prova**. Alla fine del conto alla rovescia si scopre la carta e parte il tempo.
 3. Su quello della regia si apre una vista riservata. Per **Disegno**, **Mimo** e **Lettura delle labbra** memorizza il contenuto e premi **Nascondi** prima di restituire il telefono. La carta non si riapre e ricaricare la pagina fa perdere l’accesso. Se la rete cade, attendi la riconnessione.
 4. Per **Parole vietate** chi descrive tiene il telefono della regia fino alla fine del turno e registra le decisioni comunicate a voce dagli avversari. Se la carta è su un altro telefono, la regia mantiene i comandi. In **Solo regia** le conferme di tutte le squadre passano sempre dal dispositivo dell’organizzatore.
 
@@ -99,12 +99,12 @@ Ogni organizzatore può tenere aperte due simulazioni oltre alle 20 partite real
 
 ## Tabellone automatico
 
-1. Crea la partita. In sala d’attesa scegli i giri, le prove e i pesi. La quota di ciascun gioco è il suo peso diviso per la somma dei pesi. Il numero di turni è dato dai giri moltiplicati per le squadre. I modelli salvati nel browser includono giri e impostazioni del tabellone. Seleziona a ogni partita l’uscita audio, la fonte, i consensi e il profilo.
-2. Scegli la fonte e la difficoltà di ciascuna prova. Con **Scegli mazzi** limita la pesca ai mazzi desiderati. Dopo aver aggiunto carte in un'altra scheda, premi **Aggiorna mazzi**. Controlla **Salti per turno · Parole vietate** e, se hai attivato il Morphing, controlla la disponibilità dei personaggi con foto. Al via il server verifica il numero di soggetti distinti tenendo conto dei filtri.
-3. Premi **Avvia il tabellone**. Con la conferma predefinita, prima di ogni prova, ciascun telefono ufficiale preme **Sono pronto**. Con **Solo regia** l’organizzatore raccoglie le conferme e seleziona ogni squadra pronta. Lo schermo elenca le squadre mancanti. Il conto alla rovescia parte all’ultimo OK. Se un telefono è fuori uso, dopo almeno un OK solo la regia può scegliere **Telefono fuori uso? → Conferma avvio di emergenza**. La cronologia registra chi è intervenuto e le squadre mancanti. Il comando vale per una sola prova e non sostituisce il telefono per le risposte. Con **Telefoni ufficiali** la regia può chiudere la pagina se non è anche telefono ufficiale. Tieni attivi la TV e l’uscita audio per la musica. Se l’organizzatore è anche telefono ufficiale deve restare disponibile come giocatore.
-4. I telefoni gestiscono le votazioni e gli esiti delle sole prove che richiedono un giudizio umano. A fine turno la classifica rimane visibile per l’intervallo scelto. La preparazione può richiedere più tempo per le carte generate. Apri **Tabellone** per vedere lo storico e i turni rimanenti.
+1. Scegli come si vince, a giri o a punti, e assegna un peso alle prove. A giri, ogni squadra ha un turno per giro. A punti, indica il traguardo, per esempio 20. Il server termina la prova in corso prima di confrontare i punteggi. Se nel frattempo una penalità riporta tutti sotto soglia, la partita prosegue. La regola vale anche in regia manuale.
+2. Scegli la fonte, i mazzi e la difficoltà. Prepara abbastanza carte, in particolare per il Morphing. A punti la durata della partita dipende dai risultati e possono servire altre carte durante il gioco.
+3. Premi **Avvia il tabellone**. Nelle prove pubbliche il caposquadra di turno dà il via. Nelle prove a carta segreta lo dà chi esegue la prova. Con **Solo regia** il telefono dell’organizzatore sostituisce quelli ufficiali. Se selezioni la conferma di tutte le squadre, anche gli altri capisquadra devono dichiararsi pronti. Il conto alla rovescia parte all’ultimo consenso. La regia può forzare l’avvio dopo il via della squadra di turno.
+4. A fine turno compare l’esito. Se scade il tempo, su TV e telefoni compare **Tempo della prova scaduto** con la soluzione. Nel Morphing vedi il volto e il nome, con i crediti consultabili a parte. A fine partita segue la proclamazione del primo classificato o dei vincitori a pari merito. Con **Termina partita** anticipi la chiusura e vale la classifica di quel momento.
 
-Il server salva un calendario privato. Arrotonda le quote complessive con il metodo dei maggiori resti e distribuisce i turni residui tra squadre, con scarto massimo di uno per tipo di prova. Cerca di distanziare le ripetizioni rispettando le quote. Ogni prova comune conta per la squadra di turno anche se i punti vanno ad altri. Un annullamento conserva il turno e compensa i punti. Se manca una risorsa o la generazione fallisce, il tabellone si ferma sulla prova prevista senza consumare il turno. Ripristina la risorsa e premi **Riprova** da un telefono ufficiale o dalla regia.
+Nelle partite a giri il server salva un calendario privato. Arrotonda le quote complessive con il metodo dei maggiori resti e distribuisce i turni residui tra squadre, con scarto massimo di uno per tipo di prova. Cerca di distanziare le ripetizioni rispettando le quote. Ogni prova comune conta per la squadra di turno anche se i punti vanno ad altri. Un annullamento conserva il turno e compensa i punti. Se manca una risorsa o la generazione fallisce, il tabellone si ferma sulla prova prevista senza consumare il turno. Ripristina la risorsa e premi **Riprova** da un telefono ufficiale o dalla regia.
 
 La coda di preparazione contiene una sola prova futura per stanza. Le carte restano sul server fino al via. In Parole vietate si gioca fino allo scadere del tempo o all’esaurimento delle carte disponibili. Alla scadenza si mostra al massimo la carta precedente risolta o passata. Il server lascia nei mazzi selezionati almeno una carta per ciascun turno successivo previsto di Parole vietate.
 
@@ -123,10 +123,10 @@ Apri MoscoGame via HTTPS e scegli **Installa MoscoGame**. Su iPhone usa Safari, 
 
 ### Configurazione delle prove
 
-In **Regole delle prove**, apri un gioco per scegliere fonte, filtri, durata, punteggi, penalità e visibilità. Le prove selezionate compaiono per prime. In **Regia manuale** trovi gli stessi comandi sotto il gioco selezionato. **Ripristina valori predefiniti** riguarda solo quel gioco. La visibilità avanzata si salva separatamente.
+In **Regia → Configurazione del gioco** scegli i tempi, le regole del tabellone, i punteggi, le penalità e le regole di visualizzazione per ogni prova. Salva prima di creare la partita o la simulazione. Ogni stanza conserva le impostazioni che aveva alla creazione. Quando scegli una prova, indica solo fonte, carte, difficoltà e le eventuali opzioni necessarie per giocare.
 
-- **Richiedi conferma avversaria** riguarda il punteggio. Di norma basta il consenso di una squadra avversaria. Disattivando la conferma, la squadra di turno si assegna subito i punti con **Superata** in Parole vietate o **Risposto** nel Disegno, nel Mimo e nella Lettura delle labbra a voce. La cronologia indica **Punti assegnati senza conferma**. Per Mimo e Labbra con risposta scritta il gioco controlla invece il testo.
-- **Conferma disponibilità** permette di attendere tutte le squadre, solo quella di turno o di iniziare automaticamente il conto alla rovescia a preparazione conclusa. L’esecutore deve comunque avviare le prove con carta segreta.
+- **Richiedi conferma avversaria** è attivo in partenza. Nelle quattro prove a voce basta un caposquadra avversario per convalidare il punto. Se disattivi la conferma, il comando **Indovinato** assegna direttamente i punti.
+- **Conferma disponibilità** permette di attendere la sola squadra di turno o tutte le squadre sul tabellone.
 - **Difficoltà** è una preferenza per ciascuna prova. Per esempio, con Facile – Media le carte difficili vengono dopo quelle facili e medie. A parità di livello la scelta è casuale. I filtri su mazzi, categoria e pubblico restano attivi. Puoi classificare le carte importate da Gestisci mazzi.
 - In **Carte e archivi** scegli una difficoltà specifica oppure **Mista** con percentuali personalizzabili. Il server orienta i gruppi successivi verso i livelli mancanti, completa i gruppi parziali e mantiene la difficoltà quando rigenera una singola carta. Per i volti le tre fasce corrispondono ai livelli 1–2, 3 e 4–5.
 - Per la **generazione AI** puoi ereditare la difficoltà e il pubblico della partita oppure personalizzarli, indicando tema, periodo, esclusioni e istruzioni. Il tema della prova si aggiunge a quello generale. **Mista** in partita estrae un livello per turno con probabilità 40% facile, 45% media e 15% difficile. I nuovi tentativi dello stesso turno mantengono il livello estratto. **Come la partita** eredita la preferenza generale.
@@ -138,8 +138,8 @@ In **Regole delle prove**, apri un gioco per scegliere fonte, filtri, durata, pu
 | Prova | Chi gioca | Regola predefinita |
 | --- | --- | --- |
 | Domande | Tutti | +3 alla squadra di turno, +2 a un'altra, −1 per risposta errata |
-| Parole vietate | Squadra di turno | Carta completa per chi descrive e sui telefoni avversari, esclusa la vista di regia. +1 per successo, −1 per violazione concordata |
-| Disegno | Squadra di turno | Carta e penna oppure un telefono come foglio. Il caposquadra segnala la risposta a voce. +3 con una conferma avversaria |
+| Parole vietate | Squadra di turno | Carta completa per chi descrive e per i capisquadra avversari. +1 per successo, −1 per violazione concordata |
+| Disegno | Squadra di turno | Carta e penna oppure un telefono come foglio. Chi disegna segnala la risposta corretta. +3 con una conferma avversaria |
 | [Indovina cosa disegno](docs/DISEGNI.md) | Tutti | La matita traccia un disegno approvato. La prenotazione lo ferma. Punteggio come nelle domande |
 | Morphing | Tutti | La maschera si trasforma nella foto di un personaggio, un fotogramma al secondo. Una prenotazione ferma fotogramma e timer totale. Resta attivo il solo tempo di risposta |
 | Lettura delle labbra | Squadra di turno | L’esecutore articola in silenzio una frase. +3 per successo |
@@ -153,7 +153,7 @@ In **Regole delle prove**, apri un gioco per scegliere fonte, filtri, durata, pu
 
 ### Avvio delle prove di squadra
 
-In **Parole vietate**, **Disegno**, **Mimo** e **Lettura delle labbra**, il server prepara una carta e attende. Nelle istruzioni seguenti, con **Solo regia** è l’organizzatore a premere i comandi dei capisquadra e dei telefoni ufficiali. Per le prove di squadra segui le indicazioni su [come passare il telefono](#passare-il-telefono-per-una-prova-di-squadra). Solo il telefono destinato all’esecutore mostra **Avvia**. Quando lo preme, la carta si scopre e parte il tempo. Sul tabellone automatico si arriva a questo passaggio dopo le conferme dei telefoni ufficiali e il conto alla rovescia. In manuale basta la preparazione da parte della regia. Per Parole vietate **Avvia** serve solo alla prima carta del turno.
+In **Parole vietate**, **Disegno**, **Mimo** e **Lettura delle labbra** la squadra indovina a voce. [Chi esegue la prova](#passare-il-telefono-per-una-prova-di-squadra) dà il via una sola volta e preme **Indovinato** quando sente la risposta giusta. Il tempo si ferma per la verifica. In Disegno, Mimo e Lettura delle labbra i capisquadra avversari scoprono la soluzione solo per il verdetto. Se rifiutano, riprende la stessa carta con il tempo residuo.
 
 ### Disegno
 
@@ -162,11 +162,11 @@ Il disegnatore può usare un telefono condiviso. Prima di **Avvia**, il disegnat
 - **Carta e penna** per disegnare dal vivo.
 - **Telefono** di un partecipante di qualsiasi squadra, esclusi i telefoni ufficiali e quello che comanda in **Solo regia**. Il telefono scelto diventa il foglio e i tratti compaiono anche sulla TV. Se il disegnatore sceglie il proprio telefono, il primo tratto nasconde il soggetto.
 
-Solo il disegnatore vede il soggetto durante la prova. I compagni provano a indovinarlo a voce. Il caposquadra preme **Risposto** prima della scadenza per fermare il tempo. Basta **Conferma** da un solo caposquadra avversario per assegnare 3 punti. Con **Rifiuta** riprende lo stesso disegno con il tempo residuo. Se il tempo finisce senza una segnalazione, la prova si chiude senza punti.
+Durante il disegno solo chi disegna vede il soggetto. La conferma vale 3 punti. Se il tempo finisce senza una segnalazione, la prova si chiude senza punti.
 
 ### Parole vietate
 
-**Parole vietate** si gioca a voce. Chi descrive evita anche la risposta e le parole che ne derivano. I compagni vedono il timer. Con **Superata** si attende **OK, superata** da un telefono ufficiale avversario. Con **Salta** si cambia subito carta a tempo in corso, senza punti. Il limite si rinnova ogni turno ed è regolabile da 0 a 10 in entrambe le modalità, con 3 salti iniziali.
+Chi descrive evita anche la risposta e le parole che ne derivano. I compagni vedono il timer. In **Configurazione del gioco → Parole vietate → Chi vede la carta durante la prova** scegli **Solo capisquadra avversari** (predefinito), **Nessun avversario** o **Tutti gli avversari**. Con **Salta** si cambia subito carta a tempo in corso, senza punti. Il limite si rinnova ogni turno ed è regolabile da 0 a 10, con 3 salti iniziali.
 
 Con **Sbagliato** un telefono ufficiale avversario segnala una violazione. Chi descrive sceglie **Accetta errore** o **Rifiuta**. In caso di rifiuto la squadra che ha segnalato può riproporre l’errore o ritirarlo e riprendere la stessa carta. Durante la verifica il tempo resta fermo. Ogni esito concordato cambia carta.
 
@@ -196,7 +196,7 @@ Apri **Regia → Carte e archivi** (`/archivi`). Una nuova installazione ha gli 
 
 1. In **Panoramica** controlla per gioco quante carte puoi usare, quante sono in preparazione e quante attendono la revisione. Il totale disponibile include le carte condivise con te.
 2. In **Configurazione AI** collega il tuo piano. In **Generazione** scegli il gioco e [aggiungi i lotti alla coda](#coda-di-generazione).
-3. In **Revisione** controlla le bozze. In **Gestione mazzi** organizza le carte e verifica quali sono disponibili. Gli elenchi di generazione, revisione e gestione mostrano direttamente le soluzioni, compresi i nomi dei personaggi e i titoli con gli artisti. Per caricare materiale tuo usa **Importa ed esporta** o l’archivio delle immagini.
+3. In **Generazione** usa [Approva tutte](#approvazione-rapida) oppure apri **Rivedi carte** per controllare le bozze singolarmente. In **Gestione mazzi** organizza le carte e verifica quali sono disponibili. Gli elenchi di generazione, revisione e gestione mostrano direttamente le soluzioni, compresi i nomi dei personaggi e i titoli con gli artisti. Per caricare materiale tuo usa **Importa ed esporta** o l’archivio delle immagini.
 4. In partita scegli la fonte per ogni prova. **Carte in archivio** usa le carte disponibili nei mazzi scelti. Senza restrizioni sono ammessi tutti i mazzi accessibili per quella fonte. **AI dinamica · ChatGPT** richiede la generazione per la prova imminente. Un errore lascia la prova in attesa, anche se esistono altre carte.
 
 | Gioco | Da dove vengono le carte | AI in partita |
@@ -224,17 +224,25 @@ In **Domande**, il tema **Cultura generale** privilegia fatti verificabili di am
 
 In **Ghigliottina** vengono proposte fino a 12 carte per gruppo. Il revisore può confermare, correggere o scartare ogni carta. Con 100 carte a difficoltà mista e percentuali predefinite, il traguardo è di 40 facili, 45 medie e 15 difficili. Una carta può entrare nel livello stimato finché ci sono posti. La difficoltà fissa rimane vincolante.
 
-In **Generazione** espandi i conteggi del lotto per vedere gruppi, modello, ragionamento se comunicato e motivi di scarto. Le correzioni sono comprese nelle proposte. I dati partono dal primo gruppo elaborato con la nuova versione. Un’interruzione senza proposte leggibili non aumenta il conteggio delle carte.
+In **Coda di generazione** espandi i conteggi del lotto per vedere gruppi, modello, ragionamento se comunicato e motivi di scarto. Le correzioni sono comprese nelle proposte. I dati partono dal primo gruppo elaborato con la nuova versione. Un’interruzione senza proposte leggibili non aumenta il conteggio delle carte.
 
 Dopo due gruppi vuoti la regia riduce la dimensione delle richieste. Se mancano poche carte può chiedere alcune alternative. Dopo cinque tentativi consecutivi senza progressi il lotto testuale o musicale diventa **Parziale** e passa al successivo. Per volti e disegni il limite è tre. **Riprendi lotto** conserva carte e approvazioni e calcola i posti ancora disponibili. I problemi di connessione, accesso o quota seguono le regole della coda.
 
 Per un problema di rete o di quota controlla **Nuovo tentativo previsto**. Se manca l’accesso, verifica il collegamento in **Configurazione AI** e premi **Riprendi coda**.
 
+### Approvazione rapida
+
+Ogni nuova carta nasce in bozza. Quando premi **Aggiungi alla coda**, il modulo si chiude e lascia visibili l’avanzamento e **Approva tutte (N)**. Il pulsante approva in un clic le N carte idonee già generate, anche con lotti in corso o in pausa. Le carte aggiunte dopo il conteggio restano in bozza. Per modificare o scartare singole carte, apri **Rivedi carte**.
+
+In **Panoramica** e **Coda di generazione** il conteggio comprende tutti i tuoi lotti di tutti i giochi. In **Generazione** e **Gestione mazzi** il pulsante riguarda tutti i lotti del gioco scelto, indipendentemente dai filtri della griglia. Puoi estendere l’approvazione a **Tutti i giochi**. Le schede con foto richiedono sempre la scelta manuale del ritratto e la conferma dei diritti in **Personaggi**.
+
+Il pulsante applica la modalità **Automatica** descritta sotto. Segnala quante carte diventeranno visibili ad altre regie, quante contengono avvisi e quante richiedono un controllo individuale. Una modifica alle bozze già conteggiate può richiedere un nuovo clic dopo l’aggiornamento.
+
 ### Approvazione a fine coda
 
-Ogni nuova carta nasce in bozza. Puoi controllarla subito con **Rivedi carte**. Per approvare in blocco, attendi che tutti i lotti della stessa coda siano completati, parziali o fermati. Riprendi o ferma gli eventuali lotti in pausa.
+Per una selezione più dettagliata puoi aspettare che tutti i lotti della stessa coda siano completati, parziali o fermati.
 
-In **Coda di generazione → Cronologia** scegli la **Coda conclusa**. Con **Applica a** seleziona tutta la coda o un lotto. Il riepilogo mostra carte richieste, generate, approvate, in bozza e segnalate. In **Segnalazioni** leggi i motivi e seleziona la soluzione per passare alla singola carta.
+In **Coda di generazione → Cronologia** scegli la **Coda conclusa** e apri **Opzioni di approvazione e segnalazioni**. Con **Applica a** seleziona tutta la coda o un lotto. Il riepilogo mostra carte richieste, generate, approvate, in bozza e segnalate. In **Segnalazioni** leggi i motivi e seleziona la soluzione per passare alla singola carta.
 
 | Scelta | Effetto dopo la conferma |
 | --- | --- |
@@ -250,7 +258,7 @@ Per rimuovere un lotto testuale, musicale o di disegni concluso, parziale o ferm
 
 ### Griglia delle carte
 
-In **Gestione mazzi** cerca e filtra le carte, ordina le colonne dal PC e scegli 25, 50 o 100 righe per pagina. Un clic seleziona la riga, Maiusc e clic estende la selezione a un intervallo. Puoi selezionare la pagina o tutte le carte filtrate. La selezione resta cambiando pagina e si azzera cambiando filtro. In **Revisione** scegli la riga da aprire o scorri con **Precedente** e **Successiva**.
+In **Gestione mazzi** cerca e filtra le carte, ordina le colonne dal PC e scegli 25, 50 o 100 righe per pagina. Un clic seleziona la riga, Maiusc e clic estende la selezione a un intervallo. Puoi selezionare la pagina o tutte le carte filtrate. La selezione resta cambiando pagina e si azzera cambiando filtro. In **Rivedi carte** scegli la riga da aprire o scorri con **Precedente** e **Successiva**.
 
 ### Statistiche delle carte
 

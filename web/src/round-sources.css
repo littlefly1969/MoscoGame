@@ -66,8 +66,9 @@
 
 .trial-panel { margin-block:.65rem; padding:.85rem; border:1px solid var(--line); border-radius:1rem; background:var(--surface-raised); }
 .trial-panel summary { cursor:pointer; overflow-wrap:anywhere; }
-.trial-panel summary span { display:block; font-size:.9rem; margin:.4rem 0; line-height:1.45; }
-.trial-panel summary small { font-weight:700; text-decoration:underline; }
+.trial-panel summary span { display:block; color:var(--muted); font-size:.9rem; margin-top:.15rem; line-height:1.35; }
+.party-guidance summary {cursor:pointer; color:var(--lilac); font-weight:700;}
+.party-guidance[open] > summary {margin-bottom:.55rem;}
 .trial-panel[open] summary { padding-bottom:.75rem; border-bottom:1px solid var(--line); }
 .trial-panel .round-source-row { border:0; padding:0; }
 .round-source-row > .stack { margin-top:1rem; }

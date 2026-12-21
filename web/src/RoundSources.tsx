@@ -97,7 +97,8 @@ export function useRoundSources(room:RoomView, automatic:boolean, game:Game, boa
   },[room.id,revision]);
   const active=automatic ? ids.filter(id=>board.weights[id]) : [game];
   const turns=Number.isInteger(rounds) && rounds>0 ? rounds*room.teams.length : 0;
-  const quotas=automatic ? required(board.weights,active,turns) : new Map([[game,{min:1,max:1}]]);
+  // A score target (no set number of turns) starts with one card per game.
+  const quotas=automatic && turns>0 ? required(board.weights,active,turns) : new Map(active.map(id=>[id,{min:1,max:1}]));
   const get=(id:Game)=>setup[id]??setting(choices(id)[0]);
   const change=(id:Game,choice:Choice,source:RoundSource)=>{
     setCardId('');
@@ -129,8 +130,8 @@ export function useRoundSources(room:RoomView, automatic:boolean, game:Game, boa
     sources[id]=source;
   }
   const ai=rows.filter(row=>row.choice==='generate').map(row=>row.id);
-  return {reset:(id:Game)=>{const s=setting(choices(id)[0]);change(id,s.choice,s.source);},rows,ai,archive,sources,change,inspect,choice:(id:Game)=>get(id).choice,missing,cardId,setCardId,
-    inventory,error,refresh,hasDeck:rows.some(row=>row.usesDeck)};
+  return {rows,ai,archive,sources,change,inspect,choice:(id:Game)=>get(id).choice,missing,cardId,setCardId,
+    inventory,error,refresh,fixedTurns:turns>0,hasDeck:rows.some(row=>row.usesDeck)};
 }
 
 const profileLevel=0, allLevels=6;
@@ -149,7 +150,7 @@ function Difficulty({game,value,change}:{game:Game;value:RoundSource;change:(s:R
   </label>;
 }
 
-function GuideFields({game,value,change}:{game:Game; value:RoundSource; change:(source:RoundSource)=>void}) {
+function GuideFields({game,value,change,showDifficulty=true}:{game:Game; value:RoundSource; change:(source:RoundSource)=>void; showDifficulty?:boolean}) {
   const title=games[game].title;
   return <div className="gen-fields">
     <div className="gen-pair">
@@ -157,7 +158,7 @@ function GuideFields({game,value,change}:{game:Game; value:RoundSource; change:(
         <input value={value.topic??''} maxLength={150} placeholder="Es. Cinema italiano"
           onChange={event=>change({...value,topic:event.target.value})}/>
       </label>
-      <Difficulty game={game} value={value} change={change}/>
+      {showDifficulty && <Difficulty game={game} value={value} change={change}/>}
       {(['audience','period','exclusions'] as const).map((key,i)=><label key={key}>
         {['Pubblico','Periodo storico','Esclusioni'][i]}
         <input maxLength={[100,80,200][i]} value={value[key]??''}
@@ -225,7 +226,7 @@ function SourceRow({row,editor,automatic,onMusicChange,children}:{
     <div className="source-row-head">
       <div>
         <strong><Icon aria-hidden="true" size={17}/>{title}</strong>
-        <span className="source-caption">{automatic && quotaLabel(quota)+' · '}
+        <span className="source-caption">{automatic && editor.fixedTurns && quotaLabel(quota)+' · '}
           {choice==='generate' ? (customized?'AI personalizzata · '+levelLabel(source):'Profilo della partita') :
           editor.cardId?'Carta specifica':
           id==='morph'?'Maschera neutra':
@@ -245,7 +246,13 @@ function SourceRow({row,editor,automatic,onMusicChange,children}:{
           aria-label={'Scegli mazzi · '+title} aria-expanded={open} onClick={()=>setOpen(!open)}>
           <Layers size={16}/>{selected.length?selected.length+(selected.length===1?' mazzo':' mazzi'):'Scegli mazzi'}</button>}
     </div>
-    {choice==='generate' && <GuideFields game={id} value={source} change={change}/>}
+    {choice==='generate' && <>
+      <Difficulty game={id} value={source} change={change}/>
+      <details className="party-guidance">
+        <summary>Personalizza le indicazioni AI</summary>
+        <GuideFields game={id} value={source} change={change} showDifficulty={false}/>
+      </details>
+    </>}
     {id==='person' && usesDeck && !editor.cardId && <label>Categoria
       <select value={source.category??''} onChange={e=>change({...source,category:e.target.value})}>
         <option value="">Tutte le categorie</option>
@@ -278,42 +285,33 @@ function SourceRow({row,editor,automatic,onMusicChange,children}:{
   </section>;
 }
 
-export function RoundSourcesPanel({editor,automatic,onMusicChange,render,summary,children}:{
+export function RoundSourcesPanel({editor,automatic,onMusicChange,render,children}:{
   editor:Sources;automatic:boolean;onMusicChange:()=>void;
-  children?:ReactNode; render:(id:Game)=>ReactNode; summary:(id:Game)=>string;
+  children?:ReactNode; render:(id:Game)=>ReactNode;
 }) {
-  const [others,setOthers]=useState(false);
-  const inactive=ids.filter(id=>!editor.sources[id]);
   function panel(row:Sources['rows'][number]) {
     const {id,choice,source}=row;
     const body=<SourceRow editor={editor} row={row} automatic={automatic} onMusicChange={onMusicChange}>
       {render(id)}
-      {id==='music' && children}
+      {(id==='music' || (!automatic && choice==='songClues')) && children}
     </SourceRow>;
     if(!automatic) return <div key={id}>{body}</div>;
-    return <details key={id} className="trial-panel" open={editor.rows.length===1 && !!editor.sources[id] || undefined}>
+    return <details key={id} className="trial-panel" open={editor.rows.length===1 || undefined}>
       <summary><strong>{games[id].title}</strong>
-        <span>{summary(id)} · {labels[choice]}{(row.usesDeck || source.mode==='ai') && ' · '+levelLabel(source)}</span>
-        <small>Configura prova</small>
+        <span>{labels[choice]} · {levelLabel(source)}{row.usesDeck && row.loaded && ' · '+row.count+' carte'}</span>
       </summary>
-      <p className="hint">{games[id].description}</p>
       {body}
     </details>;
   }
-  return <section className="round-sources" aria-label="Regole delle prove">
+  return <section className="round-sources" aria-label="Scelta delle carte">
     <div className="section-heading">
-      <h3>{automatic?'Regole delle prove':'Regole della prova'}</h3>
+      <h3>Scelta delle carte</h3>
       <button type="button" className="button button-plain button-small"
         onClick={editor.refresh}><RefreshCw size={15}/>Aggiorna mazzi</button>
     </div>
-    {automatic && <p className="hint">Al via il server verifica filtri, doppioni e quote. Esaurita la difficoltà preferita, cerca il livello più vicino nella stessa selezione.</p>}
+    {automatic && <p className="hint">Al via il server verifica filtri, doppioni e disponibilità. Esaurita la difficoltà preferita, cerca il livello più vicino nella stessa selezione.</p>}
     {editor.error && editor.hasDeck && <p role="alert">Conteggio non disponibile. {editor.error}</p>}
     {editor.rows.map(panel)}
-    {automatic && inactive.length>0 && <>
-      <button className="button button-plain" type="button" aria-expanded={others} onClick={()=>setOthers(!others)}>
-        {others?'Nascondi':'Configura'} le altre prove ({inactive.length})</button>
-      {others && inactive.map(id=>panel(editor.inspect(id)))}
-    </>}
     {editor.ai.length>0 && <p className="hint">Se la generazione fallisce puoi riprovare. La fonte resta quella selezionata.</p>}
   </section>;
 }

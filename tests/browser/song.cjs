@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const {submitCorrect} = require('./verdict.cjs');
 
 const origin = 'https://localhost:8443';
-const {title,registerEcho} = require('./song-fixture.cjs');
+const {registerEcho} = require('./song-fixture.cjs');
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 
 async function song() {
@@ -29,7 +29,8 @@ async function song() {
     await host.getByLabel('Nome utente').fill('Music-' + randomUUID().slice(0, 8));
     await host.getByLabel('Password').fill(randomUUID());
     await button(host, 'Registrati').click();
-    const echo = await registerEcho(host,audio);
+    const title = 'Noci di mare';
+    const echo = await registerEcho(host,audio,{playbackTitle:title,playbackArtist:'Giulia Stella'});
     await host.getByLabel('Nome della partita').fill('Note in sala');
     await button(host, 'Crea partita').click();
     const code = await host.locator('.invite-code').innerText();
@@ -61,6 +62,7 @@ async function song() {
     assert.ok(await button(host,'Avvia la partita').isDisabled());
     await playback.check();
     await button(host,'Avvia la partita').click();
+    await button(host,'Avvia prova').click();
     await echo.wait('playing');
     await tv.locator('.music-stage.listening').waitFor();
     await button(phone, 'Prenota').waitFor();
@@ -70,9 +72,12 @@ async function song() {
       for (const p of publicPages) {
         const view = await p.evaluate(async path => (await fetch(path)).json(), roomPath);
         assert.equal(view.phase, phase);
-        assert.doesNotMatch(JSON.stringify(view) + await p.locator('body').innerText(), /girasoli notturni|rita nuvola/i);
+        assert.doesNotMatch(JSON.stringify(view) + await p.locator('body').innerText(), /girasoli notturni|rita nuvola|noci di mare|giulia stella/i);
       }
     };
+    const warning = /Amazon Music ha riprodotto un brano diverso/;
+    await host.getByText(warning).waitFor();
+    for (const p of [phone,tv]) assert.equal(await p.getByText(warning).count(),0);
     await privateTrack('playing');
 
     await button(phone,'Prenota').click();
@@ -82,9 +87,10 @@ async function song() {
     await submitCorrect(phone,title);
     await tv.locator('.score-num').filter({ hasText: /^2$/ }).waitFor();
     await tv.locator('.solution').filter({ hasText: title }).waitFor();
+    for (const p of publicPages) await p.getByText(warning).waitFor();
     await echo.wait('stopped');
     assert.deepEqual(errors, []);
-    console.log('OK: Echo playback, automatic selection, hidden title, pause before answer, guest +2 and stop.');
+    console.log('OK: Echo playback, substituted title, private warning, pause before answer, guest +2 and stop.');
   } finally { await browser.close(); }
 }
 

@@ -5,7 +5,8 @@ namespace MoscoGame.Api;
 
 public sealed partial class Rooms
 {
-    private record AudioAck(string Window, string Activity, string TrackId, string State, int PositionMs);
+    private record AudioAck(string Window, string Activity, string TrackId, string State, int PositionMs,
+        string? PlaybackTitle=null, string? PlaybackArtist=null);
     private record EchoKey(string Id, string Digest, string Client);
 
     internal static void MapEchoPlayback(WebApplication app)
@@ -26,12 +27,14 @@ public sealed partial class Rooms
             if (id=="") return Results.Ok(new {command="idle"});
             var m = await Load(db,id,false);
             if (m.MusicPlayer!=key.Id || m.Game!="music") throw Fault.Stale();
+            if (Engine.BetweenTurns(m.Phase)) return Results.Ok(new {command="idle"});
             var command = m.Phase switch
             {
                 "musicStart"=>"play", "musicResume"=>"resume", "musicPause"=>"pause",
                 "playing"=>"listen", "suspended" or "roundEnd" or "finished"=>"stop", _=>"paused"
             };
             return Results.Ok(new {command,m.Window,activity=m.MusicActivity,trackId=m.Card!.Id,
+                acceptPlaybackTitle=command=="play" && !m.Card.MusicSubstituted,
                 positionMs=Position(m,DateTimeOffset.UtcNow),
                 song=new {title=m.Card.Answer,artist=m.Card.Explanation,
                     durationMs=(int)Math.Ceiling(TimeSpan.FromTicks(m.MusicAnchorTicks).TotalMilliseconds)+m.MusicPosition}});
@@ -101,6 +104,8 @@ public sealed partial class Rooms
               AND p.output_name IS DISTINCT FROM '-'
             """,m.Id,id,m.OwnerId)!=1) throw new Fault(409,"Telecomando Echo occupato o scollegato.");
         var generated=restore ? m.Card : choice;
+        // A confirmed replacement may have no artist or archive metadata.
+        if (restore && generated is {Game:"music",MusicSubstituted:true}) return generated;
         if (generated is not {Game:"music"} || !Label(generated.Answer) || !Label(generated.Explanation) ||
             !(generated.Id.StartsWith("ai-",StringComparison.Ordinal) ||
               generated.SongFacts!=null && generated.Id.StartsWith("song-",StringComparison.Ordinal)))
@@ -123,16 +128,9 @@ public sealed partial class Rooms
 
     private static bool Monitoring(Match m) => m.Game=="music" && !Engine.BetweenTurns(m.Phase) && m.Phase is not ("suspended" or "finished" or "roundEnd");
 
-    // Allow time for the request, Alexa's 15 s confirmation and delivery of the ack.
-    // The usual liveness checks continue to apply during musicStart.
-    private static int MusicDeadlineSeconds(string phase) => phase switch
-    {
-        // Allow a pending observation and two consistent pause readings.
-        // The listening clock is already frozen. Keep the 2s position guard.
-        "musicPause" => 4,
-        "musicStart" => 25,
-        _ => 8
-    };
+    // Cold start includes session refresh, one search, then metadata confirmation.
+    // Keep checking player and TV presence while both game clocks are frozen.
+    private static int MusicDeadlineSeconds(string phase) => phase=="musicStart" ? 32 : 8;
 
     private static async Task<bool> Advance(NpgsqlConnection db,Match m,DateTimeOffset now)
     {
@@ -164,6 +162,8 @@ public sealed partial class Rooms
             m.Window!=ack.Window || m.Card?.Id!=ack.TrackId || await db.Scalar("""
                 SELECT id FROM music_players WHERE digest=$1 AND client=$2 AND room_id=$3 FOR UPDATE
                 """,key.Digest,key.Client,id)==null) throw Fault.Stale();
+        var replacing=ack.PlaybackTitle!=null || ack.PlaybackArtist!=null;
+        if (replacing && (m.Phase!="musicStart" || ack.State!="playing")) throw Fault.Stale();
         var now = DateTimeOffset.UtcNow;
         if (ack.State=="stopped" && !Monitoring(m))
         {
@@ -184,11 +184,12 @@ public sealed partial class Rooms
         {
             if ((m.Phase,ack.State) is not (("musicStart" or "musicResume","playing") or ("musicPause","paused")))
                 throw Fault.Stale();
-            if (ack.PositionMs<0 || Math.Abs((long)ack.PositionMs-Position(m,now))>2000)
+            // A different recording needs an additional moving playhead sample.
+            if (ack.PositionMs<0 || Math.Abs((long)ack.PositionMs-Position(m,now))>(replacing ? 4000 : 2000))
                 Engine.HoldMusic(m,m.Window,now);
             else
             {
-                if (!Engine.ConfirmMusic(m,ack.Window,now)) throw Fault.Stale();
+                if (!Engine.ConfirmMusic(m,ack.Window,now,ack.PlaybackTitle,ack.PlaybackArtist)) throw Fault.Stale();
                 m.MusicPosition=ack.PositionMs;
                 m.MusicAnchorTicks=m.TotalTicks;
             }

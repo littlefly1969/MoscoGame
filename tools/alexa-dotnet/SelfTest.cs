@@ -21,6 +21,16 @@ internal static class SelfTest
         Check(Regia.Origin("https://example.com/")=="https://example.com");
         Reject(()=>Song.From(J.Parse("""{"title":"https://example.com","artist":"X","durationMs":1000}"""),false));
         var s=Snapshot.From(J.Parse("""{"playerInfo":{"state":"PLAYING","provider":{"providerName":"Amazon Music"},"progress":{"mediaLength":180,"mediaProgress":1.5},"infoText":{"title":"Café","subText1":"Artist"},"mediaId":"x","queueId":"q","volume":{"volume":20}}}"""));
+        var replacing=new NewRecording(s);
+        Check(!replacing.Confirmed(s,0) && !replacing.Confirmed(s with {Position=2000},700));
+        var next=s with {Id="new",Title="Diversa",Artist="",Position=0};
+        Check(!replacing.Confirmed(next,800) && !replacing.Confirmed(next,1300));
+        Check(!replacing.Confirmed(next with {Position=1000,Muted=true},1800));
+        Check(!replacing.Confirmed(next,2000) && replacing.Confirmed(next with {Position=1000},2700));
+        int polls=0;
+        var poll=await Program.Poll(_=>++polls==1 ? throw new HttpRequestException() :
+            Task.FromResult(J.Parse("""{"command":"pause"}""")),CancellationToken.None);
+        Check(polls==2 && poll.Str("command")=="pause");
         Check(s.Position==1500&&s.Duration==180000&&new Song("Cafe","Artist",5000).Matches(s));
         // Player answer tolerance must never be applied to provider metadata.
         Check(!new Song("Il Café","Artist",5000).Matches(s));
@@ -63,9 +73,9 @@ internal static class SelfTest
             try{storage.Read();throw new Exception("Expected authentication failure");}catch(CryptographicException){}
             storage.Erase();Check(!storage.Exists);
         }finally{if(Directory.Exists(tmp))Directory.Delete(tmp,true);}
-        Check(Program.LostPlayback(5000,true,"listen|a","listen"));
-        Check(!Program.LostPlayback(5000,true,"listen|a","stop"));
-        Check(!Program.LostPlayback(5000,true,"listen|a","idle"));
+        Check(Program.LostPlayback(5000,true,"listen"));
+        Check(!Program.LostPlayback(5000,true,"stop"));
+        Check(!Program.LostPlayback(5000,true,"idle"));
         Check(Program.PlaybackStatus(J.Parse("""{"playerInfo":{"isPlayingInGroup":true}}""")).Contains("gruppo"));
         Check(Program.PlaybackStatus(J.Parse("""{"playerInfo":{"state":"PLAYING","provider":{"providerName":"Amazon Music"}}}"""))=="Echo: in riproduzione · Amazon Music");
         Check(Program.PlaybackStatus(J.Parse("""{"playerInfo":{"state":"PAUSED","provider":{"providerName":"private"}}}"""))=="Echo: in pausa · altra sorgente o sconosciuta");
@@ -106,6 +116,7 @@ internal static class SelfTest
         await TestDiscovery(credentials);
         long staleUntil=0;var startPosition=1;
         var startPaused=false;var resumeCalls=0;var failures=0;var stalePause=false;
+        bool alternate=false, playingAlternate=false, previewTimeout=false, commandTimeout=false;
         var readings=new Queue<(string state,int position)>();
         var launches=0;var sequenceCalls=0;var commands=0;var exchanges=0;var discovery=0;var paused=false;var seconds=1;
         using var amazon=new Amazon(credentials,jar=>new HttpClient(new Fake(async request=>{
@@ -141,7 +152,8 @@ internal static class SelfTest
                 var (state,position)=readings.TryDequeue(out var next)?next:(wasPaused?"PAUSED":"PLAYING",seconds);
                 return Reply(JsonSerializer.Serialize(new {playerInfo=new {state,
                     provider=new {providerName="Amazon Music"},progress=new {mediaLength=180,mediaProgress=position},
-                    infoText=new {title=Environment.TickCount64<staleUntil?"Last song":"Title",subText1="Artist"},mediaId="song",queueId="queue",volume=new {volume=20}}}));
+                    infoText=new {title=playingAlternate?"Altra canzone":Environment.TickCount64<staleUntil?"Last song":"Title",
+                        subText1=playingAlternate?"Altro gruppo":"Artist"},mediaId=playingAlternate?"new-song":"song",queueId="queue",volume=new {volume=20}}}));
             }
             var body=J.Parse(await request.Content!.ReadAsStringAsync());
             if(uri.AbsolutePath=="/api/behaviors/operation/validate")
@@ -161,7 +173,11 @@ internal static class SelfTest
                     Assert(p.Str("deviceSerialNumber")=="echo" && p.Str("locale")=="it-IT" && p.Str("customerId")=="owner");
                     launches++;
                 }
-                else { sequenceCalls++;paused=startPaused;seconds=startPosition; }
+                else
+                {
+                    sequenceCalls++;paused=startPaused;seconds=startPosition;playingAlternate=alternate;
+                    if(previewTimeout)throw new TaskCanceledException();
+                }
                 return Reply("{}");
             }
             if(uri.AbsolutePath=="/api/np/command")
@@ -169,6 +185,7 @@ internal static class SelfTest
                 commands++;
                 if(body.Str("type")=="PlayCommand"){paused=false;resumeCalls++;}
                 else {Assert(body.Str("type")=="PauseCommand");paused=true;}
+                if(commandTimeout)throw new TaskCanceledException();
                 return Reply("{}");
             }
             throw new Exception("Unexpected mock request");
@@ -240,30 +257,51 @@ internal static class SelfTest
         var before=sequenceCalls;
         staleUntil=Environment.TickCount64+6200;
         int heartbeats=0;
-        var started=await Program.StartWithHeartbeat(
+        var started=await Program.WhileRequested(
             token=>player.Apply("play","slow-round",song,0,token),
-            _=>Task.FromResult(++heartbeats>0),ct);
+            _=>Task.FromResult(++heartbeats>0),ct,800);
         Assert(started?.state=="playing" && heartbeats>=2 && sequenceCalls==before+1);
         await player.ReleaseIdle(ct);
 
         var same=J.Parse("""{"command":"play","activity":"a","window":"w","trackId":"t"}""");
-        Assert(Program.SameStart(same,"a","w","t"));
-        Assert(!Program.SameStart(same,"a","next","t"));
-        Assert(!Program.SameStart(same,"b","w","t"));
-        Assert(!Program.SameStart(same,"a","w","next"));
-        Assert(!Program.SameStart(J.Parse("""{"command":"stop","activity":"a","window":"w","trackId":"t"}"""),"a","w","t"));
+        Assert(Program.SameCommand(same,"play","a","w","t"));
+        Assert(!Program.SameCommand(same,"play","a","next","t"));
+        Assert(!Program.SameCommand(same,"play","b","w","t"));
+        Assert(!Program.SameCommand(same,"play","a","w","next"));
+        Assert(!Program.SameCommand(same,"pause","a","w","t"));
         var cancelled=false;
         try
         {
-            await Program.StartWithHeartbeat(async token=>{
+            await Program.WhileRequested(async token=>{
                 try { await Task.Delay(Timeout.Infinite,token); }
                 finally { cancelled=token.IsCancellationRequested; }
                 return null;
-            },_=>Task.FromResult(false),ct);
+            },_=>Task.FromResult(false),ct,50);
             throw new Exception("Stale start accepted");
         }
-        catch(AlexaFailure ex){Assert(cancelled && ex.Stage=="avvio annullato dalla regia");}
+        catch(Program.Superseded){Assert(cancelled);}
         Assert(EchoStart.ConfirmationSeconds==15);
+        // The provider accepted the search but the response was lost. Keep the
+        // existing player, even if Amazon chose another song. Never replay it.
+        alternate=previewTimeout=true;
+        readings.Enqueue(("PAUSED",2)); // pre-search
+        readings.Enqueue(("PLAYING",0));
+        readings.Enqueue(("PLAYING",0));
+        readings.Enqueue(("PLAYING",1));
+        var replacement=await player.Apply("play","alternate",song,0,ct,acceptPlaybackTitle:true);
+        Assert(replacement is {state:"playing", playbackTitle:"Altra canzone", playbackArtist:"Altro gruppo"} &&
+            sequenceCalls==before+2 && !paused);
+        var played=new Song(replacement!.playbackTitle!,replacement.playbackArtist!,5000);
+        await player.Apply("listen","alternate",played,1000,ct);
+        var commandsBefore=commands;
+        commandTimeout=true;
+        Assert((await player.Apply("pause","alternate",played,1000,ct))?.state=="paused");
+        Assert((await player.Apply("resume","alternate",played,1000,ct))?.state=="playing");
+        commandTimeout=false;
+        Assert(commands==commandsBefore+2);
+        await player.ReleaseIdle(ct);
+        alternate=previewTimeout=false;
+        Console.WriteLine("OK: stale grant, polling retry, lost preview, verified alternate title and resumed playback.");
         staleUntil=long.MaxValue;
         try
         {
@@ -271,7 +309,7 @@ internal static class SelfTest
             throw new Exception("Wrong song accepted");
         }
         catch(AlexaFailure ex){Assert(ex.Stage=="brano non confermato");}
-        Assert(sequenceCalls==before+2);
+        Assert(sequenceCalls==before+3);
         player=new Player(amazon,device);
         staleUntil=0;
         startPosition=3;

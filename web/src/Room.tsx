@@ -1,5 +1,5 @@
 import { SketchCanvas } from './Sketch';
-import { TurnScores, BoardStage, History, isPreparing } from './Board';
+import { TurnScores, BoardStage, ExecutorPicker, History, isPreparing, matchProgress } from './Board';
 import { Install, PhoneBar, SeatCode, usePhoneMode } from './Phone';
 import { useScreenWake } from './WakeLock';
 import { labScreen, simulated } from './labClient';
@@ -7,7 +7,7 @@ import { VoiceAnswer } from './VoiceAnswer';
 import { EchoRemote } from './EchoRemote';
 import { ArrowLeft, ArrowRight, Check, ChevronRight, CirclePause, Eye, EyeOff, Flag, LockKeyhole,
   PencilLine, Play, Plus, Radio, RotateCcw, Smartphone, TimerOff, Trophy, Users, VolumeX, X, Zap } from 'lucide-react';
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { api, useCountdown, useRoom, type Action, type Move, type RoomView, type Team, type Vote } from './api';
 import { Drawing } from './Drawing';
 import { GenerationBadge } from './Generation';
@@ -15,7 +15,7 @@ import { LiveGuidance } from './RoundSources';
 import { AddPlayerForm, InvitePanel, LobbyMode, OfficialPanel, OrganizerPanel, StartPanel } from './Organizer';
 import { Loading, Notice, phaseLabel } from './ui';
 import { games, TeamMark } from './visuals';
-import { OrderConsole, PartyStage, SimultaneousResults } from './PartyGames';
+import { OrderConsole, PartyStage } from './PartyGames';
 
 type Controls = { room: RoomView; send: (move: Move) => Promise<boolean>; disabled: boolean };
 
@@ -79,9 +79,9 @@ export function Scoreboard({ room, tv = false }: { room: RoomView; tv?: boolean 
       <h2><Trophy size={21} aria-hidden="true" />Classifica</h2>
       {ranked.length === 0 && <p className="hint">Le squadre appariranno qui.</p>}
       <ol>
-        {ranked.map(team => <li key={team.id} className={team.id === room.currentTeamId ? 'score-current' : undefined}>
+        {ranked.map(team => <li key={team.id} className={room.phase!=='finished' && team.id === room.currentTeamId ? 'score-current' : undefined}>
           <TeamMark index={teamIndex(room, team.id)} />
-          <span><strong>{team.name}</strong>{team.id === room.currentTeamId && <small>Squadra di turno</small>}
+          <span><strong>{team.name}</strong>{room.phase!=='finished' && team.id === room.currentTeamId && <small>Squadra di turno</small>}
             {skips && skips[team.id] > 0 && <small className="team-skip">
               Salta {skips[team.id]} {skips[team.id] === 1 ? 'finestra' : 'finestre'}
             </small>}
@@ -102,21 +102,45 @@ export function Scoreboard({ room, tv = false }: { room: RoomView; tv?: boolean 
   );
 }
 
-export function Winners({ room }: { room: RoomView }) {
-  const winners = room.winners.map(id => teamName(room, id));
-  return (
-    <section className="winner-stage">
-      <Trophy aria-hidden="true" size={54} />
-      <h2>{winners.length > 1 ? 'Parità!' : winners.length === 1 ? 'Vince' : 'Partita conclusa'}</h2>
-      {winners.length > 0 && <p>{winners.join(' · ')}</p>}
-      <AnswerOutcome room={room}/>
-      {room.board && <span>{room.board.history.length} turni giocati · {new Set(room.board.history.map(h=>h.game)).size} tipi di prova</span>}
-      {room.card?.answer && <span>Ultima soluzione · <strong>{room.card.answer}</strong>
-        {(room.game === 'music' || room.songClues || room.game === 'morph') && room.card.explanation && <> · {room.card.explanation}</>}</span>}
-      {room.card?.songFacts?.map(fact => <p key={fact}>{fact}</p>)}
-      {room.simultaneous && <SimultaneousResults room={room} />}
-    </section>
-  );
+// The server supplies the same deadline to TV, host and phones. A refresh
+// during the recap must not restart it or replay a celebration from yesterday.
+export function Winners({room,syncedAt,celebrate}: {
+  room:RoomView; syncedAt:number; celebrate?:()=>void;
+}) {
+  const [deadline]=useState(()=>syncedAt+(room.revealMs ?? -6000));
+  const [now,setNow]=useState(()=>performance.now());
+  const played=useRef(false);
+  const left=deadline-now;
+  const winners=room.teams.filter(t=>room.winners.includes(t.id));
+  const mine=room.winners.includes(room.teamId);
+  useEffect(()=>{
+    if (left<=0) return;
+    if (left<=1400 && winners.length && !played.current && celebrate) {
+      played.current=true;
+      celebrate();
+    }
+    const timer=window.setTimeout(()=>setNow(performance.now()),Math.max(1,deadline-performance.now()-(left>1400?1400:0)));
+    return ()=>window.clearTimeout(timer);
+  },[left,deadline,celebrate,winners.length]);
+  if (left>1400) return <RoundStage room={room} syncedAt={syncedAt} live/>;
+  if (left>0 && winners.length) return <section className="final-drum" role="status">
+    <Trophy aria-hidden="true" size={66}/>
+    <h2>{winners.length>1?'La classifica finale…':'Abbiamo un vincitore!'}</h2>
+  </section>;
+  const animate=left>-1600 && winners.length>0;
+  return <section className={'winner-stage'+(animate?' celebrate':'')+(mine?' my-victory':'')} aria-live="polite">
+    {animate && <div className="confetti" aria-hidden="true">
+      {Array.from({length:44},(_,i)=><i key={i} style={{
+        left:(i*37%100)+'%', animationDelay:((i*71)%900)+'ms', animationDuration:1900+(i*137)%1600+'ms'
+      }}/>)}
+    </div>}
+    <Trophy className="cup" aria-hidden="true" size={80} strokeWidth={1.7}/>
+    <h2>{winners.length>1 ? mine?'Siete primi a pari merito!':'Primi a pari merito' :
+      winners.length===1 ? mine?'Avete vinto!':'Vince' : 'Partita conclusa'}</h2>
+    {winners.map(t=><p key={t.id}><TeamMark index={teamIndex(room,t.id)}/>{t.name}</p>)}
+    {winners.length>0 && <strong>{winners[0].score} {winners[0].score===1?'punto':'punti'}</strong>}
+    {room.board && <span>{room.board.history.length} turni giocati</span>}
+  </section>;
 }
 
 function clock(ms: number) {
@@ -202,33 +226,37 @@ type StageProps = {
 
 function TeamStart({room,syncedAt,live,disabled,send}: StageProps) {
   const [choice,setChoice]=useState(room.trial?.paper==='sheet'?'': 'paper');
-  const [received,setReceived]=useState(false);
   if(!room.game) return null;
   const game=games[room.game];
   const draw=room.game==='draw';
   const performer=performerFor(room);
   const team=teamName(room,room.currentTeamId);
-  const candidates=draw?room.members.filter(person=>!person.offline && (room.controlMode!=='organizer' || person.id!==room.ownerId) &&
+  const candidates=draw?room.members.filter(person=>!person.offline && !person.absent && (room.controlMode!=='organizer' || person.id!==room.ownerId) &&
     room.teams.some(t=>t.id===person.teamId && t.officialId!==person.id)):[];
   const digital=draw && choice!=='paper';
   const unavailable=digital && !candidates.some(person=>person.id===choice);
-  const shared=room.isOwner || room.executorId!==room.viewerId;
+  const delegated=room.board && room.isOwner && room.teams.filter(t=>room.teamActions[t.id]?.includes('confirmReady'));
   const canBegin=controlsCard(room) && room.actions.includes('beginTeam');
+  const missingPartner=room.turnMode==='auto' && room.members.filter(p=>p.teamId===room.currentTeamId && !p.absent).length<2;
   return <section className={'round-stage stage-'+game.color+' team-start'} aria-label={game.title}>
     <div className="stage-head">
       <div className="mode-info">
         <span className={'mode-icon tile-'+game.color}><game.Icon size={24} aria-hidden="true"/></span>
         <div><h2>{game.title}</h2><p>{team}</p></div>
       </div>
-      <Timer room={room} syncedAt={syncedAt} live={live}/>
+      {room.phase!=='boardReady' && <Timer room={room} syncedAt={syncedAt} live={live}/>}
     </div>
     <div className="stage-content">
-      {canBegin && send ? <>
-        <h3>{performer ? performer.id===room.viewerId ? 'Sei tu l’esecutore' : 'Passa il telefono a '+performer.name
+      <ExecutorPicker room={room} send={send} disabled={disabled}/>
+      {delegated && delegated.map(t=><button type="button" className="button button-outline" key={t.id} disabled={disabled}
+        onClick={()=>void send?.({type:'confirmReady',teamId:t.id})}>Sono pronto · {t.name}</button>)}
+      {missingPartner ? <p role="status">{team} · Servono due persone presenti. La regia o il caposquadra può aggiornare la formazione.</p> : canBegin && send ? <>
+        <h3>{performer ? performer.id===room.viewerId ? 'Tocca a te, '+performer.name : 'Passa il telefono a '+performer.name
           : team+' · Scegliete chi gioca'}</h3>
         {!performer && <p>Passate questo telefono a chi esegue la prova.</p>}
-        <p>Tieni lo schermo nascosto. Quando premi «Avvia» si scopre la carta e parte il tempo.</p>
-        {draw && <>
+        <p>Tieni lo schermo nascosto. Dopo il conto alla rovescia si scopre la carta e parte il tempo.</p>
+        {draw && room.trial?.paper==='paper' && <p>Carta e penna</p>}
+        {draw && room.trial?.paper!=='paper' && <>
           <label>Supporto per disegnare
             <select aria-label="Supporto per disegnare" value={choice} onChange={event=>setChoice(event.target.value)}>
               {room.trial?.paper!=='sheet' && <option value="paper">Carta e penna</option>}
@@ -246,37 +274,40 @@ function TeamStart({room,syncedAt,live,disabled,send}: StageProps) {
             : 'Non ci sono altri telefoni disponibili come foglio.'}</p>
         </>}
         {room.isOwner && <p className="hint">La carta si apre solo per chi gioca su questo telefono. Se ricarichi la pagina, non potrai riaprirla.</p>}
-        {shared && <label className="handoff-check">
-          <input type="checkbox" checked={received} onChange={event=>setReceived(event.target.checked)}/>
-          Ho ricevuto il telefono e sono io a eseguire la prova
-        </label>}
-        <button className="button button-primary" disabled={disabled || !live || unavailable || (shared && !received)}
+        <button className="button button-primary" disabled={disabled || !live || unavailable}
           onClick={()=>void send({type:'beginTeam',value:draw?(digital?'sheet':'paper'):undefined,memberId:digital?choice:undefined})}>
-          <Play size={22} aria-hidden="true"/>Avvia
+          <Play size={22} aria-hidden="true"/>{performer?'Sono io, sono pronto!':'Avvia prova'}
         </button>
       </> : <div className="team-wait" role="status">
         <LockKeyhole size={32} aria-hidden="true"/>
         <h3>In attesa di {performer?.name || team}</h3>
-        <p>La carta e il tempo partono solo quando chi gioca preme «Avvia» {room.ownerId===room.controllerId
+        <p>Il via lo dà chi gioca {room.ownerId===room.controllerId
           ? 'sul telefono prestato dalla regia' : 'sul telefono di '+(room.members.find(p=>p.id===room.controllerId)?.name || 'chi gioca')}.</p>
       </div>}
     </div>
   </section>;
 }
 
-function DrawingDecision({room,send,disabled=true}:StageProps) {
+function oralClue(room: RoomView) {
+  return room.game==='draw' || room.game==='mime' || room.game==='lips';
+}
+
+function OralDecision({room,send,disabled=true}:StageProps) {
   const teams=send?teamControls({room,send,disabled},['answered','accept','reject']):[];
   const answering=teams.find(team=>team.room.actions.includes('answered'));
   const judges=teams.filter(team=>team.room.actions.includes('accept'));
   const organizer=room.controlMode==='organizer';
   if(room.phase==='playing' && answering) return (
     <button className="button button-primary draw-answered" disabled={disabled} onClick={()=>void answering.send({type:'answered'})}>
-      <Check size={23} aria-hidden="true"/>Risposto
+      <Check size={23} aria-hidden="true"/>Indovinato
     </button>
   );
   if(room.phase!=='verdict' || !room.proposal) return null;
   return <section className="drawing-decision" aria-label="Conferma della risposta">
-    <h3 role="status">{organizer?'In attesa della conferma avversaria':'In attesa di un caposquadra avversario'}</h3>
+    <h3 role="status">{judges.length ? 'Verifica la risposta' : organizer?'In attesa della conferma avversaria':'In attesa di un caposquadra avversario'}</h3>
+    {judges.length>0 && room.card?.answer && <div className="solution">
+      <span>Soluzione</span><strong>{room.card.answer}</strong>
+    </div>}
     {judges.length>0 && <p>{teamName(room,room.currentTeamId)} ha dato la risposta giusta a voce? Se rifiuti, la prova riprende con il tempo rimasto.</p>}
     {judges.map(({room:judge,send:decide})=><div key={judge.teamId} role="group" aria-label={teamName(room,judge.teamId)}>
       {organizer && <h3>{teamName(room,judge.teamId)}</h3>}
@@ -311,6 +342,7 @@ function DrawingSurface({room,send,disabled=true}:StageProps) {
 
 export function RoundStage(props: StageProps) {
   const {room,syncedAt,live,disabled=true,send}=props;
+  if (room.phase==='boardReady' && room.actions.includes('beginTeam')) return <TeamStart key={room.window} {...props}/>;
   if (isPreparing(room)) return <BoardStage room={room} syncedAt={syncedAt} live={live} send={send} disabled={disabled} />;
   if (!room.game) return null;
   if (room.phase==='teamReady') return <TeamStart key={room.window} {...props}/>;
@@ -324,18 +356,18 @@ export function RoundStage(props: StageProps) {
   if (room.game === 'words' && !closed && room.teamId === room.currentTeamId && !executor) {
     return <section className="round-stage stage-coral word-clock" aria-label="Parole vietate">
       <Timer room={room} syncedAt={syncedAt} live={live} />
+      {room.lastCard?.answer && <p className="hint">Carta precedente <strong>{room.lastCard.answer}</strong></p>}
     </section>;
   }
   const performer = performerFor(room);
   const organizer=room.controlMode==='organizer';
-  const shared=room.executorId!==room.controllerId || room.teams.some(team=>team.officialId===room.controllerId);
   const sheet = room.members.find(member => member.id === room.drawingMemberId);
   const publicFrame = card?.frame && /^data:image\/(?:png|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(card.frame) ? card.frame : '';
   const mainTeam = room.teams.find(team => team.id === room.currentTeamId);
 
   return (
     <section className={`round-stage stage-${game.color}`} aria-label={game.title}>
-      {closed && <BoardStage room={room} syncedAt={syncedAt} live={live} />}
+      {closed && room.phase!=='finished' && <BoardStage room={room} syncedAt={syncedAt} live={live} />}
       <div className="stage-head">
         <div className="mode-info">
           <span className={`mode-icon tile-${game.color}`}><game.Icon aria-hidden="true" size={24} /></span>
@@ -349,7 +381,13 @@ export function RoundStage(props: StageProps) {
         {!closed && room.phase!=='feedback' && room.finalPhase && <span className="last-chance" role="status">Ultima possibilità</span>}
       </div>
       <AnswerOutcome room={room}/>
+      {closed && !game.public && <div className="answer-outcome" role="status">
+        <strong>{room.roundOutcome==='cancelled'?'Prova annullata':room.roundOutcome==='timeout'||room.roundOutcome==='timeLimit'
+          ? 'Tempo della prova scaduto' : room.roundOutcome==='correct'?'Risposta corretta':'Prova conclusa'}</strong>
+        {(!room.board || room.phase==='finished') && <TurnScores room={room}/>}
+      </div>}
       <div className={`stage-content content-${room.game}`} data-phase={closed ? 'closed' : room.phase}>
+        {room.musicSubstituted && (closed || room.isOwner) && <Notice>Amazon Music ha riprodotto un brano diverso da quello richiesto. Per la risposta vale il titolo effettivamente ascoltato.</Notice>}
         {room.game === 'music' && !closed && <MusicStage room={room} live={live} />}
         {room.game === 'music' && closed && room.roundOutcome === 'cancelled' && <p>Ascolto annullato.</p>}
         {room.game === 'discover' && (card?.maskedWords?.length
@@ -364,7 +402,7 @@ export function RoundStage(props: StageProps) {
         {room.game === 'morph' && (publicFrame
           ? <figure className="morph-frame">
               <img src={publicFrame} alt={closed && card?.answer ? card.answer : 'Figura in trasformazione'} />
-              {card && !!room.frameCount && <figcaption>
+              {!closed && card && !!room.frameCount && <figcaption>
                 Fotogramma {card.frameIndex + 1} / {room.frameCount}
                 <progress aria-label="Avanzamento della rivelazione" value={card.frameIndex + 1} max={room.frameCount} />
               </figcaption>}
@@ -372,16 +410,13 @@ export function RoundStage(props: StageProps) {
           : <p className="hint">Fotogramma non disponibile.</p>)}
         {['guillotine', 'person', 'songClues', 'order'].includes(room.game) && <PartyStage room={room} closed={closed} />}
         {organizer && room.simultaneous && !closed && <p>La regia inserisce un ordine per ogni squadra.</p>}
-        {room.game === 'mime' && !closed && <div className="empty-stage">
+        {room.game === 'mime' && room.phase==='playing' && <div className="empty-stage">
           {executor ? <p>Mima il soggetto senza parole, suoni o oggetti. Tieni nascosto il telefono.</p>
-            : <p>Osserva <strong>{performer?.name || 'chi esegue la prova'}</strong>. {organizer?'La regia':'Il telefono ufficiale della squadra'} invia la risposta.</p>}
+            : <p>Osserva <strong>{performer?.name || 'chi esegue la prova'}</strong>. La squadra risponde a voce.</p>}
         </div>}
         {room.game !== 'words' && !game.public && !closed && secret && executor && !ownSheet && <HiddenWord key={secret} word={secret}
           label={room.game === 'draw' || room.game === 'mime' ? 'Mostra il soggetto' : room.game === 'lips' ? 'Mostra la frase' : 'Mostra la parola'} />}
-        {(room.game==='mime' || room.game==='lips') && executor && shared && secret && room.phase==='playing' &&
-          <p className="hint">Premi «Nascondi» prima di restituire il telefono {organizer?'alla regia':'alla squadra'} per la risposta.</p>}
-        {room.game !== 'words' && room.game !== 'draw' && !game.public && !closed && secret && !executor && <p className="revealed-word">{secret}</p>}
-        {room.game === 'lips' && !closed && <div className="empty-stage silent-stage">
+        {room.game === 'lips' && room.phase==='playing' && <div className="empty-stage silent-stage">
           <VolumeX size={48} aria-hidden="true" />
           {executor ? <p>Guarda la squadra e articola la frase senza emettere suoni. Tieni nascosto lo schermo.</p>
             : <p>Osserva le labbra di <strong>{performer?.name || 'chi esegue la prova'}</strong>.<br />Qual è la frase?</p>}
@@ -405,14 +440,13 @@ export function RoundStage(props: StageProps) {
           : sheet?.id===room.viewerId
           ? <>Questo telefono è il foglio. Passalo a <strong>{performer?.name || 'chi disegna'}</strong>.</>
           : <><strong>{performer?.name || mainTeam?.name}</strong> disegna {sheet?'sul foglio digitale':'su carta'}. La squadra risponde a voce.</>}
-          {executor && shared && !ownSheet && ' Nascondi il soggetto prima di restituire il telefono.'}
-          {room.actions.includes('answered') && ' Premi «Risposto» appena la tua squadra indovina.'}</p>}
-        {(room.game==='draw' || room.trial?.spoken) && <DrawingDecision {...props}/>}
+          </p>}
+        {oralClue(room) && <OralDecision {...props}/>}
         {room.game==='draw' && room.drawingMemberId && <DrawingSurface key={room.turn} {...props}/>}
         {closed && !secret && room.game==='words' && <p>{room.roundOutcome==='cancelled' ? 'Turno annullato.' : 'Tempo terminato. Nessuna parola da mostrare.'}</p>}
-        {closed && secret && <div className="solution">
-          <span>Soluzione</span><strong>{secret}</strong>
-          {card?.explanation && <p>{card.explanation}</p>}
+        {closed && secret && <div className="solution" role="status">
+          <span>{room.game==='words'?'Ultima carta':'Soluzione'}</span><strong>{secret}</strong>
+          {room.game!=='morph' && card?.explanation && <p>{card.explanation}</p>}
           {card?.songFacts?.map(fact => <p key={fact}>{fact}</p>)}
         </div>}
         {room.game === 'words' && !closed && !card?.answer && room.lastCard?.answer && <p className="hint">
@@ -426,44 +460,67 @@ export function RoundStage(props: StageProps) {
   );
 }
 
+function TeamRoster({ team, room, send, disabled }: Controls & { team: Team }) {
+  const members = room.members.filter(member => member.teamId === team.id);
+  const manage = room.isOwner || team.officialId === room.viewerId;
+  const edit = manage && room.turnMode === 'auto';
+  return <>
+    {members.length > 0 && <ul className="team-members">{members.map(member => {
+      const captain = member.id === team.officialId;
+      return <li key={member.id}>
+        {member.name}
+        {captain && <span><Smartphone size={13} aria-hidden="true" />Caposquadra</span>}
+        {member.offline && <span className="member-offline">Senza telefono</span>}
+        {member.absent && <span className="member-absent">Assente</span>}
+        {!captain && edit && room.actions.includes('availability') &&
+          <button type="button" className="roster-status" disabled={disabled}
+            aria-label={member.absent ? 'Riammetti '+member.name : 'Segna assente '+member.name}
+            onClick={()=>void send({type:'availability',teamId:team.id,memberId:member.id,value:member.absent?'present':'absent'})}>
+            {member.absent?'Riammetti':'Segna assente'}
+          </button>}
+        {member.offline && room.isOwner && room.actions.includes('removePlayer') &&
+          <button type="button" className="remove-player" disabled={disabled} aria-label={`Rimuovi ${member.name}`}
+            onClick={() => void send({type:'removePlayer', memberId:member.id})}><X size={15} aria-hidden="true"/>Rimuovi</button>}
+      </li>;
+    })}</ul>}
+    {edit && room.actions.includes('addPlayer') && <AddPlayerForm team={team} send={send} disabled={disabled} />}
+    {manage && room.actions.includes('official') && <OfficialPanel team={team} room={room} send={send} disabled={disabled} />}
+  </>;
+}
+
 function TeamSetup({ room, send, disabled }: Controls) {
   const [name, setName] = useState('');
+  const openTeams = room.turnMode === 'team';
   return (
     <section className="sheet team-sheet">
       <div className="section-heading"><h2><Users size={23} aria-hidden="true" />Squadre</h2></div>
+      <LobbyMode field="turnMode" room={room} send={send} disabled={disabled}/>
       <LobbyMode field="controlMode" room={room} send={send} disabled={disabled}/>
       {room.teams.length === 0 && <p className="empty-copy">{room.isOwner
-        ? 'Crea almeno due squadre. Poi puoi aggiungere per nome anche chi gioca senza telefono.'
+        ? 'Crea almeno due squadre.'
         : 'In attesa delle squadre.'}</p>}
-      {room.isOwner && room.actions.includes('addPlayer') && room.teams.length > 0 &&
-        <p className="hint">Aggiungi qui chi gioca senza telefono. {room.controlMode === 'organizer'
-          ? 'Basta una persona per squadra per iniziare.' : 'Ogni squadra deve avere almeno un telefono ufficiale.'}</p>}
+      {room.teams.length>0 && <p className="hint">{openTeams
+        ? room.controlMode === 'organizer' ? 'Bastano i nomi delle squadre. La regia presta il telefono a chi gioca.'
+          : 'Basta un caposquadra collegato per squadra. Gli altri giocatori possono entrare e uscire liberamente.'
+        : 'Per Mimo, Disegno, Parole vietate e Lettura delle labbra servono almeno due persone presenti per squadra. Chi gioca senza telefono può essere aggiunto per nome.'}</p>}
       <ul className="team-list">
         {room.teams.map(team => {
           const mine = room.teamId === team.id;
           const members = room.members.filter(member => member.teamId === team.id);
           const phones = members.filter(member => !member.offline).length;
+          const present = members.filter(member=>!member.absent).length;
           return (
             <li key={team.id}>
               <div className="team-line">
                 <TeamMark index={teamIndex(room, team.id)} />
-                <div><strong>{team.name}</strong><small>{members.length} {members.length === 1 ? 'partecipante' : 'partecipanti'}
-                  {' · '}{phones} {phones === 1 ? 'telefono' : 'telefoni'}{mine && ' · La tua squadra'}</small></div>
+                <div><strong>{team.name}</strong><small>{openTeams ? 'Squadra aperta' : present+' su '+members.length+' presenti'}
+                  {(phones>0 || room.controlMode!=='organizer') && <> · {phones} {phones === 1 ? 'telefono' : 'telefoni'}</>}{mine && ' · La tua squadra'}</small></div>
                 {!room.lab && room.actions.includes('join') && !mine && <button className="button button-outline button-small" disabled={disabled}
                   aria-label={`Unisciti alla squadra ${team.name}`} onClick={() => void send({ type: 'join', teamId: team.id })}>
                   Unisciti <ChevronRight size={17} aria-hidden="true" />
                 </button>}
               </div>
-              {members.length > 0 && <ul className="team-members">{members.map(member => <li key={member.id}>
-                {member.name}{room.controlMode !== 'organizer' && member.id === team.officialId && <span><Smartphone size={13} aria-hidden="true" />Ufficiale</span>}
-                {member.offline && <span className="member-offline">Senza telefono</span>}
-                {member.offline && room.isOwner && room.actions.includes('removePlayer') &&
-                  <button type="button" className="remove-player" disabled={disabled} aria-label={`Rimuovi ${member.name}`}
-                    onClick={() => void send({type:'removePlayer', memberId:member.id})}><X size={15} aria-hidden="true"/>Rimuovi</button>}
-              </li>)}</ul>}
-              {room.isOwner && room.actions.includes('addPlayer') && <AddPlayerForm team={team} send={send} disabled={disabled} />}
-              {room.actions.includes('official') && (room.isOwner || team.officialId === room.viewerId)
-                && <OfficialPanel team={team} room={room} send={send} disabled={disabled} />}
+              <TeamRoster team={team} room={room} send={send} disabled={disabled}/>
             </li>
           );
         })}
@@ -518,7 +575,7 @@ function GameControls(controls: Controls) {
   );
   return <>{teams.map((team,index)=>room.game==='words'
     ? <WordConsole key={team.room.teamId} {...team} summary={index===0}/>
-    : <Console key={room.window+':'+team.room.teamId} {...team} summary={index===0}/>)}</>;
+    : <Console key={room.window+':'+team.room.teamId} {...team}/>)}</>;
 }
 
 function WordConsole({ room, send, disabled,summary=true }: Controls & {summary?:boolean}) {
@@ -531,7 +588,7 @@ function WordConsole({ room, send, disabled,summary=true }: Controls & {summary?
   const contested = proposal?.contested;
   const success = proposal?.value === 'correct';
   const notice = contested ? 'Errore contestato. ' + teamName(room, proposal.teamId) + ' può ritirarlo o riproporlo.'
-    : success ? 'Superata. Serve la conferma di un’avversaria.'
+    : success ? 'Serve la conferma di un’avversaria.'
     : proposal ? teamName(room, proposal.teamId) + ' ha segnalato un errore.'
     : !executor && !canPropose ? 'Il telefono ufficiale della tua squadra può segnalare un errore.' : '';
   if (!notice && !canPropose && !canAccept) return null;
@@ -541,13 +598,13 @@ function WordConsole({ room, send, disabled,summary=true }: Controls & {summary?
     {name && <h2><TeamMark index={teamIndex(room,room.teamId)}/>{name}</h2>}
     <div className="button-row">
       {canPropose && executor && <button className="button button-primary" disabled={disabled}
-        onClick={() => void send({ type: 'propose', value: 'correct' })}><Check aria-hidden="true" />Superata</button>}
+        onClick={() => void send({ type: 'propose', value: 'correct' })}><Check aria-hidden="true" />Indovinato</button>}
       {executor && room.wordPasses > 0 && !proposal && room.phase === 'playing' && <button className="button button-outline"
         disabled={disabled || !actions.includes('pass')} onClick={() => void send({ type: 'pass' })}>
         Salta ({room.remainingPasses})
       </button>}
       {canAccept && <button className="button button-primary" disabled={disabled}
-        onClick={() => void send({ type: 'accept' })}>{success ? 'OK, superata' : 'Accetta errore'}</button>}
+        onClick={() => void send({ type: 'accept' })}>{success ? 'Conferma' : 'Accetta errore'}</button>}
       {actions.includes('reject') && <button className="button button-outline" disabled={disabled}
         onClick={() => void send({ type: 'reject' })}>Rifiuta</button>}
       {actions.includes('withdraw') && <button className="button button-primary" disabled={disabled}
@@ -560,7 +617,7 @@ function WordConsole({ room, send, disabled,summary=true }: Controls & {summary?
   </section>;
 }
 
-function Console({ room, send, disabled,summary=true }: Controls & {summary?:boolean}) {
+function Console({ room, send, disabled }: Controls) {
   const [answer, setAnswer] = useState('');
   const titleId=useId();
   const helpId=useId();
@@ -571,16 +628,10 @@ function Console({ room, send, disabled,summary=true }: Controls & {summary?:boo
   const responding = current === 'answering' && room.answerTeamId === room.teamId;
   const canBuzz = room.actions.includes('buzz');
   const canSubmit = room.actions.includes('submit');
-  const canPropose = room.actions.includes('propose');
-  const canAccept = room.actions.includes('accept');
-  const canReject = room.actions.includes('reject');
   const excluded = Boolean(room.teamId && !room.eligibleTeamIds.includes(room.teamId));
   const device = (room.activeDeviceTeams ?? room.deviceTeams).includes(room.teamId);
   const phoneFallback = !device && room.deviceTeams.includes(room.teamId);
-  const proposal = room.proposal;
-
-  const teamVerdict = !publicGame && (canPropose || proposal || canAccept || canReject || current === 'verdict');
-  if (!buzzPhase && !responding && !canSubmit && !teamVerdict) return null;
+  if (!publicGame || (!buzzPhase && !responding && !canSubmit)) return null;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!disabled && answer.trim() && await send({ type: 'submit', value: answer.trim() })) setAnswer('');
@@ -590,7 +641,7 @@ function Console({ room, send, disabled,summary=true }: Controls & {summary?:boo
     <section className="sheet console" aria-labelledby={titleId}>
       {room.controlMode==='organizer'
         ? <h2 id={titleId}><TeamMark index={teamIndex(room,room.teamId)}/>{teamName(room,room.teamId)}</h2>
-        : <h2 id={titleId} className={canSubmit || buzzPhase ? 'console-prompt' : undefined}>{current === 'verdict' ? 'Accordo sull’esito' : responding ? 'È il tuo momento' : 'Console di gioco'}</h2>}
+        : <h2 id={titleId} className={canSubmit || buzzPhase ? 'console-prompt' : undefined}>{responding ? 'È il tuo momento' : 'Console di gioco'}</h2>}
       {buzzPhase && <>
         <button className="button buzzer" disabled={disabled || !canBuzz} onClick={() => void send({ type: 'buzz' })}>
           <Zap size={30} aria-hidden="true" />Prenota
@@ -614,26 +665,6 @@ function Console({ room, send, disabled,summary=true }: Controls & {summary?:boo
           : 'È ammesso un piccolo refuso nelle parole di almeno cinque lettere.'}</p>
         <button className="button button-primary" disabled={disabled || !answer.trim()}>Conferma risposta<ArrowRight size={19} aria-hidden="true" /></button>
       </form>}
-      {!publicGame && <>
-        {summary && room.timedOut && <p>Tempo di risposta scaduto.</p>}
-        {summary && room.submission && <p>Risposta dichiarata <strong>«{room.submission}»</strong></p>}
-        {summary && room.answerMatches !== null && <p className="hint">{room.answerMatches ? 'Risposta compatibile con le soluzioni ammesse.' : 'La risposta scritta non coincide con le soluzioni ammesse.'}</p>}
-        {summary && proposal && <div className="proposal">
-          <h3>{proposal.contested ? 'Proposta contestata' : proposal.value === 'correct' ? 'Proposta di successo' : 'Proposta di errore'}</h3>
-          <p><strong>{teamName(room, proposal.teamId)}</strong> aspetta l’accordo di <strong>{teamName(room, proposal.subjectTeamId)}</strong>.</p>
-        </div>}
-        {canPropose && <div className="button-row">
-          {room.canProposeCorrect && <button className="button button-primary" disabled={disabled} onClick={() => void send({ type: 'propose', value: 'correct' })}><Check size={19} aria-hidden="true" />Proponi successo</button>}
-          <button className="button button-outline" disabled={disabled} onClick={() => void send({ type: 'propose', value: 'wrong' })}>
-            <X size={19} aria-hidden="true" />Proponi errore
-          </button>
-        </div>}
-        {(canAccept || canReject) && <div className="button-row">
-          {canAccept && <button className="button button-primary" disabled={disabled} onClick={() => void send({ type: 'accept' })}><Check size={19} aria-hidden="true" />Accetta</button>}
-          {canReject && <button className="button button-outline" disabled={disabled} onClick={() => void send({ type: 'reject' })}><X size={19} aria-hidden="true" />Contesta</button>}
-        </div>}
-        {current === 'verdict' && !proposal && !canPropose && <p className="hint">In attesa della proposta di una squadra avversaria.</p>}
-      </>}
     </section>
   );
 }
@@ -749,9 +780,13 @@ function PerformerPhone({room,send,disabled,access,hide,live,syncedAt}: Controls
             <ul>{card.forbidden.map(word=><li key={word}>{word}</li>)}</ul>
           </div>}
         </div>}
-        {words ? <p>Tieni il telefono fino a fine turno. Registra le decisioni degli avversari senza mostrare la carta.</p>
+        {words ? <p>Tieni il telefono fino a fine turno. {room.controlMode==='organizer'
+          ? 'Registra le decisioni degli avversari senza mostrare la carta.'
+          : 'Tieni nascosta la carta. Gli avversari confermano sul proprio telefono.'}</p>
           : <p>Memorizza {room.game==='lips'?'la frase':'il soggetto'} e premi «Nascondi» prima di restituire il telefono. La carta non si riaprirà.</p>}
         {(!words || failed) && <button className="button button-primary" onClick={finish}><EyeOff size={20} aria-hidden="true"/>Nascondi</button>}
+        {!words && card && room.controlMode==='officials' &&
+          <OralDecision room={room} send={send} disabled={disabled} live={live} syncedAt={syncedAt}/>}
       </div>
     </section>
     {!live && <Notice error>Connessione interrotta. Attendi la riconnessione senza ricaricare la pagina.</Notice>}
@@ -787,7 +822,8 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
   const [handoff,setHandoff] = useState<{turn:number; key:string} | null>(null);
   useEffect(()=>{
     // Don't automatically redisplay a secret on returning to play after a verdict.
-    if (handoff && (!room || room.turn!==handoff.turn || !controlsCard(room) ||
+    if (handoff && (!room || (room.turn!==handoff.turn &&
+        !(room.turn+1===handoff.turn && room.board && ['boardReady','countdown','suspended'].includes(room.phase))) || !controlsCard(room) ||
         room.phase==='roundEnd' || room.phase==='finished' || room.phase==='verdict' && room.game!=='words'))
       setHandoff(null);
   },[room,handoff]);
@@ -808,7 +844,7 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
     if (move.type!=='beginTeam' || !room.isOwner) return send(move);
     // Keep this turn's performer capability out of room polling, URLs and storage.
     const key=crypto.randomUUID();
-    setHandoff({turn:room.turn,key});
+    setHandoff({turn:room.phase==='boardReady' ? room.turn+1 : room.turn,key});
     const started=await send({...move,performerKey:key});
     if (!started) setHandoff(null);
     return started;
@@ -834,15 +870,18 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
           {lobby && room.code && <InvitePanel code={room.code} />}
           {(!lobby || !room.code) && <Scoreboard room={room} />}
           <History room={room} />
+          {room.game==='morph' && (ended || room.phase==='roundEnd') && room.card?.explanation &&
+            <details className="sheet"><summary>Crediti fotografici</summary><p>{room.card.explanation}</p></details>}
           {compact && !urgent && room.phase!=='suspended' && <ConsultationPanel {...controls} />}
-          {compact && <details className="sheet"><summary>Giocatori</summary>
+          {compact && !room.actions.includes('availability') && <details className="sheet"><summary>Giocatori</summary>
             {room.teams.map(t=><p key={t.id}><b>{t.name}</b> · {room.members.filter(p=>p.teamId===t.id)
               .map(p=>p.offline ? p.name+' (senza telefono)' : p.name).join(', ')}</p>)}
           </details>}
-          {!lobby && !ended && room.controlMode!=='organizer' && room.actions.includes('official') && <details className="sheet">
-            <summary><Users aria-hidden="true" size={20} />Ruoli delle squadre</summary>
+          {!lobby && !ended && (room.actions.includes('availability') || room.actions.includes('official')) && <details className="sheet roster-panel">
+            <summary><Users aria-hidden="true" size={20} />{room.turnMode==='auto'?'Gestisci formazione':'Ruoli delle squadre'}</summary>
+            {room.turnMode==='auto' && <p className="hint">Le modifiche non interrompono la prova in corso. Per segnare assente un caposquadra, trasferisci prima il ruolo.</p>}
             {room.teams.filter(item => room.isOwner || item.id === room.teamId).map(item =>
-              <div className="handoff-team" key={item.id}><h3>{item.name}</h3><OfficialPanel {...controls} team={item} /></div>)}
+              <div className="handoff-team" key={item.id}><h3>{item.name}</h3><TeamRoster {...controls} team={item} /></div>)}
           </details>}
           {!room.lab && room.isOwner && !ended && <EchoRemote roomId={room.id} />}
           {room.isOwner && !ended && <OrganizerPanel {...controls} refresh={refresh} />}
@@ -866,14 +905,14 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
       <header className="page-heading room-heading">
         <div><h1>{room.name}</h1><ViewerRole room={room} team={team} /></div>
         <div className="room-status"><span className="phase-label"><Radio size={16} aria-hidden="true" />{phaseLabel[room.phase]}</span>
-          {!lobby && !isPreparing(room) && room.turn > 0 && <span>Giro {room.round}/{room.rounds}</span>}
+          {!lobby && !isPreparing(room) && room.turn > 0 && <span>{matchProgress(room)}</span>}
         </div>
       </header></>}
       {!connected && <Notice error>Connessione interrotta. Riconnessione in corso…</Notice>}
       {error && <Notice error>{error}</Notice>}
       <div className={`room-layout${lobby ? ' lobby-layout' : ''}`}>
         <div className="stack">
-          {lobby ? <TeamSetup {...controls} /> : ended ? <Winners room={room} /> : room.phase === 'suspended' ? (
+          {lobby ? <TeamSetup {...controls} /> : ended ? <Winners key={id} room={room} syncedAt={syncedAt}/> : room.phase === 'suspended' ? (
             <>
               <section className="sheet suspended-sheet">
                 <CirclePause size={33} aria-hidden="true" /><h2>Partita sospesa</h2>
@@ -895,7 +934,7 @@ export function Room({ id, guest, onBack, onSignIn, logout }: { logout:()=>void;
                 {room.board && ' Sostituisce la prova prevista dal tabellone e richiede una nuova conferma delle squadre.'}</p>
             </div>}
             <RoundStage {...controls} live={connected} syncedAt={syncedAt} />
-            {!isPreparing(room) && room.phase!=='roundEnd' && room.phase!=='teamReady' && room.game!=='draw' && !room.trial?.spoken &&
+            {!isPreparing(room) && room.phase!=='roundEnd' && room.phase!=='teamReady' && !oralClue(room) &&
               <GameControls key={`${room.turn}-${room.windowNumber}-${room.remainingPasses}`} {...controls} />}
             {room.actions.includes('correctLast') && <details className="sheet" key={room.turn+'-'+room.correctionTeamId}>
               <summary>Correggi esito · {teamName(room,room.correctionTeamId)}</summary>

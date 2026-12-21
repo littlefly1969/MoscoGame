@@ -11,14 +11,12 @@ internal abstract class GameModule(string key, int seconds, int responseSeconds)
     public virtual bool Matches(Card card, string submission) =>
         AnswerMatching.Matches(submission, card.Variants.Prepend(card.Answer));
 
-    public virtual bool CanCredit(Match match) => (Engine.Spoken(match) || !string.IsNullOrWhiteSpace(match.Submission)) && !match.TimedOut;
+    public virtual bool CanCredit(Match match) => !Public && !match.TimedOut;
 
     public abstract void Accept(Match match, Proposal proposal, string actorId, DateTimeOffset now, Card? nextCard);
 
     protected static string CreditReason(Match match,string reason) =>
-        match.ActiveTrial?.Confirm!=false ? reason :
-        match.Game is "words" or "draw" || Engine.Spoken(match)
-            ? "Punti assegnati senza conferma" : "Risposta verificata dal gioco";
+        match.ActiveTrial?.Confirm!=false ? reason : "Punti assegnati senza conferma";
 
     protected static VisibilityRule Rule(string content, string audience, string phase = "*") =>
         new() { Content = content, Audience = audience, Phase = phase };
@@ -28,13 +26,11 @@ internal sealed class WordsModule() : GameModule("words", 60, 10)
 {
     public const int DefaultPasses = 3;
     public override int Passes => DefaultPasses;
-    // The executor reports an oral answer. Confirmation, when enabled, is by an opponent.
-    public override bool CanCredit(Match match) => !match.TimedOut;
     public override IReadOnlyList<VisibilityRule> Visibility { get; } =
     [
         Rule("prompt", "executor"), Rule("prompt", "all", "closed"),
-        Rule("answer", "executor"), Rule("answer", "opponents"), Rule("answer", "all", "closed"),
-        Rule("forbidden", "executor"), Rule("forbidden", "opponents"),
+        Rule("answer", "executor"), Rule("answer", "all", "closed"),
+        Rule("forbidden", "executor"),
     ];
 
     public override void Accept(Match match, Proposal proposal, string actorId, DateTimeOffset now, Card? nextCard)
@@ -55,7 +51,6 @@ internal abstract class TeamClueModule(string key, int seconds, string reason) :
     [
         Rule("prompt", "executor"), Rule("prompt", "all", "closed"),
         Rule("answer", "executor"), Rule("answer", "all", "closed"),
-        Rule("submission", "all"),
     ];
 
     public override void Accept(Match match, Proposal proposal, string actorId, DateTimeOffset now, Card? nextCard)
@@ -71,7 +66,6 @@ internal abstract class TeamClueModule(string key, int seconds, string reason) :
 
 internal sealed class DrawModule() : TeamClueModule("draw", 60, "Disegno indovinato")
 {
-    public override bool CanCredit(Match match) => !match.TimedOut;
     public override IReadOnlyList<VisibilityRule> Visibility => [.. base.Visibility, Rule("drawing", "all")];
 }
 

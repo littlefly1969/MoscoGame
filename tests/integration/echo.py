@@ -45,12 +45,17 @@ def free_choice(case, board):
         connector.result(job,title)
     else:
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-            future=pool.submit(case.move,owner,room,"start",game="music",**options)
+            future=pool.submit(case.move,owner,room,"start",game="music",startCountdown=1,**options)
             job=connector.claim(future,"echoSong")
             connector.result(job,title)
             started=future.result()
             case.assertEqual(started["generationResult"]["source"],"chatgpt")
             case.assertNotIn(title["title"],str(started))
+            case.assertEqual(started["phase"],"manualReady")
+            case.assertEqual(audio()["command"],"idle")
+            ready=case.move(owner,started,"confirmReady")
+            case.assertEqual(ready["phase"],"manualCountdown")
+            case.assertEqual(audio()["command"],"idle")
     case.assertEqual(job["topic"],profile["topic"])
     case.assertIn(job["difficulty"], (3,) if board else (1, 2, 3))
     case.assertEqual(job["audience"],profile["audience"])
@@ -70,6 +75,7 @@ def free_choice(case, board):
             break
         time.sleep(.15)
     case.assertEqual(work["command"],"play")
+    case.assertTrue(work["acceptPlaybackTitle"])
     case.assertEqual(work["song"],{**title,"durationMs":45000})
     case.assertTrue(expect(owner.request("GET","/api/echo"))[0]["playing"])
     expect(owner.request("POST",url+"/command",{"action":"pause"}),403)
@@ -80,8 +86,36 @@ def free_choice(case, board):
             case.assertEqual(audio()["command"],"play")
             case.assertEqual(case.room_view(tv,room["id"])["phase"],"musicStart")
     ack={field:work[field] for field in ("trackId","window","activity","positionMs")}
-    audio("ack",{**ack,"state":"playing"})
-    case.assertEqual(case.room_view(tv,room["id"])["phase"],"playing")
+    actual={"playbackTitle":"Oltre il cielo","playbackArtist":"Le nuvole"} if board else {}
+    audio("ack",{**ack,"state":"playing",**actual})
+    display=case.room_view(tv,room["id"])
+    case.assertEqual(display["phase"],"playing")
+    if board:
+        # A re-delivered command must never replace a title after start.
+        expect(device.request("POST","/api/player/ack",{**ack,"state":"playing",**actual},headers=headers),409)
+        case.assertTrue(case.room_view(owner,room["id"])["musicSubstituted"])
+        for view in (display,case.room_view(opponent,room["id"]),case.room_view(owner,room["id"])):
+            for value in [*title.values(),*actual.values()]:
+                case.assertNotIn(value,str(view))
+        case.assertNotIn("musicSubstituted",display)
+        case.move(owner,display,"buzz")
+        pause=audio()
+        case.assertEqual(pause["command"],"pause")
+        case.assertEqual(pause["song"]["title"],actual["playbackTitle"])
+        case.assertEqual(pause["trackId"],work["trackId"])
+        checkpoint={field:pause[field] for field in ack}
+        expect(device.request("POST","/api/player/ack",
+            {**checkpoint,"state":"paused",**actual},headers=headers),409)
+        audio("ack",{**checkpoint,"state":"paused"})
+        closed=case.move(owner,case.room_view(owner,room["id"]),"submit",value=actual["playbackTitle"])
+        case.assertEqual(closed["roundOutcome"],"correct")
+        public=case.room_view(tv,room["id"])
+        case.assertTrue(public["musicSubstituted"])
+        case.assertEqual(public["card"]["answer"],actual["playbackTitle"])
+        case.assertEqual(public["card"]["explanation"],actual["playbackArtist"])
+        stop=audio()
+        case.assertEqual(stop["command"],"stop")
+        audio("ack",{**{field:stop[field] for field in ack},"state":"stopped"})
     expect(owner.request("POST",url+"/revoke",{}))
     print("OK: ChatGPT to empty Echo, verified playback, private song, board =",board)
 

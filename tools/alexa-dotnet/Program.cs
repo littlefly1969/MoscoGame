@@ -160,9 +160,8 @@ internal static class Program
     }
 
     // A gap can invalidate playback, but must never prevent a subsequent stop.
-    internal static bool LostPlayback(long elapsed,bool active,string? previous,string command) =>
-        active && elapsed>4500 && command is not ("stop" or "idle") &&
-        previous?.StartsWith("play|",StringComparison.Ordinal)!=true;
+    internal static bool LostPlayback(long elapsed,bool active,string command) =>
+        active && elapsed>4500 && command is not ("stop" or "idle");
 
     // Inspect only fixed state flags. Do not log account, device or track metadata.
     internal static string PlaybackStatus(JsonElement response)
@@ -182,10 +181,13 @@ internal static class Program
         return "Echo: "+state+" · "+(Snapshot.IsAmazonMusic(provider) ? "Amazon Music" : "altra sorgente o sconosciuta");
     }
 
-    // Keep the five-second liveness check in force while Alexa is starting.
-    // These are regia heartbeats only. Never dispatch a second player command.
-    internal static async Task<Outcome?> StartWithHeartbeat(
-        Func<CancellationToken,Task<Outcome?>> start,Func<CancellationToken,Task<bool>> stillRequested,CancellationToken ct)
+    internal sealed class Superseded : Exception { }
+
+    // Keep the lease alive during every device operation. In particular a slow
+    // read of the playing state must yield immediately to a player's buzz.
+    internal static async Task<Outcome?> WhileRequested(
+        Func<CancellationToken,Task<Outcome?>> start,Func<CancellationToken,Task<bool>> stillRequested,
+        CancellationToken ct,int intervalMs)
     {
         using var lifetime=CancellationTokenSource.CreateLinkedTokenSource(ct);
         var token=lifetime.Token;
@@ -193,9 +195,8 @@ internal static class Program
         {
             while(true)
             {
-                await Task.Delay(1500,token);
-                if(!await stillRequested(token))
-                    throw new AlexaFailure("avvio annullato dalla regia");
+                await Task.Delay(intervalMs,token);
+                if(!await stillRequested(token))throw new Superseded();
             }
         }
         var playback=start(token);
@@ -214,9 +215,22 @@ internal static class Program
         }
     }
 
-    internal static bool SameStart(JsonElement next,string activity,string window,string trackId) =>
-        next.Str("command")=="play" && next.Str("activity")==activity &&
+    internal static bool SameCommand(JsonElement next,string command,string activity,string window,string trackId) =>
+        next.Str("command")==command && next.Str("activity")==activity &&
         next.Str("window")==window && next.Str("trackId")==trackId;
+
+    private static bool Transient(Exception ex)=>ex is OperationCanceledException or HttpRequestException
+        or AlexaFailure {Status:408 or >=500 and <=599};
+
+    internal static async Task<JsonElement> Poll(Func<CancellationToken,Task<JsonElement>> request,CancellationToken token)
+    {
+        try { return await request(token); }
+        catch(Exception ex) when(!token.IsCancellationRequested && Transient(ex))
+        {
+            await Task.Delay(100,token);
+            return await request(token);
+        }
+    }
 
     private static async Task Serve(string origin,Storage storage,CancellationToken ct)
     {
@@ -243,12 +257,14 @@ internal static class Program
         async Task Automatic()
         {
             string? previous=null; Outcome? outcome=null; var observed=Stopwatch.StartNew();
-            var poll=Stopwatch.StartNew();
+            var lastPoll=Environment.TickCount64;
+            Task<JsonElement> ReadWindow(CancellationToken token)=>Poll(
+                t=>regia.Post(true,"poll",t,output:device),token);
             while(!signal.IsCancellationRequested)
             {
                 try
                 {
-                    var cmd=await regia.Post(true,"poll",signal,output:device);
+                    var cmd=await ReadWindow(signal);
                     if(player==null){await Task.Delay(750,signal);continue;}
                     var command=cmd.Str("command");
                     if(command=="idle")
@@ -259,9 +275,9 @@ internal static class Program
                     try
                     {
                         if(command!="paused") pausedForVoice=false;
-                        var gap=poll.ElapsedMilliseconds;
-                        poll.Restart();
-                        if(LostPlayback(gap,player.Active,previous,command))
+                        var now=Environment.TickCount64;
+                        var gap=now-Interlocked.Exchange(ref lastPoll,now);
+                        if(LostPlayback(gap,player.Active,command))
                             throw new AlexaFailure("collegamento regia interrotto");
                         if(command=="idle")
                         {
@@ -274,11 +290,11 @@ internal static class Program
                             var activity=cmd.Str("activity");var window=cmd.Str("window");var trackId=cmd.Str("trackId");
                             var pos=cmd.Int("positionMs");
                             if(activity.Length==0||window.Length==0||trackId.Length==0||pos<0||pos>3600000)throw new AlexaFailure("comando regia non valido");
-                            var song=Song.From(cmd.Get("song"),command=="stop");
+                            var song=Song.From(cmd.Get("song"),command=="stop",command!="play");
                             var key=string.Join("|",command,activity,window,trackId);
                             var repeated=key==previous;
                             var watch=command is "listen" or "paused";
-                            if(!(watch&&repeated&&observed.ElapsedMilliseconds<(command=="listen"?1700:3000)))
+                            if(!(watch && repeated && outcome==null && observed.ElapsedMilliseconds<(command=="listen"?1700:3000)))
                             {
                                 try
                                 {
@@ -289,38 +305,52 @@ internal static class Program
                                         // Re-read the authoritative phase before a single recovery command.
                                         async Task<int?> ConfirmPlayback(CancellationToken token)
                                         {
-                                            var next=await regia.Post(true,"poll",token,output:device);
-                                            poll.Restart();
-                                            if(next.Str("command")!=command || next.Str("activity")!=activity ||
-                                                next.Str("window")!=window || next.Str("trackId")!=trackId)return null;
+                                            var next=await ReadWindow(token);
+                                            Interlocked.Exchange(ref lastPoll,Environment.TickCount64);
+                                            if(!SameCommand(next,command,activity,window,trackId))return null;
                                             var at=next.Int("positionMs");
                                             return at is >=0 and <=3600000 ? at : null;
                                         }
-                                        outcome=command=="play"
-                                            ? await StartWithHeartbeat(
-                                                token=>target.Apply(command,activity,song,pos,token,ConfirmPlayback),
-                                                async token=>SameStart(await regia.Post(true,"poll",token,output:device),activity,window,trackId),
-                                                signal)
-                                            : await target.Apply(command,activity,song,pos,signal,ConfirmPlayback);
+                                        outcome=await WhileRequested(
+                                            token=>target.Apply(command,activity,song,pos,token,ConfirmPlayback,cmd.True("acceptPlaybackTitle")),
+                                            async token=>await ConfirmPlayback(token)!=null,signal,
+                                            watch ? 180 : 800);
                                     }
                                 }
+                                catch(Superseded) { continue; }
                                 catch(Exception e) when(e is not Revoked&&!signal.IsCancellationRequested)
                                 {
                                     Report(e);
                                     if(command=="stop")throw;
-                                    await SafeSilence();
+                                    // Let the authoritative stop command silence the speaker.
+                                    // A late observation may have lost the race to a buzz.
                                     outcome=new("failed",0);
                                 }
                                 pausedForVoice=(command=="paused" && outcome==null) || (command=="pause" && outcome?.state=="paused");
                                 previous=key;observed.Restart();
                                 if(outcome!=null)
                                 {
-                                    var ack=await regia.Post(true,"ack",signal,new{activity,window,trackId,outcome.state,outcome.positionMs});
-                                    if(ack.ValueKind==JsonValueKind.False)
+                                    try
                                     {
-                                        await SafeSilence();
-                                        outcome=new("failed",0);
+                                        var ack=await regia.Post(true,"ack",signal,new{activity,window,trackId,
+                                            outcome.state,outcome.positionMs,outcome.playbackTitle,outcome.playbackArtist});
+                                        if(ack.ValueKind==JsonValueKind.False)
+                                        {
+                                            // Stale ACK: re-read the command. Do not send an
+                                            // unsolicited pause into the next game window.
+                                            if(command!="stop")outcome=new("failed",0);
+                                            continue;
+                                        }
                                     }
+                                    catch(Exception ex) when(!signal.IsCancellationRequested && Transient(ex))
+                                    {
+                                        // The server might have committed this response.
+                                        // Re-poll and reuse it only for the identical window.
+                                        Report(ex);
+                                        continue;
+                                    }
+                                    if(outcome.playbackTitle!=null)
+                                        Console.WriteLine("Echo ha scelto un altro brano. Soluzione aggiornata.");
                                 }
                             }
                         }

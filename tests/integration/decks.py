@@ -231,11 +231,13 @@ def board(case):
             quiz_result(case, owner, current, QUIZ["answer"])
         else:
             case.assertEqual(game, "words")
-            actor = owner if current["executorId"] == owner.identity["id"] else other
+            actor = owner if current["controllerId"] == owner.identity["id"] else other
             current = case.move(actor, current, "beginTeam", window=current["window"])
             host_view = case.room_view(owner, current["id"])
             case.assertEqual(host_view["generationResult"]["source"], "archive")
-            case.assertFalse(host_view["card"]["answer"])
+            # The host can inspect the card as opposing captain. A borrowed
+            # organizer phone always uses the private performer view instead.
+            case.assertEqual(host_view["card"]["answer"], "" if actor is owner else FIXTURE_WORDS[0]["answer"])
             case.assertEqual(case.room_view(other, current["id"])["card"]["answer"], FIXTURE_WORDS[0]["answer"])
             result = case.move(actor, current, "pass")
             case.assertEqual(result["roundOutcome"], "deckExhausted")

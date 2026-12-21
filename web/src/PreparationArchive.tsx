@@ -1,3 +1,4 @@
+import {ApproveReady, IndividualReview} from './ApproveReady';
 import {RemoveBatch} from './RemoveBatch';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Disc3, Layers, RefreshCw, VolumeX } from 'lucide-react';
@@ -102,12 +103,12 @@ function TextFields({kind,card}:{kind:Kind;card:TextCard}) {
   </>;
 }
 
-function Editor({ kind, item, root, busy, configured, submit, running, expand }: {
+function Editor({ kind, item, root, busy, configured, submit, running, expand, dirty, setDirty }: {
+  dirty:boolean; setDirty:(value:boolean)=>void;
   kind:Kind; item: Item; root: string; busy: boolean; configured: boolean; submit: Submit; running:boolean; expand:boolean;
 }) {
   const [detail,setDetail] = useState<Detail>();
   const [error,setError] = useState('');
-  const [dirty,setDirty] = useState(false);
   const path = '/card/'+item.id;
   useEffect(() => {
     const controller = new AbortController();
@@ -193,6 +194,7 @@ function ArchivePanel({kind,verifySongs,view='all',initialCard='',initialBatch,o
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
+  const [editing,setEditing]=useState(false);
   const [showForm,setShowForm] = useState(view==='generate');
   const [lot,setLot] = useState<string|undefined>(initialBatch||(view==='review'||initialCard?'':undefined));
   const [filter,setFilter] = useState(view==='review'&&!initialCard?'draft':'');
@@ -270,6 +272,8 @@ function ArchivePanel({kind,verifySongs,view='all',initialCard='',initialBatch,o
   useEffect(()=>{
     if(current && !selected)setSelected(current.id);
   },[current,selected]);
+  const editorKey=current?current.id+':'+current.revision+':'+revision:'';
+  useEffect(()=>setEditing(false),[editorKey]);
   const heading = 'Archivio '+title(kind).toLocaleLowerCase('it');
   const Icon = song ? Disc3 : Layers;
   const drafts=data?.cards.filter(c=>c.state==='draft').length??0;
@@ -277,29 +281,30 @@ function ArchivePanel({kind,verifySongs,view='all',initialCard='',initialBatch,o
   return <div className="stack prep-archive">
     <div className="section-heading">
       <h3><Icon size={20} aria-hidden="true"/> {heading}</h3>
-      <button className={btn} disabled={busy} onClick={()=>{setError(''); void load();}}>
-        <RefreshCw size={15} aria-hidden="true"/>Aggiorna elenco</button>
+      <button className={btn} disabled={busy} aria-label="Aggiorna elenco" onClick={()=>{setError(''); void load();}}>
+        <RefreshCw size={15} aria-hidden="true"/><span className="refresh-label">Aggiorna elenco</span></button>
     </div>
-    <p>{song ? 'Ogni canzone ha cinque indizi e curiosità. Puoi usare tutti i brani approvati anche con Echo. La verifica su Amazon Music è facoltativa.'
-      : kind==='words'?'Prepara in anticipo la parola da indovinare e i cinque termini vietati. La partita usa solo i mazzi selezionati.':
-        'Genera le carte in anticipo e approva quelle da usare in partita.'}</p>
+    {song && <p className="hint">La verifica su Amazon Music è facoltativa.</p>}
     {error && <Notice error>{error}</Notice>}
     {!data && !error && <Loading/>}
     {data && <>
-      <div className="prep-stats">
-        <span><strong>{data.cards.length-approved.length}</strong> da approvare</span>
-        <span><strong>{approved.length}</strong> {approved.length===1?'approvata':'approvate'}</span>
-      </div>
-      <BatchProgress batch={batch??active??data.batches.find(b=>pending(b.state))}/>
       {kind!=='person' && <details open={showForm} onToggle={event=>setShowForm(event.currentTarget.open)}>
         <summary>Nuovo lotto di {title(kind).toLocaleLowerCase('it')}</summary>
         {showForm && <BatchForm kind={kind} canPublish={data.canPublish} busy={busy}
           decks={data.cards.map(c=>c.deck)} save={options=>void submit('',options)}/>}
       </details>}
       {notice && <p role="status">{notice}</p>}
+      <BatchProgress batch={batch??active??data.batches.find(b=>pending(b.state))}/>
+      <ApproveReady kind={kind} version={data.batches.map(b=>b.id+'.'+b.revision+'.'+b.produced+'.'+b.approved).join('/')}
+        busy={busy} setBusy={setBusy} editing={editing}
+        refresh={()=>{setNotice('');onChange?.();void load();}}/>
+      <div className="prep-stats">
+        <span><strong>{drafts}</strong> da approvare</span>
+        <span><strong>{approved.length}</strong> {approved.length===1?'approvata':'approvate'}</span>
+      </div>
       {initialCard && selected===initialCard && !data.cards.some(c=>c.id===selected) &&
         <p role="status">La carta richiesta non è più disponibile. Puoi sceglierne un’altra nell’elenco.</p>}
-      {data.batches.length>0 && <>
+      {data.batches.length>0 && <IndividualReview expanded={view!=='generate'||!!initialCard}>
         <fieldset className="prep-grid" disabled={busy} onChange={()=>{setSelected('');}}>
           <label>Lotto<select value={lot??''} onChange={event=>{reset();setLot(event.target.value);}}>
             <option value="">Tutti</option>
@@ -348,11 +353,11 @@ function ArchivePanel({kind,verifySongs,view='all',initialCard='',initialBatch,o
                 render:(c:Item)=><span className={verifiedOnAmazon(c.amazonStatus)?'cg-good':''}>
                   {verifiedOnAmazon(c.amazonStatus)?'Verificata':c.amazonStatus==='mismatch'?'Dati diversi':'Da verificare'}</span>}]:[])
             ]}/>
-          <Editor key={current.id+':'+current.revision+':'+revision} item={current} root={root}
-            kind={kind} running={active?.id===current.batch}
-            expand={amazonFilter==='pending'} configured={data.amazonConfigured} submit={submit} busy={busy}/>
+          <Editor key={editorKey} item={current} root={root} kind={kind} running={active?.id===current.batch}
+            expand={amazonFilter==='pending'} configured={data.amazonConfigured} submit={submit} busy={busy}
+            dirty={editing} setDirty={setEditing}/>
         </div> : <p className="hint">{amazonFilter==='pending'?'Nessun brano da verificare con questi filtri.':batch&&pending(batch.state)?'Le nuove carte compariranno qui.':'Nessuna carta con questi filtri.'}</p>}
-      </>}
+      </IndividualReview>}
     </>}
   </div>;
 }

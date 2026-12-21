@@ -10,8 +10,8 @@
   font-size:.96rem; font-weight:690; text-align:left; color:var(--muted); background:transparent; border:0; border-radius:.72rem; }
 .deck-links button:hover { color:var(--cream); background:var(--surface); }
 .deck-links button[aria-current] { color:var(--ink); background:var(--lemon); }
-.deck-links button:nth-child(7) { margin-top:.92rem; position:relative; }
-.deck-links button:nth-child(7)::before { content:''; position:absolute; top:-.6rem; height:1px;
+.deck-links button:nth-child(6) { margin-top:.92rem; position:relative; }
+.deck-links button:nth-child(6)::before { content:''; position:absolute; top:-.6rem; height:1px;
   background:var(--line); left:.5rem; right:.5rem; }
 .deck-content { grid-template-columns:minmax(0,1fr); }
 .deck-content :where(.stack, .compact-form, section, article, li, label, .button-row) { min-width:0; }
@@ -43,6 +43,7 @@
 .deck-context { display:grid; gap:.45rem; }
 .deck-inventory summary { font-size:.94rem; font-weight:650; color:var(--lilac); cursor:pointer; }
 .deck-inventory ul { display:grid; gap:.35rem; padding:.45rem 0; font-size:.89rem; }
+.deck-shortcuts { gap:.45rem; }
 .deck-context .button-row { margin-top:.35rem; }
 .deck-context .button-outline,.deck-tools .button-outline { border-color:#65587a; }
 .deck-found { justify-content:space-between; }
@@ -76,6 +77,9 @@
   .deck-page { padding-top:.35rem; }
   .deck-content.sheet { padding:.9rem; }
   .deck-game-picker { width:100%; }
+  .deck-content .generation-title, .deck-content .refresh-label { display:none; }
+  .deck-content .deck-shortcuts { gap:.32rem; }
+  .deck-shortcuts .button { padding-inline:.65rem; }
   .deck-content .deck-metrics { gap:.32rem; }
   .deck-metrics div { padding:.68rem .43rem; }
   .deck-metrics span { font-size:.81rem; line-height:1.2; }
@@ -86,3 +90,15 @@
 }
 
 .cg-question { display:block; font-weight:500; margin-bottom:.2rem; }
+.ready-drafts { display:grid; gap:.45rem; border:1px solid var(--mint); background:var(--ink);
+  border-radius:1rem; padding:.9rem 1rem; min-width:0; }
+.ready-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem; }
+.ready-actions label { flex:1 1 14rem; }
+.ready-actions select { width:100%; }
+.ready-actions .button { min-height:2.9rem; }
+.ready-drafts .hint { margin:0; font-size:.86rem; }
+.ready-warning { font-weight:700; color:var(--lemon); }
+@media (max-width:540px) {
+  .ready-actions > * { flex:1 0 100%; }
+  .ready-drafts { padding:.75rem; }
+}

@@ -10,8 +10,15 @@ public sealed partial class Rooms
 {
     private record ReviewChoice(string Mode,string Revision,string? Batch=null);
 
+    private record ReadyChoice(string Revision,Dictionary<string,int> Through);
+
     private static void MapQueueReview(WebApplication app)
     {
+        const string ready="/api/queue/ready";
+        app.MapGet(ready,async (string? kind,Identity auth,HttpContext c,Rooms rooms)=>
+            await rooms.ReadyDrafts(await auth.Authenticate(c),kind,null));
+        app.MapPost(ready,async (string? kind,ReadyChoice body,Identity auth,HttpContext c,Rooms rooms)=>
+            await rooms.ReadyDrafts(await auth.Authenticate(c),kind,body));
         const string path="/api/queue/{wave}/review";
         app.MapGet(path,async (string wave,Identity auth,HttpContext c,Rooms rooms)=>
             await rooms.ReviewSummary(await auth.Authenticate(c),wave));
@@ -101,6 +108,14 @@ public sealed partial class Rooms
                 else await db.Exec("SELECT pg_advisory_xact_lock_shared(46732495)");
             }
         }
+        await ReadReviewCards(db,actor,byId,draftsOnly:false);
+        return review;
+    }
+
+    private static async Task ReadReviewCards(NpgsqlConnection db,Actor actor,Dictionary<string,ReviewLot> byId,
+        bool draftsOnly)
+    {
+        if(byId.Count==0) return;
         var ids=byId.Keys.ToArray();
         // Keep only the labels and decisions in memory, even for large batches
         // of vector drawings. All inputs to approval come from the server.
@@ -110,7 +125,7 @@ public sealed partial class Rooms
                 coalesce(c.amazon->>'status',''),EXISTS(
                     SELECT 1 FROM prepared_cards p WHERE p.kind=c.kind AND p.scope='global'
                         AND p.state='approved' AND p.answer_key=c.answer_key)
-            FROM prepared_cards c WHERE c.owner_id=$1 AND c.batch_id=ANY($2)
+            FROM prepared_cards c WHERE c.owner_id=$1 AND c.batch_id=ANY($2) AND (NOT $3 OR c.state='draft')
             ORDER BY c.batch_id,c.ordinal
             """,r=>
             {
@@ -136,7 +151,7 @@ public sealed partial class Rooms
                     { card.Block("Carta non valida per questa prova"); }
                 }
                 return (batch,card);
-            },actor.Id,ids);
+            },actor.Id,ids,draftsOnly);
         foreach(var (batch,card) in prepared) batch.Cards.Add(card);
 
         var drawings=await db.Rows("""
@@ -144,7 +159,7 @@ public sealed partial class Rooms
                 s.note,s.card::text,s.answer_key,s.category,s.audience,EXISTS(
                     SELECT 1 FROM sketches pub WHERE pub.scope='global'
                         AND pub.state='approved' AND pub.answer_key=s.answer_key)
-            FROM sketches s WHERE s.owner_id=$1 AND s.batch_id=ANY($2)
+            FROM sketches s WHERE s.owner_id=$1 AND s.batch_id=ANY($2) AND (NOT $3 OR s.state='draft')
             ORDER BY s.batch_id,s.created,s.id
             """,r=>
             {
@@ -161,9 +176,10 @@ public sealed partial class Rooms
                         card.Block("Disegno non valido");
                 }
                 return (batch,card);
-            },actor.Id,ids);
+            },actor.Id,ids,draftsOnly);
         foreach(var (batch,card) in drawings) batch.Cards.Add(card);
 
+        if(draftsOnly) return; // Photo choices and rights always require individual review.
         var people=await db.Rows("""
             SELECT d.batch_id,d.id,d.sheet->>'name',d.revision,d.state,
                 EXISTS(SELECT 1 FROM person_photos p WHERE p.draft_id=d.id)
@@ -178,7 +194,65 @@ public sealed partial class Rooms
                 return (batch:byId[r.GetString(0)],card);
             },actor.Id,ids);
         foreach(var (batch,card) in people) batch.Cards.Add(card);
-        return review;
+    }
+
+    // A one-click review spans waves, including paused and running batches.
+    // The preview contains no answers. A per-batch prefix counts only the drafts
+    // seen by the browser. Appends by a worker are left for the next click.
+    private async Task<object> ReadyDrafts(Actor actor,string? kind,ReadyChoice? choice)
+    {
+        if(kind!=null && kind!="sketch") PrepKind(kind);
+        await using var db=await pool.OpenConnectionAsync();
+        await using var tx=await db.BeginTransactionAsync(choice==null
+            ? IsolationLevel.RepeatableRead : IsolationLevel.ReadCommitted);
+        if(choice!=null)
+        {
+            if(choice.Through is not {Count:>0} || choice.Through.Values.Any(n=>n<1) ||
+                choice.Revision is not {Length:64}) throw Fault.Invalid("Aggiorna il conteggio delle bozze.");
+            await LockQueue(db,actor.Id);
+            var ids=choice.Through.Keys.ToArray();
+            foreach(var table in new[]{"prepared_batches","sketch_batches"})
+                await db.Exec($"SELECT id FROM {table} WHERE owner_id=$1 AND id=ANY($2) ORDER BY id FOR UPDATE",actor.Id,ids);
+        }
+        var batches=await db.Rows("""
+            SELECT id,kind,state,target,produced,revision,options->>'scope' FROM generation_queue
+            WHERE owner_id=$1 AND kind<>'people' AND ($2='' OR kind=$2) AND produced>approved
+            ORDER BY id
+            """,r=>new ReviewLot(r.GetString(0),r.GetString(1),r.GetString(2),r.GetInt32(3),
+                r.GetInt32(4),r.GetInt32(5),r.GetString(6)),actor.Id,kind??"");
+        if(choice!=null)
+        {
+            batches.RemoveAll(b=>!choice.Through.ContainsKey(b.Id));
+            if(batches.Count!=choice.Through.Count) throw Changed();
+            if(actor.CanInvite && batches.Any(b=>b.Scope=="global")) await CheckArchiveScope(db,actor,"global",true);
+            else await db.Exec("SELECT pg_advisory_xact_lock_shared(46732495)");
+        }
+        await ReadReviewCards(db,actor,batches.ToDictionary(b=>b.Id),draftsOnly:true);
+        if(choice!=null)
+            foreach(var batch in batches)
+            {
+                var count=choice.Through[batch.Id];
+                if(batch.Cards.Count<count) throw Changed();
+                batch.Cards.RemoveRange(count,batch.Cards.Count-count);
+            }
+        batches.RemoveAll(b=>b.Cards.Count==0);
+        // Ignore generation progress, never a changed card, permission or scope.
+        var revision=Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+            batches.Select(b=>new {b.Id,b.Kind,b.Scope,b.Cards}))));
+        if(choice==null)
+        {
+            var cards=batches.SelectMany(b=>b.Cards).ToList();
+            var eligible=cards.Count(c=>c.Eligible);
+            var shared=batches.Where(b=>b.Scope=="global").Sum(b=>b.Cards.Count(c=>c.Eligible));
+            var warnings=cards.Count(c=>c.Eligible && c.Reasons.Count>0);
+            await tx.CommitAsync();
+            return new {revision,through=batches.ToDictionary(b=>b.Id,b=>b.Cards.Count),eligible,shared,warnings,
+                manual=cards.Count-eligible};
+        }
+        if(revision!=choice.Revision) throw Changed();
+        var approved=await ApproveDrafts(db,actor,batches,"automatic");
+        await tx.CommitAsync();
+        return new {approved};
     }
 
     private async Task<object> ReviewSummary(Actor actor,string wave)
@@ -223,12 +297,20 @@ public sealed partial class Rooms
         }
         else if(choice.Revision!=review.Revision) throw Changed();
 
+        var approved=await ApproveDrafts(db,actor,selected,choice.Mode);
+        if(legacyRevision!=null && approved==0) throw Changed();
+        await tx.CommitAsync();
+        return new {approved,choice.Mode,approving=false,autoApprove=false};
+    }
+
+    private static async Task<int> ApproveDrafts(NpgsqlConnection db,Actor actor,List<ReviewLot> selected,string mode)
+    {
         var approved=0;
-        if(choice.Mode!="manual")
+        if(mode!="manual")
         {
             foreach(var batch in selected)
             {
-                var ids=batch.Cards.Where(c=>c.Eligible && (choice.Mode=="automatic" || c.Reasons.Count==0))
+                var ids=batch.Cards.Where(c=>c.Eligible && (mode=="automatic" || c.Reasons.Count==0))
                     .Select(c=>c.Id).ToArray();
                 if(ids.Length==0) continue;
                 var sketch=batch.Kind=="sketch";
@@ -246,8 +328,6 @@ public sealed partial class Rooms
                 approved+=count;
             }
         }
-        if(legacyRevision!=null && approved==0) throw Changed();
-        await tx.CommitAsync();
-        return new {approved,choice.Mode,approving=false,autoApprove=false};
+        return approved;
     }
 }

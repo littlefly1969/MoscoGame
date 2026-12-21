@@ -4,13 +4,14 @@ import { api, ApiError, message, type Identity, type RoomSummary, type RoomView 
 import { Install, Recover } from './Phone';
 import { Lab, LabSetup } from './Lab';
 import { labScreen } from './labClient';
-import { LabScreen } from './LabScreen';
-import { Room } from './Room';
-import { Television } from './Television';
 import { getCode, Loading, Notice, phaseLabel } from './ui';
 import { games, HeroArt, Wordmark } from './visuals';
 
+const Room = lazy(() => import('./Room').then(m => ({default:m.Room})));
+const Television = lazy(() => import('./Television').then(m => ({default:m.Television})));
+const LabScreen = lazy(() => import('./LabScreen').then(m => ({default:m.LabScreen})));
 const Decks = lazy(() => import('./Decks').then(m => ({default:m.Decks})));
+const GameConfiguration = lazy(() => import('./GameConfiguration').then(m => ({default:m.GameConfiguration})));
 const Resources = lazy(() => import('./Resources').then(m => ({default:m.Resources})));
 type Navigate = (to: string) => void;
 
@@ -74,7 +75,7 @@ function Landing({ enter, busy, navigate, error, recover }: {
     <main className="landing container">
       <section className="home-hero" aria-labelledby="home-title">
         <div className="hero-copy">
-          <h1 id="home-title">La serata<br /> <em>si gioca.</em></h1>
+          <h1 id="home-title">Mosco Game<br /> <em>Si gioca.</em></h1>
           <p>Domande, disegni e colpi di scena. Raduna le squadre, accendi la TV e dai il via alla partita.</p>
           <CodeForm onEnter={enter} busy={busy} />
           {recover && <Recover done={recover} />}
@@ -85,7 +86,7 @@ function Landing({ enter, busy, navigate, error, recover }: {
         <HeroArt />
       </section>
       <section className="home-games" aria-labelledby="game-title">
-        <h2 id="game-title">Dodici modi di giocare</h2>
+        <h2 id="game-title">{Object.keys(games).length} modi di giocare</h2>
         <div className="game-gallery">
           {Object.values(games).map(({ title, description, color, Icon }) =>
             <article key={title} className={`game-tile tile-${color}`}>
@@ -294,9 +295,14 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError, onDeleted }: 
     <main className="container dashboard">
       <div className="page-heading">
         <div><h1>Le tue partite</h1><p>Ciao {user.name}. Da quale partita cominciamo?</p></div>
-        <Link to="/archivi" navigate={navigate} className="button button-primary">
-          <Library size={19} aria-hidden="true" />Carte e archivi<ArrowRight size={17} aria-hidden="true" />
-        </Link>
+        <div className="dashboard-actions">
+          <Link to="/configurazione" navigate={navigate} className="button button-outline">
+            <Settings2 size={19} aria-hidden="true" />Configurazione del gioco
+          </Link>
+          <Link to="/archivi" navigate={navigate} className="button button-primary">
+            <Library size={19} aria-hidden="true" />Carte e archivi<ArrowRight size={17} aria-hidden="true" />
+          </Link>
+        </div>
       </div>
       {rooms?.length===0 && <p className="hint">Al primo accesso gli archivi sono vuoti. In «Carte e archivi» importa un mazzo o collega ChatGPT per generare le carte dei giochi compatibili. Per il Morphing servono personaggi approvati con foto.</p>}
       <LabSetup ownerName={user.name} onCreated={id => navigate('/collaudo/' + id)} />
@@ -361,7 +367,7 @@ function Dashboard({ user, navigate, enter, entryBusy, entryError, onDeleted }: 
 }
 
 export default function App() {
-  if (labScreen) return <LabScreen {...labScreen} />;
+  if (labScreen) return <Suspense fallback={<Loading />}><LabScreen {...labScreen} /></Suspense>;
   const lab = /^\/collaudo\/([0-9a-f]{32})$/.exec(location.pathname);
   if (lab) return <Lab id={lab[1]} back={() => location.assign('/regia')} />;
   return <GameApp />;
@@ -383,6 +389,7 @@ function GameApp() {
   const pendingCode = getCode(url.searchParams.get('code') ?? '');
   const match = /^\/stanza\/([a-z0-9-]+)$/i.exec(url.pathname);
   const dashboard = url.pathname === '/regia';
+  const configuration = url.pathname === '/configurazione';
   const archives = /^\/archivi(?:\/[a-z]+)?\/?$/.test(url.pathname);
   const joining = url.pathname === '/join';
   const authRoute = url.pathname === '/accesso';
@@ -471,7 +478,7 @@ function GameApp() {
         navigate(`/join?code=${pendingCode}`);
         await enter(pendingCode, identity);
       } else {
-        navigate(returnRoom ? `/stanza/${returnRoom}` : archives ? address : '/regia');
+        navigate(returnRoom ? `/stanza/${returnRoom}` : archives || configuration ? address : '/regia');
       }
     } catch (issue) {
       setAuthError(message(issue));
@@ -492,8 +499,8 @@ function GameApp() {
   };
 
   if (tv) {
-    return <Television user={user} checking={checking} sessionError={sessionError}
-      onPair={setUser} onLogout={logout} onRetry={() => void checkSession()} />;
+    return <Suspense fallback={<Loading />}><Television user={user} checking={checking} sessionError={sessionError}
+      onPair={setUser} onLogout={logout} onRetry={() => void checkSession()} /></Suspense>;
   }
 
   const signedIn = user?.role === 'user';
@@ -501,7 +508,7 @@ function GameApp() {
     setUser(identity); navigate('/stanza/'+identity.roomId);
   }} enter={enter} busy={entryBusy} navigate={navigate} error={entryError} />;
   const guest = user?.role === 'guest';
-  if (dashboard || archives || joining || authRoute || match || guest) {
+  if (dashboard || configuration || archives || joining || authRoute || match || guest) {
     if (checking) {
       content = <main className="container"><Loading /></main>;
     } else if (guest && match?.[1] !== user.roomId) {
@@ -525,11 +532,13 @@ function GameApp() {
     } else if (!signedIn && !guest) {
       content = <Auth register={register} setRegister={value => { setRegister(value); setAuthError(''); }}
         submit={authenticate} pendingCode={pendingCode} error={authError} busy={authBusy} />;
+    } else if (configuration) {
+      content = <Suspense fallback={<Loading />}><GameConfiguration key={user.id} back={() => navigate('/regia')} /></Suspense>;
     } else if (archives) {
       content = <Suspense fallback={<Loading />}><Decks key={user.id} navigate={navigate} url={url} /></Suspense>;
     } else if (match) {
-      content = <Room logout={logout} guest={guest} key={match[1]} id={match[1]} onBack={() => navigate(guest ? '/' : '/regia')}
-        onSignIn={() => { setUser(null); navigate(guest ? '/' : `/accesso?room=${match[1]}`); }} />;
+      content = <Suspense fallback={<Loading />}><Room logout={logout} guest={guest} key={match[1]} id={match[1]} onBack={() => navigate(guest ? '/' : '/regia')}
+        onSignIn={() => { setUser(null); navigate(guest ? '/' : `/accesso?room=${match[1]}`); }} /></Suspense>;
     } else {
       content = <Dashboard user={user} navigate={navigate} enter={enter} entryBusy={entryBusy} entryError={entryError} onDeleted={() => { setUser(null); navigate('/'); }} />;
     }

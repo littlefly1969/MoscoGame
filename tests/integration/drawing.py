@@ -9,6 +9,7 @@ def check(case):
     captain, artist, other, sheet, third = [case.register() for _ in range(5)]
     case.import_cards(captain, FIXTURE_DRAW, dict(game="draw", answer="Un mulino"))
     lobby, teams = case.teams(captain, [[captain, artist], [other, sheet], [third]])
+    lobby = case.move(captain, lobby, "turnMode", value="auto")
     tv = case.pair_tv(captain, lobby)
 
     def view(client):
@@ -33,7 +34,8 @@ def check(case):
         state = view(client)
         case.assertNotIn(secret, str(state))
         case.assertEqual("stroke" in state["actions"], client is sheet)
-        case.assertEqual("answered" in state["actions"], client is captain)
+        case.assertNotIn("answered", state["actions"])
+    case.assertIn("answered", playing["actions"])
     case.move(captain, playing, "official", memberId=uid(sheet), teamId=teams[1], status=400)
     points = [[0.1, 0.3], [0.8, 0.9]]
     ink = json.dumps(points)
@@ -47,17 +49,21 @@ def check(case):
     written = case.move(sheet, undone, "stroke", value=ink)
     erased = case.move(sheet, written, "clear")
     case.assertEqual(view(tv)["strokes"], [])
-    # A final stroke and the captain's tap may cross on the network.
+    # A final stroke and the artist's tap may cross on the network.
     case.move(sheet, erased, "stroke", value=ink)
-    verdict = case.move(captain, erased, "answered", window=erased["window"])
+    verdict = case.move(artist, erased, "answered", window=erased["window"])
     case.assertEqual(verdict["phase"], "verdict")
     case.move(sheet, verdict, "stroke", status=403, value=ink)
-    case.assertNotIn(secret, str(view(other)))
+    for judge in (other, third):
+        case.assertEqual(view(judge)["card"]["answer"], secret)
+    for viewer in (sheet, captain, tv):
+        case.assertNotIn(secret, str(view(viewer)))
     resumed = case.move(other, verdict, "reject", window=verdict["window"])
     case.assertEqual(resumed["phase"], "playing")
+    case.assertNotIn(secret, str(resumed))
     case.assertEqual(resumed["strokes"], [points])
     case.assertIn("stroke", view(sheet)["actions"])
-    again = case.move(captain, resumed, "answered", window=resumed["window"])
+    again = case.move(artist, resumed, "answered", window=resumed["window"])
     case.move(third, verdict, "accept", window=verdict["window"], status=409)
     done = case.move(third, again, "accept", window=again["window"])
     case.assertEqual(done["phase"], "roundEnd")

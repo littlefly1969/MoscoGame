@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { Phase } from './api';
 
 export const phaseLabel: Record<Phase, string> = {
+  manualReady: 'In attesa del via', manualCountdown: 'Si parte',
   preparing: 'Preparazione', boardReady: 'In attesa', countdown: 'Si parte', boardBlocked: 'In attesa di risorse',
   teamReady: 'In attesa dell’esecutore',
   lobby: 'Sala d’attesa', playing: 'In gioco', answering: 'Risposta', feedback: 'Esito della risposta', verdict: 'Esito in verifica',

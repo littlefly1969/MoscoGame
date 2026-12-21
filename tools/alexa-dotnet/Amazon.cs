@@ -322,7 +322,16 @@ internal sealed class Amazon : IDisposable
 
     internal async Task Play(Device d, Song song, CancellationToken ct)
     {
-        var providers = await Request("/api/behaviors/entities?skillId=amzn1.ask.1p.music",ct,providers:true);
+        const string services="/api/behaviors/entities?skillId=amzn1.ask.1p.music";
+        JsonElement providers;
+        try { providers=await Request(services,ct,providers:true); }
+        catch(Exception ex) when(!ct.IsCancellationRequested && ex is
+            (HttpRequestException or AlexaFailure {Status:401 or 403 or 408 or >=500 and <=599}))
+        {
+            // This read is safe to retry, including after an expired session.
+            await Task.Delay(150,ct);
+            providers=await Request(services,ct,providers:true);
+        }
         var items = providers.ValueKind == JsonValueKind.Array ? providers.Items() : providers.Get("entities").Items();
         var id = items.FirstOrDefault(p=>Regex.IsMatch(p.Str("displayName"),@"^amazon\s*music(\s+unlimited)?$",RegexOptions.IgnoreCase)
             && p.Str("availability")=="AVAILABLE").Str("id");
@@ -336,7 +345,14 @@ internal sealed class Amazon : IDisposable
             throw new AlexaFailure("ricerca musicale non validata");
         var node = new Dictionary<string,object> {["@type"]="com.amazon.alexa.behaviors.model.OpaquePayloadOperationNode",
             ["type"]=type,["operationPayload"]=operation};
-        await Preview(node,ct);
+        try { await Preview(node,ct); }
+        catch(Exception e) when(e is OperationCanceledException or HttpRequestException or
+            AlexaFailure {Status:408 or >=500 and <=599})
+        {
+            // Delivery can succeed even when the response is lost. The caller
+            // still requires positive proof on this speaker before starting.
+            Console.Error.WriteLine("Invio ad Alexa incerto. Verifico lo stato senza ripetere la ricerca.");
+        }
     }
     private async Task Preview(Dictionary<string,object> node,CancellationToken ct)
     {

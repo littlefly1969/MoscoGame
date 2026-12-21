@@ -89,6 +89,16 @@ test('a successful command without a device state change is not an acknowledgeme
   await assert.rejects(echo.apply(cmd('stop',3),track));
 });
 
+test('a lost transport reply after pause or resume requires a state check and no duplicate command',async()=>{
+  const { calls, echo, track, remote } = device();
+  const send=remote.sendMessage;
+  remote.sendMessage=(serial,op,id,cb)=>send(serial,op,id,()=>cb(new Error('offline')));
+  await echo.apply(cmd('play',1),track);
+  assert.equal((await echo.apply(cmd('pause',2),track)).state,'paused');
+  assert.equal((await echo.apply(cmd('resume',3),track)).state,'playing');
+  assert.deepEqual(calls.map(([op])=>op),['start','pause','play']);
+});
+
 test('repeated window does not restart the music, loss of the server silences the Echo', async () => {
   const { calls, echo, track, info } = device();
   const acks = [];
@@ -139,6 +149,36 @@ test('a late read or a stale pause does not stop or restart a healthy song', asy
   };
   await echo.apply(cmd('listen',2),track,async()=>assert.fail('stale status must not trigger recovery'));
   assert.deepEqual(calls,[['start',null]]);
+});
+
+test('a lost ACK and a superseded observation never pause a healthy speaker',async()=>{
+  const {echo,info,track,calls,remote}=device();
+  const abort=new AbortController();
+  let stage=0;
+  remote.getPlayerInfo=(_serial,callback)=>{
+    if(stage===2) setTimeout(()=>callback(null,{playerInfo:{...info,state:'PAUSED'}}),300);
+    else callback(null,{playerInfo:info});
+  };
+  const transient=client('https://example.org','x'.repeat(43),async()=>new Response(null,{status:503}));
+  let dropped=false;
+  const post=async(path,data)=>{
+    if(path==='poll') {
+      if(stage===1 && !dropped){dropped=true;return transient('poll');}
+      if(stage===0)return {...cmd('play',1),song:track};
+      if(stage===1){stage=2;return {...cmd('listen',2),song:track};}
+      if(stage===2){stage=3;return {...cmd('pause',3),song:track};}
+      if(stage===3)return {...cmd('pause',3),song:track};
+      return {...cmd('stop',4),song:track};
+    }
+    if(data.state==='playing'){stage=1;throw new TypeError('simulated dropped response');}
+    if(data.state==='paused'){stage=4;return true;}
+    assert.equal(data.state,'stopped');
+    abort.abort();
+    return true;
+  };
+  await run(post,echo,abort.signal,()=>{});
+  assert.equal(dropped,true);
+  assert.deepEqual(calls.map(([op])=>op),['start','pause']); // No second pause after a confirmed stop.
 });
 
 test('cached PAUSED readings and a moving playhead do not trigger recovery or silence', async () => {

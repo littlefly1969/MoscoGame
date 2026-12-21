@@ -308,15 +308,15 @@ function Panel({initialCard,initialBatch,changed,generate}:PanelProps) {
   return <div className="stack portrait-body">
     {error && <Notice error>{error}</Notice>}
     {notice && <Notice>{notice}</Notice>}
-    <p className="hint">Approva una scheda con foto per usarla sia con gli indizi sia nel Morphing. Per il Morphing si parte sempre dalla maschera neutra.</p>
-    {queue && <Approved version={queue.batches.reduce((n,b)=>n+b.approved,0)} initialCard={initialBatch?undefined:initialCard} changed={changed}/>}
     {!queue ? <p>Caricamento…</p> : <>
-      <BatchProgress batch={active && {...active,produced:drafts.length+active.approved}} unit="schede"/>
       <details open={showForm} onToggle={event=>setShowForm(event.currentTarget.open)}>
         <summary>Nuovo lotto di personaggi con foto</summary>
         {showForm && <BatchForm kind="people" busy={busy} canPublish={queue.canPublish}
           defaults={queue.batches[0]?.options.instructions??queue.defaults} save={options=>void submit('',options)}/>}
       </details>
+      <BatchProgress batch={active && {...active,produced:drafts.length+active.approved}} unit="schede"/>
+      <p className="hint">Controlla e approva ogni foto singolarmente. La scheda vale per Indovina chi sono e Morphing.</p>
+      <Approved version={queue.batches.reduce((n,b)=>n+b.approved,0)} initialCard={initialBatch?undefined:initialCard} changed={changed}/>
       {active && <>
       <label>Lotto<select disabled={busy} value={active.id} onChange={event=>{setLot(event.target.value);choose('');setFilterBatch('');}}>
         {queue.batches.map((b,i)=><option value={b.id} key={b.id}>

@@ -3,7 +3,7 @@ import { Download, Menu, Moon, X } from 'lucide-react';
 import { api, message, type Identity, type RoomView } from './api';
 import { Notice } from './ui';
 import { games } from './visuals';
-import { isPreparing } from './Board';
+import { matchProgress } from './Board';
 import { labScreen } from './labClient';
 
 type Prompt = Event & { prompt: () => Promise<void> };
@@ -94,7 +94,6 @@ export function PhoneBar({room,children,logout,back,connected,wakeWarning}: {
   const ref=useRef<HTMLDialogElement>(null);
   const team=room.teams.find(t=>t.id===room.teamId);
   const organizer=room.controlMode==='organizer';
-  const round=isPreparing(room) ? Math.floor(room.turn/room.teams.length)+1 : room.round;
   const [large,setLarge]=useState(()=>{
     try { return localStorage.getItem('mosco.large')==='true'; } catch { return false; }
   });
@@ -112,7 +111,7 @@ export function PhoneBar({room,children,logout,back,connected,wakeWarning}: {
   return <div className="phone-bar">
     <button className="button button-icon" aria-label="Menu partita" onClick={()=>ref.current?.showModal()}><Menu /></button>
     <div><strong>{team?.name ?? room.name}</strong>
-      <small>{connected ? '● Online' : 'Offline'} · Giro {round || 1}/{room.rounds}
+      <small>{connected ? '● Online' : 'Offline'} · {matchProgress(room)}
         {wakeWarning && <> · <Moon className="wake-warning" size={15} role="img"
           aria-label="Lo schermo potrebbe spegnersi. Apri il menu partita." /></>}</small></div>
     {team && <b>{team.score} pt</b>}

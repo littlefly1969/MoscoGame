@@ -2,7 +2,7 @@ import { TvCountdown, TvPanel, TvTitle, useTvSound, useTvViewport } from './TvDi
 import { useWakeLock } from './WakeLock';
 import { simulated } from './labClient';
 import { ArrowRight, Link2Off, Maximize, Monitor, Radio, RotateCw, Trophy, Zap } from 'lucide-react';
-import { isPreparing } from './Board';
+import { isPreparing, matchProgress } from './Board';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, message, useRoom, type Identity } from './api';
 import { ConsultationPanel, RoundStage, Scoreboard, Winners } from './Room';
@@ -179,8 +179,8 @@ function TvHeader({ user, unlink, sound }: {
   </header>;
 }
 
-function TvRoom({ roomId, unlink, persistent, beep }: {
-  roomId: string; unlink: () => void; persistent?: boolean; beep: (long: boolean) => void;
+function TvRoom({ roomId, unlink, persistent, beep, celebrate }: {
+  roomId: string; unlink: () => void; persistent?: boolean; celebrate:()=>void; beep: (long: boolean) => void;
 }) {
   const { room, syncedAt, link, error, refresh } = useRoom(roomId, true);
   if (!room) {
@@ -200,14 +200,14 @@ function TvRoom({ roomId, unlink, persistent, beep }: {
       <TvCountdown room={room} syncedAt={syncedAt} live={link === 'connected'} beep={beep} />
       <div className="tv-room-heading">
         <TvTitle title={(room.lab ? 'Collaudo · ' : '') + room.name} />
-        <span><Radio size={20} aria-hidden="true" />{phaseLabel[room.phase]}{!isPreparing(room) && room.turn > 0 && ` · Giro ${room.round}/${room.rounds}`}</span>
+        <span><Radio size={20} aria-hidden="true" />{phaseLabel[room.phase]}{!isPreparing(room) && room.turn > 0 && ' · '+matchProgress(room)}</span>
       </div>
       {link === 'offline' && <Notice error>Connessione interrotta. Riconnessione in corso…</Notice>}
       <div className="tv-grid">
         <TvPanel>
           {room.phase === 'lobby' ? room.code ? <InvitePanel code={room.code} tv /> : <section className="tv-lobby">
             <Trophy aria-hidden="true" size={52} /><h2>{room.lab ? 'Squadre al completo' : <>In attesa<br />delle squadre.</>}</h2><p>La regia darà il via alla prima prova.</p>
-          </section> : room.phase === 'finished' ? <Winners room={room} />
+          </section> : room.phase === 'finished' ? <Winners room={room} syncedAt={syncedAt} celebrate={celebrate}/>
             : room.phase === 'suspended' ? <section className="tv-lobby"><h2>Partita sospesa</h2>
                 <p>{room.game === 'music' ? 'Se senti ancora il brano, ferma Echo. Attendi la regia.' : 'In attesa della ripresa dalla regia.'}</p>
               </section>
@@ -272,7 +272,7 @@ export function Television({ user, checking, sessionError, onPair, onLogout, onR
     <div className="tv-shell" ref={viewport}>
       <TvHeader key={user?.roomId ?? user?.role} user={user} unlink={onLogout} sound={sound.button} />
       {checking ? <main className="tv-empty"><Loading /></main>
-        : user?.role === 'tv' && user.roomId ? <TvRoom key={user.roomId} roomId={user.roomId} unlink={onLogout} persistent={user.persistent} beep={sound.beep} />
+        : user?.role === 'tv' && user.roomId ? <TvRoom key={user.roomId} roomId={user.roomId} unlink={onLogout} persistent={user.persistent} beep={sound.beep} celebrate={sound.celebrate} />
           : user?.role === 'tv' && user.persistent ? <ReadyScreen name={user.name} />
           : <PairScreen user={user} onPair={onPair} sessionError={sessionError} onRetry={onRetry} />}
       {user?.role === 'tv' && sessionError && <Notice error>{sessionError}</Notice>}

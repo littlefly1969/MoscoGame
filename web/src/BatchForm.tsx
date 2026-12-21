@@ -87,43 +87,32 @@ export function BatchForm({kind,canPublish,busy,decks,defaults,initial,save,canc
           <option value="private">Solo le mie partite</option>
           {canPublish && <option value="global">Tutte le regie</option>}
         </select></label>
-        <label>Paese di riferimento<input name="country" value="Italia" readOnly /></label>
         <label>Pubblico<input name="audience" required maxLength={people?100:80} defaultValue={initial?.audience??'Famiglie italiane'} /></label>
-        <label>Modello del piano<select name="model" value={selectedModel} onChange={e=>setSelectedModel(e.target.value)}>
-          <option value="">Automatico {chat?.model && '· '+chat.model}</option>
-          {initial?.model && !models.some(m=>m.slug===initial.model) && <option>{initial.model}</option>}
-          {models.map(m=><option key={m.slug} value={m.slug}>{m.label===m.slug?m.slug:m.label+' · '+m.slug}</option>)}
-        </select>
-          {currentModel && <small className="hint">{currentModel.efforts.length
-            ? 'Livelli di ragionamento disponibili · '+currentModel.efforts.join(', ')
-            : 'Il catalogo non indica i livelli di ragionamento.'}</small>}
-        </label>
         <label>Difficoltà<select name="difficulty" value={difficulty} onChange={e=>setDifficulty(Number(e.target.value))}>
           {(people?['Mista','1 di 5','2 di 5','3 di 5','4 di 5','5 di 5']:levels)
             .map((label,i)=><option value={i} key={label}>{label}</option>)}
         </select></label>
+        {!sketch && <label>Categoria<input name="category" maxLength={people?60:80} placeholder="Es. cinema" defaultValue={initial?.category}/></label>}
       </div>
-      {!difficulty && <div className="batch-mix stack">
+      {!difficulty && <details className="batch-mix" open={initial?true:undefined}>
+        <summary>{badMix?<strong role="alert">Totale {sum}% · serve il 100%</strong>:
+          <>Distribuzione · {mix.join(' / ')} %</>}</summary>
         <div className="batch-mix-fields">
           {(people?['Facile (1–2)','Media (3)','Difficile (4–5)']:levels.slice(1)).map((label,i)=>
             <label key={label}>{label} %<input type="number" min={0} max={100} required value={mix[i]}
               onChange={e=>setMix(mix.map((value,n)=>i===n?e.target.value:value))}/></label>)}
         </div>
         <div className="button-row">
-          {badMix?<strong role="alert">Totale {sum}% · serve il 100%</strong>:<span>Totale 100%</span>}
+          {!badMix && <span>Totale 100%</span>}
           <button type="button" className="button button-plain button-small"
             onClick={()=>setMix(percentages.map(String))}>Ripristina 40 / 45 / 15</button>
         </div>
-      </div>}
+      </details>}
       <div className="prep-grid">
         {prepared && <>
-          <label>Fascia di età<input name="age" maxLength={80} placeholder="Es. da 12 anni" defaultValue={initial?.age}/></label>
           <label>Tema facoltativo<input name="topic" maxLength={100} defaultValue={initial?.topic}
             placeholder={song?'Es. successi estivi':'Es. sport e vita quotidiana'} /></label>
-          <label>Sottocategoria<input name="subcategory" maxLength={80} placeholder="Es. commedie" defaultValue={initial?.subcategory}/></label>
-          <label>Contesto linguistico<input name="language" maxLength={80} placeholder="Es. italiano colloquiale" defaultValue={initial?.language}/></label>
         </>}
-        {!sketch && <label>Categoria<input name="category" maxLength={people?60:80} placeholder="Es. cinema" defaultValue={initial?.category}/></label>}
         {song && <>
           <label>Genere<input name="genre" maxLength={60} list={id+'-genres'} placeholder="Generi misti" defaultValue={initial?.genre}/></label>
           <datalist id={id+'-genres'}>{['Pop','Rock','Cantautorato','Dance','Hip hop','Soul','Jazz','Musica latina','Folk','Disco'].map(genre=>
@@ -145,17 +134,36 @@ export function BatchForm({kind,canPublish,busy,decks,defaults,initial,save,canc
       </div>
       {people && <label>Indicazioni per questo lotto<textarea name="topic" maxLength={599} rows={3}
         defaultValue={initial?.topic} placeholder="Es. attori e cantanti italiani degli anni ’90."/></label>}
-      <label>{people?'Istruzioni di base':sketch?'Istruzioni per il disegno':'Indicazioni per il lotto'}
-        <textarea rows={3} name="instructions" maxLength={prepared?1200:600} value={guidance}
-          onChange={event=>setInstructions(event.target.value)} /></label>
-      {prepared && guidance.length>600 && <p className="hint">Le indicazioni e i filtri condividono un limite di 1200 caratteri.</p>}
-      {sketch && <label className="check-label"><input type="checkbox" name="blindReview" defaultChecked={initial?.blindReview}/>
-        Fai riconoscere il disegno al modello durante il controllo AI. Servono un modello e un collegamento che accettano immagini.</label>}
+      <details className="batch-extra" open={initial?true:undefined}>
+        <summary>Altre opzioni e istruzioni per ChatGPT</summary>
+        <div className="stack">
+          <div className="prep-grid">
+            <label>Modello del piano<select name="model" value={selectedModel} onChange={e=>setSelectedModel(e.target.value)}>
+              <option value="">Automatico {chat?.model && '· '+chat.model}</option>
+              {initial?.model && !models.some(m=>m.slug===initial.model) && <option>{initial.model}</option>}
+              {models.map(m=><option key={m.slug} value={m.slug}>{m.label===m.slug?m.slug:m.label+' · '+m.slug}</option>)}
+            </select>
+              {currentModel && <small className="hint">{currentModel.efforts.length
+                ? 'Livelli di ragionamento disponibili · '+currentModel.efforts.join(', ')
+                : 'Il catalogo non indica i livelli di ragionamento.'}</small>}
+            </label>
+            <label>Paese di riferimento<input name="country" value="Italia" readOnly /></label>
+            {prepared && <>
+              <label>Fascia di età<input name="age" maxLength={80} placeholder="Es. da 12 anni" defaultValue={initial?.age}/></label>
+              <label>Sottocategoria<input name="subcategory" maxLength={80} placeholder="Es. commedie" defaultValue={initial?.subcategory}/></label>
+              <label>Contesto linguistico<input name="language" maxLength={80} placeholder="Es. italiano colloquiale" defaultValue={initial?.language}/></label>
+            </>}
+          </div>
+          <label>{people?'Istruzioni di base':sketch?'Istruzioni per il disegno':'Indicazioni per il lotto'}
+            <textarea rows={3} name="instructions" maxLength={prepared?1200:600} value={guidance}
+              onChange={event=>setInstructions(event.target.value)} /></label>
+          {prepared && guidance.length>600 && <p className="hint">Le indicazioni e i filtri condividono un limite di 1200 caratteri.</p>}
+          {sketch && <label className="check-label"><input type="checkbox" name="blindReview" defaultChecked={initial?.blindReview}/>
+            Fai riconoscere il disegno al modello durante il controllo AI. Servono un modello e un collegamento che accettano immagini.</label>}
+        </div>
+      </details>
       {people && <p className="hint">Foto da Wikipedia e Wikimedia Commons. Per ogni personaggio puoi scegliere fra cinque proposte o caricare una foto. La verifica della foto e del consenso resta manuale.</p>}
-      {prepared && <p className="hint">Senza un nome, il mazzo sarà «{song?'Canzoni':'Carte preparate'}».</p>}
-      <p className="hint">Per evitare doppioni, ChatGPT riceve una sintesi delle carte del gioco, incluse le soluzioni.</p>
-      <p className="hint">Da 1 a 1.000 carte per lotto. Il server usa il tuo piano ChatGPT e può richiedere sostituzioni per scarti e duplicati.
-        Puoi chiudere la regia. Se usi il connettore locale, lascialo acceso.</p>
+      <p className="hint">Da 1 a 1.000 carte per lotto. Per evitare doppioni, ChatGPT riceve una sintesi delle carte del gioco, soluzioni incluse.</p>
       {!chat?.online && <p className="hint">Controlla il collegamento in Configurazione AI per avviare la generazione.</p>}
       <div className="button-row">
         {cancel && <button type="button" className={btn} onClick={cancel}>Annulla</button>}
@@ -170,15 +178,14 @@ export function BatchProgress({batch,unit='carte'}:{batch?:{
   id:string;state:BatchState;options:{target:number};produced:number;reason:string;attempts?:number;
 };unit?:string}) {
   return <div className="stack prep-progress">
+    <div className="button-row">
+      {batch && <strong>{states[batch.state]} · {batch.produced} di {batch.options.target} {unit}</strong>}
+      <a className="button button-outline button-small" href={'/archivi?view=queue'+(batch?'&batch='+encodeURIComponent(batch.id):'')}>Coda di generazione</a>
+    </div>
     {batch && <>
-      <strong>{states[batch.state]} · {batch.produced} di {batch.options.target} {unit}</strong>
       <progress value={batch.produced} max={batch.options.target} aria-label="Carte preparate"/>
       {!!batch.attempts && <p>Tentativi senza nuove carte · {batch.attempts}</p>}
       {batch.reason && <p role="status">{batch.reason}</p>}
     </>}
-    <div className="button-row">
-      <a className="button button-outline button-small" href={'/archivi?view=queue'+(batch?'&batch='+encodeURIComponent(batch.id):'')}>Coda di generazione</a>
-      <span className="hint">Gestisci i lotti e scegli come approvare le bozze a fine coda.</span>
-    </div>
   </div>;
 }

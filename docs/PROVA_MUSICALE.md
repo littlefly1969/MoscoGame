@@ -4,15 +4,15 @@ La TV mostra la prova. Il telecomando Echo dell’organizzatore riproduce la mus
 
 ## Prima della partita
 
-1. Apri **Regia → Le mie risorse → Telecomando Echo**. Se il telecomando è già associato, mantieni il collegamento. Per una nuova installazione segui la [configurazione sul server](../tools/alexa/SERVER.md).
+1. Apri **Regia → Le mie risorse → Telecomando Echo**. Se il telecomando è già associato, mantieni il collegamento. Per una nuova installazione segui la [configurazione del connettore .NET sul server](../tools/alexa-dotnet/README.md). Aggiorna insieme il gioco e il connettore che utilizzi.
 2. Controlla l’uscita. Con **Cambia uscita** puoi scegliere e confermare un Echo o un gruppo online. Nel caso di un gruppo il suono raggiunge tutti i suoi altoparlanti. L’assegnazione della partita serve solo alle risposte vocali con la Skill Alexa.
 3. Associa la TV e tienila aperta. In regia manuale o nel tabellone scegli **Indovina la canzone**. Se hai un solo telecomando disponibile la regia lo seleziona. Se ne hai più di uno, scegli quello da usare.
 4. Scegli la fonte e la difficoltà. La riproduzione è preselezionata e puoi togliere la spunta per bloccare l’avvio. Con **AI dinamica** devi autorizzare separatamente l’invio a ChatGPT dei titoli e degli artisti già giocati. Controlla volume e uscita prima di avviare la partita. La prova prevede 45 secondi di ascolto e 25 secondi per rispondere.
 
 ## Preparare le schede
 
-1. In **Carte e archivi → Generazione → Canzoni** apri un nuovo lotto. Imposta tema, pubblico, eventuale genere e decennio. Scegli la difficoltà fissa o le percentuali per quella mista. Premi **Aggiungi alla coda**. L’elenco mostra subito titolo e artista.
-2. Verifica gli indizi e le curiosità. Puoi approvare una scheda alla volta oppure scegliere l’[approvazione a fine coda](../README.md#approvazione-a-fine-coda). **Selettiva** lascia il brano in bozza se mancano sia la corrispondenza esatta nel catalogo Amazon Music sia la conferma manuale. **Automatica** può approvare anche i brani privi di verifica musicale. Le schede ritirate, rigenerate o modificate in bozza richiedono sempre una decisione individuale.
+1. In **Carte e archivi → Generazione → Canzoni** apri un nuovo lotto. Imposta tema, pubblico, eventuale genere e decennio. Scegli la difficoltà fissa o le percentuali per quella mista. Premi **Aggiungi alla coda**. Apri **Rivedi carte** per vedere titolo e artista.
+2. Verifica gli indizi e le curiosità. Puoi approvare una scheda alla volta, usare [Approva tutte](../README.md#approvazione-rapida) per le bozze idonee anche senza verifica musicale oppure scegliere l’[approvazione a fine coda](../README.md#approvazione-a-fine-coda). **Selettiva** lascia il brano in bozza se mancano sia la corrispondenza esatta nel catalogo Amazon Music sia la conferma manuale. **Automatica** può approvare anche i brani privi di verifica musicale. Le schede ritirate, rigenerate o modificate in bozza richiedono sempre una decisione individuale.
 
 In coda, con approvazione manuale o selettiva, **Verifica su Amazon Music** apre la griglia delle bozze musicali da controllare. La verifica passa al brano successivo quando quello corrente risulta confermato. Puoi cambiare il filtro **Amazon Music** per tornare a tutti i brani. Torna nella coda e aggiorna il riepilogo prima di approvare.
 
@@ -27,13 +27,15 @@ Per giocare senza audio scegli **Indovina la canzone dagli indizi**. Le due moda
 
 ## Durante la prova
 
-La regia riserva il telecomando all’avvio del turno. Il conto alla rovescia di ascolto parte quando il connettore conferma il brano. Alla prenotazione di una squadra si ferma il tempo di ascolto. Il tempo di risposta parte dopo la conferma della pausa. Dopo un errore il connettore verifica la ripresa dalla posizione salvata. Lo stop confermato libera il telecomando.
+**Avvio.** Echo riceve una sola ricerca al termine del conto alla rovescia di avvio. Il tempo di ascolto parte quando il connettore conferma la riproduzione. La regia concede fino a 32 secondi per la ricerca e la conferma, purché il connettore e la TV restino online. Se la risposta alla ricerca si perde, il connettore verifica il lettore prima di dichiarare l’errore.
 
-Durante l'ascolto il connettore ricontrolla uno stato di pausa sospetto fino a tre volte in totale. Se la posizione avanza al ritmo previsto sullo stesso brano, attende il riallineamento senza interrompere la prova. Alla prenotazione, invece, Echo deve confermare la pausa con due letture ferme sulla stessa posizione. La regia attende fino a quattro secondi con entrambi i timer fermi. La tolleranza sulla posizione rimane di due secondi.
+**Se Amazon Music sceglie un altro brano**, la musica continua e vale il titolo effettivamente riprodotto. Il connettore verifica che sia iniziata una nuova traccia e che la posizione avanzi su quella traccia. Durante l’ascolto la regia vede un avviso senza titolo né artista. Nell’esito tutti vedono la soluzione effettiva, con l’artista quando disponibile. Le varianti e le curiosità della carta originale vengono escluse da questa prova. La carta in archivio rimane invariata.
 
-Quando il brano corretto è rimasto fermo in pausa all’avvio o durante l’ascolto, il telecomando può inviare **Riprendi** una sola volta per attività, dopo due letture coerenti e una nuova conferma dalla regia. Il brano resta nella stessa coda e nella stessa posizione. Usa la pausa della **regia** durante il gioco. Un comando di pausa dato direttamente a Echo può sembrare un’interruzione involontaria.
+**Prenotazione e ripresa.** Alla prima prenotazione si ferma il tempo di ascolto. Echo riceve la pausa e il tempo di risposta parte solo dopo due letture ferme sulla stessa posizione a distanza di almeno un secondo. Dopo un errore il connettore verifica la ripresa del brano dalla posizione salvata. La regia attende fino a otto secondi per ciascuna transizione con entrambi i timer fermi. La tolleranza sulla posizione alla conferma è di due secondi. Lo stop confermato libera il telecomando.
 
-In caso di errore o disconnessione controlla l’audio direttamente su Echo, fermalo se necessario e verifica la TV e il servizio sul server. Alexa può annunciare il titolo o scegliere una versione diversa da quella richiesta. Prova il dispositivo prima di giocare con le squadre.
+**Stato in ritardo.** Durante l’ascolto il connettore ricontrolla una pausa inattesa fino a tre volte in totale. Se la posizione continua ad avanzare sullo stesso brano, lascia proseguire la prova. Se trova il brano fermo all’avvio o durante l’ascolto, può inviare **Riprendi** una sola volta per attività, dopo letture coerenti e una nuova conferma dalla regia. Usa la pausa della **regia** durante il gioco. Un comando di pausa dato direttamente a Echo può sembrare un’interruzione involontaria.
+
+Se il brano cambia dopo l’avvio, manca una conferma attendibile o il collegamento cade, la prova può essere sospesa. Controlla l’audio direttamente su Echo, fermalo se necessario e verifica la TV e il servizio sul server. Alexa può annunciare il titolo. Prova il dispositivo prima di giocare con le squadre.
 
 ## Musica in simulazione
 

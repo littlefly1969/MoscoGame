@@ -60,10 +60,12 @@ def exercise(case):
     first = pending[0]
     submit("/card/" + first["id"] + "/approve", {"revision": first["revision"]})
     # Four scheduled rounds require four distinct words, even with a legacy AI flag.
-    board, _ = case.teams(owner, [[owner, speaker], [opponent]])
+    board, (_, opponents) = case.teams(owner, [[owner, speaker], [opponent]], fixed=True)
+    board = case.move(owner, board, "addPlayer", teamId=opponents, value="Compagno senza telefono")
     options = dict(rounds=2, generate=True, profile=PROFILE,
                    sources={"words": dict(mode="deck", decks=["Strumenti"])},
-                   board=dict(weights={"words": 1}, interval=2, countdown=1, wordPasses=3))
+                   startCountdown=1, trials={"words": dict(seconds=60, responseSeconds=10, points=1, passes=3)},
+                   board=dict(weights={"words": 1}, interval=2, countdown=1, wordPasses=3, confirmation="executor"))
     case.move(owner, board, "board", status=400, **options)
     revision = next(b["revision"] for b in archive()["batches"] if b["id"] == batch)
     submit("/batch/" + batch + "/approve-rest", {"revision": revision})
@@ -79,7 +81,7 @@ def exercise(case):
     manual = expect(owner.request("POST", "/api/cards", dict(
         game="words", prompt="Pantografo", answer="Pantografo",
         forbidden=["treno", "elettricità", "filo", "corrente", "tetto"])))
-    room, _ = case.teams(owner, [[owner, speaker], [opponent]])
+    room, _ = case.teams(owner, [[owner, speaker], [opponent]], fixed=True)
     view = case.start(owner, room, "words", cardId=manual["id"], passes=10)
     view = case.begin_team(speaker, view, owner)
     case.assertEqual(view["generationResult"]["source"], "manual")
@@ -114,13 +116,14 @@ def exercise(case):
         return current if current["phase"] == expected else None
 
     ready = wait(lambda: phase("boardReady"))
-    for user in (owner, opponent):
-        ready = case.move(user, ready, "confirmReady")
-    waiting = wait(lambda: phase("teamReady"))
-    case.assertNotIn("beginTeam", waiting["actions"])
+    case.assertNotIn("beginTeam", ready["actions"])
+    case.assertNotIn("confirmReady", ready["actions"])
     case.assertIsNone(case.room_view(opponent, board["id"])["card"])
-    case.move(owner, waiting, "beginTeam", status=403, window=waiting["window"])
-    playing = case.begin_team(speaker, waiting, owner)
+    case.move(owner, ready, "beginTeam", status=403, window=ready["window"])
+    countdown = case.move(speaker, ready, "beginTeam", window=ready["window"])
+    case.assertEqual(countdown["phase"], "countdown")
+    case.assertIsNone(countdown["card"])
+    playing = wait(lambda: phase("playing"))
     case.assertEqual(playing["generationResult"]["source"], "archive")
     case.assertFalse(playing["generationResult"]["requestedAI"])
     case.assertIn(case.room_view(speaker, board["id"])["card"]["answer"], SUBJECTS)

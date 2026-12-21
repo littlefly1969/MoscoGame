@@ -87,7 +87,10 @@ public sealed partial class Rooms
     {
         var v = Engine.View(m,team.OfficialId,now);
         var won = v.AnswerTeamId == team.Id && v.Phase is "musicPause" or "answering" or "verdict";
-        var mode = v.Actions.Contains("buzz") ? "buzz" : v.Actions.Contains("submit") || v.Actions.Contains("answered")
+        // The performer can use a personal phone. The team device still shows
+        // the countdown even when its captain has no action on the card.
+        var oralTimer = v.Phase=="playing" && v.CurrentTeamId==team.Id && v.Game is "draw" or "mime" or "lips" or "words";
+        var mode = v.Actions.Contains("buzz") ? "buzz" : v.Actions.Contains("submit") || oralTimer
             ? v.Phase=="answering" ? "response" : "timer" : "idle";
         var remaining = v.Phase=="answering" ? v.ResponseRemainingMs : v.RemainingMs;
         var window = binding == "" ? m.Window : Identity.Hash(binding + ":" + m.Window)[..32];

@@ -36,9 +36,9 @@ public sealed partial class Rooms
         var board=m.Board;
         var listen=game=="music";
         var audio=board==null ? (listen ? 1 : 0) :
-            board.SongArchive ? board.Schedule.Skip(m.Turn).Count(g=>g=="music") : 0;
+            board.SongArchive ? RequiredSlots(m).Count(g=>g=="music") : 0;
         var clues=board==null ? (listen ? 0 : 1) :
-            board.Schedule.Skip(m.Turn).Count(g=>g=="songClues" || board.SongClues && g=="person");
+            RequiredSlots(m).Count(g=>g=="songClues" || board.SongClues && g=="person");
         if(audio+clues==0) return null;
         if(audio>0 && (game=="" || listen))
         {

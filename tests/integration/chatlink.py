@@ -297,7 +297,7 @@ def run(case):
         # An obsolete live generation switch must not substitute a card from the archive.
         case.import_cards(owner, *FIXTURE_WORDS)
         speaker = case.register()
-        words, _ = case.teams(owner, [[owner, speaker], [other]])
+        words, _ = case.teams(owner, [[owner, speaker], [other]], fixed=True)
         case.move(owner, words, "start", game="words", memberId=speaker.identity["id"], status=400,
                   generate=True, provider="chatgpt", profile=PROFILE)
         case.assertIsNone(connector.poll())

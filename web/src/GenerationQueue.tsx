@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, CirclePlus, Copy, ListOrdered, Pause, Pencil, Play, RefreshCw, Trash2 } from 'lucide-react';
 import { api, message, type Game } from './api';
 import { BatchForm, levels, pending, states, type BatchKind, type BatchOptions, type BatchState } from './BatchForm';
+import { ApproveReady } from './ApproveReady';
 import { GameOptions } from './GameOptions';
 import { Loading, Notice } from './ui';
 import { games } from './visuals';
@@ -58,13 +59,14 @@ const date=(value:string)=>new Date(value).toLocaleString('it-IT',{dateStyle:'sh
 const reviewLink=(job:Job,card?:string)=>(job.kind==='people'?'/archivi?view=people':'/archivi/'+gameFor(job.kind)+'?view=review')+'&batch='+encodeURIComponent(job.id)
   +(card?'&card='+encodeURIComponent(card):'');
 
-function Approval({jobs,initial,refresh}:{jobs:Job[]; initial?:string; refresh:()=>void}) {
+function Approval({jobs,initial,refresh,busy,setBusy}:{
+  jobs:Job[]; initial?:string; refresh:()=>void; busy:boolean; setBusy:(value:boolean)=>void;
+}) {
   const path=root+'/'+encodeURIComponent(jobs[0].wave)+'/review';
   const [data,setData]=useState<Review>();
   const [batch,setBatch]=useState(initial??'');
   const [mode,setMode]=useState<Mode>();
   const [revision,reload]=useState(0);
-  const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
   useEffect(()=>{
@@ -161,6 +163,8 @@ function Approval({jobs,initial,refresh}:{jobs:Job[]; initial?:string; refresh:(
 export function GenerationQueue({initialBatch,generate}:{initialBatch:string;generate:(game:Game)=>void}) {
   const [queue,setQueue]=useState<Queue>();
   const [game,setGame]=useState<Game>('quiz');
+  const [approvedVersion,setApprovedVersion]=useState(0);
+  const [showOptions,setShowOptions]=useState(false);
   const [wave,setWave]=useState('');
   const [edit,setEdit]=useState<Job>();
   const [busy,setBusy]=useState(false);
@@ -292,7 +296,6 @@ export function GenerationQueue({initialBatch,generate}:{initialBatch:string;gen
             <span><b>{active.filter(job=>job.state==='paused').length}</b> in pausa</span>
           </div>
           <progress aria-label="Avanzamento coda" max={target} value={produced}/>
-          <p className="hint">Al termine di tutti i lotti potrai scegliere l’approvazione manuale, automatica o selettiva.</p>
         </>}
         {queue.reason && <p role="status">{queue.reason}</p>}
         {active.some(job=>job.state==='paused') && <p className="hint">I lotti sospesi singolarmente si riavviano con «Riprendi lotto».</p>}
@@ -304,6 +307,8 @@ export function GenerationQueue({initialBatch,generate}:{initialBatch:string;gen
             onClick={()=>void act('cancel')}>Ferma tutta la coda</button>}
         </div>}
       </div>
+      <ApproveReady busy={busy} setBusy={setBusy} version={jobs.map(j=>j.id+'.'+j.revision+'.'+j.produced+'.'+j.approved).join('/')}
+        refresh={()=>{setApprovedVersion(n=>n+1);refresh();}}/>
       {current.map(card)}
       {finished.length>0 && <>
         <h3>Cronologia</h3>
@@ -312,7 +317,11 @@ export function GenerationQueue({initialBatch,generate}:{initialBatch:string;gen
             {i+1} · {date(first.created)} · {name(first)} · {topic(first)}
           </option>)}
         </select></label>
-        <Approval key={selected} jobs={finished} initial={finished.find(job=>job.id===initialBatch)?.id} refresh={refresh}/>
+        <details className="queue-options" onToggle={event=>setShowOptions(event.currentTarget.open)}>
+          <summary>Opzioni di approvazione e segnalazioni</summary>
+          {showOptions && <Approval key={selected+approvedVersion} jobs={finished} initial={finished.find(job=>job.id===initialBatch)?.id}
+            busy={busy} setBusy={setBusy} refresh={refresh}/>}
+        </details>
         {finished.map(card)}
       </>}
       <a className="inline-link" href="/archivi?view=ai">Diagnostica ChatGPT</a>

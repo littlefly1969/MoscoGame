@@ -11,13 +11,13 @@ export const initialPolicies: GamePolicies = {
 export function defaultsFor(id:Game):TrialRule {
   return {seconds:games[id].seconds,responseSeconds:games[id].response,
     points:id==='words'?1:id==='person'||id==='songClues'?5:3,
-    otherPoints:2,passes:3,violation:1,confirm:true,opponents:true,declining:true,
-    partialCredit:false,spoken:false,paper:id==='draw'?'paper':'choose',pace:id==='sketch'?125:100,sequential:false,phones:true};
+    otherPoints:2,passes:3,violation:1,confirm:true,opponents:true,allOpponents:false,declining:true,
+    partialCredit:false,spoken:id==='lips'||id==='mime',paper:id==='draw'?'paper':'choose',pace:id==='sketch'?125:100,sequential:false,phones:true};
 }
 
-export function TrialEditor({id,rule:r,change,policies,update,reset}:{
+export function TrialEditor({id,rule:r,change,policies,update}:{
   id:Game; rule:TrialRule; change:(value:TrialRule)=>void; policies:GamePolicies;
-  update:(value:GamePolicies)=>void; reset:()=>void;
+  update:(value:GamePolicies)=>void;
 }) {
   const buzz=games[id].public && id!=='order';
   const hints=id==='person'||id==='songClues';
@@ -27,7 +27,7 @@ export function TrialEditor({id,rule:r,change,policies,update,reset}:{
   const number=(label:string,key:'seconds'|'responseSeconds'|'points'|'otherPoints'|'violation',min:number,max:number)=>
     <label>{label}<input type="number" min={min} max={max} required value={Number.isFinite(r[key])?r[key]:''}
       onChange={e=>change({...r,[key]:e.target.valueAsNumber})}/></label>;
-  const toggle=(label:string,key:'confirm'|'opponents'|'declining'|'partialCredit'|'spoken'|'sequential'|'phones')=>
+  const toggle=(label:string,key:'confirm'|'declining'|'partialCredit'|'sequential'|'phones')=>
     <label className="check-label"><input type="checkbox" checked={r[key]}
       onChange={e=>change({...r,[key]:e.target.checked})}/>{label}</label>;
   return <div className="stack">
@@ -43,16 +43,21 @@ export function TrialEditor({id,rule:r,change,policies,update,reset}:{
           {[100,125,150,200].map(n=><option key={n} value={n}>{n/100}×</option>)}</select></label>}
     </div>
     {id==='guillotine' && toggle('Mostra i cinque indizi uno alla volta','sequential')}
-    {(id==='lips'||id==='mime') && toggle('Risposta a voce con pulsante «Risposto»','spoken')}
     {!games[id].public && <>
       {toggle('Richiedi conferma avversaria','confirm')}
       <p className="hint">{r.confirm
         ? 'Basta la conferma di una sola squadra avversaria per assegnare i punti.'
-        : id==='words' || id==='draw' || r.spoken
-          ? 'La squadra di turno si assegna i punti da sola. Basta premere «'+(id==='words'?'Superata':'Risposto')+'» senza attendere gli avversari.'
-          : 'Il gioco verifica la risposta scritta e assegna i punti senza chiedere conferma agli avversari.'}</p>
+        : 'La squadra di turno si assegna i punti da sola premendo «Indovinato».'}</p>
     </>}
-    {id==='words' && toggle('Mostra la carta agli avversari. I compagni non vedono la soluzione.','opponents')}
+    {id==='words' && <label>Chi vede la carta durante la prova
+      <select value={!r.opponents?'none':r.allOpponents?'all':'captains'}
+        onChange={event=>change({...r,opponents:event.target.value!=='none',allOpponents:event.target.value==='all'})}>
+        <option value="captains">Solo capisquadra avversari</option>
+        <option value="none">Nessun avversario</option>
+        <option value="all">Tutti gli avversari</option>
+      </select>
+      <small className="hint">Chi descrive vede sempre la carta. I suoi compagni vedono solo il tempo.</small>
+    </label>}
     {buzz && id!=='music' && toggle('Mostra la prova anche sui telefoni dei giocatori','phones')}
     {hints && toggle('Riduci il punteggio di un punto per indizio, fino a 1','declining')}
     {id==='order' && toggle('Assegna punti in proporzione alle posizioni corrette, arrotondando per difetto','partialCredit')}
@@ -72,6 +77,5 @@ export function TrialEditor({id,rule:r,change,policies,update,reset}:{
       <p className="hint">{morph?'Finale aggiunto alla trasformazione · totale '+(r.seconds+policy.finalSeconds)+' s':
         'Finale incluso nella durata · '+Math.min(policy.finalSeconds,r.seconds)+' s'}</p>
     </>}
-    <button type="button" className="button button-outline button-small" onClick={reset}>Ripristina valori predefiniti</button>
   </div>;
 }

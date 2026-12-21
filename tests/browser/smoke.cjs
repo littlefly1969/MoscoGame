@@ -1,3 +1,4 @@
+const {configureGame} = require('./game-settings.cjs');
 // Runs only on the local, disposable HTTPS instance created by scripts/test-api.sh.
 const { chromium } = require('playwright');
 const { randomUUID } = require('node:crypto');
@@ -162,6 +163,12 @@ async function smoke() {
       await host.getByLabel('Oppure incolla una carta').waitFor();
       await button(host,'Torna alle partite');
     }
+    await configureGame(host,{edit:async choose=>{
+      await choose('person');
+      await host.getByLabel('Risposta (s)').fill('2');
+      await choose('discover');
+      await host.getByLabel('Durata (s)').fill('24');
+    }});
     await host.getByLabel('Nome della partita').fill('Sabato tra amici');
     await importDeck(host,'Sabato',[
       ...quiz,
@@ -218,6 +225,7 @@ async function smoke() {
     await host.getByLabel('Modalità di gioco').selectOption('manual');
     await host.getByLabel('Giri',{exact:true}).fill('4');
     await button(host,'Avvia la partita');
+    await button(host,'Avvia prova');
     await phone.locator('.buzzer').waitFor();
     const prompt = await tv.locator('.quiz-question').innerText();
     const initial = quiz.find(c=>c.prompt===prompt);
@@ -237,6 +245,7 @@ async function smoke() {
       // from the same deck. The guest now earns three points instead of two.
       assert.equal(await phone.getByRole('button',{name:'Ripeti prova',exact:true}).count(),0);
       await button(host,'Ripeti prova');
+      await button(phone,'Avvia prova');
       const next = quiz.find(c=>c.prompt!==prompt);
       await tv.getByText(next.prompt,{exact:true}).waitFor();
       await button(phone,'Prenota');
@@ -248,6 +257,7 @@ async function smoke() {
       await tv.locator('.score-num').filter({hasText:/^5$/}).waitFor();
       await host.getByRole('radio',{name:'Metti in ordine',exact:true}).check();
       await button(host,'Avvia la prova');
+      await button(host,'Avvia prova');
       await phone.getByRole('heading',{name:'Il tuo ordine'}).waitFor();
       await tv.getByRole('list',{name:'Elementi da ordinare'}).waitFor();
       await check(phone,'order-phone'); await check(tv,'order-tv');
@@ -259,13 +269,14 @@ async function smoke() {
       await tv.getByRole('region',{name:'Risultati delle squadre'}).waitFor();
       await host.getByRole('radio',{name:'Ghigliottina',exact:true}).check();
       await button(host,'Avvia la prova');
+      await button(phone,'Avvia prova');
       await tv.getByRole('list',{name:'Indizi visibili'}).waitFor();
       await check(tv,'ghigliottina-tv');
       await button(phone,'Prenota');
       await submitCorrect(phone,'Bianco');
       await host.getByRole('radio',{name:'Indovina chi sono',exact:true}).check();
-      await host.getByLabel('Risposta (s)').fill('2');
       await button(host,'Avvia la prova');
+      await button(host,'Avvia prova');
       await button(phone,'Prenota');
       await phone.getByLabel('Soluzione').waitFor();
       await tv.locator('.answer-outcome').getByText('Tempo di risposta scaduto',{exact:true}).waitFor();
@@ -274,8 +285,8 @@ async function smoke() {
       await submitCorrect(host,'Curie');
     }
     await host.getByRole('radio',{name:'Scova la parola',exact:true}).check();
-    await host.getByLabel('Durata (s)').fill('24');
     await button(host,'Avvia la prova');
+    await button(phone,'Avvia prova');
     await tv.locator('.word-board .letter').first().waitFor();
     await check(tv,'discover-tv');
     await check(phone,'discover-phone');

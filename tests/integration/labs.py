@@ -156,6 +156,7 @@ def check_labs(case):
     expect(owner.request("DELETE", f"/api/rooms/{new_lab['id']}?revision={new_lab['revision']}"), 204, json_body=False)
 
     # One physical cookie, four distinct participants and a read-only TV.
+    room = case.move(owner, case.room_view(owner, room_id), "turnMode", value="auto")
     room = case.start(owner, room, "lips")
     actor = next(p for p in players.values() if p["id"] == room["executorId"])
     guesser = next(p for p in players.values() if p["official"] and p["teamId"] == actor["teamId"])
@@ -194,12 +195,15 @@ def check_labs(case):
     case.assertTrue(all(s["online"] for s in restored["seats"]))
     recovered = view(guesser)
     case.assertEqual(recovered["viewerId"], guesser["id"])
-    verdict = move(guesser, recovered, "submit", value=secret)
-    case.assertEqual(verdict["viewerId"], guesser["id"])
-    case.assertTrue(verdict["answerMatches"])
-    move(judge, recovered, "propose", 409, value="correct")
-    proposed = move(judge, verdict, "propose", value="correct")
-    closed = move(guesser, proposed, "accept")
+    move(guesser, recovered, "submit", 403, value=secret)
+    verdict = move(actor, recovered, "answered", window=recovered["window"])
+    case.assertEqual(verdict["viewerId"], actor["id"])
+    case.assertEqual(verdict["phase"], "verdict")
+    case.assertIsNone(verdict["answerMatches"])
+    move(judge, recovered, "accept", 409, window=recovered["window"])
+    for seat in seats:
+        case.assertEqual(view(seat)["card"]["answer"], secret if seat in (actor, judge) else "")
+    closed = move(judge, verdict, "accept", window=verdict["window"])
     case.assertEqual(team_by_id(closed, guesser["teamId"])["score"], 3)
     for tv in tvs:
         case.assertEqual(view(tv)["card"]["answer"], secret)

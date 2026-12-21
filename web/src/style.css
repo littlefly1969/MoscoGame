@@ -412,6 +412,19 @@ details > summary::marker { color: var(--lilac); }
 .team-members > li { overflow-wrap: anywhere; min-width: 0; }
 .team-members > li:has(.member-offline) { border-radius: .6rem; padding-left: .5rem; background: var(--surface-raised); }
 .team-members > li > .member-offline { color: var(--lilac); padding-right: .4rem; }
+.team-members > li > .member-absent { color: var(--coral); font-weight: 700; }
+.roster-panel .team-members { margin-left: 0; }
+.roster-status {
+  background: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: .55rem;
+  font-weight: 650;
+  min-height: 2.5rem;
+  padding: .35rem .55rem;
+  color: var(--cream);
+}
+.roster-status:hover { border-color: var(--lemon); }
+.team-members > li:has(.roster-status) { padding: .2rem .4rem; background: var(--surface-raised); border-radius: .65rem; }
 .remove-player {
   display: inline-flex;
   align-items: center;
@@ -538,7 +551,7 @@ details > summary::marker { color: var(--lilac); }
 }
 .empty-stage svg { color: var(--stage-accent); }
 .hidden-word { display: flex; align-items: center; flex-wrap: wrap; gap: .7rem; }
-.hidden-word strong, .revealed-word { color: var(--stage-accent); font: 800 1.55rem/1.1 var(--display); overflow-wrap: anywhere; }
+.hidden-word strong { color: var(--stage-accent); font: 800 1.55rem/1.1 var(--display); overflow-wrap: anywhere; }
 .word-clock { display: grid; place-items: center; min-height: min(60dvh, 30rem); }
 .word-clock .timer { text-align: center; gap: .55rem; }
 .word-clock .timer > span { font-size: 1.15rem; }
@@ -586,8 +599,6 @@ details > summary::marker { color: var(--lilac); }
 }
 .buzzer:not(:disabled):hover { background: #ecffa0; }
 .buzzer:disabled { background: #3a304a; color: #e0d3eb; box-shadow: none; opacity: .8; }
-.proposal { border-radius: .75rem; padding: .8rem .95rem; background: #30273e; border: 1px solid var(--line); }
-.proposal p { margin-top: .3rem; color: var(--muted); }
 .vote-threshold { font-weight: 800; color: var(--lilac); }
 .vote-list { display: flex; flex-wrap: wrap; gap: .4rem; }
 .vote-list li { display: flex; align-items: center; gap: .4rem; border: 1px solid var(--line); background: #1b162b; padding: .35rem .5rem; border-radius: .6rem; font-size: .85rem; min-width: 0; }
@@ -597,23 +608,6 @@ details > summary::marker { color: var(--lilac); }
 .vote-list .vote-yes span { color: var(--mint); }
 .vote-list .vote-no span { color: var(--coral); }
 .suspended-sheet > svg { color: var(--lilac); }
-.winner-stage {
-  display: grid;
-  justify-items: center;
-  align-content: center;
-  gap: .55rem;
-  min-height: 18rem;
-  padding: clamp(1.45rem, 7vw, 4rem);
-  background: var(--lemon);
-  border-radius: 1.15rem;
-  color: var(--ink);
-  text-align: center;
-  background-image: radial-gradient(circle at 1px 1px, #a5b749 1px, transparent 0);
-  background-size: 19px 19px;
-}
-.winner-stage h2 { font-size: clamp(2rem, 5vw, 3.6rem); }
-.winner-stage p { font: 830 clamp(1.5rem, 4vw, 2.95rem)/1.05 var(--display); }
-
 .tv-shell {
   --tv-unit: 1vh;
   min-height: 100vh;
@@ -797,6 +791,3 @@ details > summary::marker { color: var(--lilac); }
 .resource-menu-review .button { justify-content: flex-start; text-align: left; }
 .resource-panel-review { min-width: 0; }
 @media (max-width: 680px) { .resource-layout-review { grid-template-columns: 1fr; } .resource-menu-review { flex-direction: row; flex-wrap: wrap; } }
-
-.team-start .handoff-check { display:flex; align-items:center; gap:.75rem; text-align:left; max-width:30rem; cursor:pointer; padding:.75rem; }
-.team-start .handoff-check input { flex:none; width:1.35rem; height:1.35rem; min-height:0; accent-color:var(--mint); }

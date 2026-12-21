@@ -13,7 +13,7 @@ Tutte le squadre guardano la matita sullo schermo e si prenotano per rispondere.
 
 ## Approvazione e controllo dei disegni
 
-Al termine dell’intera coda scegli l’[approvazione manuale, automatica o selettiva](../README.md#approvazione-a-fine-coda). I disegni modificati in bozza, ritirati, rigenerati o appartenenti a lotti fermati richiedono un controllo individuale. Puoi usare **Mostra tutte le bozze** per rimuovere i filtri di lotto e ricerca.
+Puoi approvare i disegni idonei già pronti con [Approva tutte](../README.md#approvazione-rapida). Al termine dell’intera coda puoi anche scegliere l’[approvazione manuale, automatica o selettiva](../README.md#approvazione-a-fine-coda). I disegni modificati in bozza, ritirati, rigenerati o appartenenti a lotti fermati richiedono un controllo individuale. Puoi usare **Mostra tutte le bozze** per rimuovere i filtri di lotto e ricerca.
 
 Durante la generazione il connettore verifica i tratti e comunica al revisore l’eventuale regola violata e il numero del tratto. Nella revisione ordinaria il modello può correggere il disegno. Connettore e server ricontrollano il risultato. Se il controllo fallisce, leggi il motivo accanto al lotto.
 

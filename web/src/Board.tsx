@@ -4,11 +4,11 @@ import { games } from './visuals';
 import { Notice } from './ui';
 
 export const defaults: BoardOptions = {
-  interval: 8, countdown: 3, confirmation: 'all', rotate: true, variety: true, wordPasses: 3,
+  interval: 8, countdown: 3, confirmation: 'executor', rotate: true, variety: true, wordPasses: 3,
   weights: { quiz: 20, words: 20, discover: 10, guillotine: 10, order: 10, person: 10, lips: 10 }
 };
 const gameIds = Object.keys(games) as Game[];
-type Preset = { name: string; board: BoardOptions; rounds: number };
+type Preset = { name: string; board: BoardOptions; rounds: number; scoreTarget?: number };
 const storage = 'mosco.board.v1';
 
 function saved(): Preset[] {
@@ -57,17 +57,53 @@ export function TeamInstructions({ room }: { room: RoomView }) {
     {central ? 'Nelle prove di squadra la carta arriva sul telefono di chi gioca. Se manca un telefono di squadra, la regia presta il suo.'
       : room.turnMode === 'team' ? 'Nelle prove di squadra passate il telefono ufficiale a chi esegue la prova.'
       : 'Chi esegue la prova usa il proprio telefono. Se gioca senza telefono, usa quello ufficiale della squadra.'}
-    {' '}Con «Avvia» si scopre la carta e parte il tempo. Tenete lo schermo nascosto a chi deve indovinare.
+    {' '}Chi gioca dà il via. La carta si scopre alla fine del conto alla rovescia. Tenete lo schermo nascosto a chi deve indovinare.
   </p>;
 }
 
-export function BoardEditor({ board, change, rounds, setRounds, room, musicAvailable, availability }: {
+const maxScoreTarget=2_147_483_647;
+type VictoryProps = {
+  rounds:number; setRounds:(value:number)=>void;
+  scoreTarget?:number; setScoreTarget:(value:number|undefined)=>void;
+};
+
+export function VictorySelector({rounds,setRounds,scoreTarget,setScoreTarget,automatic}:VictoryProps & {automatic:boolean}) {
+  const race=scoreTarget!==undefined;
+  return <>
+    <div className="start-settings">
+      <label>Come si vince
+        <select value={race?'points':'rounds'} onChange={event=>setScoreTarget(event.target.value==='points'?20:undefined)}>
+          <option value="rounds">A giri</option>
+          <option value="points">A punti</option>
+        </select>
+      </label>
+      {race ? <label>Punti da raggiungere
+        <input type="number" min={1} max={maxScoreTarget} required value={scoreTarget || ''}
+          onChange={e=>setScoreTarget(Number(e.target.value))}/>
+      </label> : <label>{automatic?'Giri per squadra':'Giri'}
+        <input type="number" min={1} max={20} required value={rounds || ''}
+          onChange={e=>setRounds(Number(e.target.value))}/>
+      </label>}
+    </div>
+    {race && <p className="hint">Il traguardo si verifica a fine prova. Vince chi ha più punti e raggiunge o supera la soglia. A parità si vince insieme.</p>}
+  </>;
+}
+
+export function matchProgress(room:RoomView) {
+  if(room.scoreTarget) return 'Traguardo '+room.scoreTarget+' pt';
+  const round=room.board && isPreparing(room) ? Math.floor(room.turn/room.teams.length)+1 : room.round||1;
+  return 'Giro '+round+'/'+room.rounds;
+}
+
+export function BoardEditor({ board, change, rounds, setRounds, scoreTarget, setScoreTarget, room, musicAvailable, availability }: VictoryProps & {
   musicAvailable: boolean; availability:GameAvailability;
-  board: BoardOptions; change: (value: BoardOptions) => void; rounds: number; setRounds: (value: number) => void; room: RoomView;
+  board: BoardOptions; change: (value: BoardOptions) => void; room: RoomView;
 }) {
   const [presets, setPresets] = useState(saved);
   const [name, setName] = useState('');
   const [notice, setNotice] = useState('');
+  const goal=scoreTarget ?? rounds;
+  const invalidGoal=!Number.isInteger(goal) || goal<1 || goal>(scoreTarget===undefined ? 20 : maxScoreTarget);
   const active = gameIds.filter(k => board.weights[k]);
   const total = active.reduce((sum,k) => sum + board.weights[k]!, 0);
   const weight = (id: Game, n: number) => {
@@ -84,29 +120,13 @@ export function BoardEditor({ board, change, rounds, setRounds, room, musicAvail
       setNotice('Modelli aggiornati su questo dispositivo.');
     } catch { setNotice('Memoria locale non disponibile. Puoi comunque avviare la partita.'); }
   };
-  const uneven = room.teams.length < 2 || room.teams.some(t => room.members.filter(p => p.teamId === t.id).length < 2);
-  const eligible = gameIds.filter(id => (!['mime','draw'].includes(id)||!uneven) && (id!=='music'||musicAvailable));
+  const uneven = room.turnMode === 'auto' && room.teams.some(t => room.members.filter(p => p.teamId === t.id && !p.absent).length < 2);
+  const eligible = gameIds.filter(id => (games[id].public || !uneven) && (id!=='music'||musicAvailable));
   return <div className="stack board-editor">
-    <div className="start-settings">
-      <label>Giri per squadra<input type="number" min={1} max={20} required value={rounds || ''}
-        onChange={e => setRounds(Number(e.target.value))} /></label>
-      <label>Intervallo (s)<input type="number" min={2} max={60} required value={board.interval || ''}
-        onChange={e => change({...board,interval:Number(e.target.value)})} /></label>
-      <label>Conto alla rovescia (s)<input type="number" min={1} max={10} required value={board.countdown || ''}
-        onChange={e => change({...board,countdown:Number(e.target.value)})} /></label>
-    </div>
-    <label>Conferma disponibilità
-      <select value={board.confirmation} onChange={e=>change({...board,confirmation:e.target.value as BoardOptions['confirmation']})}>
-        <option value="all">Tutte le squadre</option><option value="executor">Solo la squadra di turno</option>
-        <option value="auto">Automatica dopo la preparazione</option>
-      </select>
-    </label>
-    <label className="check-label"><input type="checkbox" checked={board.variety}
-      onChange={e => change({...board,variety:e.target.checked})} />Evita prove consecutive uguali quando possibile</label>
     <h3>Composizione del tabellone</h3>
     {active.some(id=>!games[id].public) && <TeamInstructions room={room}/>}
-    <h3>{gameIds.length} giochi · {active.length} selezionati · {rounds * room.teams.length} turni</h3>
-    <p className="hint">Scegli le prove e regola la frequenza con i cursori. Nei tabelloni brevi alcune prove potrebbero non uscire.</p>
+    <h3>{gameIds.length} giochi · {active.length} selezionati · {scoreTarget===undefined ? rounds * room.teams.length+' turni' : 'Traguardo '+(scoreTarget || '…')+' pt'}</h3>
+    <p className="hint">Scegli le prove e regola la frequenza con i cursori. {scoreTarget===undefined ? 'Nei tabelloni brevi alcune prove potrebbero non uscire.' : 'Il numero di turni dipende dai risultati. Prepara carte in abbondanza per ogni prova.'}</p>
     <div className="button-row">
       <button type="button" className="button button-outline button-small" onClick={() =>
         change({...board,weights:Object.fromEntries(eligible.map(k=>[k,board.weights[k]??10]))})}>Seleziona tutte</button>
@@ -114,9 +134,9 @@ export function BoardEditor({ board, change, rounds, setRounds, room, musicAvail
         change({...board,weights:Object.fromEntries(active.map(k => [k,10]))})}>Pesi uguali</button>
       <button type="button" className="button button-plain button-small" onClick={() => change({...board,weights:{}})}>Deseleziona tutte</button>
     </div>
-    {((uneven && (!board.weights.mime || !board.weights.draw)) || (!musicAvailable && !board.weights.music)) && <p className="hint">
+    {(uneven || (!musicAvailable && !board.weights.music)) && <p className="hint">
       «Seleziona tutte» lascia fuori le prove senza requisiti.
-      {uneven && (!board.weights.mime || !board.weights.draw) && ' Per Mimo e Disegno servono almeno due persone in ogni squadra, anche senza telefono.'}
+      {uneven && ' Per le prove di squadra servono due persone presenti per squadra, anche senza telefono.'}
       {!musicAvailable && !board.weights.music && <> Per Indovina la canzone serve un telecomando Echo libero e online.</>}
     </p>}
     <div className="weight-list">{gameIds.map(id => {
@@ -129,23 +149,23 @@ export function BoardEditor({ board, change, rounds, setRounds, room, musicAvail
       </div>;
     })}</div>
     {!active.length && <Notice error>Seleziona almeno una prova.</Notice>}
-    {(board.weights.mime || board.weights.draw) && uneven && <Notice error>Mimo e Disegno richiedono almeno due giocatori per squadra. Contano anche i giocatori senza telefono.</Notice>}
+    {active.some(id=>!games[id].public) && uneven && <Notice error>Con formazione definita, aggiungi almeno due persone presenti per squadra oppure deseleziona le prove di squadra.</Notice>}
     <details><summary>Modelli su questo dispositivo</summary>
-      <p className="hint">Il modello salva giri, frequenze e regole del tabellone. Scegli i mazzi e le istruzioni AI per ogni partita.</p>
+      <p className="hint">Il modello salva la modalità di vittoria e le frequenze delle prove. Scegli i mazzi e le istruzioni AI per ogni partita.</p>
       {presets.map(p => <div key={p.name} className="button-row">
-        <button type="button" className="button button-outline" onClick={() => {change(p.board); setRounds(p.rounds);}}>{p.name}</button>
+        <button type="button" className="button button-outline" onClick={() => {change({...board,weights:p.board.weights}); setRounds(p.rounds); setScoreTarget(p.scoreTarget);}}>{p.name}</button>
         <button type="button" className="button button-plain" onClick={() => save(presets.filter(v=>v.name!==p.name))}>Rimuovi</button>
       </div>)}
       <label>Nome del modello<input maxLength={40} value={name} onChange={e=>setName(e.target.value)} /></label>
-      <button type="button" className="button button-outline" disabled={!name.trim() || !active.length || rounds<1 || rounds>20}
-        onClick={()=>save([...presets.filter(v=>v.name!==name.trim()),{name:name.trim(),board,rounds}])}>Salva modello</button>
+      <button type="button" className="button button-outline" disabled={!name.trim() || !active.length || invalidGoal}
+        onClick={()=>save([...presets.filter(v=>v.name!==name.trim()),{name:name.trim(),board,rounds,scoreTarget}])}>Salva modello</button>
       <p className="hint" role="status">{notice}</p>
     </details>
   </div>;
 }
 
 export function isPreparing(room: RoomView) {
-  return ['preparing','boardReady','countdown','boardBlocked'].includes(room.phase);
+  return ['preparing','boardReady','countdown','boardBlocked','manualReady','manualCountdown'].includes(room.phase);
 }
 
 export function TurnScores({room}: {room:RoomView}) {
@@ -156,13 +176,39 @@ export function TurnScores({room}: {room:RoomView}) {
   })}</>;
 }
 
+export function ExecutorPicker({room,send,disabled}: {
+  room:RoomView; send?:(move:Move)=>Promise<boolean>; disabled?:boolean;
+}) {
+  if (!send || !room.actions.includes('changeExecutor')) return null;
+  return <label>Cambia esecutore
+    <select value={room.executorId} disabled={disabled} onChange={event=>void send({type:'changeExecutor',memberId:event.target.value})}>
+      {room.members.filter(p=>p.teamId===room.currentTeamId && !p.absent).map(p=>
+        <option key={p.id} value={p.id}>{p.name}{p.offline && ' · senza telefono'}</option>)}
+    </select>
+  </label>;
+}
+
 export function BoardStage({ room, syncedAt, live, send, disabled }: {
   room: RoomView; syncedAt: number; live: boolean; send?: (move: Move)=>Promise<boolean>; disabled?: boolean;
 }) {
   const {board: left} = useCountdown(room,syncedAt,live);
   const board = room.board;
-  if (!board) return null;
   const team = room.teams.find(t=>t.id===room.currentTeamId);
+  if (!board) {
+    if (!room.game || (room.phase!=='manualReady' && room.phase!=='manualCountdown')) return null;
+    const game=games[room.game];
+    const delegated=room.teamActions[room.currentTeamId]?.includes('confirmReady');
+    return <section className="round-stage board-stage" aria-live="polite">
+      <p>{matchProgress(room)}</p>
+      <strong>Tocca a {team?.name}</strong>
+      <game.Icon size={48} aria-hidden="true"/><h2>{game.title}</h2><p>{game.direction}</p>
+      {room.phase==='manualCountdown' ? <strong className="count-in" role="timer">{left || 'Via!'}</strong>
+        : send && (delegated || room.actions.includes('confirmReady'))
+          ? <button className="button button-primary" disabled={disabled} onClick={()=>void send({
+              type:'confirmReady', teamId:delegated ? room.currentTeamId : undefined})}>Avvia prova</button>
+          : <p>{room.controlMode==='organizer' ? 'In attesa della regia' : 'In attesa del caposquadra di '+team?.name}</p>}
+    </section>;
+  }
   const waiting = room.teams.filter(t => !board.readyTeamIds.includes(t.id) && (board.options.confirmation!=="executor" || t.id===room.currentTeamId));
   const person = room.members.find(p=>p.id===room.executorId);
   const central = room.controlMode === 'organizer';
@@ -174,7 +220,7 @@ export function BoardStage({ room, syncedAt, live, send, disabled }: {
   </div>;
   if (!isPreparing(room)) return null;
   return <section className="round-stage board-stage" aria-live="polite">
-    <p>Giro {Math.floor(room.turn/room.teams.length)+1} di {room.rounds}</p>
+    <p>{room.scoreTarget ? matchProgress(room) : 'Giro '+(Math.floor(room.turn/room.teams.length)+1)+' di '+room.rounds}</p>
     {board.notice && <Notice>{board.notice}</Notice>}
     {room.phase==='preparing' ? <h2>Preparazione della prova…</h2> : room.phase==='boardBlocked' ?
       room.actions.includes('retryBoard') && <button className="button button-primary" disabled={disabled}
@@ -183,16 +229,11 @@ export function BoardStage({ room, syncedAt, live, send, disabled }: {
       <game.Icon size={48} aria-hidden="true" /><h2>{game.title}</h2><p>{central && room.game === 'order' ? 'La regia inserisce un ordine per ogni squadra' : game.direction}</p>
       {room.turnMode !== 'team' && person && <p>Esecutore · {person.name}
         {room.controllerId===room.ownerId ? ' · telefono prestato dalla regia' : person.offline && (central ? ' · telefono di squadra' : ' · telefono ufficiale')}</p>}
-      {room.turnMode !== 'team' && room.actions.includes('changeExecutor') && <label>Cambia esecutore
-        <select value={room.executorId} disabled={disabled} onChange={event=>void send?.({type:'changeExecutor',memberId:event.target.value})}>
-          {room.members.filter(p=>p.teamId===room.currentTeamId && (central || p.id!==team?.officialId)).map(p=>
-            <option key={p.id} value={p.id}>{p.name}{p.offline && ' · senza telefono'}</option>)}
-        </select>
-      </label>}
+      <ExecutorPicker room={room} send={send} disabled={disabled}/>
       {room.phase==='countdown' ? <strong className="count-in" role="timer">{left || 'Via!'}</strong>
         : <>
           <p>Squadre pronte · {board.readyTeamIds.length}/{board.options.confirmation==="executor"?1:room.teams.length}</p>
-          <p>In attesa di {waiting.map(t => t.name).join(', ')}</p>
+          <p>In attesa di {waiting.map(t => t.id===room.currentTeamId && person ? person.name : t.name).join(', ')}</p>
           {!central && room.actions.includes('forceReady') && <details key={room.revision}>
             <summary>Telefono fuori uso?</summary>
             <p>La regia può far partire il conto alla rovescia senza l’OK di {waiting.map(t=>t.name).join(', ')}.
@@ -206,7 +247,7 @@ export function BoardStage({ room, syncedAt, live, send, disabled }: {
                 onClick={()=>void send?.({type:'confirmReady',teamId:t.id})}>Sono pronto · {t.name}</button>)}
           </div>}
           {!central && room.actions.includes('confirmReady') &&
-            <button className="button button-primary" disabled={disabled} onClick={()=>void send?.({type:'confirmReady'})}>Sono pronto</button>}
+            <button className="button button-primary" disabled={disabled} onClick={()=>void send?.({type:'confirmReady'})}>{room.teamId===room.currentTeamId && game.public ? 'Avvia prova' : 'Sono pronto'}</button>}
         </>}
     </>}
   </section>;
@@ -221,7 +262,7 @@ export function History({room}: {room: RoomView}) {
     turn.set(move.teamId,(turn.get(move.teamId) ?? 0)+move.amount);
     scores.set(move.turn,turn);
   }
-  return <details className="sheet"><summary>Tabellone · {history.length}/{room.rounds*room.teams.length}</summary>
+  return <details className="sheet"><summary>Tabellone · {room.scoreTarget ? matchProgress(room) : history.length+'/'+(room.rounds*room.teams.length)}</summary>
     {room.teams.map(t=><div key={t.id} className="board-track">
       <h3>{t.name}</h3>
       <ol>{history.filter(h=>h.teamId===t.id).map(h=><li key={h.turn}>
@@ -233,7 +274,7 @@ export function History({room}: {room: RoomView}) {
           const score=scores.get(h.turn)?.get(team.id);
           return score ? <div key={team.id}>{team.name} {score>0?'+':''}{score} pt</div> : null;
         })}
-      </li>)}{Array.from({length:room.rounds-history.filter(h=>h.teamId===t.id).length},(_,i)=>
+      </li>)}{!room.scoreTarget && Array.from({length:room.rounds-history.filter(h=>h.teamId===t.id).length},(_,i)=>
         <li key={'next'+i} aria-label="Prova da estrarre">?</li>)}</ol>
     </div>)}
   </details>;

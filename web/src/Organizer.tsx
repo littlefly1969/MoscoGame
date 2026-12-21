@@ -1,16 +1,16 @@
 import { ArrowRight, Clipboard, KeyRound, Plus, Settings2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, message, type Game, type Trials, type GenerationProfile, type Move, type RoomView, type Team, type VisibilityRule } from './api';
+import { api, message, type Game, type GenerationProfile, type Move, type RoomView, type Team } from './api';
 import { makeQr, Notice } from './ui';
 import { games } from './visuals';
 import { gameIds } from './GameOptions';
 import { guidanceIssue, RoundSourcesPanel, useRoundSources } from './RoundSources';
-import { TrialEditor, defaultsFor, initialPolicies } from './GamePolicies';
+import { defaultsFor, initialPolicies } from './GamePolicies';
 import { PortraitSource } from './PortraitSource';
 import { RoomScreens } from './Screens';
 import { family, GenerationPanel, useChatSettings } from './Generation';
 import { SketchSource, emptyFilter } from './Sketch';
-import { BoardEditor, defaults, GameChoice, TeamInstructions, type GameAvailability } from './Board';
+import { BoardEditor, defaults, GameChoice, TeamInstructions, VictorySelector, type GameAvailability } from './Board';
 
 type Controls = {
   room: RoomView;
@@ -72,17 +72,17 @@ export function AddPlayerForm({ team, send, disabled }: Omit<Controls, 'room'> &
 
 const modes = {
   controlMode: {
-    title: 'Chi gestisce le risposte?',
+    title: 'Gestione dei comandi',
     choices: [
-      ['officials','Telefoni ufficiali','Ogni squadra usa il proprio telefono ufficiale per confermare e rispondere.'],
-      ['organizer','Solo regia','La regia conferma e risponde per ogni squadra. Se manca un esecutore con telefono, la regia presta il proprio a chi gioca.']
+      ['officials','Telefoni ufficiali','Serve un telefono per squadra. Il primo a unirsi diventa caposquadra.'],
+      ['organizer','Solo regia','Basta il telefono della regia per gestire tutte le squadre.']
     ]
   },
   turnMode: {
-    title: 'Chi esegue le prove di squadra?',
+    title: 'Composizione delle squadre',
     choices: [
-      ['auto','Esecutore a rotazione','Il gioco indica a turno il nome di chi esegue la prova.'],
-      ['team','Solo squadra','Si vede la squadra di turno. Decidete voi chi esegue la prova.']
+      ['team','Squadre aperte','Create le squadre e scegliete a voce chi gioca a ogni turno. Si può partecipare senza registrarsi.'],
+      ['auto','Formazione definita','Inserite tutti i giocatori, anche senza telefono. Giocano a rotazione, capisquadra compresi.']
     ]
   }
 } as const;
@@ -102,19 +102,15 @@ export function LobbyMode({room, send, disabled, field}: Controls & {field:keyof
 
 function playHint(game: Game, central: boolean) {
   switch (game) {
-    case 'draw': return central
-      ? 'Si disegna su carta o sul telefono di un altro partecipante. La regia preme «Risposto» entro il tempo e registra il giudizio avversario. Basta la conferma di una sola squadra avversaria.'
-      : 'Si disegna su carta o sul telefono di un partecipante che non sia caposquadra. Il caposquadra preme «Risposto» entro il tempo. Basta un solo caposquadra avversario per confermare o rifiutare.';
-    case 'words': return central
-      ? 'La regia registra i salti, i successi e le segnalazioni. Se presta il telefono, chi descrive lo tiene fino a fine turno.'
-      : 'Chi descrive preme Superata o Salta. Gli avversari vedono la carta, salvo chi è in regia. Il loro telefono ufficiale conferma o segnala un errore.';
+    case 'draw':
+    case 'words':
+    case 'mime':
+    case 'lips': return central
+      ? 'Rispondete a voce. La regia registra le decisioni delle squadre.'
+      : 'Rispondete a voce. Chi esegue la prova preme «Indovinato» quando sente la risposta giusta.';
     case 'order': return central
       ? 'La regia inserisce un ordine per ogni squadra, senza prenotazione.'
       : 'Tutte le squadre rispondono in segreto dal telefono ufficiale, senza prenotarsi.';
-    case 'mime':
-    case 'lips': return central
-      ? 'La regia inserisce la risposta data dalla squadra.'
-      : 'La risposta della squadra si scrive sul telefono ufficiale.';
     default: return central
       ? 'La regia prenota la squadra più veloce e inserisce la sua risposta. Il gioco verifica la risposta e assegna i punti.'
       : 'La squadra più veloce risponde dal telefono ufficiale. Il gioco verifica la risposta e assegna i punti. Dopo un errore o a tempo di risposta scaduto, la prova riprende da sola.';
@@ -131,18 +127,20 @@ export function StartPanel({ room, send, disabled }: Controls) {
   const [executor, setExecutor] = useState('');
   const [manualId, setPlayerId] = useState('');
   const [automatic, setAutomatic] = useState(room.phase === 'lobby');
-  const [board, setBoard] = useState(defaults);
+  const [board, setBoard] = useState(() => ({...defaults,...room.boardSettings}));
   const music = automatic ? !!board.weights.music : game === 'music';
   const { remotes:players, status } = useRemotes();
   const free = players.filter(d => !remoteStatus(d));
   const [freeChoice,setFreeChoice] = useState(true);
   const [rounds, setRounds] = useState(3);
-  const [trials,setTrials]=useState<Trials>(room.trialSettings??{});
-  const rule=(id:Game)=>trials[id]??defaultsFor(id);
+  const [scoreTarget,setScoreTarget] = useState<number>();
+  const victory = { rounds, setRounds, scoreTarget, setScoreTarget };
+  const goal = scoreTarget===undefined ? {rounds} : {scoreTarget};
+  const rule=(id:Game)=>room.trialSettings?.[id]??defaultsFor(id);
   const {seconds,responseSeconds,passes}=rule(game);
 
-  const [policies, setPolicies] = useState(room.policies ?? initialPolicies);
-  const editor=useRoundSources(room, automatic, game, board, rounds);
+  const policies = room.policies ?? initialPolicies;
+  const editor=useRoundSources(room, automatic, game, board, scoreTarget===undefined ? rounds : 0);
   const uses=(id:Game)=>automatic ? !!board.weights[id] : game===id;
   const [sketchFilter,setSketchFilter]=useState(emptyFilter);
 
@@ -169,18 +167,18 @@ export function StartPanel({ room, send, disabled }: Controls) {
 
   const currentIndex = room.teams.findIndex(team => team.id === room.currentTeamId);
   const nextTeam = room.teams[(initial ? 0 : currentIndex + 1) % room.teams.length];
-  const nextMembers = room.members.filter(member => member.teamId === nextTeam?.id);
+  const executors = room.members.filter(member => member.teamId === nextTeam?.id && !member.absent);
   const central = room.controlMode === 'organizer';
-  const executors = nextMembers.filter(member => central || nextMembers.length === 1 || member.id !== nextTeam.officialId);
   const selectedExecutor = room.turnMode !== 'team' && executors.some(member => member.id === executor) ? executor : '';
+  const openTeams = room.turnMode === 'team';
   const ready = room.teams.length >= 2 && room.teams.every(team => central
-    ? room.members.some(member => member.teamId === team.id) : !!team.officialId);
+    ? openTeams || room.members.some(member => member.teamId === team.id && !member.absent) : !!team.officialId);
   const musicAvailable = free.length > 0;
-  const pairAvailable = automatic
-    ? room.teams.length>=2 && room.teams.every(t=>room.members.filter(p=>p.teamId===t.id).length>=2)
-    : nextMembers.length>=2;
+  const pairAvailable = openTeams || (automatic
+    ? room.teams.every(t=>room.members.filter(p=>p.teamId===t.id && !p.absent).length>=2)
+    : executors.length>=2);
   const availability:GameAvailability = id=>{
-    if((id==='mime'||id==='draw') && !pairAvailable) return {warning:true,text:automatic?'Servono due persone per squadra':'Servono due persone in turno'};
+    if(!games[id].public && !pairAvailable) return {warning:true,text:automatic?'Servono due persone per squadra':'Servono due persone in turno'};
     if(id==='music' && !musicAvailable) return {warning:true,text:status || 'Serve un telecomando Echo libero e online'};
     const {count,choice,loaded,quota}=editor.inspect(id);
     if(choice==='generate') return {text:'AI dinamica'};
@@ -201,7 +199,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
     return {text:count+' '+unit+' nel mazzo'};
   };
   const blocked = disabled || starting || !ready || !!guideError || editor.missing.length>0
-    || (automatic && !Object.keys(board.weights).length) || ((uses('mime')||uses('draw')) && !pairAvailable) || (generate && !profile.audience.trim())
+    || (automatic && !Object.keys(board.weights).length) || (!pairAvailable && gameIds.some(id=>!games[id].public && uses(id))) || (generate && !profile.audience.trim())
     || (music && !musicConsent) || (usesMorph && !archive.items);
 
 
@@ -222,8 +220,6 @@ export function StartPanel({ room, send, disabled }: Controls) {
       </label>}
       {initial && editor.inventory?.games.every(g=>g.decks.every(d=>!d.count)) &&
         <p className="hint">Nessuna carta disponibile. Importa un mazzo in «Carte e archivi» oppure collega ChatGPT e scegli «AI dinamica» per una prova compatibile.</p>}
-      {automatic && <h3>Impostazioni generali del tabellone</h3>}
-      {initial && <LobbyMode field="turnMode" room={room} send={send} disabled={disabled || starting}/>}
       <form className="stack" onSubmit={event => {
         event.preventDefault();
         if (blocked) return;
@@ -231,7 +227,7 @@ export function StartPanel({ room, send, disabled }: Controls) {
         const activeProfile = profile.audience.trim() ? profile : { ...profile, audience: (room.generationProfile ?? family).audience };
         void send(automatic ? {
           type:'board',trials:Object.fromEntries(editor.rows.map(({id})=>[id,rule(id)])),
-          board:{...board,wordPasses:rule('words').passes,sketchSeconds:rule('sketch').seconds,rotate:room.turnMode !== 'team'},rounds,sketchFilter:usesSketch?sketchFilter:undefined,policies,profile:activeProfile,sources:editor.sources,
+          board:{...board,wordPasses:rule('words').passes,sketchSeconds:rule('sketch').seconds,rotate:room.turnMode !== 'team'},...goal,sketchFilter:usesSketch?sketchFilter:undefined,policies,profile:activeProfile,sources:editor.sources,
           songClues, songArchive, labMusicConsent, musicConsent, echoSong, playerId: music ? playerId : undefined,
           ...(usesMorph ? archive.move : {})
         } : {
@@ -239,16 +235,17 @@ export function StartPanel({ room, send, disabled }: Controls) {
           profile: activeProfile, provider: generate ? 'chatgpt' : undefined,
           songClues, songArchive, labMusicConsent, echoSong, musicConsent: music ? musicConsent : undefined,
           type: 'start', game, trials:{[game]:rule(game)}, sketchFilter:usesSketch?sketchFilter:undefined, memberId: publicGame ? undefined : selectedExecutor || undefined, seconds, passes: game === 'words' ? passes : undefined,
-          responseSeconds: publicGame && !simultaneous ? responseSeconds : undefined, rounds: initial ? rounds : undefined,
+          responseSeconds: publicGame && !simultaneous ? responseSeconds : undefined, ...(initial ? goal : {}),
           policies, generate, sources:editor.sources, cardId:editor.cardId||undefined,
           ...(usesMorph ? archive.move : {}),
         }).finally(() => setStarting(false));
       }}>
         <fieldset className="stack" disabled={starting}>
+          {initial && <VictorySelector {...victory} automatic={automatic}/>}
           {automatic ? <BoardEditor board={board} musicAvailable={musicAvailable} availability={availability} change={next=>{
             if(next.weights.music!==board.weights.music) clearHistoryConsent();
             setBoard(next);
-          }} room={room} rounds={rounds} setRounds={setRounds} /> : <>
+          }} room={room} {...victory} /> : <>
           <fieldset className="game-select">
             <legend>Scegli una prova · {gameIds.length} giochi</legend>
             {gameIds.map(id=><GameChoice key={id} id={id} central={central} selected={id===game} availability={availability}
@@ -266,12 +263,11 @@ export function StartPanel({ room, send, disabled }: Controls) {
 
           </div>
           {!publicGame && <TeamInstructions room={room}/>}
-          {(game === 'draw' || game === 'mime') && !pairAvailable &&
-            <Notice error>Servono due persone nella squadra di turno. Contano anche i giocatori senza telefono.</Notice>}
-          <p className="hint">{publicGame ? playHint(game,central) : rule(game).spoken ? 'Rispondete a voce e premete «Risposto».' : game==='words'?'Descrivi la parola senza pronunciare i termini vietati.':game==='draw'?'Premi «Risposto» entro il tempo.':playHint(game,central)}</p>
+          {!publicGame && !pairAvailable &&
+            <Notice error>Servono due persone presenti nella squadra di turno. Contano anche i giocatori senza telefono.</Notice>}
+          <p className="hint">{playHint(game,central)}</p>
           <div className="start-settings">
 
-            {initial && <label>Giri<input type="number" min={1} max={20} value={rounds} onChange={event => setRounds(event.target.valueAsNumber)} required /></label>}
             {!publicGame && room.turnMode !== 'team' && <label>Esecutore<select value={selectedExecutor} onChange={event => setExecutor(event.target.value)}>
               <option value="">Automatico</option>
               {executors.map(member => <option key={member.id} value={member.id}>{member.name}{member.offline && ' · senza telefono'}</option>)}
@@ -279,30 +275,13 @@ export function StartPanel({ room, send, disabled }: Controls) {
           </div>
           </>}
           <RoundSourcesPanel editor={editor} automatic={automatic} onMusicChange={clearHistoryConsent}
-            summary={id=>{
-              const r=rule(id);
-              return [r.seconds+' s',games[id].public&&id!=='order'?r.responseSeconds+' s per rispondere':'',
-                id==='words'?r.passes+' salti':'','+'+r.points+' pt',id==='music'?players.find(p=>p.id===playerId)?.name:''].filter(Boolean).join(' · ');
-            }}
             render={id=><>
               {id==='morph' && <PortraitSource source={archive} quota={editor.inspect(id).quota} refresh={editor.refresh}/>}
               {id==='sketch' && <SketchSource value={sketchFilter} change={setSketchFilter} decks={editor.inspect(id).source.decks}/>}
               {id==='words' && <p className="hint">Prevedi più carte per turno, anche per i salti.</p>}
               {id==='person' && editor.choice(id)==='deck' && <p className="hint">Carte con cinque indizi e schede dei personaggi approvati.</p>}
               {id==='songClues' && <p className="hint">Cinque indizi senza audio. I brani già usati in ascolto sono esclusi.</p>}
-              <TrialEditor id={id} rule={rule(id)} change={value=>setTrials(old=>({...old,[id]:value}))}
-                policies={policies} update={setPolicies} reset={()=>{
-                  setTrials(old=>({...old,[id]:defaultsFor(id)}));
-                  const overrides={...policies.overrides};
-                  delete overrides[id];
-                  setPolicies({...policies,overrides});
-                  editor.reset(id);
-                  if(id==='morph') archive.setScope('all');
-                  if(id==='sketch') setSketchFilter(emptyFilter);
-                  if(id==='music'){setPlayerId('');setPlaybackAllowed(true);clearHistoryConsent();setFreeChoice(true);}
-                }}/>
               {id==='morph' && starting && <p role="status">Preparazione del Morphing in corso.</p>}
-              {room.actions.includes('visibility') && <VisibilityEditor game={id} room={room} send={send} disabled={disabled||starting}/>}
             </>}>
           {(songClues || songArchive) && <>
             <p className="hint">Il gioco sceglie una scheda approvata vicina alla difficoltà indicata, senza ripetere i brani.
@@ -334,16 +313,19 @@ export function StartPanel({ room, send, disabled }: Controls) {
             </label>}
           </>}
           </RoundSourcesPanel>
-          {generate && <>
+          {generate && <details className="party-guidance">
+            <summary>Profilo AI della partita</summary>
             <GenerationPanel game={editor.ai[0]} echoSong={echoSong && musicAI} profile={profile} change={setProfile}
               byGame={editor.ai.length>1 ? Object.fromEntries(editor.ai.map(id=>[id,settings?.instructions[id]])) : undefined}
               instructions={settings?.instructions[editor.ai[0]]} />
-          </>}
+          </details>}
 
           {guideError && <p className="source-warning" role="alert">{guideError}</p>}
           {editor.missing.length>0 && <p className="source-warning" role="status">Carte insufficienti per {editor.missing.join(', ')}.
             Cambia la selezione o aggiungi carte in <a target="_blank" rel="noopener noreferrer" href="/archivi">Carte e archivi ↗</a>.</p>}
-          {!ready && <p className="hint">Servono almeno due squadre, ciascuna con {central?'almeno un giocatore, anche senza telefono':'un telefono ufficiale'}.</p>}
+          {!ready && <p className="hint">Servono almeno due squadre{central
+            ? !openTeams && ', ciascuna con almeno una persona presente, anche senza telefono'
+            : ', ciascuna con un telefono ufficiale'}.</p>}
         </fieldset>
         <button type="submit" className="button button-primary"
           disabled={blocked}>
@@ -388,8 +370,9 @@ export function InvitePanel({ code, tv = false }: { code: string; tv?: boolean }
 
 export function OfficialPanel({ team, room, send, disabled }: Controls & { team: Team }) {
   const [target, setTarget] = useState('');
-  const members = room.members.filter(member => !member.offline && member.teamId === team.id && member.id !== team.officialId
-    && (room.phase === 'roundEnd' || (member.id !== room.controllerId && member.id !== room.drawingMemberId)));
+  const waiting=['teamReady','manualReady','boardReady'].includes(room.phase);
+  const members = room.members.filter(member => !member.offline && !member.absent && member.teamId === team.id && member.id !== team.officialId
+    && (waiting || room.phase === 'roundEnd' || (member.id !== room.controllerId && member.id !== room.drawingMemberId)));
   if (room.controlMode === 'organizer' || !members.length) return null;
   const selected=members.some(m=>m.id===target)?target:'';
   return (
@@ -405,12 +388,6 @@ export function OfficialPanel({ team, room, send, disabled }: Controls & { team:
     </form>
   );
 }
-
-const ruleChoices = {
-  content: { prompt: 'Testo carta', answer: 'Soluzione', forbidden: 'Parole vietate', frame: 'Fotogramma', drawing: 'Disegno', submission: 'Risposta data' },
-  phase: { '*': 'Tutte le fasi', playing: 'In gioco', answering: 'Risposta', verdict: 'Esito', ready: 'Attesa', closed: 'Prova chiusa' },
-  audience: { all: 'Tutti', tv: 'TV', executor: 'Esecutore', turn: 'Squadra di turno', opponents: 'Avversarie', booked: 'Squadra prenotata', members: 'Partecipanti' },
-};
 
 export function OrganizerPanel({ room, disabled, refresh }: Controls & { refresh: () => Promise<void> }) {
   const [teamId, setTeamId] = useState('');
@@ -526,57 +503,4 @@ export function OrganizerPanel({ room, disabled, refresh }: Controls & { refresh
       </div>
     </details>
   );
-}
-
-function VisibilityEditor({game,room,send,disabled:blocked}:Controls & {game:Game}) {
-  const [messageText,setMessageText]=useState('');
-  const [rules, setRules] = useState<VisibilityRule[]>([]);
-  const [rule, setRule] = useState<VisibilityRule>({ content: 'forbidden', phase: 'playing', audience: 'opponents' });
-  const profile = room.visibilityProfiles?.find(item => item.game === game);
-  const executorOnly = (candidate:VisibilityRule) => (game==='mime' || game==='lips' || game==='draw')
-    && candidate.phase!=='closed' && (candidate.content==='answer' || candidate.content==='prompt');
-  const updateRule = (next:VisibilityRule) => setRule(executorOnly(next) ? {...next,audience:'executor'} : next);
-  useEffect(() => {
-    const current = profile?.rules ?? [];
-    setRules(current.filter(item=>game==='words' ? item.phase==='closed' : !executorOnly(item) || item.audience==='executor'));
-    if (game === 'words') setRule({ content: 'answer', phase: 'closed', audience: 'all' });
-    else if (game==='draw') setRule({content:'drawing',phase:'playing',audience:'all'});
-    else if (game==='mime'||game==='lips') setRule({content:'answer',phase:'playing',audience:'executor'});
-  }, [game, profile?.version]);
-  return <details>
-    <summary>Visibilità avanzata</summary>
-    {messageText && <p role="status">{messageText}</p>}
-        {room.actions.includes('visibility') && <div className="stack">
-          <h3>Visibilità dalla prossima prova</h3>
-          <p className="hint">Profilo v{profile?.version ?? 1}. Se togli tutte le regole di un contenuto, tornano quelle predefinite. Per le prove pubbliche la soluzione resta segreta fino alla chiusura.</p>
-          {game === 'words' && <p className="hint">Durante la prova la soluzione resta nascosta ai compagni. Qui puoi cambiare la visibilità a carta chiusa.</p>}
-          {(game==='draw' || game==='mime' || game==='lips') && <p className="hint">Prima della chiusura solo l’esecutore vede il soggetto.
-            {game==='draw' && ' Se si usa un foglio digitale, i tratti sono sempre visibili sulla TV e sul telefono scelto.'}</p>}
-          <div className="start-settings">
-            {(Object.keys(ruleChoices) as (keyof VisibilityRule)[]).map((field, index) =>
-              <label key={field}>{['Contenuto', 'Fase', 'Pubblico'][index]}
-                <select disabled={(game === 'words' && field === 'phase') || (executorOnly(rule) && field==='audience')} value={rule[field]}
-                  onChange={event => updateRule({ ...rule, [field]: event.target.value })}>
-                  {Object.entries(ruleChoices[field]).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-                </select>
-              </label>)}
-          </div>
-          <div className="button-row">
-            <button type="button" className="button button-outline button-small" disabled={blocked || rules.some(item => Object.keys(item).every(key => item[key as keyof VisibilityRule] === rule[key as keyof VisibilityRule]))}
-              onClick={() => setRules([...rules, rule])}><Plus size={16} aria-hidden="true" />Aggiungi regola</button>
-            <button type="button" className="button button-outline button-small" disabled={blocked} onClick={() => setRules([])}>Azzera modifiche e regole</button>
-            <button type="button" className="button button-primary button-small" disabled={blocked}
-              onClick={async () => {
-                if (await send({ type: 'visibility', game, rules })) setMessageText(rules.length ? 'Regole salvate.' : 'Regole predefinite ripristinate.');
-              }}>{rules.length ? 'Sostituisci le regole' : 'Ripristina regole predefinite'}</button>
-          </div>
-          {rules.length > 0 && <ul className="rule-list">
-            {rules.map((item, index) => <li key={`${item.content}-${item.phase}-${item.audience}`}>
-              <span>{ruleChoices.content[item.content]} · {ruleChoices.phase[item.phase]} · {ruleChoices.audience[item.audience]}</span>
-              <button type="button" className="button button-plain button-small" aria-label={`Rimuovi la regola ${index + 1}`}
-                onClick={() => setRules(old => old.filter((_, position) => position !== index))}>Rimuovi</button>
-            </li>)}
-          </ul>}
-        </div>}
-  </details>;
 }

@@ -46,7 +46,8 @@ async function tv() {
       windowNumber:1, revision:1, remainingMs:25000,
     };
     let deadline;
-    await page.route('**/api/me', route=>route.fulfill({json:{role:'tv',roomId:room.id,persistent:true}}));
+    let assigned = room.id;
+    await page.route('**/api/me', route=>route.fulfill({json:{role:'tv',roomId:assigned,persistent:true,name:'Salotto'}}));
     await page.route('**/api/rooms/'+room.id, route=>route.fulfill({json:{...room,serverNow:new Date().toISOString(),
       remainingMs:deadline ? Math.max(0,deadline-Date.now()) : room.remainingMs}}));
     await page.goto('/tv');
@@ -96,6 +97,36 @@ async function tv() {
     await page.evaluate(()=>window.dispatchEvent(new Event('online')));
     await page.waitForTimeout(1800);
     assert.equal(await page.evaluate(()=>window.tones.length),6);
+
+    // A registered TV can stay open in Silk through several games. Assignment
+    // changes arrive via /api/me, either directly or after an idle period.
+    room.phase='finished';
+    room.winners=['7'];
+    room.revision++;
+    await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+    await page.locator('.winner-stage').waitFor();
+    await header.getByRole('button',{name:'Revoca TV'}).click();
+    for (const [letter,name] of [['b','Seconda partita'],['c','Terza partita']]) {
+      if (letter==='c') {
+        assigned='';
+        await page.getByText('TV registrata',{exact:true}).waitFor();
+        assert.equal(await header.count(),1);
+        assert.equal(await page.locator('.tv-room-heading').count(),0);
+      }
+      const next = {...room,id:letter.repeat(32),name,phase:'lobby',turn:0,game:'',winners:[],revision:1};
+      await page.route('**/api/rooms/'+next.id, route=>route.fulfill({json:{...next,serverNow:new Date().toISOString()}}));
+      assigned=next.id;
+      await page.getByRole('heading',{name:'Collaudo · '+name,exact:true}).waitFor();
+      assert.equal(await header.count(),1,'One TV header after switching to '+name);
+      assert.equal(await page.locator('.tv-room-heading').count(),1);
+      assert.equal(await header.getByRole('button',{name:'Revoca TV'}).getAttribute('aria-expanded'),'false');
+      assert.equal(await sounds.getAttribute('aria-pressed'),'false');
+      await page.waitForFunction(()=>window.locks.size===1);
+      next.phase='finished';
+      next.revision++;
+      await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+      await page.locator('.winner-stage').waitFor();
+    }
     assert.deepEqual(errors,[]);
     console.log('OK: TV visible viewport, compact ranking, single-line heading, lock recovery, five ticks, expiry and mute.');
   } finally { await browser.close(); }

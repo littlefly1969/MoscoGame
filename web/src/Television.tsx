@@ -270,7 +270,8 @@ export function Television({ user, checking, sessionError, onPair, onLogout, onR
   }, [user, onPair]);
   return (
     <div className="tv-shell" ref={viewport}>
-      <TvHeader key={user?.roomId ?? user?.role} user={user} unlink={onLogout} sound={sound.button} />
+      {/* Reset the revocation prompt on reassignment without sharing TvRoom's key. */}
+      <TvHeader key={'header:' + (user?.roomId ?? user?.role)} user={user} unlink={onLogout} sound={sound.button} />
       {checking ? <main className="tv-empty"><Loading /></main>
         : user?.role === 'tv' && user.roomId ? <TvRoom key={user.roomId} roomId={user.roomId} unlink={onLogout} persistent={user.persistent} beep={sound.beep} celebrate={sound.celebrate} />
           : user?.role === 'tv' && user.persistent ? <ReadyScreen name={user.name} />

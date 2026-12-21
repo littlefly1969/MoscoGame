@@ -139,7 +139,7 @@ export function message(error: unknown) {
   return error instanceof ApiError ? error.message : 'Connessione interrotta. Riprova tra poco.';
 }
 
-export async function api<T>(path: string, body?: unknown, signal?: AbortSignal, method?: 'DELETE'): Promise<T> {
+export async function api<T>(path: string, body?: unknown, signal?: AbortSignal, method?: 'DELETE', timeoutMs = 15000): Promise<T> {
   const request = new AbortController();
   const close = () => request.abort();
   if (signal?.aborted) close();
@@ -147,7 +147,7 @@ export async function api<T>(path: string, body?: unknown, signal?: AbortSignal,
   const generating = (path.startsWith('/api/prepared/') && path.endsWith('/regenerate')) ||
     path === '/api/generate' || path === '/api/chat/test' || (typeof body === 'object' && body !== null &&
     (('type' in body && body.type === 'repeat') || ('generate' in body && body.generate === true) || ('game' in body && body.game === 'morph')));
-  const timeout = window.setTimeout(close, generating ? 350000 : 15000);
+  const timeout = window.setTimeout(close, generating ? 350000 : timeoutMs);
   try {
     const response = await fetch(path, {
       method: method ?? (body === undefined ? 'GET' : 'POST'),
@@ -199,7 +199,10 @@ export function useRoom(id: string, television = false) {
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
     try {
-      const view = await api<RoomView>(roomEndpoint(id), undefined, signal);
+      // TV reads renew Echo's seven-second display lease. Allow a fresh read
+      // after a stalled response without extending the lease for hidden tabs.
+      const musicTv = television && current.current?.game === 'music';
+      const view = await api<RoomView>(roomEndpoint(id), undefined, signal, undefined, musicTv ? 2400 : undefined);
       if (signal?.aborted) return;
       if (simulated && !current.current) setError('');
       update(view);
@@ -215,7 +218,7 @@ export function useRoom(id: string, television = false) {
         setLink('offline');
       }
     }
-  }, [id, update]);
+  }, [id, update, television]);
 
   useEffect(() => {
     const scope = new AbortController();
@@ -242,7 +245,8 @@ export function useRoom(id: string, television = false) {
         : view?.game==='draw' && view.drawingMemberId && view.phase==='playing' ? 1000
         : view?.board?.delayMs != null ? Math.min(1000, Math.max(300, view.board.delayMs + 40))
         : progressive && view.game === 'sketch' ? 300 : progressive ? Math.max(100, (view.remainingMs % 1000 || 1000) + 35)
-        : view?.phase.startsWith('music') ? 1000 : television || (simulated && !view) ? 2000 : 5000;
+        : view?.phase.startsWith('music') || (television && view?.game==='music' && view.phase==='playing') ? 1000
+        : television || (simulated && !view) ? 2000 : 5000;
       // Reread eligibility and the booking token at the server's final phase boundary.
       const untilFinal = view?.phase === 'playing' && !view.finalPhase && view.finalSeconds
         ? view.remainingMs - view.finalSeconds * 1000 : 0;

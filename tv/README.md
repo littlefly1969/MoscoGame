@@ -5,6 +5,12 @@ L'APK apre a schermo intero la stessa pagina React `/tv` disponibile nel browser
 - **Le mie risorse → Le mie TV → Salva TV** registra lo schermo per l'organizzatore. Apri **Dispositivi e regole → Le mie TV** nella partita e scegli **Assegna TV**. Se salvi la TV da qui, viene già assegnata. **Rimuovi dalla partita** libera lo schermo senza revocare la registrazione. A partita conclusa resta visibile la classifica fino alla rimozione o alla successiva assegnazione. **Revoca TV** richiede una nuova registrazione.
 - **Dispositivi e regole → Associazione TV temporanea** offre una sessione di 12 ore per una sola stanza, utile su uno schermo preso in prestito.
 
+## Schermo e suoni
+
+In alto trovi lo schermo intero, se disponibile nel browser, i suoni e il comando per scollegare o revocare la TV. Attiva **Suoni TV** con il telecomando. Durante la prova e la risposta sentirai un bip al secondo negli ultimi cinque secondi e un tono più lungo allo zero. La scelta vale per la pagina aperta e si azzera alla ricarica.
+
+L'app Fire TV tiene acceso lo schermo in primo piano. Nel browser, la TV associata richiede il blocco dello standby e lo rinnova quando torni sulla pagina. Se compare **Evita standby**, premilo per riprovare. Se compare **Standby gestito dal dispositivo**, il browser non offre questa funzione. Le impostazioni di alimentazione del dispositivo possono comunque interrompere la sessione.
+
 Le TV hanno accesso in sola lettura. Il codice iniziale è monouso. La credenziale permanente rimane valida sul server fino alla revoca. Il cookie sul dispositivo si rinnova durante l'uso per 365 giorni. Dopo un lungo periodo di inattività o la cancellazione dei dati locali, revoca la vecchia risorsa e ripeti il collegamento.
 
 L'SDK minimo è Android API 26. I modelli Android TV e Fire TV con Fire OS 7 o successivo sono candidati al collaudo, previa verifica del modello, della versione del sistema operativo e del WebView. Fire OS 5 e 6 hanno un livello SDK inferiore. Vega OS usa un formato applicativo diverso. L'APK non richiede Google Play Services.

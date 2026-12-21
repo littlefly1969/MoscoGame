@@ -29,7 +29,9 @@ Per giocare senza audio scegli **Indovina la canzone dagli indizi**. Le due moda
 
 La regia riserva il telecomando all’avvio del turno. Il conto alla rovescia di ascolto parte quando il connettore conferma il brano. Alla prenotazione di una squadra si ferma il tempo di ascolto. Il tempo di risposta parte dopo la conferma della pausa. Dopo un errore il connettore verifica la ripresa dalla posizione salvata. Lo stop confermato libera il telecomando.
 
-Se lo stato di ascolto tarda ad aggiornarsi, il connettore lo ricontrolla. Quando il brano corretto è rimasto fermo in pausa all’avvio o durante l’ascolto, il telecomando può inviare **Riprendi** una sola volta per attività, dopo due letture coerenti e una nuova conferma dalla regia. Il brano resta nella stessa coda e nella stessa posizione. Usa la pausa della **regia** durante il gioco. Un comando di pausa dato direttamente a Echo può sembrare un’interruzione involontaria.
+Durante l'ascolto il connettore ricontrolla uno stato di pausa sospetto fino a tre volte in totale. Se la posizione avanza al ritmo previsto sullo stesso brano, attende il riallineamento senza interrompere la prova. Alla prenotazione, invece, Echo deve confermare la pausa con due letture ferme sulla stessa posizione. La regia attende fino a quattro secondi con entrambi i timer fermi. La tolleranza sulla posizione rimane di due secondi.
+
+Quando il brano corretto è rimasto fermo in pausa all’avvio o durante l’ascolto, il telecomando può inviare **Riprendi** una sola volta per attività, dopo due letture coerenti e una nuova conferma dalla regia. Il brano resta nella stessa coda e nella stessa posizione. Usa la pausa della **regia** durante il gioco. Un comando di pausa dato direttamente a Echo può sembrare un’interruzione involontaria.
 
 In caso di errore o disconnessione controlla l’audio direttamente su Echo, fermalo se necessario e verifica la TV e il servizio sul server. Alexa può annunciare il titolo o scegliere una versione diversa da quella richiesta. Prova il dispositivo prima di giocare con le squadre.
 

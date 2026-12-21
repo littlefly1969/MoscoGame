@@ -130,20 +130,27 @@ internal sealed class Player(Amazon amazon,Device device)
         limit.CancelAfter(2500);
         await amazon.Command(device,command,limit.Token);
     }
-    private async Task<int> Verify(Snapshot expected,string state,int target,int wait,CancellationToken ct)
+    private async Task<int> Verify(Snapshot expected,string state,int target,int wait,CancellationToken ct,
+        bool stablePause=false)
     {
         var clock=Stopwatch.StartNew();
+        int? pausedAt=null;
         do {
             var current=await Read(ct);
-            if(expected.Same(current)&&current.State==state&&!current.Muted&&Math.Abs(current.Position-target)<=2000)
-                return current.Position;
+            if(!expected.Same(current)||current.Muted) throw new AlexaFailure("brano o volume cambiato");
+            if(current.State==state && Math.Abs(current.Position-target)<=2000)
+            {
+                if(!stablePause || pausedAt==current.Position)return current.Position;
+                pausedAt=current.Position;
+            }
+            else pausedAt=null;
             if(clock.ElapsedMilliseconds>=wait) break;
-            await Task.Delay(110,ct);
+            await Task.Delay(pausedAt!=null?250:150,ct);
         }while(true);
         throw new AlexaFailure("stato o posizione Echo non confermati");
     }
     // Only resume a stationary, positively identified Amazon track. Check the
-    // game again after the second snapshot: someone may have buzzed or paused.
+    // game again after sampling: someone may have buzzed or paused.
     private async Task<bool?> Recover(Snapshot paused,int target,Func<CancellationToken,Task<int?>>? confirm,CancellationToken ct)
     {
         if(recoveryUsed || confirm==null || paused.Muted || paused.State!="PAUSED" || paused.Duration-paused.Position<1000 ||
@@ -163,25 +170,29 @@ internal sealed class Player(Amazon amazon,Device device)
         budget.CancelAfter(2900);
         var token=budget.Token;
         var clock=Stopwatch.StartNew();
-        var first=await Read(token);
-        bool OnTime(Snapshot s)=>s.State=="PLAYING" && Math.Abs(s.Position-target-clock.ElapsedMilliseconds)<=2000;
-        if(!expected.Same(first)||first.Muted)throw new AlexaFailure("brano o volume cambiato");
-        if(OnTime(first))return;
-        await Task.Delay(220,token);
-        var second=await Read(token);
-        if(!expected.Same(second)||second.Muted)throw new AlexaFailure("brano o volume cambiato");
-        if(OnTime(second))return;
-        if(first.State=="PAUSED" && first.Position==second.Position)
+        Snapshot? first=null;
+        bool stationary=true;
+        // The cloud can return the same cached PAUSED flag several times.
+        // Progress is evidence only during an already confirmed listening
+        // window. It must never acknowledge a play, resume or pause command.
+        foreach(int delay in new[]{0,220,430})
         {
-            var resumed=await Recover(second,target,confirm,token);
-            // A buzz superseded this observation. Let the next poll process
-            // the new command without sending a stale failure or extra pause.
+            if(delay>0)await Task.Delay(delay,token);
+            var sample=await Read(token);
+            if(!expected.Same(sample)||sample.Muted)throw new AlexaFailure("brano o volume cambiato");
+            first??=sample;
+            bool aligned=Math.Abs(sample.Position-target-clock.ElapsedMilliseconds)<=2000;
+            if(sample.State=="PLAYING" && aligned)return;
+            int change=sample.Position-first.Position;
+            if(aligned && first.State=="PAUSED" && Math.Abs(first.Position-target)<=2000 &&
+                change>=200 && change<=clock.ElapsedMilliseconds+1000)return;
+            stationary &= sample.State=="PAUSED" && change==0;
+        }
+        if(stationary && first!=null)
+        {
+            var resumed=await Recover(first,target,confirm,token);
             if(resumed==null)return;
-            if(resumed.Value)
-            {
-                await Verify(expected,"PLAYING",second.Position,1450,token);
-                return;
-            }
+            if(resumed.Value) { await Verify(expected,"PLAYING",first.Position,1450,token); return; }
         }
         throw new AlexaFailure("ascolto non confermato");
     }
@@ -234,7 +245,8 @@ internal sealed class Player(Amazon amazon,Device device)
             track=current;
             return new("playing",current.Position);
         }
-        if(!Active)
+        bool restoring=!Active;
+        if(restoring)
         {
             var current=await Read(ct);
             if(command=="listen"||current.State!="PAUSED"||!requested.Matches(current))throw new AlexaFailure("ripristina il brano");
@@ -250,9 +262,11 @@ internal sealed class Player(Amazon amazon,Device device)
                 await Command("play",ct);
                 return new("playing",await Verify(track,"PLAYING",position,1750,ct));
             case "pause":
-                if((await Read(ct)).State!="PAUSED")await Command("pause",ct);
-                return new("paused",await Verify(track,"PAUSED",position,810,ct));
-            case "paused": await Verify(track,"PAUSED",position,0,ct);return null;
+                // PauseCommand is explicit, never a toggle. A stale PAUSED
+                // reading must not suppress the command after a buzz.
+                if(!restoring)await Command("pause",ct);
+                return new("paused",await Verify(track,"PAUSED",position,1450,ct,stablePause:true));
+            case "paused": await Verify(track,"PAUSED",position,650,ct);return null;
             case "listen": await Listen(track,position,confirm,ct);return null;
             default: throw new AlexaFailure("comando sconosciuto");
         }

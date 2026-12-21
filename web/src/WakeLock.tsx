@@ -4,22 +4,22 @@ import './wake.css';
 const preference = 'mosco.keepScreenOn';
 type Status = 'waiting' | 'held' | 'blocked';
 
-// Keep the lock in Room, independent of the menu, layout, connection and turn.
-export function useScreenWake(active: boolean) {
-  const [enabled, setEnabled] = useState(() => {
-    try { return localStorage.getItem(preference) !== 'false'; } catch { return true; }
-  });
+// A TV has its own lifecycle, independent of the phone's stored preference.
+export function useWakeLock(active: boolean, television = false) {
   const [status, setStatus] = useState<Status>('waiting');
   const [attempt, setAttempt] = useState(0);
   const supported = window.isSecureContext && typeof navigator.wakeLock?.request === 'function';
 
   useEffect(() => {
-    if (!active || !enabled || !supported) return;
+    if (!active || !supported) return;
+    let retry: number | undefined;
+    let retries = 0;
     let lock: WakeLockSentinel | undefined;
     let pending = false;
     let generation = 0;
 
     function release() {
+      window.clearTimeout(retry);
       generation++;
       pending = false;
       const current = lock;
@@ -47,6 +47,7 @@ export function useScreenWake(active: boolean) {
           lock = undefined;
           // A power-saving policy can revoke the lock. Avoid a retry loop.
           setStatus('blocked');
+          if (television && retries++ < 2) retry = window.setTimeout(acquire, 2000);
         }, { once: true });
       } catch {
         if (generation === request) setStatus('blocked');
@@ -59,14 +60,29 @@ export function useScreenWake(active: boolean) {
     document.addEventListener('visibilitychange', sync);
     window.addEventListener('pagehide', release);
     window.addEventListener('pageshow', sync);
+    if (television) {
+      window.addEventListener('focus', sync);
+      document.addEventListener('fullscreenchange', sync);
+    }
     sync();
     return () => {
       document.removeEventListener('visibilitychange', sync);
       window.removeEventListener('pagehide', release);
       window.removeEventListener('pageshow', sync);
+      window.removeEventListener('focus', sync);
+      document.removeEventListener('fullscreenchange', sync);
       release();
     };
-  }, [active, enabled, supported, attempt]);
+  }, [active, television, supported, attempt]);
+
+  return { status, supported, retry: () => setAttempt(n => n + 1) };
+}
+
+export function useScreenWake(active: boolean) {
+  const [enabled, setEnabled] = useState(() => {
+    try { return localStorage.getItem(preference) !== 'false'; } catch { return true; }
+  });
+  const { status, supported, retry } = useWakeLock(active && enabled);
 
   const warning = active && enabled && (!supported || status === 'blocked');
   const control = active && <div className="sheet wake-option">
@@ -88,7 +104,7 @@ export function useScreenWake(active: boolean) {
         : 'Attivazione in corso…'}
     </p>
     {supported && warning && <button type="button" className="button button-outline button-small"
-      onClick={() => setAttempt(n => n + 1)}>Riprova a tenere acceso lo schermo</button>}
+      onClick={retry}>Riprova a tenere acceso lo schermo</button>}
   </div>;
   return { warning, control };
 }

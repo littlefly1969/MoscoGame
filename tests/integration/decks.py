@@ -1,7 +1,10 @@
 """Owner-only deck management and strict sources, tested over the public HTTPS API."""
 import argparse
+import base64
 import json
+import struct
 import time
+import zlib
 
 from chatlink import Connector, PROFILE, QUIZ
 from run import FIXTURE_DRAW, FIXTURE_WORDS, MoscoGameIntegration, fixture_quiz, loopback_origin
@@ -13,6 +16,18 @@ GAMES = {"quiz", "words", "draw", "sketch", "morph", "lips", "discover", "music"
 
 def mode(*names):
     return {"mode": "deck", "decks": list(names)}
+
+
+def solid_frame(red):
+    # Keep the import below the HTTP limit regardless of the opening mask's detail.
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    header = struct.pack(">IIBBBBB", 480, 480, 8, 2, 0, 0, 0)
+    row = b"\0" + bytes((red, 80, 120)) * 480
+    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+           + chunk(b"IDAT", zlib.compress(row * 480)) + chunk(b"IEND", b""))
+    return "data:image/png;base64," + base64.b64encode(png).decode("ascii")
 
 
 def quiz_result(case, owner, view, answer):
@@ -54,14 +69,13 @@ def archive(case):
     case.move(owner, room, "board", rounds=1, board={"weights": {"quiz": 1}}, status=400)
 
     # Four valid, distinct PNGs are not a playable card: only approved people have a photo.
-    from portraits import photo
-    portrait = photo(14)
-    trial = {"rgb": portrait["rgb"], "points": portrait["points"]}
-    frames = case.expect(owner.request("POST", "/api/people/preview", trial))["frames"]
-    imported = {"game": "morph", "answer": "Volto", "frames": ["data:image/png;base64," + f for f in frames[:4]]}
-    case.assertLess(len(json.dumps(imported)), 1024 * 1024)
+    frames = [solid_frame(red) for red in (20, 80, 140, 200)]
+    imported = {"game": "morph", "answer": "Volto", "frames": frames}
+    batch = {"cards": [imported], "deck": "Prova"}
+    case.assertEqual(len(set(frames)), 4)
+    case.assertLess(len(json.dumps(batch)), 1024 * 1024)
     case.expect(owner.request("POST", "/api/cards", imported), 400)
-    case.expect(owner.request("POST", path + "/morph/import", {"cards": [imported], "deck": "Prova"}), 400)
+    case.expect(owner.request("POST", path + "/morph/import", batch), 400)
     case.assertFalse(get(owner, "/morph")["cards"])
 
     # A rejected batch must not partially commit its valid first card.

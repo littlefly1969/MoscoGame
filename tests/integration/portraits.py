@@ -1,6 +1,7 @@
 """Only an approved person with a photo can be the target of a Morphing turn."""
 import argparse
 import base64
+import hashlib
 import json
 import struct
 import time
@@ -96,14 +97,10 @@ def assert_endpoint(case, data_url, original):
                     "Unexpected endpoint pixels")
 
 
-def assert_neutral(case, frame):
-    # Independent check of the fixed neutral illustration, including both eyes and mouth.
-    rgb = decode_frame(case, frame)
-    for x, y, colour in [(0, 0, (29, 20, 46)), (240, 120, (114, 81, 199)),
-                         (157, 177, (255, 230, 108)), (323, 177, (255, 230, 108)),
-                         (240, 253, (255, 230, 108)), (240, 317, (255, 230, 108))]:
-        offset = (480 * y + x) * 3
-        case.assertEqual(tuple(rgb[offset:offset+3]), colour)
+def assert_opening_mask(case, frame):
+    # Pin every pixel of the red hood mask, independent of PNG compression.
+    case.assertEqual(hashlib.sha256(decode_frame(case, frame)).hexdigest(),
+                     "2ab20dc465ddedc44abc746a52974841f8b85a2e65797070c9e11be823d4dfeb")
 
 
 def exercise(case):
@@ -132,8 +129,8 @@ def exercise(case):
     case.assertEqual(len(frames), 10)
     case.assertEqual(len(set(frames)), 10)
     case.assertTrue(frames == preview(trial)["frames"], "Non-deterministic sequence")
-    neutral = "data:image/png;base64," + frames[0]
-    assert_neutral(case, neutral)
+    opening = "data:image/png;base64," + frames[0]
+    assert_opening_mask(case, opening)
     assert_endpoint(case, "data:image/png;base64," + frames[-1], personal)
     # A preview never adds a face to the game.
     case.assertFalse(expect(owner.request("GET", by_room))["items"])
@@ -150,7 +147,7 @@ def exercise(case):
     for name in records:
         case.assertNotIn(name, json.dumps(catalog))
     set_active(case, opponent, records["Luna Rossa"], False, 403)
-    # Obsolete launch controls must never bypass the neutral start and approved-person selection.
+    # Obsolete launch controls must never bypass the fixed opening mask and approved-person selection.
     for field, value in (("maskId", "custom"), ("morphImports", True), ("portraitConsent", True), ("portraits", True)):
         case.move(owner, room, "start", game="morph", status=400, **{field: value})
         case.move(owner, room, "board", rounds=1, board={"weights": {"morph": 1}}, status=400, **{field: value})
@@ -233,7 +230,7 @@ def exercise(case):
     case.assertIn(blue, final["eligibleTeamIds"])
     case.assertGreater(final["remainingMs"], 0)
     case.assertLessEqual(final["remainingMs"], 5000)
-    case.assertTrue(first == neutral, "The preview and game must begin with the same neutral image")
+    case.assertTrue(first == opening, "The preview and game must begin with the same opening mask")
     assert_endpoint(case, last, selected)
     final_booked = case.move(opponent, final, "buzz")
     time.sleep(.25)
@@ -254,7 +251,7 @@ def exercise(case):
         **options, "policies": {"defaults": {**POLICY, "finalSeconds": 0}, "overrides": {}}})
     case.assertEqual(offline["generationResult"]["source"], "archive")
     case.assertEqual(offline["frameCount"], 4)
-    case.assertTrue(offline["card"]["frame"] == neutral)
+    case.assertTrue(offline["card"]["frame"] == opening)
     case.assertEqual(offline["finalSeconds"], 0)
     case.assertLessEqual(offline["remainingMs"], 4000)
     time.sleep(offline["remainingMs"] / 1000 + .2)
@@ -266,7 +263,7 @@ def exercise(case):
     repeated = case.move(owner, expired, "repeat")
     case.assertEqual(repeated["turn"], 2)
     case.assertEqual(repeated["frameCount"], 4)
-    case.assertTrue(repeated["card"]["frame"] == neutral)
+    case.assertTrue(repeated["card"]["frame"] == opening)
     closed = case.submit_correct(owner, case.move(owner, repeated, "buzz"), "Luna Rossa")
     assert_endpoint(case, closed["card"]["frame"], selected)
 
@@ -280,7 +277,7 @@ def exercise(case):
     case.assertEqual(direct["finalSeconds"], 2)
     case.move(owner, direct, "suspend")
 
-    print("OK: approved people only, neutral mask, exact photos, repeat, privacy, timing and no substitution.")
+    print("OK: approved people only, red hood mask, exact photos, repeat, privacy, timing and no substitution.")
 
 
 if __name__ == "__main__":

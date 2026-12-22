@@ -57,7 +57,7 @@ export function PortraitSource({source,quota,refresh}:{
 }) {
   const {count,played}=source;
   return <section className="portrait-source stack" aria-label="Personaggi per il Morphing">
-    <p className="hint">La maschera neutra si trasforma nella foto di un personaggio approvato. Ogni personaggio può uscire una sola volta.</p>
+    <p className="hint">La maschera con il cappuccio rosso si trasforma nella foto di un personaggio approvato. Ogni personaggio può uscire una sola volta.</p>
     {source.error?<p role="alert">Personaggi non disponibili. {source.error}</p>:!source.items
       ? <p role="status">Verifica dei personaggi…</p>
       : <>

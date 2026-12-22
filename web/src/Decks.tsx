@@ -41,7 +41,7 @@ function sources(game:Game) {
 const subheading:Partial<Record<Game,string>>={
   words:'Prepara le parole e i cinque divieti prima della partita.',
   sketch:'La matita riproduce solo i disegni approvati.',
-  morph:'Il Morphing parte dalla maschera neutra e rivela solo foto attive di personaggi approvati. Usa gli stessi mazzi delle schede Personaggi.',
+  morph:'Il Morphing parte dalla maschera con il cappuccio rosso e rivela solo foto attive di personaggi approvati. Usa gli stessi mazzi delle schede Personaggi.',
   person:'Le nuove schede con foto valgono anche per il Morphing. Qui trovi anche le carte precedenti con soli indizi.',
   music:'L’archivio contiene le schede dei brani. Per ascoltarli serve un telecomando Echo.'
 };

@@ -60,6 +60,11 @@ public sealed partial class Rooms
     {
         if (!compressed) return bytes;
         using var input=new MemoryStream(bytes,false);
+        return UnpackPortrait(input);
+    }
+
+    private static byte[] UnpackPortrait(Stream input)
+    {
         using var zip=new ZLibStream(input,CompressionMode.Decompress);
         var rgb=new byte[480*480*3];
         zip.ReadExactly(rgb);

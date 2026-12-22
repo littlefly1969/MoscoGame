@@ -43,7 +43,7 @@ python3 -B tests/integration/portraits.py --ca-file /percorso/certificato-locale
 python3 -B tests/integration/people.py --ca-file /percorso/certificato-locale.pem
 ```
 
-Le prove preparano schede Personaggi tramite un connettore simulato e allegano immagini sintetiche. Confrontano il primo fotogramma con la maschera neutra dell’anteprima e i pixel finali con la foto approvata. Verificano anche il filtro del mazzo, la disattivazione e la sostituzione delle foto e il cambio di personaggio quando si ripete la prova. La suite principale controlla che una foto ritirata prima del conto alla rovescia blocchi il turno.
+Le prove preparano schede Personaggi tramite un connettore simulato e allegano immagini sintetiche. Verificano che l’anteprima e la partita inizino dalla stessa maschera con il cappuccio rosso e terminino con i pixel esatti della foto approvata. Verificano anche il filtro del mazzo, la disattivazione e la sostituzione delle foto e il cambio di personaggio quando si ripete la prova. La suite principale controlla che una foto ritirata prima del conto alla rovescia blocchi il turno.
 
 ## Musica nel simulatore
 

@@ -5,7 +5,7 @@ import socketserver
 import threading
 import time
 from chatlink import Connector
-from portraits import photo, POINTS, assert_endpoint, assert_neutral, set_active
+from portraits import photo, POINTS, assert_endpoint, assert_opening_mask, set_active
 from run import MoscoGameIntegration, loopback_origin
 
 
@@ -27,7 +27,7 @@ class PhotoService(socketserver.StreamRequestHandler):
 
 
 def exercise_morph(case, owner, other, preview, portrait, profile):
-    """Only approved photos feed the game. A neutral opening is not a subject."""
+    """Only approved photos feed the game. The opening mask is never a subject."""
     room, _ = case.teams(owner, [[owner], [other]])
     catalog = "/api/portraits?forGame=true&roomId=" + room["id"]
     def faces():
@@ -51,7 +51,7 @@ def exercise_morph(case, owner, other, preview, portrait, profile):
     playing = case.start(owner, room, "morph", seconds=4, **options)
     case.assertEqual(playing["generationResult"]["source"], "archive")
     case.assertTrue(playing["card"]["frame"] == "data:image/png;base64," + preview[0])
-    assert_neutral(case, playing["card"]["frame"])
+    assert_opening_mask(case, playing["card"]["frame"])
     case.assertFalse(faces()[0]["available"])
     hidden = str(case.room_view(other, room["id"]))
     case.assertNotIn("Stella Verde", hidden)

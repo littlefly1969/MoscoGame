@@ -517,7 +517,7 @@ class MoscoGameIntegration(unittest.TestCase):
         self.assertEqual([entry["amount"] for entry in active["moves"]], [-1])
 
     def test_morph_board_archive_and_readiness(self):
-        from portraits import approve_people, assert_endpoint, assert_neutral, photo
+        from portraits import approve_people, assert_endpoint, assert_opening_mask, photo
         owner = self.register()
         room, _ = self.teams(owner, [[owner, self.alba], [self.bruno]])
         tv = self.pair_tv(owner, room)
@@ -560,7 +560,7 @@ class MoscoGameIntegration(unittest.TestCase):
                 self.assertTrue(observed["card"]["frame"].startswith("data:image/png;base64,"))
                 self.assertFalse(observed["card"]["answer"])
                 self.assertNotIn("submit", observed["actions"])
-            assert_neutral(self, view["card"]["frame"])
+            assert_opening_mask(self, view["card"]["frame"])
             closed = self.submit_correct(owner, view, guess)
             assert_endpoint(self, closed["card"]["frame"], photo(seed))
             self.assertEqual(closed["card"]["answer"], guess)

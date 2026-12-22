@@ -10,23 +10,16 @@ public sealed partial class Rooms
     private static readonly SemaphoreSlim RenderSlots = new(2,2);
     private sealed record Cast(List<Portrait> Options);
 
-    // The preview and the game share a procedural starting frame. Only an
-    // active photograph from the selected archive can be the answer.
-    private static readonly Lazy<(byte[] Rgb,int[][] Points)> NeutralMask = new(()=>
-        {
-            var source=new byte[480*480*3];
-            int[][] points=[[157,177],[323,177],[240,253],[240,317],[240,404]];
-            for (int y=0;y<480;y++) for (int x=0;x<480;x++)
-            {
-                var i=3*(y*480+x);
-                var face=Math.Pow((x-240)/163d,2)+Math.Pow((y-230)/180d,2)<1;
-                var feature=points.Take(4).Any(p=>Math.Pow((x-p[0])/(p[1]==317?48d:17d),2)+Math.Pow((y-p[1])/13d,2)<1);
-                source[i]=(byte)(feature?255:face?114:29);
-                source[i+1]=(byte)(feature?230:face?81:20);
-                source[i+2]=(byte)(feature?108:face?199:46);
-            }
-            return (source,points);
-        });
+    // Shared by previews, manual rounds and the board. The full square image
+    // uses the same compressed 480x480 RGB24 format as stored portraits.
+    private static readonly Lazy<(byte[] Rgb,int[][] Points)> OpeningMask = new(() =>
+    {
+        using var image=typeof(Rooms).Assembly.GetManifestResourceStream("MoscoGame.MorphMask.rgb.zlib")
+            ?? throw new InvalidDataException("Maschera iniziale del Morphing mancante.");
+        // Pupil centres (left to right in the image), nose tip, lips and chin.
+        int[][] points=[[176,172],[309,172],[243,302],[243,340],[243,422]];
+        return (UnpackPortrait(image),points);
+    });
 
     private sealed record Sequence(string PhotoId,byte[][] Frames) : IDisposable
     {
@@ -77,7 +70,7 @@ public sealed partial class Rooms
                     """,r=>UnpackPortrait(r.GetFieldValue<byte[]>(0),r.GetBoolean(1)),
                     selected.Id,selected.PersonId)).SingleOrDefault()??throw Fault.Stale();
             }
-            var (start,points)=NeutralMask.Value;
+            var (start,points)=OpeningMask.Value;
             var frames=await PortraitRenderer.RenderAsync(start,points,pixels,selected.Info.Points,count,logger,ct);
             var card=selected.AsCard();
             card.Explanation=string.Join(" · ",new[]{card.Explanation,"Elaborazione Morphing"}.Where(s=>s.Length>0));

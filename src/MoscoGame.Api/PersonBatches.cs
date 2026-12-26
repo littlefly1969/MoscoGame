@@ -302,7 +302,7 @@ public sealed partial class Rooms
     {
         if (input.Rgb is not {Length:480*480*3} || !ValidPoints(input.Points))
             throw Fault.Invalid("Controlla ritaglio e punti.");
-        var (source,points)=NeutralMask.Value;
+        var (source,points)=OpeningMask.Value;
         if (!await RenderSlots.WaitAsync(0,ct)) throw new Fault(429,"Anteprima occupata. Riprova tra poco.");
         try { return new {frames=await PortraitRenderer.RenderAsync(source,points,input.Rgb,input.Points,10,logger,ct)}; }
         finally { RenderSlots.Release(); }

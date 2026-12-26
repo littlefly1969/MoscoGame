@@ -206,7 +206,7 @@ Apri **Regia → Carte e archivi** (`/archivi`). Una nuova installazione ha gli 
 | Parole vietate | Soggetto e cinque divieti, da lotti approvati o importazione JSON. Prevedi più carte per turno per successi, violazioni e salti | No |
 | Indovina la canzone dagli indizi | Schede musicali approvate | No |
 | [Indovina cosa disegno](docs/DISEGNI.md) | Disegni AI preparati e approvati in archivio | No |
-| [Morphing](docs/MORPHING.md) | Maschera neutra e foto attive dei Personaggi approvati | No |
+| [Morphing](docs/MORPHING.md) | Maschera con il cappuccio rosso e foto attive dei Personaggi approvati | No |
 | [Indovina la canzone](docs/PROVA_MUSICALE.md) | Schede musicali approvate | Sì, per proporre titolo e artista per Echo |
 
 ### Coda di generazione

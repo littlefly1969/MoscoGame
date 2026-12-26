@@ -11,6 +11,7 @@
     <PackageReference Include="Npgsql" Version="10.0.4" />
     <InternalsVisibleTo Include="MoscoGame.Amazon.Tests" />
     <EmbeddedResource Include="Schema.sql" />
+    <EmbeddedResource Include="Assets/MorphMask.rgb.zlib" LogicalName="MoscoGame.MorphMask.rgb.zlib" />
     <EmbeddedResource Include="../../tools/plus/pair.py" LogicalName="MoscoGame.ChatPair.py" />
   </ItemGroup>
 </Project>

@@ -334,7 +334,7 @@ Le matrici seguenti descrivono profili iniziali configurabili. “Dopo chiusura�
 | Lettura delle labbra | Di squadra | Una frase da articolare senza voce | 60 s |
 | Scova la parola | Pubblica | Indizio e frase nascosta | 60 s, risposta 20 s |
 | Domande | Pubblica | Domanda, soluzione, varianti, spiegazione e fonti necessarie | 30 s |
-| Morphing | Pubblica | Maschera neutra e foto dei Personaggi approvati | 4–60 secondi più l'eventuale tempo finale |
+| Morphing | Pubblica | Maschera con il cappuccio rosso e foto dei Personaggi approvati | 4–60 secondi più l'eventuale tempo finale |
 | Indovina cosa disegno | Pubblica | Disegno progressivo già approvato | 30 s |
 | Indovina la canzone | Pubblica | Brano da riconoscere | 30 s |
 | Ghigliottina | Pubblica | Cinque parole da collegare | 60 s |
@@ -388,7 +388,7 @@ Le colonne possono sovrapporsi. Dopo un errore il testo inviato resta nascosto a
 
 **Meccanica confermata dall'utente, già sperimentata in un'altra prova:**
 
-1. Si parte dalla maschera neutra comune.
+1. Si parte dalla maschera con il cappuccio rosso.
 2. Una sequenza di immagini trasforma progressivamente la maschera nella fotografia di una scheda Personaggi approvata.
 3. Si avanza di **un'immagine ogni secondo**.
 4. Quando una squadra ottiene la prenotazione, si congelano **sia il morphing sia il timer totale** al valore corrente.

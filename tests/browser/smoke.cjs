@@ -145,7 +145,7 @@ async function smoke() {
         return (await response.json()).frames.length;
       });
       assert.equal(frames,10);
-      console.log('OK: neutral Morphing preview through the configured proxy chain.');
+      console.log('OK: red hood Morphing preview through the configured proxy chain.');
       await denyRegistration(invite);
       invite = await host.getByLabel('Invito monouso').inputValue();
       await button(host,'Nascondi invito');

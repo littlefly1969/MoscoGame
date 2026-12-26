@@ -229,7 +229,7 @@ function SourceRow({row,editor,automatic,onMusicChange,children}:{
         <span className="source-caption">{automatic && editor.fixedTurns && quotaLabel(quota)+' · '}
           {choice==='generate' ? (customized?'AI personalizzata · '+levelLabel(source):'Profilo della partita') :
           editor.cardId?'Carta specifica':
-          id==='morph'?'Maschera neutra':
+          id==='morph'?'Cappuccio rosso':
           !editor.inventory?'Conteggio in corso…':count+(count===1?' carta':' carte')+(selected.length?' nei mazzi scelti':' in archivio')}</span>
       </div>
       {options.length>1 ? <label>

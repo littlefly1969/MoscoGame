@@ -71,7 +71,7 @@ In regia scegli la fonte per ciascuna prova. Il gioco parte senza mazzi iniziali
 | Indovina chi sono | Carte con cinque indizi, importazione JSON o schede di personaggi | Sì, per la carta testuale |
 | Parole vietate | Lotti di più parole o importazione JSON | Solo mazzo. Se le carte finiscono durante il turno, il turno termina |
 | Indovina cosa disegno | Disegni AI da verificare e approvare prima di giocare | Solo disegni pronti |
-| Morphing | Maschera neutra e foto attive dei Personaggi approvati | Solo immagini pronte |
+| Morphing | Maschera con il cappuccio rosso e foto attive dei Personaggi approvati | Solo immagini pronte |
 | Indovina la canzone | Schede in Canzoni | ChatGPT può proporre titolo e artista per Echo |
 
 Per guidare le prove dinamiche indica tema, difficoltà e istruzioni per gioco. La regia combina il tema generale e quello della prova fino a 300 caratteri complessivi, e le istruzioni generali e quelle della partita fino a 1.200. Puoi modificare queste indicazioni per le prossime prove anche a tabellone avviato.

@@ -308,7 +308,7 @@ export function PersonPhoto({ draft, scope, fields, onSave, busy, saveLabel='App
         {field('source', scope === 'global' ? 'Fonte obbligatoria' : 'Fonte')}
         {field('license', scope === 'global' ? 'Licenza obbligatoria' : 'Licenza')}
         <div className="face-preview stack">
-          <p className="hint">Il Morphing parte sempre dalla maschera neutra e rivela la foto approvata.</p>
+          <p className="hint">Il Morphing parte sempre dalla maschera con il cappuccio rosso e rivela la foto approvata.</p>
           <button type="button" className="button button-outline" disabled={!image || rendering || !!pointError(points)}
             onClick={() => frames.length && frame === frames.length - 1 ? setFrame(0) : frames.length ? setFrames([]) : void preview()}>
             {rendering ? 'Preparazione…' : frames.length ? frame === frames.length - 1 ? 'Rivedi anteprima' : 'Ferma anteprima' : 'Prova il Morphing'}</button>

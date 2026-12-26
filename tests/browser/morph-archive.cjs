@@ -202,7 +202,7 @@ async function run() {
     assert.equal(await phones[1].locator('.winner-stage').count(),0);
     await phones[1].locator('.winner-stage').waitFor();
     assert.deepEqual(errors,[]);
-    console.log('OK: Morphing manuale e automatico, filtri, mazzi, volti distinti, immagini coperte, maschera neutra.');
+    console.log('OK: Morphing manuale e automatico, filtri, mazzi, volti distinti, immagini coperte, maschera con il cappuccio rosso.');
   } finally {await browser.close();}
 }
 run().catch(error=>{console.error(error);process.exitCode=1;});
